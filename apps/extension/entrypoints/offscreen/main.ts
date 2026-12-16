@@ -16,12 +16,25 @@ import { isOffscreenPdfMessage } from "../../src/features/pdf/offscreen-messages
 import { isOffscreenRecordingMessage } from "../../src/features/skill-recording/offscreen-messages";
 import { createOffscreenRecordingHandler } from "../../src/features/skill-recording/offscreen-recorder";
 import { createOpfsRecordingStore } from "../../src/features/skill-recording/opfs-store";
+import { isOffscreenVisionMessage } from "../../src/features/vision-stream/offscreen-messages";
 import { DuoFlowDatabase } from "../../src/platform/storage/database";
 
 const database = new DuoFlowDatabase();
 const handleDownloadMessage = createOffscreenDownloadHandler(database, URL);
 const recordingStore = createOpfsRecordingStore();
 const handleRecordingMessage = createOffscreenRecordingHandler(recordingStore);
+let visionHandlerPromise:
+  | Promise<ReturnType<(typeof import("../../src/features/vision-stream/offscreen-hub"))["createOffscreenVisionHandler"]>>
+  | undefined;
+
+function getVisionHandler() {
+  if (!visionHandlerPromise) {
+    visionHandlerPromise = import("../../src/features/vision-stream/offscreen-hub").then((mod) =>
+      mod.createOffscreenVisionHandler(),
+    );
+  }
+  return visionHandlerPromise;
+}
 
 function dispatchOffscreenMessage(message: unknown): Promise<unknown> | undefined {
   if (isOffscreenClipboardMessage(message)) {
@@ -35,6 +48,9 @@ function dispatchOffscreenMessage(message: unknown): Promise<unknown> | undefine
   }
   if (isOffscreenRecordingMessage(message)) {
     return handleRecordingMessage(message);
+  }
+  if (isOffscreenVisionMessage(message)) {
+    return getVisionHandler().then((handler) => handler(message));
   }
   if (isOffscreenDownloadPrepareMessage(message) || isOffscreenDownloadRevokeMessage(message)) {
     return handleDownloadMessage(message);

@@ -228,6 +228,11 @@ import { RuntimeStartupGate } from "../src/features/runtime/runtime-startup";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/scheduler";
 import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
 import { DynamicWebSearch } from "../src/features/search/web-search";
+import {
+  createHostVisionFrameSource,
+  createVisionPluginRegistry,
+  openDiveVisionPlugin,
+} from "../src/features/vision-stream";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
 import { ServerConfigSyncService } from "../src/features/server/config-sync";
 import { registerServerRoutes } from "../src/features/server/routes";
@@ -1546,6 +1551,8 @@ export default defineBackground(() => {
     pdfLoader,
     (documentId) => syntheticPdfDocumentIds.has(documentId),
   );
+  const visionPluginRegistry = createVisionPluginRegistry();
+  visionPluginRegistry.register(openDiveVisionPlugin);
   fileSystem = new FileSystemService(database, {
     assertWritable: async (context) => {
       // Irreversible UI clears must not race an active run or a restore
@@ -3139,6 +3146,106 @@ export default defineBackground(() => {
         loadProviderProfile,
         resolveDiscoveredTool: (input, context) => toolDiscovery.resolve(input, context),
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
+        visionStreamBridge: {
+          registry: visionPluginRegistry,
+          loadSettings: async () => (await settings.getSnapshot()).capabilities.visionStream,
+          createFrameSource: (runId) =>
+            createHostVisionFrameSource(`vision:${runId}`, {
+              offscreenCoordinator,
+              sendOffscreenMessage: (message) => chrome.runtime.sendMessage(message),
+              isDocumentCurrent: (tabId, documentId) =>
+                documents.get(tabId, 0)?.documentId === documentId,
+              querySensitiveMasks: async (tabId, documentId) => {
+                const binding = documents.get(tabId, 0);
+                if (!binding || binding.documentId !== documentId) return null;
+                const raw = await pageCommandSender(pageTargetFromDocument(binding), {
+                  type: "getVisionMasks",
+                }).catch(() => null);
+                if (
+                  !raw ||
+                  typeof raw !== "object" ||
+                  !("masks" in raw) ||
+                  !Array.isArray((raw as { masks?: unknown }).masks)
+                ) {
+                  return null;
+                }
+                const record = raw as {
+                  viewportWidth?: number;
+                  viewportHeight?: number;
+                  masks: { x: number; y: number; width: number; height: number }[];
+                };
+                return {
+                  viewportWidth: record.viewportWidth ?? 1280,
+                  viewportHeight: record.viewportHeight ?? 720,
+                  masks: record.masks,
+                };
+              },
+              captureTabImage: async (tabId, jpegQuality) => {
+                const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+                if (!tab || tab.windowId === undefined) return null;
+                try {
+                  const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+                    format: "jpeg",
+                    quality: jpegQuality,
+                  });
+                  return {
+                    dataUrl,
+                    ...(tab.width ? { viewportWidth: tab.width } : {}),
+                    ...(tab.height ? { viewportHeight: tab.height } : {}),
+                  };
+                } catch {
+                  return null;
+                }
+              },
+              cdp,
+              getTabMediaStreamId: async (tabId) => {
+                if (typeof chrome.tabCapture?.getMediaStreamId !== "function") return undefined;
+                return await new Promise<string | undefined>((resolve) => {
+                  try {
+                    chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (streamId) => {
+                      if (chrome.runtime.lastError || !streamId) {
+                        resolve(undefined);
+                        return;
+                      }
+                      resolve(streamId);
+                    });
+                  } catch {
+                    resolve(undefined);
+                  }
+                });
+              },
+            }),
+          loadSnapshotElements: async (target, signal) => {
+            const raw = await pageCommandSender(
+              target,
+              { type: "snapshot", viewportOnly: true },
+              signal,
+            ).catch(() => null);
+            if (!raw || typeof raw !== "object" || !("nodes" in raw) || !Array.isArray(raw.nodes)) {
+              return null;
+            }
+            const nodes = raw.nodes as Array<{
+              index: number;
+              role?: string;
+              name?: string;
+              placeholder?: string;
+              value?: string;
+              disabled?: boolean;
+            }>;
+            return {
+              elements: nodes.map((n) => ({
+                idx: n.index,
+                role: n.role ?? "generic",
+                ...(n.name ? { label: n.name } : {}),
+                ...(n.placeholder ? { placeholder: n.placeholder } : {}),
+                ...(n.value ? { value: n.value } : {}),
+                ...(n.disabled !== undefined ? { enabled: !n.disabled } : {}),
+              })),
+              viewportWidth: 1280,
+              viewportHeight: 720,
+            };
+          },
+        },
         saveDefaultConversationExecutionMode: async (mode) => {
           await settings.updateSnapshotForAgentConfig((current) => ({
             ...current,

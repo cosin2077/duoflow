@@ -1711,8 +1711,10 @@ export class ContentPageExecutor {
         } finally {
           this.hideOperationPointer();
         }
+      case "getVisionMasks":
+        return this.getVisionMasks();
       case "dragPath":
-        return this.dragPath(command);
+        return this.dragPath(command, signal);
       case "prepareUploadTarget": {
         this.prunePendingUploadTargets();
         if (this.pendingUploadTargets.size >= 10) {
@@ -3039,7 +3041,57 @@ export class ContentPageExecutor {
     this.showOperationPointer(source, "拖拽");
   }
 
-  private dragPath(command: DragPathCommand): { dragged: true; dispatchedPoints: number } {
+  private getVisionMasks(): {
+    viewportWidth: number;
+    viewportHeight: number;
+    devicePixelRatio: number;
+    masks: { x: number; y: number; width: number; height: number }[];
+  } {
+    const view = this.document.defaultView;
+    const vw = Math.max(1, view?.innerWidth ?? this.document.documentElement?.clientWidth ?? 1280);
+    const vh = Math.max(1, view?.innerHeight ?? this.document.documentElement?.clientHeight ?? 720);
+    const dpr = Math.max(1, Number(view?.devicePixelRatio ?? 1) || 1);
+    const selector = [
+      'input[type="password"]',
+      'input[autocomplete*="cc-"]',
+      'input[autocomplete="current-password"]',
+      'input[autocomplete="new-password"]',
+      'input[autocomplete="one-time-code"]',
+      "[data-duoflow-owned]",
+      "[data-duoflow-root]",
+      "#duoflow-page-shell-host",
+      "#webassist-agent-pointer",
+      "#webassist-agent-pointer-toast",
+      "#webassist-skill-recording-bar",
+      "#webassist-human-takeover-guard",
+    ].join(", ");
+    const masks: { x: number; y: number; width: number; height: number }[] = [];
+    const seen = new Set<string>();
+    const pad = 4;
+    for (const el of this.document.querySelectorAll(selector)) {
+      const rect = el.getBoundingClientRect?.();
+      if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+      const x1 = Math.max(0, Math.floor(rect.left - pad));
+      const y1 = Math.max(0, Math.floor(rect.top - pad));
+      const x2 = Math.min(vw, Math.ceil(rect.right + pad));
+      const y2 = Math.min(vh, Math.ceil(rect.bottom + pad));
+      if (x2 <= x1 || y2 <= y1) continue;
+      // Ignore full-viewport pointer host wrapper; mask only opaque interactive badges/overlays
+      if (el.id === "webassist-agent-pointer" && x2 - x1 >= vw - 4 && y2 - y1 >= vh - 4) continue;
+      const key = `${x1},${y1},${x2 - x1},${y2 - y1}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      masks.push({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 });
+    }
+    return { viewportWidth: vw, viewportHeight: vh, devicePixelRatio: dpr, masks };
+  }
+
+  private async dragPath(
+    command: DragPathCommand,
+    signal?: AbortSignal,
+  ): Promise<{ dragged: true; dispatchedPoints: number }> {
+    const operationSignal = this.operationSignal(signal);
+    if (operationSignal.aborted) throw abortError(operationSignal);
     const view = this.document.defaultView;
     const vw = Math.max(1, view?.innerWidth ?? 1280);
     const vh = Math.max(1, view?.innerHeight ?? 720);
@@ -3086,6 +3138,23 @@ export class ContentPageExecutor {
       }
     };
 
+    const nextFrame = () =>
+      new Promise<void>((resolve) => {
+        if (typeof view?.requestAnimationFrame === "function") {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          };
+          view.requestAnimationFrame(finish);
+          // Fallback timer when tab is backgrounded and RAF is throttled
+          setTimeout(finish, 20);
+        } else {
+          setTimeout(resolve, 16);
+        }
+      });
+
     const pointer = this.getOperationPointer();
     let dispatchedPoints = 0;
     try {
@@ -3099,6 +3168,8 @@ export class ContentPageExecutor {
         const a = waypoints[seg]!;
         const b = waypoints[seg + 1]!;
         for (let step = 1; step <= stepsPerSeg; step += 1) {
+          if (operationSignal.aborted) throw abortError(operationSignal);
+          await nextFrame();
           const ratio = step / stepsPerSeg;
           const x = Math.round(a.x + (b.x - a.x) * ratio);
           const y = Math.round(a.y + (b.y - a.y) * ratio);
@@ -3110,6 +3181,7 @@ export class ContentPageExecutor {
         }
       }
 
+      await nextFrame();
       const endTarget = this.document.elementFromPoint?.(last.x, last.y) ?? startTarget;
       dispatch(endTarget, "pointerup", last.x, last.y, 0);
       dispatch(endTarget, "mouseup", last.x, last.y, 0);

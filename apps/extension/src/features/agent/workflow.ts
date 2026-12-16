@@ -111,6 +111,11 @@ import {
 } from "../tools/dispatcher";
 import { projectExtensionCallArguments } from "../tools/extension-call-protection";
 import {
+  createVisionStreamRunSession,
+  type VisionStreamRunBridgeOptions,
+  type VisionStreamRunSession,
+} from "../vision-stream/run-bridge";
+import {
   AUTO_STEERING_MESSAGE_CHAR_BUDGET,
   AUTO_STEERING_RECENT_CHAR_BUDGET,
   AUTO_STEERING_STOP_REASON_CHAR_BUDGET,
@@ -769,6 +774,8 @@ export interface AgentWorkflowOptions {
   ): Promise<void>;
   onRunTerminal?(runId: AgentRun["id"], status: "completed" | "failed" | "aborted"): Promise<void>;
   onAutoSteeringDiagnostic?(diagnostic: AutoSteeringDiagnostic): Promise<void>;
+  /** Optional pluggable vision-stream bridge (zero overhead when omitted or mode === "off"). */
+  visionStreamBridge?: VisionStreamRunBridgeOptions;
   leaseOwner?: string;
   leaseTtlMs?: number;
   now?: () => number;
@@ -5736,6 +5743,10 @@ export class AgentWorkflow {
         verifyWriteLease: () => this.durableConversationLease.verify(run.conversationId),
       };
     };
+    let visionSession: VisionStreamRunSession | undefined;
+    const latestUserInstruction = () =>
+      [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
       await currentRun();
       const context = dispatchContext();
@@ -5865,6 +5876,7 @@ export class AgentWorkflow {
       } catch {
         // Trajectory recording is best-effort.
       }
+      visionSession?.observeToolResult(call.name, result.ok, result.observation);
       return result;
     };
     const requiresToolApproval = this.options.requiresToolApproval;
@@ -5991,6 +6003,25 @@ export class AgentWorkflow {
         );
         let runtimeTargetUrl = run.target?.url ?? "about:blank";
         let runtimeDocumentId = run.target?.documentId;
+        if (!visionSession && this.options.visionStreamBridge) {
+          visionSession = await createVisionStreamRunSession(
+            initial.run.id,
+            this.options.visionStreamBridge,
+          );
+        }
+        const mergeVisionPrompt = (
+          baseRuntime: typeof runtime,
+          pageBound: boolean,
+        ): typeof runtime => {
+          const visionPrompt = visionSession?.getPromptSection(pageBound);
+          if (!visionPrompt) return baseRuntime;
+          return {
+            ...baseRuntime,
+            systemPrompt: baseRuntime?.systemPrompt
+              ? `${baseRuntime.systemPrompt}\n\n${visionPrompt}`
+              : visionPrompt,
+          };
+        };
         // Recovery may enter here after tool results committed but before the round callback.
         const pendingCompaction = await this.runRequestedCompaction(
           initial.run.id,
@@ -6009,12 +6040,59 @@ export class AgentWorkflow {
           messages,
           researchMode,
           this.options.tools,
-          runtime,
+          mergeVisionPrompt(runtime, hasPageTarget),
           this.now(),
           hasPageTarget,
           run.target?.url,
         );
-        result = await runAgent({
+        const handleCheckpoint = async (checkpoint: AgentCheckpoint) => {
+          await this.checkpoint(
+            initial.run.id,
+            checkpoint,
+            saveMessage,
+            updateConversationUsage,
+            updateAssistantToolCallStatus,
+          );
+          if (
+            mode === "start" &&
+            this.options.autoNameConversations &&
+            checkpoint.type === "assistant"
+          ) {
+            void startTitle();
+          }
+        };
+        let visionHandledResult: RunAgentResult | null = null;
+        if (visionSession && run.target && mode === "start" && !researchMode) {
+          visionHandledResult = await visionSession.tryFastLane({
+            runId: initial.run.id,
+            conversationId,
+            userText: latestUserInstruction(),
+            target: run.target,
+            tools: preparedContext.allTools,
+            dispatcher,
+            checkpoint: handleCheckpoint,
+            signal: active.controller.signal,
+          });
+        }
+        if (visionHandledResult === null && visionSession && run.target && !researchMode) {
+          const systemMsg = preparedContext.messages.find((m) => m.role === "system")?.content ?? "";
+          visionHandledResult = await visionSession.tryLiveRun({
+            runId: initial.run.id,
+            conversationId,
+            sessionId: initial.conversation.id,
+            systemPrompt: systemMsg,
+            userText: latestUserInstruction(),
+            tools: preparedContext.tools,
+            profile: provider.profile,
+            target: run.target,
+            dispatcher,
+            checkpoint: handleCheckpoint,
+            signal: active.controller.signal,
+          });
+        }
+        result =
+          visionHandledResult ??
+          (await runAgent({
           runId: initial.run.id,
           sessionId: initial.conversation.id,
           hasQueuedInstructions: async () =>
@@ -6026,15 +6104,27 @@ export class AgentWorkflow {
           ...(conversation.reasoningEffort === undefined
             ? {}
             : { reasoningEffort: conversation.reasoningEffort }),
-          ...(this.options.prepareModelMessages === undefined
+          ...(this.options.prepareModelMessages === undefined && visionSession === undefined
             ? {}
             : {
-                prepareMessages: (input, context) =>
-                  this.options.prepareModelMessages?.(input, {
-                    ...context,
-                    profile: provider.profile,
+                prepareMessages: async (input, context) => {
+                  const baseMessages = this.options.prepareModelMessages
+                    ? await this.options.prepareModelMessages(input, {
+                        ...context,
+                        profile: provider.profile,
+                        sessionId: conversationId,
+                      })
+                    : input;
+                  if (!visionSession) return baseMessages;
+                  const latestTarget = (await currentRun()).target;
+                  return visionSession.enrichMessages(baseMessages, {
+                    runId: initial.run.id,
                     sessionId: conversationId,
-                  }) ?? Promise.resolve(input),
+                    userInstruction: latestUserInstruction(),
+                    ...(latestTarget ? { target: latestTarget } : {}),
+                    signal: context.signal,
+                  });
+                },
               }),
           ...(this.options.recoverModelInput === undefined
             ? {}
@@ -6073,6 +6163,7 @@ export class AgentWorkflow {
             const nextDocId = latestRun.target?.documentId;
             let runtimeChanged = false;
             if (nextUrl !== runtimeTargetUrl || nextDocId !== runtimeDocumentId) {
+              visionSession?.invalidate("target-changed");
               runtime = await this.options.loadRuntimeContext?.(nextUrl, latestRun.target);
               runtimeTargetUrl = nextUrl;
               runtimeDocumentId = nextDocId;
@@ -6092,7 +6183,7 @@ export class AgentWorkflow {
               messages,
               researchMode,
               this.options.tools,
-              runtime,
+              mergeVisionPrompt(runtime, Boolean(latestRun.target?.documentId)),
               this.now(),
               Boolean(latestRun.target?.documentId),
               latestRun.target?.url,
@@ -6258,24 +6349,9 @@ export class AgentWorkflow {
           parallelToolNames: PARALLEL_TOOL_NAMES,
           maxParallelTools: 3,
           transientMessages: [...active.transientMessages, ...preparedContext.transient],
-          checkpoint: async (checkpoint) => {
-            await this.checkpoint(
-              initial.run.id,
-              checkpoint,
-              saveMessage,
-              updateConversationUsage,
-              updateAssistantToolCallStatus,
-            );
-            if (
-              mode === "start" &&
-              this.options.autoNameConversations &&
-              checkpoint.type === "assistant"
-            ) {
-              void startTitle();
-            }
-          },
+          checkpoint: handleCheckpoint,
           verifyAuthority: () => this.verifyOrRecoverConversationLease(conversationId),
-        });
+        }));
         run = await currentRun();
         if (
           (result.status === "completed" || result.status === "empty-response") &&
@@ -6422,6 +6498,7 @@ export class AgentWorkflow {
         this.now(),
       );
     } finally {
+      await visionSession?.dispose().catch(() => undefined);
       titleController.abort();
       const finalization = await finalizeRunStorageWithin({
         verifyLease: () => this.verifyOrRecoverConversationLease(conversationId),

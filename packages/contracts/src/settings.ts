@@ -42,12 +42,25 @@ export const PageLayoutSettingsSchema = z
   })
   .strict();
 
+export const VisionStreamModeSchema = z.enum(["off", "hybrid", "live"]);
+
+export const VisionStreamSettingsSchema = z
+  .object({
+    mode: VisionStreamModeSchema.default("off"),
+    provider: z.string().trim().min(1).max(64).default("opendive"),
+    instantActionEnabled: z.boolean().default(false),
+    jpegQuality: z.number().int().min(30).max(95).default(65),
+    maxFps: z.number().int().min(1).max(10).default(5),
+  })
+  .strict();
+
 export const CapabilitySettingsSchema = z
   .object({
     domToolsEnabled: z.boolean().default(true),
     showUsageStats: z.boolean().default(false),
     agentOperationPointerEnabled: z.boolean().default(true),
     agentOperationPointerPace: z.enum(["normal", "demo"]).default("normal"),
+    visionStream: VisionStreamSettingsSchema.optional(),
   })
   .strict();
 
@@ -503,6 +516,8 @@ export const PublicSettingsStatusSchema = z
   })
   .strict();
 
+export type VisionStreamMode = z.infer<typeof VisionStreamModeSchema>;
+export type VisionStreamSettings = z.infer<typeof VisionStreamSettingsSchema>;
 export type CapabilitySettings = z.infer<typeof CapabilitySettingsSchema>;
 export type AgentBehaviorSettings = z.infer<typeof AgentBehaviorSettingsSchema>;
 export type PermissionDomain = z.infer<typeof PermissionDomainSchema>;

@@ -552,6 +552,7 @@ export function createTrustedPageCommandSender(
     if (
       command.type !== "click" &&
       command.type !== "clickAt" &&
+      command.type !== "dragPath" &&
       command.type !== "input" &&
       command.type !== "pressKey" &&
       command.type !== "hover"
@@ -576,6 +577,110 @@ export function createTrustedPageCommandSender(
     }
     const lease = await cdp.acquire(target.tabId);
     try {
+      if (command.type === "dragPath") {
+        let vw = 1280;
+        let vh = 720;
+        try {
+          const metrics = (await lease.send("Page.getLayoutMetrics")) as LayoutMetrics;
+          const viewport =
+            metrics.cssVisualViewport ?? metrics.visualViewport ?? metrics.layoutViewport;
+          if (viewport?.clientWidth && viewport.clientWidth > 0) vw = viewport.clientWidth;
+          if (viewport?.clientHeight && viewport.clientHeight > 0) vh = viewport.clientHeight;
+        } catch {
+          /* Fall back to default viewport size when layout metrics are unavailable. */
+        }
+        const waypoints = command.points.map((pt) =>
+          command.space === "normalized"
+            ? { x: Math.round(pt.x * vw), y: Math.round(pt.y * vh) }
+            : { x: Math.round(pt.x), y: Math.round(pt.y) },
+        );
+        const first = waypoints[0];
+        const last = waypoints.at(-1);
+        if (!first || !last) {
+          throw domainError("NOT_FOUND", "dragPath requires at least 2 points");
+        }
+        const stepsPerSeg = Math.max(1, Math.min(20, command.stepsPerSegment ?? 4));
+        const waitFrame = () =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, 16);
+          });
+        let dispatchedPoints = 0;
+        let pressed = false;
+        try {
+          signal?.throwIfAborted();
+          await lease.send("Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            x: first.x,
+            y: first.y,
+            button: "none",
+            buttons: 0,
+            modifiers: 0,
+          });
+          signal?.throwIfAborted();
+          pressed = true;
+          await lease.send("Input.dispatchMouseEvent", {
+            type: "mousePressed",
+            x: first.x,
+            y: first.y,
+            button: "left",
+            buttons: 1,
+            clickCount: 1,
+            modifiers: 0,
+          });
+          dispatchedPoints += 1;
+          for (let seg = 0; seg < waypoints.length - 1; seg += 1) {
+            const a = waypoints[seg]!;
+            const b = waypoints[seg + 1]!;
+            for (let step = 1; step <= stepsPerSeg; step += 1) {
+              signal?.throwIfAborted();
+              await waitFrame();
+              const ratio = step / stepsPerSeg;
+              const x = Math.round(a.x + (b.x - a.x) * ratio);
+              const y = Math.round(a.y + (b.y - a.y) * ratio);
+              await lease.send("Input.dispatchMouseEvent", {
+                type: "mouseMoved",
+                x,
+                y,
+                button: "left",
+                buttons: 1,
+                modifiers: 0,
+              });
+              dispatchedPoints += 1;
+            }
+          }
+          await waitFrame();
+          await lease.send("Input.dispatchMouseEvent", {
+            type: "mouseReleased",
+            x: last.x,
+            y: last.y,
+            button: "left",
+            buttons: 0,
+            clickCount: 1,
+            modifiers: 0,
+          });
+          return {
+            dragged: true,
+            dispatchedPoints,
+            inputTrust: "trusted",
+            eventTrust: "browser",
+          };
+        } catch (error) {
+          if (pressed) {
+            await lease
+              .send("Input.dispatchMouseEvent", {
+                type: "mouseReleased",
+                x: last.x,
+                y: last.y,
+                button: "left",
+                buttons: 0,
+                clickCount: 1,
+                modifiers: 0,
+              })
+              .catch(() => undefined);
+          }
+          throw error;
+        }
+      }
       if (command.type === "click") {
         const clickEffect =
           command.button === "right"
@@ -1010,7 +1115,7 @@ export function createTrustedPageCommandSender(
     }
   };
   return (target, command, signal) =>
-    ["click", "clickAt", "input", "pressKey", "hover"].includes(command.type)
+    ["click", "clickAt", "dragPath", "input", "pressKey", "hover"].includes(command.type)
       ? inputQueue.run(target.tabId, () => execute(target, command, signal))
       : execute(target, command, signal);
 }

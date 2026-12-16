@@ -910,6 +910,8 @@ export function createDomSnapshot(
     snapshotBytes += separatorBytes + nodeBytes;
   }
 
+  const surfaceMetrics = computeSurfaceMetrics(document, nodes);
+
   const snapshot: PageSnapshot = {
     documentId: documentId.slice(0, 128),
     revision,
@@ -917,6 +919,7 @@ export function createDomSnapshot(
     title: document.title.slice(0, MAX_SNAPSHOT_TITLE_CHARS),
     truncated: outputTruncated,
     ...(alerts.length > 0 ? { alerts } : {}),
+    surfaceMetrics,
     nodes,
   };
   while (textEncoder.encode(JSON.stringify(snapshot)).byteLength > MAX_PAGE_SNAPSHOT_BYTES) {
@@ -1297,4 +1300,47 @@ function buildReadingOrderOutline(
     ...(safeTail > 0 ? lines.slice(lines.length - safeTail) : []),
   ];
   return { outline: combined.join("\n"), truncated: true };
+}
+
+function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function computeSurfaceMetrics(
+  document: Document,
+  nodes: readonly SnapshotNode[],
+): { domCoverage: number; hasCanvas: boolean; domSignature: string } {
+  let labeled = 0;
+  const sigParts: string[] = [document.location.pathname, document.location.hash];
+  for (const node of nodes) {
+    const hasLabel = Boolean(
+      node.name.trim() || node.placeholder?.trim() || node.value?.trim(),
+    );
+    if (hasLabel) labeled += 1;
+    if (sigParts.length < 48) {
+      sigParts.push(`${node.role}:${node.name.slice(0, 24)}:${node.checked ?? ""}`);
+    }
+  }
+  let hasCanvas = false;
+  for (const canvas of document.querySelectorAll("canvas")) {
+    const rect = canvas.getBoundingClientRect?.();
+    const width = rect?.width || (canvas as HTMLCanvasElement).width || 0;
+    const height = rect?.height || (canvas as HTMLCanvasElement).height || 0;
+    if (width * height >= 40_000) {
+      hasCanvas = true;
+      break;
+    }
+  }
+  const domCoverage =
+    nodes.length === 0 ? (hasCanvas ? 0 : 1) : Number((labeled / nodes.length).toFixed(2));
+  return {
+    domCoverage,
+    hasCanvas,
+    domSignature: fnv1aHex(sigParts.join("|")),
+  };
 }

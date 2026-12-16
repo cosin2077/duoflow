@@ -943,8 +943,15 @@ export const TargetRiskSchema = z
   .strict();
 export type TargetRisk = z.infer<typeof TargetRiskSchema>;
 
+export const GetVisionMasksCommandSchema = z
+  .object({
+    type: z.literal("getVisionMasks"),
+  })
+  .strict();
+
 export const PageCommandSchema = z.discriminatedUnion("type", [
   ClassifyTargetCommandSchema,
+  GetVisionMasksCommandSchema,
   ValidatePasswordTargetCommandSchema,
   MonitorObserveCommandSchema,
   SnapshotCommandSchema,
@@ -1042,6 +1049,12 @@ export interface PageSnapshotObservedApi {
   itemKeys?: string[];
 }
 
+export interface PageSnapshotSurfaceMetrics {
+  domCoverage: number;
+  hasCanvas: boolean;
+  domSignature: string;
+}
+
 export interface PageSnapshot {
   documentId: string;
   revision: number;
@@ -1050,6 +1063,8 @@ export interface PageSnapshot {
   truncated: boolean;
   alerts?: string[];
   observedJsonApis?: PageSnapshotObservedApi[];
+  /** Lightweight visual/DOM surface summary (< 120 bytes) for hybrid vision-stream routers. */
+  surfaceMetrics?: PageSnapshotSurfaceMetrics;
   /** Compact reading-order outline interleaving headings, visible text, and [idx] controls. */
   outline?: string;
   nodes: SnapshotNode[];

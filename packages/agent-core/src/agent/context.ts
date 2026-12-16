@@ -94,9 +94,24 @@ export function estimateTextTokens(value: string): number {
   return Math.ceil((value.length - cjk) / 4 + cjk);
 }
 
+export const DEFAULT_IMAGE_TOKENS_ESTIMATE = 1_200;
+
+/**
+ * Estimates image tokens from encoded base64 payload size (or falls back to a realistic
+ * viewport baseline instead of the historic 400-token floor that under-counted 1280x840 frames).
+ */
+export function estimateImagePartTokens(dataBase64: string): number {
+  const bytes = Math.floor((dataBase64.length * 3) / 4);
+  if (bytes <= 0) return 400;
+  if (bytes <= 24_000) return 400;
+  if (bytes <= 80_000) return 1_000;
+  if (bytes <= 220_000) return 1_600;
+  return 2_400;
+}
+
 export function estimateMessageTokens(message: CanonicalMessage): number {
   const toolCalls = message.toolCalls?.length ? JSON.stringify(message.toolCalls) : "";
-  const imageTokens = (message.modelArtifactIds?.length ?? 0) * 400;
+  const imageTokens = (message.modelArtifactIds?.length ?? 0) * DEFAULT_IMAGE_TOKENS_ESTIMATE;
   return (
     4 +
     estimateTextTokens(message.content) +
@@ -110,7 +125,8 @@ export function estimateMessageTokens(message: CanonicalMessage): number {
 function estimateModelContentTokens(content: ModelRequest["messages"][number]["content"]): number {
   if (typeof content === "string") return estimateTextTokens(content);
   return content.reduce(
-    (total, part) => total + (part.type === "image" ? 400 : estimateTextTokens(part.text)),
+    (total, part) =>
+      total + (part.type === "image" ? estimateImagePartTokens(part.data) : estimateTextTokens(part.text)),
     0,
   );
 }
