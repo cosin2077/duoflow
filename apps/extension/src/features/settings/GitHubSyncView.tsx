@@ -14,11 +14,9 @@ import {
   Lock,
   RefreshCw,
   ShieldCheck,
-  Trash2,
   Unplug,
-  X,
 } from "lucide-react";
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import { formatBytes } from "../../platform/format-bytes";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
@@ -29,6 +27,7 @@ import {
 } from "../github-sync/contracts";
 import { chromeGitHubSyncSource, type GitHubSyncSource } from "../github-sync/source";
 import type { ConfigSyncPullMode, ConfigSyncSummary } from "../server/config-sync";
+import { type CloudSnapshotRow, CloudSnapshotsModal } from "./CloudSnapshotsModal";
 import { SecretInput } from "./SecretInput";
 
 function generateRecoveryPassphrase(): string {
@@ -64,12 +63,12 @@ function isManagedSnapshotId(id: string | undefined): id is string {
   return typeof id === "string" && GitHubSyncSnapshotIdSchema.safeParse(id).success;
 }
 
-function shortVersionTag(version: string): string {
+function shortVersionHash(version: string): string {
   const dash = version.lastIndexOf("-");
   if (dash > 0 && version.length - dash - 1 >= 6) {
-    return `#${version.slice(dash + 1, dash + 9)}`;
+    return version.slice(dash + 1, dash + 9);
   }
-  return `#${version.slice(0, 7)}`;
+  return version.slice(0, 7);
 }
 
 function formatTimestamp(ms: number): string {
@@ -113,9 +112,13 @@ export const GitHubSyncView = memo(function GitHubSyncView({
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [modalRefreshing, setModalRefreshing] = useState(false);
+  const [modalError, setModalError] = useState<string>();
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mountedRef = useRef(true);
+  const refreshGenRef = useRef(0);
+  const lastAutoRefreshAtRef = useRef(0);
 
   const stopPolling = () => {
     if (pollTimerRef.current !== undefined) {
@@ -124,27 +127,54 @@ export const GitHubSyncView = memo(function GitHubSyncView({
     }
   };
 
-  const refreshStatus = async (silent = false) => {
-    if (!silent) {
-      setBusy("status");
-      setError(undefined);
-    }
-    try {
-      const next = await source.status();
-      if (!mountedRef.current) return;
-      setStatus(next);
-      if (next.syncError) {
-        setError(next.syncError);
+  const refreshStatus = useCallback(
+    async (
+      silentOrOptions: boolean | { silent?: boolean; forModal?: boolean } = false,
+    ): Promise<GitHubSyncStatusResult | undefined> => {
+      const opts =
+        typeof silentOrOptions === "boolean" ? { silent: silentOrOptions } : silentOrOptions;
+      const { silent = false, forModal = false } = opts;
+      const generation = ++refreshGenRef.current;
+      if (forModal) {
+        setModalRefreshing(true);
+        setModalError(undefined);
+      } else if (!silent) {
+        setBusy("status");
+        setError(undefined);
       }
-    } catch (cause) {
-      if (!mountedRef.current) return;
-      if (!silent) {
-        setError(readableError(cause, isZh ? "获取 GitHub 同步状态失败" : "Failed to load status"));
+      try {
+        const next = await source.status();
+        if (!mountedRef.current || generation !== refreshGenRef.current) return undefined;
+        lastAutoRefreshAtRef.current = Date.now();
+        setStatus(next);
+        if (next.syncError) {
+          if (forModal) setModalError(next.syncError);
+          setError(next.syncError);
+        } else {
+          if (forModal) setModalError(undefined);
+          if (!silent) setError(undefined);
+        }
+        return next;
+      } catch (cause) {
+        if (!mountedRef.current || generation !== refreshGenRef.current) return undefined;
+        const message = readableError(
+          cause,
+          isZh ? "获取 GitHub 同步状态失败" : "Failed to load status",
+        );
+        if (forModal) setModalError(message);
+        if (!silent || forModal) {
+          setError(message);
+        }
+        return undefined;
+      } finally {
+        if (mountedRef.current && generation === refreshGenRef.current) {
+          if (forModal) setModalRefreshing(false);
+          if (!silent && !forModal) setBusy(undefined);
+        }
       }
-    } finally {
-      if (!silent && mountedRef.current) setBusy(undefined);
-    }
-  };
+    },
+    [isZh, source],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -159,21 +189,19 @@ export const GitHubSyncView = memo(function GitHubSyncView({
 
   useEffect(() => {
     if (!active) return;
-    let current = true;
-    void source
-      .status()
-      .then((next) => {
-        if (!current || !mountedRef.current) return;
-        setStatus(next);
-        if (next.syncError) {
-          setError(next.syncError);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
+    void refreshStatus({ silent: true });
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - lastAutoRefreshAtRef.current < 15_000) return;
+      void refreshStatus({ silent: true });
     };
-  }, [active, source]);
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [active, refreshStatus]);
 
   const schedulePoll = (intervalSec: number) => {
     stopPolling();
@@ -352,7 +380,33 @@ export const GitHubSyncView = memo(function GitHubSyncView({
     setNotice(undefined);
     void (async () => {
       try {
-        const expectedUpdatedAt = sync?.found ? sync.updatedAt : undefined;
+        // Pre-flight refresh to detect newer remote updates and guard against empty/smaller local overwrites
+        const latest = (await refreshStatus({ silent: true })) ?? status;
+        if (!mountedRef.current) return;
+        const latestSync = latest?.sync;
+        if (latestSync?.found) {
+          const local = latestSync.localSummary;
+          const remote = latestSync.summary;
+          const localTotal = local.providerCount + local.memoryCount + local.skillGuideCount;
+          const remoteTotal = remote.providerCount + remote.memoryCount + remote.skillGuideCount;
+          if (local.providerCount === 0 && remote.providerCount > 0) {
+            const ok = await confirmDialog(
+              isZh
+                ? `警告：本机尚未配置任何模型，而 GitHub 云端已有 ${remote.providerCount} 个模型配置（${formatSummaryCounts(remote, true)}）。\n确认继续上传覆盖最新配置吗？（历史快照仍可随时回退）`
+                : `Warning: this device has 0 models while GitHub cloud has ${remote.providerCount} model(s). Upload anyway?`,
+            );
+            if (!ok) return;
+          } else if (localTotal < remoteTotal) {
+            const ok = await confirmDialog(
+              isZh
+                ? `本机配置（${formatSummaryCounts(local, true)}）少于 GitHub 云端（${formatSummaryCounts(remote, true)}）。\n确认上传为最新配置吗？（旧快照会自动保留在管理列表中）`
+                : `Local config has fewer items than GitHub cloud. Continue uploading?`,
+            );
+            if (!ok) return;
+          }
+        }
+
+        const expectedUpdatedAt = latestSync?.found ? latestSync.updatedAt : undefined;
         const result = await source.push({
           ...(resolved ? { passphrase: resolved } : {}),
           rememberPassphrase,
@@ -369,7 +423,15 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         await refreshStatus(true);
       } catch (cause) {
         if (!mountedRef.current) return;
+        const isConflict =
+          cause !== null &&
+          typeof cause === "object" &&
+          "code" in cause &&
+          (cause as { code?: unknown }).code === "REVISION_CONFLICT";
         setError(readableError(cause, isZh ? "加密上传失败" : "Failed to upload config"));
+        if (isConflict) {
+          void refreshStatus(true);
+        }
       } finally {
         if (mountedRef.current) setBusy(undefined);
       }
@@ -562,12 +624,12 @@ export const GitHubSyncView = memo(function GitHubSyncView({
               type="button"
               className="wa-github-ghost-btn"
               aria-label={isZh ? "刷新 GitHub 同步状态" : "Refresh GitHub sync status"}
-              disabled={busy !== undefined}
+              disabled={busy !== undefined || modalRefreshing}
               onClick={() => void refreshStatus(false)}
             >
               <RefreshCw
                 size={13}
-                className={busy === "status" ? "wa-spin" : undefined}
+                className={busy === "status" || modalRefreshing ? "wa-spin" : undefined}
                 aria-hidden="true"
               />
               <span>{isZh ? "刷新" : "Refresh"}</span>
@@ -896,159 +958,81 @@ export const GitHubSyncView = memo(function GitHubSyncView({
                 </span>
               </button>
             </div>
-            {sync?.found && sync.history.length > 0 ? (
-              <button
-                type="button"
-                className={historyOpen ? "wa-settings-button is-active" : "wa-settings-button"}
-                aria-expanded={historyOpen}
-                disabled={busy !== undefined}
-                onClick={() => setHistoryOpen((prev) => !prev)}
-              >
-                <History size={14} aria-hidden="true" />
-                <span>
-                  {isZh ? `历史版本 (${sync.history.length})` : `History (${sync.history.length})`}
-                </span>
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className={historyOpen ? "wa-settings-button is-active" : "wa-settings-button"}
+              disabled={busy !== undefined}
+              onClick={() => {
+                setHistoryOpen(true);
+                void refreshStatus({ forModal: true });
+              }}
+            >
+              <History size={14} aria-hidden="true" />
+              <span>
+                {sync?.found && sync.history.length > 0
+                  ? isZh
+                    ? `管理备份 (${sync.history.length})`
+                    : `Manage backups (${sync.history.length})`
+                  : isZh
+                    ? "管理备份"
+                    : "Manage backups"}
+              </span>
+            </button>
           </div>
 
-          {historyOpen && sync?.found
-            ? (() => {
-                const managedSnapshots = sync.history.filter((item) =>
-                  isManagedSnapshotId(item.id),
-                );
-                const pruneTargetIds = managedSnapshots
-                  .slice(1)
-                  .map((item) => item.id)
-                  .filter((id): id is string => Boolean(id));
-                const hasLegacyOnly = managedSnapshots.length === 0;
-                const totalBytes = sync.history.reduce((sum, item) => sum + item.sizeBytes, 0);
-                return (
-                  <div className="wa-github-history-panel" data-github-sync-history>
-                    <div className="wa-github-history-head">
-                      <span className="wa-github-history-title">
-                        <History size={14} aria-hidden="true" />
-                        <span>{isZh ? "GitHub 云端快照管理" : "GitHub Cloud Snapshots"}</span>
-                        <span className="wa-github-history-count">
-                          {isZh
-                            ? `${sync.history.length} 份${hasLegacyOnly ? "" : ` · 共 ${formatBytes(totalBytes)}`}`
-                            : `${sync.history.length} item(s)`}
-                        </span>
-                      </span>
-                      <div className="wa-github-history-head-actions">
-                        {pruneTargetIds.length > 0 ? (
-                          <button
-                            type="button"
-                            className="wa-github-ghost-btn"
-                            disabled={busy !== undefined}
-                            onClick={() => handlePruneOldSnapshots(pruneTargetIds)}
-                          >
-                            <span>
-                              {busy === "prune"
-                                ? isZh
-                                  ? "清理中…"
-                                  : "Pruning…"
-                                : isZh
-                                  ? "清理旧备份"
-                                  : "Prune older"}
-                            </span>
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="wa-github-ghost-btn is-danger"
-                          disabled={busy !== undefined}
-                          onClick={handleDeleteAllBackups}
-                        >
-                          <Trash2 size={13} aria-hidden="true" />
-                          <span>{isZh ? "删除全部" : "Delete all"}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="wa-github-icon-btn"
-                          aria-label={isZh ? "关闭历史版本列表" : "Close history"}
-                          onClick={() => setHistoryOpen(false)}
-                        >
-                          <X size={14} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                    <ul className="wa-github-history-list">
-                      {sync.history.map((item, idx) => {
-                        const version = item.id ?? String(item.updatedAt);
-                        const deletableId = isManagedSnapshotId(item.id) ? item.id : undefined;
-                        return (
-                          <li key={version} className="wa-github-history-item">
-                            <div className="wa-github-history-info">
-                              <div className="wa-github-history-meta">
-                                <span className="wa-github-history-time">
-                                  {formatTimestamp(item.updatedAt)}
-                                </span>
-                                <code className="wa-github-history-hash">
-                                  {shortVersionTag(version)}
-                                </code>
-                                {idx === 0 ? (
-                                  <span className="wa-github-history-latest">
-                                    {isZh ? "最新" : "Latest"}
-                                  </span>
-                                ) : null}
-                                <span className="wa-github-history-size">
-                                  {formatBytes(item.sizeBytes)}
-                                </span>
-                              </div>
-                              <div className="wa-github-history-sub">
-                                {item.summary.deviceName ? `${item.summary.deviceName} · ` : ""}
-                                {formatSummaryCounts(item.summary, isZh)}
-                              </div>
-                            </div>
-                            <div className="wa-github-history-row-actions">
-                              <button
-                                type="button"
-                                className="wa-settings-button wa-github-compact-btn"
-                                disabled={busy !== undefined}
-                                onClick={() => handlePull("merge", item.id)}
-                              >
-                                {isZh ? "合并此版" : "Merge"}
-                              </button>
-                              <button
-                                type="button"
-                                className="wa-settings-button wa-github-compact-btn"
-                                disabled={busy !== undefined}
-                                onClick={() => handlePull("replace", item.id)}
-                              >
-                                {isZh ? "还原此版" : "Restore"}
-                              </button>
-                              {deletableId ? (
-                                <button
-                                  type="button"
-                                  className="wa-github-icon-btn is-danger"
-                                  aria-label={
-                                    isZh
-                                      ? `删除快照 ${shortVersionTag(version)}`
-                                      : `Delete snapshot ${shortVersionTag(version)}`
-                                  }
-                                  disabled={busy !== undefined}
-                                  onClick={() => handleDeleteSnapshot(deletableId, idx === 0)}
-                                >
-                                  <Trash2 size={13} aria-hidden="true" />
-                                </button>
-                              ) : null}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                    {hasLegacyOnly ? (
-                      <p className="wa-github-history-foot">
-                        {isZh
-                          ? "当前为旧版单文件修订记录；下次点击「一键上传」后将自动升级为多文件快照，支持单条删除与清理旧备份。"
-                          : "Legacy single-file revisions: click Upload once to upgrade to multi-file snapshots with per-item deletion."}
-                      </p>
-                    ) : null}
-                  </div>
-                );
-              })()
-            : null}
+          {(() => {
+            const historyList = sync?.found ? sync.history : [];
+            const managedSnapshots = historyList.filter((item) => isManagedSnapshotId(item.id));
+            const pruneTargetIds = managedSnapshots
+              .slice(1)
+              .map((item) => item.id)
+              .filter((id): id is string => Boolean(id));
+            const hasLegacyOnly = historyList.length > 0 && managedSnapshots.length === 0;
+            const snapshotRows: CloudSnapshotRow[] = historyList.map((item, idx) => {
+              const version = item.id ?? String(item.updatedAt);
+              return {
+                key: version,
+                version: item.id,
+                shortHash: shortVersionHash(version),
+                updatedAt: item.updatedAt,
+                sizeBytes: item.sizeBytes,
+                summary: item.summary,
+                isLatest: idx === 0,
+                canDelete: isManagedSnapshotId(item.id),
+              };
+            });
+            return (
+              <CloudSnapshotsModal
+                open={historyOpen}
+                title={isZh ? "GitHub 云端配置备份" : "GitHub Cloud Backups"}
+                isZh={isZh}
+                snapshots={snapshotRows}
+                refreshing={modalRefreshing}
+                disabled={busy !== undefined}
+                error={modalError}
+                showMerge
+                canPruneOld={pruneTargetIds.length > 0}
+                pruning={busy === "prune"}
+                footerNote={
+                  hasLegacyOnly
+                    ? isZh
+                      ? "当前为旧版单文件修订；执行一次「一键上传」后将自动升级为多文件快照，支持单条删除与清理旧备份。"
+                      : "Legacy single-file revisions: upload once to upgrade to multi-file snapshots with per-item deletion."
+                    : undefined
+                }
+                onRefresh={() => void refreshStatus({ forModal: true })}
+                onPruneOld={() => handlePruneOldSnapshots(pruneTargetIds)}
+                onDeleteAll={handleDeleteAllBackups}
+                onPull={(mode, version) => handlePull(mode, version)}
+                onDelete={(version, isLatest) => {
+                  if (version && isManagedSnapshotId(version)) {
+                    handleDeleteSnapshot(version, isLatest);
+                  }
+                }}
+                onClose={() => setHistoryOpen(false)}
+              />
+            );
+          })()}
         </div>
       )}
 

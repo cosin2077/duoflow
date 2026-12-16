@@ -8,12 +8,9 @@ import {
   History,
   Loader2,
   RefreshCw,
-  Trash2,
   Unplug,
-  X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { formatBytes } from "../../platform/format-bytes";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
@@ -24,6 +21,7 @@ import type {
 } from "../server/config-sync";
 import { chromeServerSource, type ServerSource } from "../server/source";
 import { ServerHttpError, type ServerToolDiagnostic } from "../server/types";
+import { CloudSnapshotsModal } from "./CloudSnapshotsModal";
 import { SecretInput } from "./SecretInput";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -354,14 +352,7 @@ export function ServerView({
     }
     return list;
   })();
-  const formatSnapshotTime = (ts: number) =>
-    new Date(ts).toLocaleString(undefined, {
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  const formatSnapshotSize = (bytes: number) => formatBytes(bytes);
+  const lastAutoRefreshAt = useRef(0);
   useEffect(() => {
     const savedHasCredentials =
       Boolean(settings.url.trim()) &&
@@ -370,18 +361,32 @@ export function ServerView({
         : Boolean(settings.username.trim() || settings.password));
     if (!savedHasCredentials || source.configSyncStatus === undefined) return;
     let cancelled = false;
-    void pendingSave.current
-      .catch(() => undefined)
-      .then(() => {
-        if (cancelled) return undefined;
-        return source.configSyncStatus?.();
-      })
-      .then((syncStatus) => {
-        if (!cancelled && syncStatus !== undefined) setCloudStatus(syncStatus);
-      })
-      .catch(() => undefined);
+    const fetchLatest = () =>
+      pendingSave.current
+        .catch(() => undefined)
+        .then(() => {
+          if (cancelled) return undefined;
+          return source.configSyncStatus?.();
+        })
+        .then((syncStatus) => {
+          if (!cancelled && syncStatus !== undefined) {
+            lastAutoRefreshAt.current = Date.now();
+            setCloudStatus(syncStatus);
+          }
+        })
+        .catch(() => undefined);
+    void fetchLatest();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - lastAutoRefreshAt.current < 15_000) return;
+      void fetchLatest();
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
   }, [
     source,
@@ -554,19 +559,6 @@ export function ServerView({
       });
     })();
   };
-  const totalCloudBytes = cloudSnapshots.reduce((sum, item) => sum + item.sizeBytes, 0);
-  useEffect(() => {
-    if (!cloudSnapshotsOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        setCloudSnapshotsOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [cloudSnapshotsOpen]);
   const handleCloudConfigPruneHistory = () => {
     if (!source.configSyncDelete || pruneTargets.length === 0) return;
     if (!supportsVersionedDelete) {
@@ -610,6 +602,7 @@ export function ServerView({
     try {
       const latest = await source.configSyncStatus();
       if (generation === cloudRefreshGeneration.current) {
+        lastAutoRefreshAt.current = Date.now();
         setCloudStatus(latest);
         setCloudError(undefined);
       }
@@ -629,158 +622,25 @@ export function ServerView({
     setCloudSnapshotsOpen(true);
     void refreshCloudStatus(true);
   };
-  const renderCloudSnapshotsModal = () =>
-    cloudSnapshotsOpen ? (
-      <div className="wa-cloud-sync-modal-backdrop">
-        <button
-          type="button"
-          className="wa-cloud-sync-modal-scrim"
-          aria-label="关闭云端备份管理"
-          tabIndex={-1}
-          onClick={() => setCloudSnapshotsOpen(false)}
-        />
-        <div
-          className="wa-cloud-sync-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-label="管理云端备份"
-          data-cloud-sync-snapshots
-        >
-          <div className="wa-cloud-sync-modal-header">
-            <h3 className="wa-cloud-sync-modal-title">云端配置备份</h3>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              {source.configSyncStatus ? (
-                <button
-                  type="button"
-                  className="wa-cloud-sync-ghost-btn"
-                  aria-label="刷新云端备份列表"
-                  disabled={!hasServerCredentials || busy !== undefined || cloudRefreshing}
-                  onClick={() => void refreshCloudStatus(true)}
-                >
-                  <RefreshCw
-                    size={13}
-                    aria-hidden="true"
-                    style={
-                      cloudRefreshing
-                        ? { animation: "wa-spin 0.9s linear infinite", marginRight: 4 }
-                        : { marginRight: 4 }
-                    }
-                  />
-                  {cloudRefreshing ? "刷新中..." : "刷新"}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="wa-cloud-sync-ghost-icon"
-                aria-label="关闭云端备份管理"
-                onClick={() => setCloudSnapshotsOpen(false)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-          <div className="wa-cloud-sync-modal-toolbar">
-            <span>
-              {cloudRefreshing && cloudSnapshots.length === 0
-                ? "正在从云端同步最新备份列表…"
-                : `共 ${cloudSnapshots.length} 份备份 · 总计 ${formatSnapshotSize(totalCloudBytes)}`}
-            </span>
-            {pruneTargets.length > 0 && source.configSyncDelete ? (
-              <button
-                type="button"
-                className="wa-cloud-sync-ghost-btn is-danger"
-                disabled={!hasServerCredentials || busy !== undefined || cloudRefreshing}
-                onClick={handleCloudConfigPruneHistory}
-              >
-                清理旧备份
-              </button>
-            ) : null}
-          </div>
-          {cloudError ? (
-            <div
-              className="wa-hint is-error"
-              style={{ padding: "14px", textAlign: "center" }}
-              role="alert"
-            >
-              {cloudError}
-            </div>
-          ) : cloudSnapshots.length === 0 ? (
-            <div
-              className="wa-hint"
-              style={{ padding: "18px 14px", textAlign: "center" }}
-              role="status"
-            >
-              {cloudRefreshing ? "正在获取云端最新备份…" : "云端暂无配置备份"}
-            </div>
-          ) : (
-            <ul className="wa-cloud-sync-snapshot-list">
-              {cloudSnapshots.map((item) => (
-                <li key={item.key} className="wa-cloud-sync-snapshot-item">
-                  <div className="wa-cloud-sync-snapshot-info">
-                    <div className="wa-cloud-sync-snapshot-head">
-                      <span className="wa-cloud-sync-snapshot-time">
-                        {formatSnapshotTime(item.updatedAt)}
-                      </span>
-                      {item.shortHash ? (
-                        <code className="wa-cloud-sync-snapshot-hash">#{item.shortHash}</code>
-                      ) : null}
-                      {item.isLatest ? (
-                        <span className="wa-cloud-sync-snapshot-badge">最新</span>
-                      ) : null}
-                      <span className="wa-cloud-sync-snapshot-size">
-                        {formatSnapshotSize(item.sizeBytes)}
-                      </span>
-                    </div>
-                    <div className="wa-cloud-sync-snapshot-meta">
-                      {formatSummaryCounts(item.summary)}
-                      {item.summary.deviceName ? ` · ${item.summary.deviceName}` : ""}
-                    </div>
-                  </div>
-                  <div className="wa-cloud-sync-snapshot-actions">
-                    <button
-                      type="button"
-                      className="wa-cloud-sync-ghost-btn"
-                      disabled={!hasServerCredentials || busy !== undefined || cloudRefreshing}
-                      onClick={() => {
-                        setCloudSnapshotsOpen(false);
-                        handleCloudConfigPull("replace", item.version);
-                      }}
-                    >
-                      还原
-                    </button>
-                    {cloudStatus?.found && cloudStatus.localSummary.providerCount > 0 ? (
-                      <button
-                        type="button"
-                        className="wa-cloud-sync-ghost-btn"
-                        disabled={!hasServerCredentials || busy !== undefined || cloudRefreshing}
-                        onClick={() => {
-                          setCloudSnapshotsOpen(false);
-                          handleCloudConfigPull("merge", item.version);
-                        }}
-                      >
-                        合并
-                      </button>
-                    ) : null}
-                    {source.configSyncDelete ? (
-                      <button
-                        type="button"
-                        className="wa-cloud-sync-ghost-icon is-danger"
-                        aria-label="删除此备份"
-                        title="删除此备份"
-                        disabled={!hasServerCredentials || busy !== undefined || cloudRefreshing}
-                        onClick={() => handleCloudConfigDelete(item.version, item.isLatest)}
-                      >
-                        <Trash2 size={14} aria-hidden="true" />
-                      </button>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
-    ) : null;
+  const renderCloudSnapshotsModal = () => (
+    <CloudSnapshotsModal
+      open={cloudSnapshotsOpen}
+      title={isZh ? "云端配置备份" : "Cloud Config Backups"}
+      isZh={isZh}
+      snapshots={cloudSnapshots}
+      refreshing={cloudRefreshing}
+      disabled={!hasServerCredentials || busy !== undefined}
+      error={cloudError}
+      showMerge={Boolean(cloudStatus?.found && cloudStatus.localSummary.providerCount > 0)}
+      canPruneOld={pruneTargets.length > 0 && Boolean(source.configSyncDelete)}
+      pruning={busy === "config-sync-delete"}
+      onRefresh={source.configSyncStatus ? () => void refreshCloudStatus(true) : undefined}
+      onPruneOld={source.configSyncDelete ? handleCloudConfigPruneHistory : undefined}
+      onPull={(mode, version) => handleCloudConfigPull(mode, version)}
+      onDelete={source.configSyncDelete ? handleCloudConfigDelete : undefined}
+      onClose={() => setCloudSnapshotsOpen(false)}
+    />
+  );
   const flushBeforeAction = async () => {
     flush();
     await pendingSave.current;

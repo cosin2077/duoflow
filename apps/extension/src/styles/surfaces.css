@@ -3216,19 +3216,29 @@ summary:focus-visible,
   justify-content: center;
   padding: var(--wa-lg);
 }
+@keyframes wa-cloud-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
 .wa-cloud-sync-modal-scrim {
   position: absolute;
   inset: 0;
   border: 0;
   padding: 0;
-  background: color-mix(in srgb, var(--wa-ink) 36%, transparent);
+  background: light-dark(rgba(15, 23, 42, 0.42), rgba(0, 0, 0, 0.62));
   cursor: default;
 }
 .wa-cloud-sync-modal {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 520px;
+  max-width: 560px;
   max-height: 80vh;
   display: flex;
   flex-direction: column;
@@ -3237,6 +3247,7 @@ summary:focus-visible,
   background: var(--wa-settings-surface);
   box-shadow: var(--wa-shadow-md);
   overflow: hidden;
+  animation: wa-cloud-modal-in 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .wa-cloud-sync-modal-header {
   display: flex;
@@ -3245,6 +3256,33 @@ summary:focus-visible,
   gap: var(--wa-sm);
   padding: var(--wa-md) var(--wa-lg);
   border-bottom: 1px solid var(--wa-settings-line);
+}
+.wa-cloud-sync-modal-header-actions,
+.wa-cloud-sync-modal-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
+}
+.wa-cloud-sync-modal-empty {
+  padding: var(--wa-xl) var(--wa-lg);
+  text-align: center;
+  font-size: var(--wa-font-xs);
+  color: var(--wa-settings-muted);
+}
+.wa-cloud-sync-modal-empty.is-error {
+  color: var(--wa-settings-danger);
+}
+.wa-cloud-sync-modal-body {
+  display: grid;
+  gap: var(--wa-md);
+  padding: var(--wa-lg);
+}
+.wa-cloud-sync-modal-footer {
+  padding: var(--wa-sm) var(--wa-lg);
+  border-top: 1px solid var(--wa-settings-line);
+  font-size: var(--wa-font-2xs);
+  color: var(--wa-settings-muted);
+  line-height: 1.5;
 }
 .wa-cloud-sync-modal-title {
   margin: 0;
@@ -3342,7 +3380,8 @@ summary:focus-visible,
     color 120ms ease;
 }
 .wa-cloud-sync-ghost-btn {
-  height: 26px;
+  gap: 5px;
+  height: 28px;
   padding: 0 var(--wa-sm);
 }
 .wa-cloud-sync-ghost-icon {
