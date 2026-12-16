@@ -24,6 +24,7 @@ import {
   type VisionStreamSettings,
 } from "@duoflow/contracts";
 
+import { isLiveSetupFallbackError } from "./adapters/opendive/live-runner";
 import { normalizeVisionStreamSettings, type VisionPluginRegistry } from "./registry";
 
 export interface VisionStreamRunBridgeOptions {
@@ -150,6 +151,7 @@ export async function createVisionStreamRunSession(
     : undefined;
   const liveRunner =
     config.mode === "live" ? plugin.createLiveRunner?.({ config }) : undefined;
+  let liveFallenBackToHybrid = false;
 
   return {
     mode: config.mode,
@@ -163,7 +165,7 @@ export async function createVisionStreamRunSession(
     getPromptSection(hasPageTarget) {
       if (!hasPageTarget) return undefined;
       return advisor?.getPromptSection?.({
-        mode: config.mode === "live" ? "live" : "hybrid",
+        mode: config.mode === "live" && !liveFallenBackToHybrid ? "live" : "hybrid",
         hasPageTarget,
       });
     },
@@ -336,20 +338,30 @@ export async function createVisionStreamRunSession(
       if (config.mode !== "live" || !liveRunner || !liveRunner.supports(input.profile)) {
         return null;
       }
-      return liveRunner.run({
-        runId: input.runId,
-        conversationId: input.conversationId,
-        sessionId: input.sessionId,
-        systemPrompt: input.systemPrompt,
-        userText: input.userText,
-        tools: input.tools,
-        profile: input.profile,
-        target: input.target,
-        dispatcher: input.dispatcher,
-        checkpoint: input.checkpoint,
-        frameSource,
-        signal: input.signal,
-      });
+      try {
+        return await liveRunner.run({
+          runId: input.runId,
+          conversationId: input.conversationId,
+          sessionId: input.sessionId,
+          systemPrompt: input.systemPrompt,
+          userText: input.userText,
+          tools: input.tools,
+          profile: input.profile,
+          target: input.target,
+          dispatcher: input.dispatcher,
+          checkpoint: input.checkpoint,
+          frameSource,
+          signal: input.signal,
+        });
+      } catch (error) {
+        if (!input.signal.aborted && isLiveSetupFallbackError(error)) {
+          // Zero-side-effect connect/setup failure (e.g. non-Live REST Gemini model):
+          // downgrade cleanly to Lane 1 Hybrid-REST.
+          liveFallenBackToHybrid = true;
+          return null;
+        }
+        throw error;
+      }
     },
 
     invalidate(reason) {

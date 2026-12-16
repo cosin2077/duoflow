@@ -6091,6 +6091,7 @@ export class AgentWorkflow {
         }
         if (visionHandledResult === null && visionSession && run.target && !researchMode) {
           const systemMsg = preparedContext.messages.find((m) => m.role === "system")?.content ?? "";
+          const promptBeforeLive = visionSession.getPromptSection(hasPageTarget);
           visionHandledResult = await visionSession.tryLiveRun({
             runId: initial.run.id,
             conversationId,
@@ -6104,6 +6105,27 @@ export class AgentWorkflow {
             checkpoint: handleCheckpoint,
             signal: active.controller.signal,
           });
+          // If Lane 2 fell back to Lane 1 Hybrid-REST (e.g. non-Live model), refresh the system
+          // prompt so runAgent receives the Hybrid-REST guidance instead of the Live prompt.
+          if (
+            visionHandledResult === null &&
+            visionSession.getPromptSection(hasPageTarget) !== promptBeforeLive
+          ) {
+            this.recordTrajectory(initial.run.id, "vision.live.fallback", {
+              reason: "setup_failed_fallback_to_hybrid",
+              model: provider.profile.model,
+            });
+            preparedContext = buildRuntimeModelContext(
+              conversation,
+              messages,
+              researchMode,
+              this.options.tools,
+              mergeVisionPrompt(runtime, hasPageTarget),
+              this.now(),
+              hasPageTarget,
+              run.target?.url,
+            );
+          }
         }
         result =
           visionHandledResult ??

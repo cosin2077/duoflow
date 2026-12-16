@@ -42,6 +42,7 @@ interface GeminiLiveWireMessage {
 
 export interface LiveWebSocketLike {
   readonly readyState: number;
+  binaryType?: string;
   onopen: ((ev: unknown) => void) | null;
   onmessage: ((ev: { data: unknown }) => void) | null;
   onerror: ((ev: unknown) => void) | null;
@@ -52,6 +53,29 @@ export interface LiveWebSocketLike {
 
 export type LiveWebSocketFactory = (url: string) => LiveWebSocketLike;
 
+/**
+ * Thrown when a Gemini Live WebSocket fails during connect/setup with zero side effects
+ * (no tools executed, no messages persisted), allowing the host workflow to fall back
+ * cleanly to Lane 1 (Hybrid-REST).
+ */
+export class LiveSetupFallbackError extends Error {
+  readonly fallbackToRest = true as const;
+  constructor(message: string) {
+    super(message);
+    this.name = "LiveSetupFallbackError";
+  }
+}
+
+export function isLiveSetupFallbackError(error: unknown): error is LiveSetupFallbackError {
+  return (
+    error instanceof LiveSetupFallbackError ||
+    (typeof error === "object" &&
+      error !== null &&
+      "fallbackToRest" in error &&
+      (error as { fallbackToRest?: unknown }).fallbackToRest === true)
+  );
+}
+
 const WS_OPEN = 1;
 
 function buildGeminiLiveWsUrl(profile: ProviderProfile): string {
@@ -61,9 +85,7 @@ function buildGeminiLiveWsUrl(profile: ProviderProfile): string {
     const sep = base.includes("?") ? "&" : "?";
     return apiKey ? `${base}${sep}key=${apiKey}` : base;
   }
-  const host = base
-    ? new URL(base).host
-    : "generativelanguage.googleapis.com";
+  const host = base ? new URL(base).host : "generativelanguage.googleapis.com";
   return `wss://${host}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${apiKey}`;
 }
 
@@ -95,9 +117,7 @@ function buildGeminiLiveSetupPayload(
       systemInstruction: {
         parts: [{ text: `${systemPrompt}\n\n${LIVE_VISION_PROMPT_SECTION}`.trim() }],
       },
-      ...(functionDeclarations.length > 0
-        ? { tools: [{ functionDeclarations }] }
-        : {}),
+      ...(functionDeclarations.length > 0 ? { tools: [{ functionDeclarations }] } : {}),
       ...(liveConfig.contextWindowCompression
         ? { contextWindowCompression: liveConfig.contextWindowCompression }
         : {}),
@@ -106,7 +126,11 @@ function buildGeminiLiveSetupPayload(
   };
 }
 
-function decodeWsMessage(raw: unknown): GeminiLiveWireMessage | null {
+/**
+ * Decodes Gemini Live WebSocket frames across string, ArrayBuffer, TypedArray, and Chrome's
+ * default Blob binaryType so real MV3 WebSocket binary frames are never silently dropped.
+ */
+async function decodeWsMessage(raw: unknown): Promise<GeminiLiveWireMessage | null> {
   if (typeof raw === "string") {
     try {
       return JSON.parse(raw) as GeminiLiveWireMessage;
@@ -122,6 +146,37 @@ function decodeWsMessage(raw: unknown): GeminiLiveWireMessage | null {
       return null;
     }
   }
+  if (ArrayBuffer.isView(raw)) {
+    try {
+      const view = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      const text = new TextDecoder().decode(view);
+      return JSON.parse(text) as GeminiLiveWireMessage;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof Blob !== "undefined" && raw instanceof Blob) {
+    try {
+      let text: string;
+      if (typeof raw.text === "function") {
+        text = await raw.text();
+      } else if (typeof raw.arrayBuffer === "function") {
+        text = new TextDecoder().decode(new Uint8Array(await raw.arrayBuffer()));
+      } else if (typeof FileReader !== "undefined") {
+        text = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+          reader.onerror = () => reject(reader.error ?? new Error("Blob read failed"));
+          reader.readAsText(raw);
+        });
+      } else {
+        return null;
+      }
+      return JSON.parse(text) as GeminiLiveWireMessage;
+    } catch {
+      return null;
+    }
+  }
   return null;
 }
 
@@ -129,10 +184,11 @@ function decodeWsMessage(raw: unknown): GeminiLiveWireMessage | null {
  * OpenDive Lane-2 Gemini Live bidirectional video-stream runner.
  *
  * Implements the neutral `LiveAgentRunner` port:
- * - Connects via native MV3 WebSocket (zero Node dependencies)
+ * - Connects via native MV3 WebSocket (`binaryType = "arraybuffer"` + Blob fallback)
  * - Streams host-masked JPEG frames from `input.frameSource.openStream(...)`
- * - Dispatches every model tool call through DuoFlow's `input.dispatcher` (preserving approval/security)
- * - Emits standard `AgentCheckpoint` events so IndexedDB persistence & Side Panel UI work unchanged
+ * - Persists `assistant(toolCalls)` BEFORE `tool` results so IndexedDB ordering & approval pauses stay valid
+ * - Replies `{ error: "unknown_tool" }` for any unrecognized functionCall ID so Gemini Live never stalls
+ * - Throws `LiveSetupFallbackError` on zero-side-effect connect/setup failure for clean Lane 1 fallback
  */
 export function createOpenDiveGeminiLiveRunner(deps: {
   config: VisionStreamSettings;
@@ -150,13 +206,27 @@ export function createOpenDiveGeminiLiveRunner(deps: {
 
     async run(input: LiveAgentRunInput): Promise<RunAgentResult> {
       const startedAt = Date.now();
-      const ws = createWs(buildGeminiLiveWsUrl(input.profile));
+      let ws: LiveWebSocketLike;
+      try {
+        ws = createWs(buildGeminiLiveWsUrl(input.profile));
+        // Request ArrayBuffer frames in real Chrome MV3 (default is "blob").
+        try {
+          ws.binaryType = "arraybuffer";
+        } catch {
+          // Ignore read-only mock sockets.
+        }
+      } catch (err) {
+        throw new LiveSetupFallbackError(
+          err instanceof Error ? err.message : "Gemini Live WebSocket creation failed",
+        );
+      }
+
       const messages: CanonicalMessage[] = [];
       let turns = 0;
       let toolCallsCount = 0;
       let awaitingUser = false;
       let assistantText = "";
-      let activeTurnCalls: ToolCall[] = [];
+      let emittedToolTurn = false;
       let totalInputTokens: number | null = null;
       let totalOutputTokens: number | null = null;
       let totalTokens: number | null = null;
@@ -181,10 +251,10 @@ export function createOpenDiveGeminiLiveRunner(deps: {
       };
       input.signal.addEventListener("abort", onParentAbort, { once: true });
 
-      let frameSub: Awaited<ReturnType<NonNullable<typeof input.frameSource.openStream>>> | undefined;
+      let frameSub:
+        | Awaited<ReturnType<NonNullable<typeof input.frameSource.openStream>>>
+        | undefined;
       let framePumpPromise: Promise<void> | undefined;
-      // Self-action cooldown (matches OpenDive Orchestrator): suppress self-induced pointer/ripple
-      // pixel jitter immediately after dispatching a tool action so we don't spam stale frames.
       let selfActionCooldownUntil = 0;
       const SELF_ACTION_COOLDOWN_MS = 1_000;
 
@@ -231,7 +301,8 @@ export function createOpenDiveGeminiLiveRunner(deps: {
       try {
         await new Promise<void>((resolve, reject) => {
           let setupDone = false;
-          let toolChain = Promise.resolve();
+          // Single serialized chain preserves exact frame order even when Blob decoding is async.
+          let messageChain = Promise.resolve();
           const cancelledIds = new Set<string>();
 
           const finish = (err?: Error) => {
@@ -247,35 +318,42 @@ export function createOpenDiveGeminiLiveRunner(deps: {
             else resolve();
           };
 
+          const failBeforeSideEffects = (message: string) => {
+            const zeroSideEffects = !setupDone && toolCallsCount === 0 && messages.length === 0;
+            finish(zeroSideEffects ? new LiveSetupFallbackError(message) : new Error(message));
+          };
+
           ws.onopen = () => {
-            sendJson(
-              buildGeminiLiveSetupPayload(input.profile, input.systemPrompt, input.tools),
-            );
+            sendJson(buildGeminiLiveSetupPayload(input.profile, input.systemPrompt, input.tools));
           };
 
           ws.onerror = () => {
-            finish(new Error("Gemini Live WebSocket connection failed"));
+            failBeforeSideEffects("Gemini Live WebSocket connection failed");
           };
 
-          ws.onclose = () => {
+          ws.onclose = (ev) => {
             if (!closed) {
-              finish(setupDone ? undefined : new Error("Gemini Live WebSocket closed before setup"));
+              if (!setupDone) {
+                const detail = ev?.reason ? `: ${ev.reason}` : "";
+                failBeforeSideEffects(`Gemini Live WebSocket closed before setup${detail}`);
+              } else {
+                finish();
+              }
             }
           };
 
-          ws.onmessage = (ev) => {
-            const msg = decodeWsMessage(ev.data);
-            if (!msg || closed) return;
+          const handleWireMessage = async (msg: GeminiLiveWireMessage) => {
+            if (closed || input.signal.aborted) return;
 
             if (msg.setupComplete && !setupDone) {
               setupDone = true;
-              void startFramePump().then(() => {
-                sendJson({
-                  clientContent: {
-                    turns: [{ role: "user", parts: [{ text: input.userText }] }],
-                    turnComplete: true,
-                  },
-                });
+              await startFramePump();
+              if (closed || input.signal.aborted) return;
+              sendJson({
+                clientContent: {
+                  turns: [{ role: "user", parts: [{ text: input.userText }] }],
+                  turnComplete: true,
+                },
               });
               return;
             }
@@ -304,43 +382,88 @@ export function createOpenDiveGeminiLiveRunner(deps: {
             if (fcs && fcs.length > 0) {
               const now = Date.now();
               const toolMap = new Map(input.tools.map((t) => [t.name, t]));
-              const plannedFcs = fcs
-                .map((fc) => {
-                  const def = toolMap.get(fc.name ?? "");
-                  if (!def) return null;
-                  const wireId = fc.id || createId("tool");
-                  const callId = /^tool_[0-9a-f-]{36}$/iu.test(wireId) ? wireId : createId("tool");
-                  return { fc, def, wireId, callId };
-                })
-                .filter((item): item is NonNullable<typeof item> => item !== null);
+              const knownCalls: { wireId: string; call: ToolCall; def: ToolDefinition }[] = [];
+              const responses: {
+                id: string;
+                name: string;
+                response: Record<string, unknown>;
+              }[] = [];
 
-              toolChain = toolChain.then(async () => {
-                const calls: { wireId: string; call: ToolCall }[] = [];
-                for (const item of plannedFcs) {
-                  const digest = await toolDefinitionDigest(item.def);
-                  const call = ToolCallSchema.parse({
-                    id: item.callId,
-                    runId: input.runId,
-                    name: item.def.name,
-                    arguments: item.fc.args ?? {},
-                    capability: item.def.capability,
-                    definitionDigest: digest,
-                    status: "planned",
-                    idempotencyKey: `${input.runId}:${item.callId}`,
-                    createdAt: now,
-                    updatedAt: now,
+              for (const fc of fcs) {
+                const wireId = fc.id || createId("tool");
+                const name = fc.name ?? "";
+                const def = toolMap.get(name);
+                if (!def) {
+                  // Gemini Live requires a functionResponse for every functionCall.id.
+                  responses.push({
+                    id: wireId,
+                    name,
+                    response: { error: "unknown_tool" },
                   });
-                  calls.push({ wireId: item.wireId, call });
+                  continue;
                 }
-                activeTurnCalls = [...activeTurnCalls, ...calls.map((c) => c.call)];
+                const callId = /^tool_[0-9a-f-]{36}$/iu.test(wireId) ? wireId : createId("tool");
+                const digest = await toolDefinitionDigest(def);
+                const call = ToolCallSchema.parse({
+                  id: callId,
+                  runId: input.runId,
+                  name: def.name,
+                  arguments: fc.args ?? {},
+                  capability: def.capability,
+                  definitionDigest: digest,
+                  status: "planned",
+                  idempotencyKey: `${input.runId}:${callId}`,
+                  createdAt: now,
+                  updatedAt: now,
+                });
+                knownCalls.push({ wireId, call, def });
+              }
 
-                const responses: {
-                  id: string;
-                  name: string;
-                  response: Record<string, unknown>;
-                }[] = [];
-                for (const { wireId, call } of calls) {
-                  if (closed || input.signal.aborted || cancelledIds.has(wireId) || cancelledIds.has(call.id)) {
+              emittedToolTurn = true;
+
+              if (knownCalls.length > 0) {
+                // Persist parent `assistant(toolCalls)` BEFORE any `tool-planned`/`tool-result`
+                // so IndexedDB role ordering stays valid and approval pauses leave no orphan tool rows.
+                const assistantCallMsg: CanonicalMessage = CanonicalMessageSchema.parse({
+                  id: createId("message"),
+                  conversationId: input.conversationId,
+                  role: "assistant",
+                  content: assistantText.trim(),
+                  toolCallIds: knownCalls.map((item) => item.call.id),
+                  toolCalls: knownCalls.map((item) => ({
+                    id: item.call.id,
+                    name: item.call.name,
+                    arguments: item.call.arguments,
+                    status: "planned",
+                  })),
+                  createdAt: now,
+                  updatedAt: now,
+                });
+                assistantText = "";
+                messages.push(assistantCallMsg);
+                await input.checkpoint({
+                  type: "assistant",
+                  message: assistantCallMsg,
+                  ...(totalTokens !== null
+                    ? {
+                        usage: {
+                          inputTokens: totalInputTokens,
+                          outputTokens: totalOutputTokens,
+                          totalTokens,
+                        },
+                      }
+                    : {}),
+                  estimatedPromptTokens: totalInputTokens ?? 0,
+                  durationMs: now - startedAt,
+                });
+
+                for (const { wireId, call, def } of knownCalls) {
+                  if (
+                    closed ||
+                    input.signal.aborted ||
+                    cancelledIds.has(wireId) ||
+                    cancelledIds.has(call.id)
+                  ) {
                     continue;
                   }
                   await input.checkpoint({ type: "tool-planned", call });
@@ -350,7 +473,6 @@ export function createOpenDiveGeminiLiveRunner(deps: {
                   selfActionCooldownUntil = Date.now() + SELF_ACTION_COOLDOWN_MS;
                   toolCallsCount += 1;
                   const doneAt = Date.now();
-                  const def = toolMap.get(call.name);
                   const toolMsg: CanonicalMessage = CanonicalMessageSchema.parse({
                     id: createId("message"),
                     conversationId: input.conversationId,
@@ -360,7 +482,7 @@ export function createOpenDiveGeminiLiveRunner(deps: {
                       toolCallId: call.id,
                       name: call.name,
                       result: result.observation ?? result.error?.message ?? "",
-                      outputTrust: def?.runtime.outputTrust ?? "page",
+                      outputTrust: def.runtime.outputTrust ?? "page",
                       ...(result.observationTrust
                         ? { observationTrust: result.observationTrust }
                         : {}),
@@ -394,61 +516,64 @@ export function createOpenDiveGeminiLiveRunner(deps: {
                       : { error: result.error?.message ?? "tool_failed" },
                   });
                 }
-                if (responses.length > 0 && !closed && !input.signal.aborted) {
-                  sendJson({ toolResponse: { functionResponses: responses } });
-                }
-              }).catch((err) => finish(err instanceof Error ? err : new Error(String(err))));
+              }
+
+              if (responses.length > 0 && !closed && !input.signal.aborted) {
+                sendJson({ toolResponse: { functionResponses: responses } });
+              }
             }
 
             if (sc?.turnComplete) {
-              toolChain = toolChain.then(async () => {
-                if (closed) return;
-                turns += 1;
-                const doneAt = Date.now();
-                const assistantMsg: CanonicalMessage = CanonicalMessageSchema.parse({
-                  id: createId("message"),
-                  conversationId: input.conversationId,
-                  role: "assistant",
-                  content: assistantText.trim(),
-                  toolCallIds: activeTurnCalls.map((c) => c.id),
-                  ...(activeTurnCalls.length > 0
-                    ? {
-                        toolCalls: activeTurnCalls.map((c) => ({
-                          id: c.id,
-                          name: c.name,
-                          arguments: c.arguments,
-                          status: c.status,
-                        })),
-                      }
-                    : {}),
-                  createdAt: doneAt,
-                  updatedAt: doneAt,
-                });
-                messages.push(assistantMsg);
-                const cp: AgentCheckpoint = {
-                  type: "assistant",
-                  message: assistantMsg,
-                  ...(totalTokens !== null
-                    ? {
-                        usage: {
-                          inputTokens: totalInputTokens,
-                          outputTokens: totalOutputTokens,
-                          totalTokens,
-                        },
-                      }
-                    : {}),
-                  estimatedPromptTokens: totalInputTokens ?? 0,
-                  durationMs: doneAt - startedAt,
-                };
-                await input.checkpoint(cp);
-                const hadToolCalls = activeTurnCalls.length > 0;
-                assistantText = "";
-                activeTurnCalls = [];
-                if (!hadToolCalls) {
-                  finish();
-                }
-              }).catch((err) => finish(err instanceof Error ? err : new Error(String(err))));
+              if (closed) return;
+              turns += 1;
+              if (emittedToolTurn) {
+                // Tool turn already persisted its `assistant(toolCalls)` + `tool` messages;
+                // wait for the server's follow-up turn after `toolResponse`.
+                emittedToolTurn = false;
+                return;
+              }
+              const doneAt = Date.now();
+              const assistantMsg: CanonicalMessage = CanonicalMessageSchema.parse({
+                id: createId("message"),
+                conversationId: input.conversationId,
+                role: "assistant",
+                content: assistantText.trim(),
+                toolCallIds: [],
+                createdAt: doneAt,
+                updatedAt: doneAt,
+              });
+              assistantText = "";
+              messages.push(assistantMsg);
+              const cp: AgentCheckpoint = {
+                type: "assistant",
+                message: assistantMsg,
+                ...(totalTokens !== null
+                  ? {
+                      usage: {
+                        inputTokens: totalInputTokens,
+                        outputTokens: totalOutputTokens,
+                        totalTokens,
+                      },
+                    }
+                  : {}),
+                estimatedPromptTokens: totalInputTokens ?? 0,
+                durationMs: doneAt - startedAt,
+              };
+              await input.checkpoint(cp);
+              finish();
             }
+          };
+
+          ws.onmessage = (ev) => {
+            const raw = ev.data;
+            messageChain = messageChain
+              .then(async () => {
+                if (closed) return;
+                const msg = await decodeWsMessage(raw);
+                if (!msg || closed) return;
+                await handleWireMessage(msg);
+              })
+              .catch((err) => finish(err instanceof Error ? err : new Error(String(err))));
           };
         });
       } finally {
