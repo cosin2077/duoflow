@@ -908,8 +908,18 @@ export class ContentPageExecutor {
   }
 
   snapshot(options: DomSnapshotOptions = {}): PageSnapshot {
+    const previousSnapshot = this.snapshotHistory.get(this.revision);
+    const previousElements =
+      previousSnapshot &&
+      previousSnapshot.url === this.document.location.href &&
+      this.elements.size > 0
+        ? new Set(this.elements.values())
+        : undefined;
     this.revision += 1;
-    const result = createDomSnapshot(this.document, this.documentId, this.revision, options);
+    const result = createDomSnapshot(this.document, this.documentId, this.revision, {
+      ...options,
+      ...(previousElements ? { previousElements } : {}),
+    });
     this.elements = result.elements;
     const entries = new Map<number, { element: Element; fingerprint: ElementFingerprint }>();
     for (const [idx, element] of result.elements.entries()) {

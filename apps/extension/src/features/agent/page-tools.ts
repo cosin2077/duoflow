@@ -1149,7 +1149,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "page_snapshot",
-        "读取当前页面可交互结构、标题和地址，最多返回 250 个控件；结果 truncated=true 时改用 get_page_text / resolve_text 查找未列出的内容",
+        "读取当前页面的阅读顺序语义大纲（含标题、可见正文/表格行、所有可交互控件 [idx] 及状态/下拉选项，新增控件前缀带 * 标记），最多索引 250 个控件；通常一次即可同时完成读页与定位，仅在 truncated=true 时按需用 selector 或 get_page_text 补读",
         pageSnapshotParameters,
         contentRead,
       ),
@@ -1170,11 +1170,27 @@ export function registerPageTools(
               : {}),
           });
         }
-        return execute(context, {
+        const raw = await execute(context, {
           type: "snapshot",
           ...(input.viewportOnly === undefined ? {} : { viewportOnly: input.viewportOnly }),
           ...(input.selector === undefined ? {} : { selector: input.selector }),
         });
+        if (typeof raw.observation === "string" && raw.observation.startsWith("{")) {
+          try {
+            const parsed = JSON.parse(raw.observation) as Record<string, unknown>;
+            if (typeof parsed.outline === "string" && parsed.outline.length > 0) {
+              const nodeCount = Array.isArray(parsed.nodes) ? parsed.nodes.length : 0;
+              const { nodes: _omittedNodes, ...compact } = parsed;
+              return {
+                ...raw,
+                observation: observation({ ...compact, nodeCount }),
+              };
+            }
+          } catch {
+            // Keep raw observation if parsing fails.
+          }
+        }
+        return raw;
       },
     )
     .register(

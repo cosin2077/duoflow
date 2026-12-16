@@ -2929,6 +2929,60 @@ describe("runAgent", () => {
     expect(result.incompleteReason).toBe("no_progress");
   });
 
+  it("switches to a tools-free delivery-only turn when wall-clock timeBudgetMs reaches the delivery threshold", async () => {
+    const observedToolCounts: number[] = [];
+    const observedBudgetNotices: boolean[] = [];
+    let callIdx = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(request) {
+        callIdx += 1;
+        observedToolCounts.push(request.tools.length);
+        observedBudgetNotices.push(
+          request.messages.some(
+            (m) => typeof m.content === "string" && m.content.includes('source="budget-delivery"'),
+          ),
+        );
+        if (callIdx === 1) {
+          yield {
+            type: "tool-call",
+            id: "call_snap_1",
+            name: "page_snapshot",
+            arguments: {},
+          };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        yield {
+          type: "text",
+          delta: '{"task_type":"RETRIEVE","status":"SUCCESS","retrieved_data":["OK"]}',
+        };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage("Find data")],
+      tools: [snapshotTool],
+      maxTurns: 20,
+      timeBudgetMs: 30,
+      provider,
+      dispatcher: {
+        async dispatch() {
+          await new Promise((r) => setTimeout(r, 35));
+          return { ok: true, observation: '{"url":"https://example.com"}' };
+        },
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(observedToolCounts).toEqual([1, 0]);
+    expect(observedBudgetNotices).toEqual([false, true]);
+    expect(result.messages.at(-1)?.content).toContain('"status":"SUCCESS"');
+  });
+
   it("retries an OpenAI-compatible role-only EOF before output", async () => {
     const fetch = vi
       .fn()

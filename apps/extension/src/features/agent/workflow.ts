@@ -170,6 +170,7 @@ const StartAgentInputSchema = z
     mode: RunModeSchema.optional(),
     source: z.enum(["user", "server-remote", "runtime", "system"]).default("user"),
     researchMode: z.boolean().optional(),
+    timeBudgetMs: z.number().int().min(10_000).max(86_400_000).optional(),
     conversationId: ConversationIdSchema.optional(),
     artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
     environment: AgentEnvironmentContextSchema.optional(),
@@ -664,6 +665,7 @@ export interface StartAgentInput {
   artifactIds?: CanonicalMessage["artifactIds"];
   environment?: AgentEnvironmentContext;
   researchMode?: boolean;
+  timeBudgetMs?: number;
 }
 
 export interface AgentWorkflowOptions {
@@ -777,6 +779,7 @@ interface ActiveRun {
   steering: SteeringQueue;
   promise: Promise<void>;
   transientMessages: CanonicalMessage[];
+  timeBudgetMs?: number;
   autoSteeringJudge?: AbortController;
 }
 
@@ -1184,6 +1187,8 @@ export class AgentWorkflow {
       "start",
       undefined,
       environmentMessages(conversation.id, parsed.environment, now),
+      false,
+      parsed.timeBudgetMs,
     );
     await this.pruneConversations(conversation.id);
     return snapshot;
@@ -5091,6 +5096,7 @@ export class AgentWorkflow {
     initialSteering?: AutoSteeringContinuation,
     transientMessages: CanonicalMessage[] = [],
     conversationLeaseAcquired = false,
+    timeBudgetMs?: number,
   ): void {
     if (this.active.has(snapshot.run.id)) return;
     try {
@@ -5107,6 +5113,7 @@ export class AgentWorkflow {
       controller,
       steering,
       transientMessages,
+      ...(timeBudgetMs === undefined ? {} : { timeBudgetMs }),
       promise: Promise.resolve(),
     };
     this.active.set(snapshot.run.id, active);
@@ -6241,6 +6248,7 @@ export class AgentWorkflow {
             });
           },
           maxTurns,
+          ...(active.timeBudgetMs === undefined ? {} : { timeBudgetMs: active.timeBudgetMs }),
           maxToolCalls: researchMode
             ? maxTurns
             : Math.min(

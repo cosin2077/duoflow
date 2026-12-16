@@ -1050,6 +1050,8 @@ export interface PageSnapshot {
   truncated: boolean;
   alerts?: string[];
   observedJsonApis?: PageSnapshotObservedApi[];
+  /** Compact reading-order outline interleaving headings, visible text, and [idx] controls. */
+  outline?: string;
   nodes: SnapshotNode[];
 }
 

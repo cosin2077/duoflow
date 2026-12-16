@@ -224,7 +224,6 @@ export const CORE_DIRECT_TOOL_NAMES = new Set([
   // Layer 1: Page reading, observation & structured interaction (17)
   "page_snapshot",
   "get_page_text",
-  "get_page_html",
   "click_element",
   "click_at",
   "input_text",
@@ -271,6 +270,7 @@ const DEFERRED_CATEGORY_RULES: Array<{ label: string; test: (name: string) => bo
     label: "页面源码与高级交互",
     test: (name) =>
       [
+        "get_page_html",
         "page_source_capture",
         "page_source_search",
         "page_source_read",
