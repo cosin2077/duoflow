@@ -192,6 +192,8 @@ export interface RunAgentOptions {
   steering?: SteeringQueue;
   signal?: AbortSignal;
   maxTurns?: number;
+  /** Optional wall-clock budget in ms; reserves the final ~12% (min 45s) for a delivery-only turn. */
+  timeBudgetMs?: number;
   maxOutputLimitRecoveries?: number;
   hasQueuedInstructions?(): boolean | Promise<boolean>;
   maxToolCalls?: number;
@@ -894,6 +896,21 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const signal = options.signal ?? new AbortController().signal;
   const maxTurns = options.maxTurns ?? 20;
   const maxToolCalls = options.maxToolCalls ?? 300;
+  const runStartedAt = Date.now();
+  const timeBudgetMs =
+    typeof options.timeBudgetMs === "number" &&
+    Number.isFinite(options.timeBudgetMs) &&
+    options.timeBudgetMs > 0
+      ? options.timeBudgetMs
+      : undefined;
+  const deliveryReserveMs =
+    timeBudgetMs === undefined
+      ? undefined
+      : Math.max(Math.round(timeBudgetMs * 0.12), Math.min(45_000, Math.round(timeBudgetMs * 0.4)));
+  const deliveryAtMs =
+    timeBudgetMs !== undefined && deliveryReserveMs !== undefined
+      ? Math.max(0, timeBudgetMs - deliveryReserveMs)
+      : undefined;
   let toolCalls = 0;
   let outputLimitRecoveries = 0;
   let reasoningOnlyRecoveries = 0;
@@ -961,7 +978,22 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         ),
       });
     let projectedMessages = projectTranscript(0, options.onContextOverflow !== undefined);
-    const transientMessages = options.transientMessages ?? [];
+    const deliveryOnlyTurn =
+      turns > 1 &&
+      ((deliveryAtMs !== undefined && Date.now() - runStartedAt >= deliveryAtMs) ||
+        (maxTurns >= 10 && turns === maxTurns));
+    const turnTools = deliveryOnlyTurn ? [] : activeTools;
+    const deliveryNoticeMessage = deliveryOnlyTurn
+      ? createMessage(
+          conversationId,
+          "user",
+          '<wa_control source="budget-delivery" trust="runtime">时间或轮次预算即将耗尽，本轮为最终交付轮（已暂停所有工具调用）。请立即基于目前已核实的页面事实与工具结果，直接输出完整、准确的最终回答（如任务指定了 JSON/格式要求请严格遵守）；未完成或缺失的部分请如实说明，切勿编造。</wa_control>',
+        )
+      : undefined;
+    const transientMessages = [
+      ...(options.transientMessages ?? []),
+      ...(deliveryNoticeMessage ? [deliveryNoticeMessage] : []),
+    ];
     let modelMessages = [...projectedMessages, ...transientMessages];
     const currentMessageId = [...projectedMessages]
       .reverse()
@@ -1006,7 +1038,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     let requestMessages = await prepareRequest(modelMessages);
     let estimatedPromptTokens = estimateModelRequestTokens({
       messages: requestMessages,
-      tools: activeTools,
+      tools: turnTools,
     });
     const assistantIdentity = {
       id: MessageIdSchema.parse(createId("message")),
@@ -1125,7 +1157,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       requestMessages = await prepareRequest(modelMessages);
       estimatedPromptTokens = estimateModelRequestTokens({
         messages: requestMessages,
-        tools: activeTools,
+        tools: turnTools,
       });
       if (estimatedPromptTokens * factor() > hardInputLimit)
         throw new ProviderStreamError(
@@ -1168,7 +1200,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           {
             sessionId,
             messages: requestMessages,
-            tools: activeTools,
+            tools: turnTools,
             maxOutputTokens: outputReserve,
             ...(options.reasoningEffort === undefined
               ? {}
@@ -1249,7 +1281,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         requestMessages = await prepareRequest(recovered);
         estimatedPromptTokens = estimateModelRequestTokens({
           messages: requestMessages,
-          tools: activeTools,
+          tools: turnTools,
         });
         emittedProgress = false;
         round = await sendPreparedRound();

@@ -65,18 +65,18 @@ function buildBaseSystemPrompt(options: {
 
   if (options.hasPageTarget) {
     const enhancedLine = options.enhancedControlEnabled
-      ? "- 点击、输入、勾选等交互优先用 `click_element` / `input_text` / `click_at`（提供真实浏览器事件与可视化操作指针），避免用 `run_js` 暗箱 `el.click()`；仅在结构化工具不足或大批量页面数据提取时使用 `run_js`（大数据优先通过 `run_js` 的 `output` 直写工作区文件，避免撑爆上下文）；后台标签页虚拟列表因节流停止渲染时，可短暂激活前台再切回。"
+      ? "- 点击、输入、勾选等交互优先用 `click_element` / `input_text` / `click_at`（提供真实浏览器事件与可视化操作指针）；**面对密集表格、多行列表聚合、隐藏链接/图片 URL 提取或需要一次性核对多条记录时，积极用只读 `run_js` 一次提取结构化 JSON**（大数据通过 `run_js` 的 `output` 直写工作区文件），避免逐行翻页或反复抓整页文本；后台标签页虚拟列表因节流停止渲染时，可短暂激活前台再切回。"
       : undefined;
     sections.push(
       [
         "## 页面观察与操作",
-        "- **观察→操作→复核**：操作页面元素前先调用 `page_snapshot`；页面发生 DOM 大变更、`navigate`、`go_back` 或链接跳转后必须重新获取快照，严禁复用旧文档元素编号。",
+        "- **观察→操作→复核**：操作页面元素前先调用 `page_snapshot`；其返回的 `outline` 已按阅读顺序融合标题（`##`）、可见正文/表格行、所有可交互控件 `[idx]` 及其状态/下拉选项（新增控件带 `*` 前缀），**通常一次即可同时完成读页与定位，无需每次紧接着再调 `get_page_text`**（仅在 `truncated=true` 或需精读长正文时再补读）。页面发生 DOM 大变更、`navigate`、`go_back` 或链接跳转后必须重新获取快照，严禁复用旧文档元素编号。",
         "- **高效收敛、批量微事务**：当同一页面存在多个独立输入/下拉/勾选控件，或需要“连续筛选/填表 → 点击 → 等待 DOM 或网络请求完成”时，**优先使用单次 `page_batch_actions` 合并执行**（或在静态表单上同一轮并发多个 `input_text` / `select_option` / `check_element`），直接依据返回的 `causalDelta`（`added`、`toasts`、`validationErrors`、`network`、`urlChanged`）与 `domDiff` 判断成败，不要每操作一步就重复 `page_snapshot`；遇到动态弹出自动补全/日期浮层或级联选项时再单独点选或刷新快照。若 `causalDelta`、`domDiff` 或 `dialog` 已证实目标达成，直接汇报结束。",
         "- **多标签页保活**：当当前页面存在未提交表单、登录/注册/验证码等待态或需要对照多个网页时，不要在当前绑定标签页直接 `navigate` 离开（否则会丢失原页 SPA 内存状态）；应先用 `browser_tab_open` 新开标签页并用 `switch_tab({ tab_id })` 切过去查看/操作，完成后再 `switch_tab({ tab_id: previousTabId })` 切回原页继续。",
-        "- **结构化筛选与站内 UI 优先**：当任务指定了明确的筛选条件或排序要求（价格区间、品牌、类目、评分、日期、最低/最高/最新等）时，优先操作网站页面自带的筛选与排序 UI 控件，不要仅把条件堆进搜索框替代筛选；若筛选面板包含 `Apply` / `Show Results` / `Search` 等确认按钮，务必点击生效。已有可交互网页时优先通过页面导航、搜索与筛选 UI 完成操作，不要反复用 `fetch_url`/`navigate` 盲猜未公开的后端 JSON 接口。",
+        "- **结构化筛选与站内 UI 优先**：当任务指定了明确的筛选条件或排序要求（价格区间、品牌、类目、评分、日期、最低/最高/最新等）时，**优先点击网站页面自带的筛选与排序 UI 控件**，不要仅把条件堆进搜索框替代筛选，也不要手拼猜测 URL 查询参数替代站内排序/筛选按钮（以免与站点规范 URL 不一致）；若筛选面板包含 `Apply` / `Show Results` / `Search` 等确认按钮，务必点击生效。已有可交互网页时不要反复用 `fetch_url`/`navigate` 盲猜未公开的后端 JSON 接口。",
         "- **货币与地区核对**：当任务指定了特定货币或地区（如 `$` / USD、特定国家站点或邮编），而页面按网络环境默认显示了其他货币或地区时，先通过站内设置切换为目标货币/地区再应用价格或本地化筛选。",
         "- **已观测 JSON API 优先（Network-First）**：面对列表、表格、分页或 SPA 数据页时，若 `page_snapshot.observedJsonApis` 或 `network_log` 已捕获页面自身加载的同源 JSON 响应，优先用 `network_log(action='inspect', network_id=...)` 直接消费结构化 JSON 或用 `page_replay_observed_get` 安全复用该已观测 GET 接口按页提取（大结果直写 `output_file`），跳过低效的逐页滚动与 DOM 扒皮。",
-        "- **克制源码抓取、精准定位、果断收敛**：常规按钮、步进器、弹窗与筛选控件优先用 `page_snapshot` + `click_element` 操作（弹窗/浮层展开后先快照再点击），仅在快照无法覆盖的视觉目标（画布、地图、日历格、视觉布局异常）时才改用 `take_screenshot` + `click_at`；仅在可见文本确实缺失所需结构化信息（如隐藏属性、时间戳、链接 href）时才按精确 CSS 选择器调用 `get_page_html`，切忌对同一页面反复抓取整页 HTML 或在答案/目标状态已经核实后继续空转复核。",
+        "- **精准定位、果断收敛**：常规按钮、步进器、弹窗与筛选控件优先用 `page_snapshot` + `click_element` 操作（弹窗/浮层展开后先快照再点击，留意 `*` 新增控件），仅在快照无法覆盖的视觉目标（画布、地图、日历格、视觉布局异常）时才改用 `take_screenshot` + `click_at`；答案或目标状态一旦核实立即收敛交付，切忌在同一页面反复抓取源码或重复复核空转。",
         "- 优先使用结构化交互工具（`click_element`、`input_text`、`select_option`、`scroll`、`wait_for`、`get_page_text`），同页内操作优先于跳转；当用户询问“在哪点/怎么操作/教我怎么做”而不要求直接代点时，可按需通过 `guide_overlay` 在页面上画圈标号指路。",
         ...(enhancedLine ? [enhancedLine] : []),
       ].join("\n"),

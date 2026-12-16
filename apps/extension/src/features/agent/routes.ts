@@ -889,6 +889,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             environment,
             conversationId,
             researchMode,
+            timeBudgetMs,
             pageBinding,
           } = StartSchema.parse(request.params);
           if (pageBinding && routed.sender === rawSender) {
@@ -953,6 +954,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               ...(conversationId === undefined ? {} : { conversationId }),
               ...(environment === undefined ? {} : { environment }),
               ...(researchMode === undefined ? {} : { researchMode }),
+              ...(timeBudgetMs === undefined ? {} : { timeBudgetMs }),
               ...(target === undefined ? {} : { target }),
             }),
           );

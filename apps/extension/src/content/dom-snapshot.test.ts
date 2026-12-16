@@ -366,4 +366,63 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     const ddNode = snapshot.nodes.find((n) => n.tag === "div" && n.name.includes("Run"));
     expect(ddNode?.scrollable).toBe(true);
   });
+
+  it("produces a compact reading-order outline with headings, table rows, inline controls, redaction, and * diff markers", () => {
+    document.body.innerHTML = `
+      <main>
+        <h1>Orders Dashboard</h1>
+        <p>Showing 2 recent orders.</p>
+        <div style="display:none">Hidden secret banner</div>
+        <input id="pwd" type="password" value="super-secret-123" aria-label="Password" />
+        <label for="sort">Sort By</label>
+        <select id="sort"><option value="price">Price</option><option value="date">Date</option></select>
+        <table>
+          <tr><th>Order</th><th>Total</th><th>Action</th></tr>
+          <tr><td>#1001</td><td>$42.50</td><td><button id="view-btn">View</button></td></tr>
+        </table>
+      </main>
+    `;
+
+    const first = createDomSnapshot(document, "doc_outline", 1);
+    const outline1 = first.snapshot.outline ?? "";
+    expect(outline1).toContain("## Orders Dashboard");
+    expect(outline1).toContain("Showing 2 recent orders.");
+    expect(outline1).not.toContain("Hidden secret banner");
+    expect(outline1).not.toContain("super-secret-123");
+    expect(outline1).toContain("[redacted]");
+    expect(outline1).toContain("options: Price | Date");
+    expect(outline1).toContain("#1001 | $42.50 |");
+    expect(outline1).toMatch(/\[\d+\] button "View"/u);
+
+    // Dynamically add a new confirmation button and take revision 2 with previousElements
+    const confirmBtn = document.createElement("button");
+    confirmBtn.textContent = "Confirm Refund";
+    document.querySelector("main")?.appendChild(confirmBtn);
+
+    const second = createDomSnapshot(document, "doc_outline", 2, {
+      previousElements: new Set(first.elements.values()),
+    });
+    const outline2 = second.snapshot.outline ?? "";
+    expect(outline2).toMatch(/\*\[(\d+)\] button "Confirm Refund"/u);
+    expect(outline2).not.toMatch(/\*\[(\d+)\] button "View"/u);
+  });
+
+  it("preserves both top and bottom (80/20 split) when reading-order outline exceeds budget", () => {
+    const filler = Array.from(
+      { length: 260 },
+      (_, i) => `<p>Row ${i}: ${"lorem ipsum dolor sit amet ".repeat(4)}</p>`,
+    ).join("");
+    document.body.innerHTML = `
+      <main>
+        <h1>Top Filter Header</h1>
+        ${filler}
+        <button id="bottom-apply">Apply Final Changes</button>
+      </main>
+    `;
+    const { snapshot } = createDomSnapshot(document, "doc_outline_tail", 1);
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.outline).toContain("## Top Filter Header");
+    expect(snapshot.outline).toContain("lines omitted");
+    expect(snapshot.outline).toContain('button "Apply Final Changes"');
+  });
 });

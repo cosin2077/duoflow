@@ -5,6 +5,10 @@ export const MAX_PAGE_SNAPSHOT_NODES = 250;
 export const MAX_PAGE_SNAPSHOT_BYTES = 64 * 1024;
 const MAX_PAGE_SNAPSHOT_SCAN_NODES = 20_000;
 const MAX_PAGE_SNAPSHOT_SCAN_MS = 4_000;
+const MAX_OUTLINE_CHARS = 14_000;
+const MAX_OUTLINE_SCAN_NODES = 12_000;
+const MAX_OUTLINE_SCAN_MS = 1_200;
+const MAX_OUTLINE_STYLE_CHECKS = 40;
 const MAX_PRIORITY_DIALOG_NODES = 60;
 const MAX_PRIORITY_FORM_CONTROL_NODES = 100;
 const MAX_OPEN_SHADOW_DEPTH = 64;
@@ -480,6 +484,8 @@ function collectVisibleAlerts(
 export interface DomSnapshotOptions {
   viewportOnly?: boolean;
   selector?: string;
+  /** Elements present in the previous snapshot on the same URL, used to mark newly appeared controls with `*`. */
+  previousElements?: ReadonlySet<Element>;
 }
 
 export interface ElementFingerprint {
@@ -919,5 +925,376 @@ export function createDomSnapshot(
     elements.delete(removed.index);
     snapshot.truncated = true;
   }
+  const outlineResult = buildReadingOrderOutline(
+    document,
+    nodes,
+    elements,
+    options,
+    ancestorHiddenCache,
+  );
+  if (outlineResult.outline) {
+    snapshot.outline = outlineResult.outline;
+    if (outlineResult.truncated) snapshot.truncated = true;
+    // Keep total serialized PageSnapshot strictly within MAX_PAGE_SNAPSHOT_BYTES (64 KiB)
+    // by shrinking outline monotonically first, then popping trailing nodes if needed.
+    const suffix = "\n... (outline truncated to fit snapshot byte budget) ...";
+    let outlineBudget = outlineResult.outline.length;
+    while (textEncoder.encode(JSON.stringify(snapshot)).byteLength > MAX_PAGE_SNAPSHOT_BYTES) {
+      if (snapshot.outline !== undefined && outlineBudget > 512) {
+        outlineBudget = Math.max(512, Math.floor(outlineBudget * 0.65));
+        snapshot.outline = `${outlineResult.outline.slice(0, outlineBudget)}${suffix}`;
+        snapshot.truncated = true;
+        continue;
+      }
+      const removed = nodes.pop();
+      if (!removed) {
+        delete snapshot.outline;
+        break;
+      }
+      elements.delete(removed.index);
+      snapshot.truncated = true;
+    }
+  }
   return { snapshot, elements };
+}
+
+const OUTLINE_SKIP_TAGS = new Set([
+  "SCRIPT",
+  "STYLE",
+  "NOSCRIPT",
+  "TEMPLATE",
+  "SVG",
+  "HEAD",
+  "META",
+  "LINK",
+  "TITLE",
+]);
+const OUTLINE_HEADING_TAGS = new Set(["H1", "H2", "H3", "H4", "H5", "H6"]);
+const OUTLINE_BLOCK_TAGS = new Set([
+  "ADDRESS",
+  "ARTICLE",
+  "ASIDE",
+  "BLOCKQUOTE",
+  "DD",
+  "DETAILS",
+  "DIALOG",
+  "DIV",
+  "DL",
+  "DT",
+  "FIELDSET",
+  "FIGCAPTION",
+  "FIGURE",
+  "FOOTER",
+  "FORM",
+  "HEADER",
+  "HR",
+  "LI",
+  "MAIN",
+  "NAV",
+  "OL",
+  "P",
+  "PRE",
+  "SECTION",
+  "SUMMARY",
+  "TABLE",
+  "TBODY",
+  "THEAD",
+  "TFOOT",
+  "TR",
+  "UL",
+]);
+
+function clipOutlineText(text: string, max: number): string {
+  const compact = text.replace(/\s+/gu, " ").trim();
+  return compact.length > max ? `${compact.slice(0, max)}…` : compact;
+}
+
+function formatOutlineControl(node: SnapshotNode, isNew: boolean): string {
+  const prefix = isNew ? "*" : "";
+  const name = clipOutlineText(node.name, 140);
+  const parts = [`${prefix}[${node.index}] ${node.role}`];
+  if (name) parts.push(`"${name.replace(/"/gu, "'")}"`);
+  if (node.value !== undefined && node.value !== "") {
+    parts.push(`= ${JSON.stringify(clipOutlineText(node.value, 100))}`);
+  } else if (node.placeholder) {
+    parts.push(`placeholder=${JSON.stringify(clipOutlineText(node.placeholder, 60))}`);
+  }
+  const states: string[] = [];
+  if (node.checked === true) states.push("checked");
+  else if (node.checked === false) states.push("unchecked");
+  else if (node.checked === "mixed") states.push("mixed");
+  if (node.disabled) states.push("disabled");
+  if (node.invalid) states.push("invalid");
+  if (node.scrollable) states.push("scrollable");
+  if (node.frameBoundary) states.push("iframe");
+  if (states.length > 0) parts.push(`(${states.join(", ")})`);
+  if (node.current && node.current !== node.value) {
+    parts.push(`selected=${JSON.stringify(clipOutlineText(node.current, 60))}`);
+  }
+  if (node.options && node.options.length > 0) {
+    const shown = node.options.slice(0, 6).map((opt) => clipOutlineText(opt, 48));
+    const more = node.options.length > 6 ? ` | …+${node.options.length - 6}` : "";
+    parts.push(`options: ${shown.join(" | ")}${more}`);
+  }
+  if (node.error) {
+    parts.push(`error=${JSON.stringify(clipOutlineText(node.error, 80))}`);
+  }
+  return parts.join(" ");
+}
+
+function fitOutlineLines(lines: readonly string[], budget: number): number {
+  let size = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    size += (lines[i]?.length ?? 0) + 1;
+    if (size > budget) return i;
+  }
+  return lines.length;
+}
+
+function buildReadingOrderOutline(
+  document: Document,
+  nodes: readonly SnapshotNode[],
+  elements: ReadonlyMap<number, Element>,
+  options: DomSnapshotOptions,
+  ancestorHiddenCache: WeakMap<Element, boolean>,
+): { outline: string; truncated: boolean } {
+  const nodeByElement = new Map<Element, SnapshotNode>();
+  const nodeByIndex = new Map<number, SnapshotNode>();
+  for (const node of nodes) {
+    nodeByIndex.set(node.index, node);
+    const el = elements.get(node.index);
+    if (el) nodeByElement.set(el, node);
+  }
+  // Track which ancestor elements contain at least one collected actionable control so
+  // clicking a card wrapper still descends to inner controls while leaf links/buttons do not duplicate text.
+  const ancestorsOfControls = new Set<Element>();
+  for (const el of nodeByElement.keys()) {
+    let cur: Element | null = el.parentElement;
+    while (cur) {
+      if (ancestorsOfControls.has(cur)) break;
+      ancestorsOfControls.add(cur);
+      const root = cur.getRootNode();
+      cur = cur.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    }
+  }
+
+  let root: Element | null = null;
+  if (options.selector) {
+    try {
+      root = document.querySelector(options.selector);
+    } catch {
+      root = null;
+    }
+  }
+  root = root ?? document.body ?? document.documentElement;
+  const view = document.defaultView;
+  const previousElements = options.previousElements;
+
+  const lines: string[] = [];
+  const emittedIndices = new Set<number>();
+  let textBuf: string[] = [];
+  let scanned = 0;
+  let styleChecks = 0;
+  const deadline = Date.now() + MAX_OUTLINE_SCAN_MS;
+  let scanTruncated = false;
+
+  const isOutlineElementHidden = (el: Element): boolean => {
+    if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return true;
+    if (el instanceof HTMLElement) {
+      const s = el.style;
+      if (s.display === "none" || s.visibility === "hidden" || s.opacity === "0") return true;
+    }
+    const cached = ancestorHiddenCache.get(el);
+    if (cached !== undefined) return cached;
+    if (
+      styleChecks < MAX_OUTLINE_STYLE_CHECKS &&
+      (OUTLINE_BLOCK_TAGS.has(el.tagName) || OUTLINE_HEADING_TAGS.has(el.tagName))
+    ) {
+      styleChecks += 1;
+      return isHidden(el, ancestorHiddenCache);
+    }
+    return false;
+  };
+
+  const flushText = () => {
+    if (textBuf.length === 0) return;
+    const joined = textBuf.join(" ").replace(/\s+/gu, " ").trim();
+    textBuf = [];
+    if (!joined) return;
+    const prev = lines.at(-1);
+    if (prev && prev.toLowerCase() === joined.toLowerCase()) return;
+    lines.push(joined.length > 400 ? `${joined.slice(0, 400)}…` : joined);
+  };
+
+  const walk = (node: Node, shadowDepth: number, insideLabelLower: string, inTableRow: boolean) => {
+    if (scanTruncated) return;
+    scanned += 1;
+    if (scanned > MAX_OUTLINE_SCAN_NODES || (scanned % 256 === 0 && Date.now() > deadline)) {
+      scanTruncated = true;
+      return;
+    }
+
+    if (node.nodeType === Node.TEXT_NODE) {
+      const compact = (node.textContent ?? "").replace(/\s+/gu, " ").trim();
+      if (!compact) return;
+      if (insideLabelLower.length > 0 && insideLabelLower.includes(compact.toLowerCase())) return;
+      textBuf.push(compact);
+      return;
+    }
+
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as Element;
+    const tag = el.tagName;
+    if (OUTLINE_SKIP_TAGS.has(tag)) return;
+    if (el.hasAttribute("data-duoflow-root") || el.hasAttribute("data-duoflow-owned")) return;
+
+    const snapNode = nodeByElement.get(el);
+    const hasNestedControls = ancestorsOfControls.has(el);
+
+    if (!snapNode && isOutlineElementHidden(el)) {
+      // Hidden container may still host a recalled hidden <input type="file">
+      if (!hasNestedControls) return;
+    }
+    if (
+      options.viewportOnly &&
+      !hasNestedControls &&
+      !isInViewport(el, view) &&
+      (snapNode !== undefined || OUTLINE_BLOCK_TAGS.has(tag) || OUTLINE_HEADING_TAGS.has(tag))
+    ) {
+      return;
+    }
+
+    if (snapNode) {
+      flushText();
+      emittedIndices.add(snapNode.index);
+      const isNew = Boolean(previousElements && !previousElements.has(el));
+      const controlLine = formatOutlineControl(snapNode, isNew);
+      // Avoid duplicate standalone label line directly preceding the labeled control
+      const prevLine = lines.at(-1);
+      if (
+        prevLine &&
+        snapNode.name &&
+        prevLine.toLowerCase() === snapNode.name.replace(/\s+/gu, " ").trim().toLowerCase()
+      ) {
+        lines.pop();
+      }
+      lines.push(controlLine);
+      if (
+        !hasNestedControls &&
+        (tag === "SELECT" ||
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "BUTTON" ||
+          tag === "OPTION" ||
+          tag === "IFRAME")
+      ) {
+        return;
+      }
+      const nextInside = `${insideLabelLower} ${snapNode.name.toLowerCase()} ${(snapNode.value ?? "").toLowerCase()}`;
+      for (const child of el.childNodes) {
+        walk(child, shadowDepth, nextInside, inTableRow);
+      }
+      if (el.shadowRoot && shadowDepth < MAX_OPEN_SHADOW_DEPTH) {
+        for (const child of el.shadowRoot.childNodes) {
+          walk(child, shadowDepth + 1, nextInside, inTableRow);
+        }
+      }
+      flushText();
+      return;
+    }
+
+    if (OUTLINE_HEADING_TAGS.has(tag)) {
+      flushText();
+      const headingText = clipOutlineText(normalizedElementText(el), 180);
+      if (headingText) {
+        lines.push(`## ${headingText}`);
+      }
+      if (!hasNestedControls) return;
+      const nextInside = `${insideLabelLower} ${headingText.toLowerCase()}`;
+      for (const child of el.childNodes) {
+        walk(child, shadowDepth, nextInside, inTableRow);
+      }
+      flushText();
+      return;
+    }
+
+    if (tag === "TR") {
+      flushText();
+      const cellParts: string[] = [];
+      const rowControls: string[] = [];
+      for (const cell of el.children) {
+        if (cell.tagName !== "TD" && cell.tagName !== "TH") continue;
+        if (isOutlineElementHidden(cell) && !ancestorsOfControls.has(cell)) continue;
+        const cellSnap = nodeByElement.get(cell);
+        if (cellSnap) {
+          emittedIndices.add(cellSnap.index);
+          rowControls.push(
+            formatOutlineControl(
+              cellSnap,
+              Boolean(previousElements && !previousElements.has(cell)),
+            ),
+          );
+          continue;
+        }
+        const beforeCount = lines.length;
+        walk(cell, shadowDepth, insideLabelLower, true);
+        flushText();
+        const added = lines.splice(beforeCount);
+        const flat = added.join(" ").trim();
+        if (flat) cellParts.push(flat);
+      }
+      if (cellParts.length > 0) {
+        lines.push(clipOutlineText(cellParts.join(" | "), 420));
+      }
+      for (const rc of rowControls) lines.push(rc);
+      return;
+    }
+
+    const isBlock = OUTLINE_BLOCK_TAGS.has(tag) && !inTableRow;
+    if (isBlock) flushText();
+    for (const child of el.childNodes) {
+      walk(child, shadowDepth, insideLabelLower, inTableRow);
+    }
+    if (el.shadowRoot && shadowDepth < MAX_OPEN_SHADOW_DEPTH) {
+      for (const child of el.shadowRoot.childNodes) {
+        walk(child, shadowDepth + 1, insideLabelLower, inTableRow);
+      }
+    }
+    if (isBlock) flushText();
+  };
+
+  if (root) {
+    walk(root, 0, "", false);
+    flushText();
+  }
+
+  // Ensure every collected actionable [idx] is represented (e.g. hidden file inputs or portaled dialogs)
+  for (const node of nodes) {
+    if (emittedIndices.has(node.index)) continue;
+    const el = elements.get(node.index);
+    const isNew = Boolean(previousElements && el && !previousElements.has(el));
+    lines.push(formatOutlineControl(node, isNew));
+  }
+
+  if (lines.length === 0) {
+    return { outline: "", truncated: scanTruncated };
+  }
+
+  const totalFits = fitOutlineLines(lines, MAX_OUTLINE_CHARS);
+  if (totalFits >= lines.length) {
+    return { outline: lines.join("\n"), truncated: scanTruncated };
+  }
+
+  // Keep 80% head + 20% tail so bottom Save/Submit/Apply/Pagination buttons are never lost
+  const headCount = fitOutlineLines(lines, Math.floor(MAX_OUTLINE_CHARS * 0.8));
+  const reversed = [...lines].reverse();
+  const tailCount = fitOutlineLines(reversed, Math.floor(MAX_OUTLINE_CHARS * 0.2));
+  const safeTail = Math.min(tailCount, Math.max(0, lines.length - headCount));
+  const omitted = Math.max(0, lines.length - headCount - safeTail);
+  const combined = [
+    ...lines.slice(0, headCount),
+    `... (${omitted} lines omitted; use selector/viewportOnly or get_page_text for middle section) ...`,
+    ...(safeTail > 0 ? lines.slice(lines.length - safeTail) : []),
+  ];
+  return { outline: combined.join("\n"), truncated: true };
 }

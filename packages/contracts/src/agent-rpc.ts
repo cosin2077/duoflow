@@ -53,6 +53,7 @@ export const AgentRpcStartParamsSchema = z
     artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
     environment: AgentEnvironmentContextSchema.optional(),
     researchMode: z.boolean().optional(),
+    timeBudgetMs: z.number().int().min(10_000).max(86_400_000).optional(),
     pageBinding: z
       .object({ url: z.string().url(), previousTabId: z.number().int().nonnegative().optional() })
       .strict()

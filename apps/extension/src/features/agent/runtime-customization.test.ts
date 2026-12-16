@@ -186,7 +186,8 @@ describe("Agent runtime customization", () => {
     expect(siteRuntime.systemPrompt).toContain("全局要求：使用简洁格式。");
     expect(siteRuntime.systemPrompt).toContain("本站追加：先读取页面目录。");
     expect(siteRuntime.systemPrompt).toContain("货币与地区核对");
-    expect(siteRuntime.systemPrompt).toContain("克制源码抓取");
+    expect(siteRuntime.systemPrompt).toContain("阅读顺序融合标题");
+    expect(siteRuntime.systemPrompt).toContain("不要手拼猜测 URL");
 
     const globalRuntime = buildAgentRuntimeCustomization(
       settings,
