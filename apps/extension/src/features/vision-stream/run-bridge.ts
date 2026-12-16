@@ -370,7 +370,11 @@ export async function createVisionStreamRunSession(
 
     async dispose() {
       await advisor?.dispose().catch(() => undefined);
-      frameSource.invalidate("session-disposed");
+      if (frameSource.dispose) {
+        await frameSource.dispose().catch(() => undefined);
+      } else {
+        frameSource.invalidate("session-disposed");
+      }
     },
   };
 }

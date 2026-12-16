@@ -75,6 +75,7 @@ export function createOpenDiveObservationAdvisor(deps: {
   let repeatedSnapshotCount = 0;
   let lastToolWasCoordinateAction = false;
   let sawSnapshotThisRun = false;
+  let sawSnapshotSinceLastAttach = false;
   let framesAttached = 0;
   let lastDecision: OpenDiveObservationDecision | undefined;
   let disposed = false;
@@ -90,6 +91,7 @@ export function createOpenDiveObservationAdvisor(deps: {
     observeToolResult(event: VisionToolObservation) {
       if (event.toolName === "page_snapshot") {
         sawSnapshotThisRun = true;
+        sawSnapshotSinceLastAttach = true;
       }
       if (event.isCoordinateAction !== undefined) {
         lastToolWasCoordinateAction = event.isCoordinateAction;
@@ -131,10 +133,10 @@ export function createOpenDiveObservationAdvisor(deps: {
       }
       turnIndex += 1;
       const isFirstTurn = turnIndex === 1;
+      const wasCoordinateAction = lastToolWasCoordinateAction;
       const stalled =
         !isFirstTurn &&
-        ((sawSnapshotThisRun && !domChanged && repeatedSnapshotCount >= 1) ||
-          lastToolWasCoordinateAction);
+        ((sawSnapshotThisRun && !domChanged && repeatedSnapshotCount >= 1) || wasCoordinateAction);
       // Consume one-shot coordinate-action confirmation flag so subsequent DOM turns don't stick.
       lastToolWasCoordinateAction = false;
 
@@ -156,6 +158,20 @@ export function createOpenDiveObservationAdvisor(deps: {
         return messages;
       }
 
+      // Throttle visual-priority / visual-intent re-captures after the initial frame:
+      // only capture again on snapshot, coordinate action, stall, or static DOM discrepancy
+      // (avoids attaching 10/10 frames across routine input_text / press_key / click_element steps).
+      if (
+        framesAttached > 0 &&
+        !stalled &&
+        !wasCoordinateAction &&
+        !sawSnapshotSinceLastAttach &&
+        domChanged
+      ) {
+        lastDecision = { mode: "dom-only", reason: "visual-cadence-throttled" };
+        return messages;
+      }
+
       const frame = await deps.frameSource.captureOnce({
         tabId: ctx.target.tabId,
         documentId: ctx.target.documentId,
@@ -164,6 +180,17 @@ export function createOpenDiveObservationAdvisor(deps: {
       });
       if (!frame || ctx.signal.aborted) {
         lastDecision = preDecision;
+        return messages;
+      }
+
+      // Skip redundant identical frames when the persistent OpenDive diff baseline reports 0% change.
+      if (
+        framesAttached > 0 &&
+        !stalled &&
+        !wasCoordinateAction &&
+        frame.changedAreaRatio === 0
+      ) {
+        lastDecision = { mode: "dom-only", reason: "frame-unchanged-suppressed" };
         return messages;
       }
 
@@ -186,6 +213,7 @@ export function createOpenDiveObservationAdvisor(deps: {
       }
 
       framesAttached += 1;
+      sawSnapshotSinceLastAttach = false;
       return appendEphemeralFrame(messages, frame, finalDecision);
     },
 

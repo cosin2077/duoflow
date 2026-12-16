@@ -86,6 +86,7 @@ export interface VisionFrameSource {
     signal?: AbortSignal;
   }): Promise<boolean>;
   invalidate(reason: string): void;
+  dispose?(): Promise<void>;
 }
 
 export interface VisionToolObservation {
