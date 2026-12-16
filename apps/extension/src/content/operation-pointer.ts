@@ -264,15 +264,26 @@ function styleText(): string {
 :host{position:fixed!important;inset:0!important;z-index:2147483643!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transition:opacity 140ms cubic-bezier(.16,1,.3,1),visibility 0s linear 140ms!important;contain:layout style paint!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
 :host(.is-visible){opacity:1!important;visibility:visible!important;transition-delay:0s!important}
 :host(.is-visible[data-phase="idle"]){opacity:.55!important}
-/* Lightweight static working frame around viewport edges (zero continuous full-viewport animation) */
-:host .wa-agent-operation-pointer__ambient{position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;transition:opacity 240ms cubic-bezier(.16,1,.3,1)!important}
-:host .wa-agent-operation-pointer__ambient::before{content:""!important;position:absolute!important;inset:0!important;box-shadow:inset 0 0 0 2px rgba(99,102,241,.44),inset 0 0 18px rgba(99,102,241,.14)!important}
+/* Compositor-only viewport working frame: static crisp inset edge + 4 thin edge-glow strips (12x fewer pixels than a full-viewport animated layer) + 2 tiny 3px light-runner beams (transform/opacity only, zero repaint, zero backdrop-filter) */
+:host .wa-agent-operation-pointer__ambient{--wa-glow-rgb:99,102,241;--wa-glow-accent-rgb:56,189,248;--wa-glow-tail-rgb:139,92,246;position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;transition:opacity 240ms cubic-bezier(.16,1,.3,1)!important}
+:host .wa-agent-operation-pointer__ambient::before{content:""!important;position:absolute!important;inset:0!important;box-shadow:inset 0 0 0 2.5px rgba(var(--wa-glow-rgb),.74),inset 0 0 14px rgba(var(--wa-glow-rgb),.26)!important}
+:host .wa-agent-operation-pointer__ambient-edge{position:absolute!important;pointer-events:none!important;opacity:.52;will-change:opacity!important}
+:host .wa-agent-operation-pointer__ambient-edge[data-edge="top"]{top:0!important;left:0!important;right:0!important;height:36px!important;background:linear-gradient(180deg,rgba(var(--wa-glow-rgb),.46) 0%,rgba(var(--wa-glow-accent-rgb),.22) 28%,transparent 100%)!important}
+:host .wa-agent-operation-pointer__ambient-edge[data-edge="bottom"]{bottom:0!important;left:0!important;right:0!important;height:36px!important;background:linear-gradient(0deg,rgba(var(--wa-glow-rgb),.46) 0%,rgba(var(--wa-glow-tail-rgb),.22) 28%,transparent 100%)!important}
+:host .wa-agent-operation-pointer__ambient-edge[data-edge="left"]{top:0!important;bottom:0!important;left:0!important;width:36px!important;background:linear-gradient(90deg,rgba(var(--wa-glow-rgb),.42) 0%,rgba(var(--wa-glow-accent-rgb),.2) 28%,transparent 100%)!important}
+:host .wa-agent-operation-pointer__ambient-edge[data-edge="right"]{top:0!important;bottom:0!important;right:0!important;width:36px!important;background:linear-gradient(270deg,rgba(var(--wa-glow-rgb),.42) 0%,rgba(var(--wa-glow-tail-rgb),.2) 28%,transparent 100%)!important}
+:host .wa-agent-operation-pointer__ambient-beam{position:absolute!important;left:0!important;width:42%!important;height:3px!important;border-radius:999px!important;pointer-events:none!important;opacity:0;will-change:transform,opacity!important;background:linear-gradient(90deg,transparent 0%,rgba(var(--wa-glow-accent-rgb),.95) 35%,rgba(255,255,255,.95) 50%,rgba(var(--wa-glow-tail-rgb),.95) 65%,transparent 100%)!important}
+:host .wa-agent-operation-pointer__ambient-beam[data-edge="top"]{top:0!important;transform:translate3d(-110%,0,0)}
+:host .wa-agent-operation-pointer__ambient-beam[data-edge="bottom"]{bottom:0!important;transform:translate3d(250%,0,0)}
 :host(.is-operating) .wa-agent-operation-pointer__ambient{opacity:1!important}
 :host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.82!important}
+:host(.is-visible.is-operating) .wa-agent-operation-pointer__ambient-edge{animation:wa-agent-operation-pointer-edge-glow 2.4s ease-in-out infinite alternate!important}
+:host(.is-visible.is-operating) .wa-agent-operation-pointer__ambient-beam[data-edge="top"]{animation:wa-agent-operation-pointer-beam-ltr 3.2s cubic-bezier(.4,0,.2,1) infinite!important}
+:host(.is-visible.is-operating) .wa-agent-operation-pointer__ambient-beam[data-edge="bottom"]{animation:wa-agent-operation-pointer-beam-rtl 3.2s cubic-bezier(.4,0,.2,1) infinite!important}
 :host(.is-visible.is-operating.is-clicking) .wa-agent-operation-pointer__ambient::before{animation:wa-agent-operation-pointer-ambient-pulse 380ms cubic-bezier(.16,1,.3,1)!important}
-:host(.is-operating[data-effect="script"]) .wa-agent-operation-pointer__ambient::before,
-:host(.is-operating[data-effect="scan"]) .wa-agent-operation-pointer__ambient::before{box-shadow:inset 0 0 0 2px rgba(16,185,129,.48),inset 0 0 18px rgba(56,189,248,.16)!important}
-:host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient::before{box-shadow:inset 0 0 0 2px rgba(245,158,11,.56),inset 0 0 20px rgba(251,191,36,.18)!important}
+:host(.is-operating[data-effect="script"]) .wa-agent-operation-pointer__ambient,
+:host(.is-operating[data-effect="scan"]) .wa-agent-operation-pointer__ambient{--wa-glow-rgb:16,185,129;--wa-glow-accent-rgb:56,189,248;--wa-glow-tail-rgb:99,102,241}
+:host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient{--wa-glow-rgb:245,158,11;--wa-glow-accent-rgb:251,191,36;--wa-glow-tail-rgb:249,115,22}
 /* Restrained scan sweep beam for pure-read run_js / page inspection (no !important on animated properties so @keyframes can drive them) */
 :host .wa-agent-operation-pointer__scan{position:absolute!important;left:0!important;right:0!important;top:0!important;height:56px!important;pointer-events:none!important;opacity:0;transform:translate3d(0,-56px,0);border-bottom:1.5px solid rgba(56,189,248,.46)!important;box-shadow:0 2px 10px rgba(56,189,248,.2)!important;background:linear-gradient(180deg,rgba(56,189,248,0) 0%,rgba(56,189,248,.05) 55%,rgba(99,102,241,.12) 92%,rgba(56,189,248,.22) 100%)!important;will-change:transform,opacity!important}
 :host(.is-scanning) .wa-agent-operation-pointer__scan{animation:wa-agent-operation-pointer-scan var(--wa-pointer-scan-duration,840ms) cubic-bezier(.22,1,.36,1) forwards!important}
@@ -347,7 +358,10 @@ function styleText(): string {
 :host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,1050ms) cubic-bezier(.22,.61,.36,1) forwards!important}
 :host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple var(--wa-pointer-ripple-duration,1050ms) 160ms cubic-bezier(.22,.61,.36,1) forwards!important}
 @keyframes wa-agent-operation-pointer-spark{0%{opacity:0;transform:translate3d(0,0,0) scale(.5) rotate(0deg)}18%{opacity:.62;transform:translate3d(calc(var(--wa-dx) * .28),calc(var(--wa-dy) * .28),0) scale(1) rotate(calc(var(--wa-rot) * .3))}55%{opacity:.42;transform:translate3d(calc(var(--wa-dx) * .54),calc(var(--wa-dy) * .54 + 2px),0) scale(.85) rotate(calc(var(--wa-rot) * .7))}100%{opacity:0;transform:translate3d(calc(var(--wa-dx) * .68),calc(var(--wa-dy) * .68 + 6px),0) scale(.4) rotate(calc(var(--wa-rot) * 1.0))}}
-@keyframes wa-agent-operation-pointer-ambient-pulse{0%{opacity:.72}40%{opacity:1}100%{opacity:.85}}
+@keyframes wa-agent-operation-pointer-ambient-pulse{0%{opacity:.78}40%{opacity:1}100%{opacity:.88}}
+@keyframes wa-agent-operation-pointer-edge-glow{0%{opacity:.46}100%{opacity:1}}
+@keyframes wa-agent-operation-pointer-beam-ltr{0%{opacity:0;transform:translate3d(-110%,0,0)}12%{opacity:.95}88%{opacity:.95}100%{opacity:0;transform:translate3d(250%,0,0)}}
+@keyframes wa-agent-operation-pointer-beam-rtl{0%{opacity:0;transform:translate3d(250%,0,0)}12%{opacity:.95}88%{opacity:.95}100%{opacity:0;transform:translate3d(-110%,0,0)}}
 @keyframes wa-agent-operation-pointer-scan{0%{opacity:0;transform:translate3d(0,-56px,0)}14%{opacity:.92}82%{opacity:.75}100%{opacity:0;transform:translate3d(0,100vh,0)}}
 @keyframes wa-agent-operation-pointer-press{0%{transform:translate3d(0,0,0) scale(1)}35%{transform:translate3d(0,1.5px,0) scale(.88) rotate(-4deg)}100%{transform:translate3d(0,0,0) scale(1)}}
 @keyframes wa-agent-operation-pointer-scroll-bob{from{transform:translateY(-2px)}to{transform:translateY(2.5px)}}
@@ -422,6 +436,18 @@ function createPointerRoot(document: Document): {
   const ambient = document.createElement("div");
   ambient.className = "wa-agent-operation-pointer__ambient";
   ambient.setAttribute("aria-hidden", "true");
+  for (const edge of ["top", "right", "bottom", "left"] as const) {
+    const strip = document.createElement("span");
+    strip.className = "wa-agent-operation-pointer__ambient-edge";
+    strip.dataset.edge = edge;
+    ambient.append(strip);
+  }
+  for (const edge of ["top", "bottom"] as const) {
+    const beam = document.createElement("span");
+    beam.className = "wa-agent-operation-pointer__ambient-beam";
+    beam.dataset.edge = edge;
+    ambient.append(beam);
+  }
 
   const scan = document.createElement("div");
   scan.className = "wa-agent-operation-pointer__scan";

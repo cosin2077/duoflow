@@ -660,9 +660,11 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       .mockReturnValue(new DOMRect(0, 0, 96, 26));
     try {
       const styleText = shadow.querySelector("#webassist-agent-pointer-style")?.textContent ?? "";
-      // P1 #1: no continuous full-viewport breathing animation or expensive backdrop-filter blur.
+      // P1 #1: compositor-only thin edge glow & beams (zero full-viewport box-shadow animation or expensive backdrop-filter blur).
       expect(styleText).not.toContain("ambient-breathe");
       expect(styleText).not.toContain("backdrop-filter:");
+      expect(shadow.querySelectorAll(".wa-agent-operation-pointer__ambient-edge")).toHaveLength(4);
+      expect(shadow.querySelectorAll(".wa-agent-operation-pointer__ambient-beam")).toHaveLength(2);
       // P1 #2: passthrough CSS rule for CDP trusted clicks.
       expect(styleText).toContain(
         ':host([data-passthrough="1"]) .wa-agent-operation-pointer__close',
