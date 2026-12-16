@@ -100,6 +100,9 @@ export const en = {
   "settings.sidepanel.footerSync": "Settings are saved locally in this browser",
   "settings.about.title": "About",
   "settings.about.version": "Version",
+  "settings.about.source": "Source",
+  "settings.about.license": "License",
+  "settings.about.thirdParty": "Third-Party Notices",
   "settings.commands.aria": "Built-in slash commands",
   "settings.commands.title": "Slash automation skills",
   "settings.commands.introPrefix": "Type ",
@@ -1137,12 +1140,14 @@ export const en = {
   "settings.permissions.pointerPaceNormal": "Normal",
   "settings.permissions.pointerPaceDemo": "Slow demo",
   "settings.permissions.visionStreamMode": "Vision stream plugin",
-  "settings.permissions.visionStreamModeHelp": "Off by default (native DOM). Hybrid attaches masked ephemeral frames on demand; Live streams continuous video.",
+  "settings.permissions.visionStreamModeHelp":
+    "Off by default (native DOM). Hybrid attaches masked ephemeral frames on demand; Live streams continuous video.",
   "settings.permissions.visionStreamOff": "Off (Native DOM)",
   "settings.permissions.visionStreamHybrid": "Hybrid stream (On-demand · OpenDive)",
   "settings.permissions.visionStreamLive": "Live video stream (Gemini Live · Experimental)",
   "settings.permissions.visionStreamInstant": "Zero-LLM fast lane",
-  "settings.permissions.visionStreamInstantDesc": "Execute unambiguous single-step clicks/scrolls via fast lane while still enforcing all DuoFlow approvals.",
+  "settings.permissions.visionStreamInstantDesc":
+    "Execute unambiguous single-step clicks/scrolls via fast lane while still enforcing all DuoFlow approvals.",
   "settings.permissions.scopeTitle": "Scope & boundaries",
   "settings.permissions.scopePages": "Eligible pages",
   "settings.permissions.scopePagesDesc":

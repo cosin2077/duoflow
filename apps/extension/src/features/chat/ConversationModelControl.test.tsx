@@ -109,7 +109,7 @@ describe("ConversationModelControl", () => {
       mode: "configurable",
       supported: ["low", "medium", "high"],
     });
-    expect(resolveModelReasoningCapability("aigate::dsv4")).toEqual({
+    expect(resolveModelReasoningCapability("gateway::dsv4")).toEqual({
       mode: "configurable",
       supported: ["off", "low", "medium", "high"],
     });

@@ -10,7 +10,7 @@ export const SITE_ORIGIN = (process.env.WA_SITE_ORIGIN ?? "https://duoflow.baser
   /\/+$/u,
   "",
 );
-export const SITE_CONTACT = process.env.WA_SITE_CONTACT ?? "hello@example.com";
+export const SITE_CONTACT = process.env.WA_SITE_CONTACT ?? "cosinco2077@gmail.com";
 export const GITHUB_REPO_URL = "https://github.com/cosin2077/duoflow";
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
 export const GITHUB_LATEST_DOWNLOAD_URL = `${GITHUB_RELEASES_URL}/latest/download/DuoFlow-latest.zip`;

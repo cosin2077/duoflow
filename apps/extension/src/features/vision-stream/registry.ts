@@ -1,9 +1,8 @@
 import type { VisionStreamPlugin } from "@duoflow/agent-core";
 import { type VisionStreamSettings, VisionStreamSettingsSchema } from "@duoflow/contracts";
 
-export const DEFAULT_VISION_STREAM_SETTINGS: VisionStreamSettings = VisionStreamSettingsSchema.parse(
-  {},
-);
+export const DEFAULT_VISION_STREAM_SETTINGS: VisionStreamSettings =
+  VisionStreamSettingsSchema.parse({});
 
 export function normalizeVisionStreamSettings(
   input?: Partial<VisionStreamSettings>,

@@ -2,8 +2,8 @@ import { createStream, type DiveStream, type Frame } from "@opendive/stream";
 
 import {
   type OffscreenVisionMessage,
-  type OffscreenVisionProcessedFrame,
   OffscreenVisionPollFrameMessageSchema,
+  type OffscreenVisionProcessedFrame,
   OffscreenVisionProcessFrameMessageSchema,
   OffscreenVisionResetStreamMessageSchema,
   OffscreenVisionStartTabStreamMessageSchema,

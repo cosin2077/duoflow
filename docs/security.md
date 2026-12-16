@@ -1,10 +1,12 @@
 # 权限与安全边界
 
-2026-11-20 按当前实现（0.90.0）核对。这里描述代码边界，不代表真实网站、真实账号或生产环境已完成安全验收。
+2026-12-16 按当前实现（0.99.x）核对。这里描述代码边界，不代表真实网站、真实账号或生产环境已完成第三方渗透验收。
 
 ## 权限与执行
 
-默认 `<all_urls>`、`document_start` 页面注入是产品选择。Chrome 内部页面和商店不能普通注入；文件 URL 需要单独允许。`debugger` 用于 CDP，`tabs`/`webNavigation` 用于文档和导航，`webRequest` 仅被动读取浏览器 HTTP 事件（无 blocking/auth），`userScripts` 用于受控用户代码；bookmarks/history/nativeMessaging 为可选权限。清单见 [wxt.config.ts](../apps/extension/wxt.config.ts)。
+默认 `<all_urls>`、`document_start` 页面注入是产品选择。Chrome 内部页面和商店不能普通注入；文件 URL 需要单独允许。`debugger` 用于 CDP，`tabs`/`tabGroups`/`webNavigation` 用于文档与标签组管理，`cookies` 用于受控页面 Cookie 工具，`clipboardWrite` 用于离屏剪贴板写入，`tabCapture` + `offscreen` 用于「教我做一遍」录屏与可选的 Vision Stream 截帧，`webRequest` 仅被动读取浏览器 HTTP 事件（无 blocking/auth），`userScripts` 用于受控用户代码；`bookmarks`/`history`/`nativeMessaging` 为可选权限。完整清单见 [wxt.config.ts](../apps/extension/wxt.config.ts)。
+
+- **Vision Stream（`@opendive/stream`）**：默认关闭（`visionStream.mode = "off"`），零后台截帧开销。开启 `hybrid` 或 `live` 后，离屏文档会在差分与编码前调用页面遮罩接口（`getVisionMasks`）将密码框、支付字段等敏感区域涂黑（fail-closed：遮罩查询失败或文档漂移时拒绝采集帧），瞬态帧仅服务当轮推理，不落入长期对话存储。
 
 - 页面和 content script 不接收 Provider、搜索或 Server 原始凭据；扩展页通过可信来源校验管理设置。
 - MAIN world 与网站共处，不是安全隔离沙箱。USER_SCRIPT 特权 broker 校验发送者、文档、Hook/代码 revision 和一次执行 token。
@@ -25,7 +27,8 @@
 
 | 数据通道 | 实际保护 |
 | --- | --- |
-| Portable Backup schemaVersion 7 | 用户口令、PBKDF2-SHA-256、AES-256-GCM；默认 310,000 次 KDF；排除模型/搜索/服务凭据和授权事实 |
+| Portable Backup schemaVersion 7 | 用户口令、PBKDF2-SHA-256、AES-256-GCM；默认 310,000 次 KDF；排除全局模型/搜索/服务凭据和授权事实 |
+| GitHub Encrypted Config Sync | 仅申请 `gist` 最小权限（OAuth Device Flow 或 PAT），客户端 PBKDF2-SHA-256 + AES-256-GCM 加密后上传至私有 Gist（包含 Provider API Key 以便跨设备同步） |
 | Archive v5 | 内容 hash、分块/manifest/闭包校验与恢复回滚；不是端到端加密 Portable 包 |
 | 旧 Drive Backup | `drive.file`，上传前加密；自动备份口令只保留浏览器 session |
 | Apps Drive | 用户选择 limited/full 后分别申请 `drive.file` / `drive`，全盘权限对应 `drive.all_files` |
@@ -50,12 +53,12 @@ OAuth 使用 PKCE/state、回调和 scope 绑定；managed broker 与直连授�
 
 实现入口：[Dispatcher](../apps/extension/src/features/tools/dispatcher.ts)、[Grant](../apps/extension/src/features/tools/grants.ts)、[Hook runtime](../apps/extension/src/features/agent/lifecycle-hook-runtime.ts)、[Server auth](../apps/server/src/auth/auth-tenant.ts)、[Companion router](../apps/companion/src/protocol/router.ts)。
 
-## WP4-A：API Key 存放与备份剔除（WA-041，2026-10-28）
+## API Key 存放、云同步与备份边界
 
-Provider API Key、站点覆盖的 API Key 和自定义鉴权 Header 随设置以明文保存在 `chrome.storage.local`，没有应用层静态加密。可信扩展存储限制网页直接访问，但不等于系统密钥库；能读取浏览器 profile、扩展调试界面或已解锁系统账号的人可能取得凭据。请使用独立、最小权限且可撤销的 Key，保护系统账号和 profile；不要分享包含扩展存储的原始 profile 备份，泄露后应撤销并轮换 Key。
+Provider API Key、站点覆盖的 API Key、自定义鉴权 Header 以及 GitHub Sync 的访问令牌随设置保存在 `chrome.storage.local`，没有应用层 OS 密钥库静态加密。启用 GitHub Encrypted Config Sync 时，界面默认勾选「记住口令」（`rememberPassphrase = true`）以便一键同步，此时解密口令也会随配置保存在本地 `chrome.storage.local`；如希望口令不落盘，可在同步面板取消勾选「记住口令」改为每次手动输入。可信扩展存储限制网页直接访问，但不等于系统密钥库；请使用独立、最小权限且可撤销的 Key，保护系统账号和浏览器 profile，不要分享包含扩展存储的原始 profile 目录。
 
-`createPortableBackup` 默认剔除 Provider profile 和站点覆盖中的 API Key / 自定义 Header，并清空搜索 Key、Server 用户名、密码、Token 和地址。**当前设置页导出、Drive 和 Companion 备份会显式启用 `includeSiteApiKeys: true`，保留站点覆盖中的 API Key**，但仍剔除全局 Provider profile 凭据、自定义 Header、搜索和 Server 凭据。Portable 包使用用户口令加密；持有口令的人可读取其中保留的站点 Key。上表“排除模型凭据”应按此例外理解，不能假定所有导出都不含 Key。
+`createPortableBackup` 默认剔除 Provider profile 和站点覆盖中的 API Key / 自定义 Header，并清空搜索 Key、Server 用户名、密码、Token 和地址。**当前设置页导出、Drive 和 Companion 备份会显式启用 `includeSiteApiKeys: true`，保留站点覆盖中的 API Key**，但仍剔除全局 Provider profile 凭据、自定义 Header、搜索和 Server 凭据。Portable 包使用用户口令加密；持有口令的人可读取其中保留的站点 Key。
 
-Archive v5 的凭据投影与 Portable 导出不同，且 Archive 本身不提供端到端加密。任意对话、附件、工具变量或用户手写内容中粘贴的 Key 不受设置字段剔除策略保证。分享前应检查导出内容；恢复后被剔除的全局 Provider、搜索和 Server 凭据须在目标浏览器重新配置。是否移除站点 Key 的备份例外或引入系统密钥库，需要单独的产品决策，本轮仅记录实际行为。
+Archive v5 的凭据投影与 Portable 导出不同，且 Archive 本身不提供端到端加密。任意对话、附件、工具变量或用户手写内容中粘贴的 Key 不受设置字段剔除策略保证。分享前应检查导出内容；恢复后被剔除的全局 Provider、搜索和 Server 凭据须在目标浏览器重新配置。
 
-同一轮依赖升级把本仓库 `apps/server` 与历史服务端原型的 fastify 升到 5.12.6、zod 升到 4.6.6，覆盖此前的认证绕过、请求校验绕过与超大输入内存耗尽；鉴权路由的畸形 URL 与编码路径回归测试见 `apps/server/test/security/dependency-regressions.test.ts`。依赖修补不改变上文 API Key 的明文存储事实。
+服务端依赖（`fastify`、`zod` 等）持续保持安全版本更新，畸形 URL 与编码路径鉴权回归测试见 `apps/server/test/security/dependency-regressions.test.ts`。

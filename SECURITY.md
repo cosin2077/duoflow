@@ -1,23 +1,26 @@
 # Security Policy
 
-## 报告漏洞
+## Reporting a Vulnerability / 报告安全漏洞
 
-如果你发现安全或隐私问题，**请不要开公开 issue**。请通过 GitHub 的 private security advisory（仓库 **Security** 标签页 → “Report a vulnerability”）私下报告。
+If you discover a security or privacy vulnerability, **please do not open a public GitHub Issue**. Report it privately via:
 
-请在报告里包含：受影响的版本或提交、复现步骤、以及你判断的影响面。我们会尽快确认并在修复后与你协调披露时间。
+1. **GitHub Private Security Advisory** (preferred): Repository **Security** tab → **"Report a vulnerability"**.
+2. **Email**: [cosinco2077@gmail.com](mailto:cosinco2077@gmail.com)
 
-## 本项目已知的边界（不是漏洞，但值得了解）
+Please include the affected version or commit, reproduction steps, and expected impact. We will acknowledge promptly and coordinate disclosure after a fix is available.
 
-以下设计是**有意为之**，报告前请先确认是否落在这些边界内，详见 [docs/security.md](docs/security.md)：
+如果你发现安全或隐私问题，**请不要提交公开 Issue**，请优先通过仓库 **Security → Report a vulnerability** 或发送邮件至 [cosinco2077@gmail.com](mailto:cosinco2077@gmail.com) 私下联系。
 
-- **默认全站注入**：扩展在 `<all_urls>` 的普通 HTTP(S) 页面注入，这是产品选择；Chrome 内部页面与扩展商店不可注入。
-- **MAIN world 与页面同处**：注入到页面主世界的桥接不是安全沙箱；特权操作另行经过扩展侧授权与摘要校验（见 `docs/security.md` 的页面工具通道边界一节）。
-- **API Key 以明文保存在 `chrome.storage.local`**：扩展不额外做静态加密，依赖 Chrome 的扩展存储隔离。请勿在共享设备的共享 profile 中使用敏感凭据。
-- **用户脚本与生命周期 Hook、CDP、受保护字段直填**等能力默认关闭或需要显式授权，按设置页逐项启用。
+## Known Security Boundaries (By Design) / 已知设计边界
 
-## 我们不会做的事
+The following behaviors are intentional product choices; please review [docs/security.md](docs/security.md) and [PRIVACY.md](PRIVACY.md) before reporting:
 
-- 不在服务端记录你的模型凭据或对话正文（除你显式启用、且由你自建的 Server / 轨迹录制）。
-- 不向第三方回传遥测；本项目没有内置遥测。
+- **Default `<all_urls>` injection**: The extension injects lightweight components into regular HTTP(S) pages; Chrome internal pages and the Chrome Web Store remain restricted.
+- **MAIN world shares origin with host pages**: Page-world bridges are not a security sandbox; privileged operations go through extension-side grants, sender validation, and digest verification.
+- **Plaintext credentials in `chrome.storage.local`**: Provider API keys and optional GitHub Sync tokens/remembered passphrases are stored in Chrome's isolated extension storage without an OS-keychain wrapper. Avoid using sensitive keys on shared browser profiles; uncheck *"Remember passphrase"* in GitHub Sync if you do not want the passphrase persisted locally.
+- **Opt-in elevated capabilities**: User scripts, lifecycle hooks, CDP page control, Vision Stream (`hybrid`/`live`), protected-field direct fill, and self-hosted Server/VPS execution are opt-in or require explicit user approval.
 
-如果你认为上述陈述与实际代码不符，那正是我们希望收到的报告。
+## Commitments / 承诺
+
+- Zero built-in telemetry or third-party analytics.
+- No server-side storage of your model credentials or conversations unless you explicitly configure your own self-hosted server, cloud sync, or trajectory recording.

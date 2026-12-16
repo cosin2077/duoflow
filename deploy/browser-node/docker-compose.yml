@@ -1,6 +1,6 @@
 services:
   duoflow-proxy:
-    image: metacubex/mihomo:latest
+    image: metacubex/mihomo:v1.19.12
     container_name: duoflow-proxy
     profiles: ["proxy"]
     restart: unless-stopped
@@ -27,7 +27,7 @@ services:
     volumes:
       - ./data/server-workspace:/data/workspace
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8787${WA_BASE_PATH:-/duoflow}/api/health',{headers:{Authorization:'Bearer '+(process.env.DUOFLOW_TOKEN||'')}}).then(r=>process.exit(r.ok||r.status===401?0:1)).catch(()=>process.exit(1))\""]
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8787${WA_BASE_PATH:-/duoflow}/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 5s
       timeout: 3s
       retries: 6

@@ -136,7 +136,13 @@ function parseArguments(arguments_) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  installCompanion(parseArguments(process.argv.slice(2)))
+  Promise.resolve()
+    .then(() => {
+      if (process.platform !== "darwin") {
+        throw new Error("The DuoFlow Companion installer currently supports macOS only.");
+      }
+      return installCompanion(parseArguments(process.argv.slice(2)));
+    })
     .then((paths) => process.stdout.write(`${JSON.stringify(paths)}\n`))
     .catch((error) => {
       process.stderr.write(

@@ -48,9 +48,7 @@ function isProcessedFrame(value: unknown): value is OffscreenVisionProcessedFram
 }
 
 export function createTabImageCapturerWithCdpFallback(deps: {
-  getTab(
-    tabId: number,
-  ): Promise<
+  getTab(tabId: number): Promise<
     | {
         active?: boolean | undefined;
         windowId?: number | undefined;
@@ -353,7 +351,10 @@ export function createHostVisionFrameSource(
                 streamId,
                 afterFrameId: lastPolledFrameId,
               })
-              .catch(() => null)) as { ok?: boolean; frame?: OffscreenVisionProcessedFrame | null } | null;
+              .catch(() => null)) as {
+              ok?: boolean;
+              frame?: OffscreenVisionProcessedFrame | null;
+            } | null;
             if (polled?.ok && polled.frame) {
               lastPolledFrameId = polled.frame.frameId;
               nextFrame = {

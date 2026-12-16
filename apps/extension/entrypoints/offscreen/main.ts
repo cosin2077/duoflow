@@ -24,7 +24,11 @@ const handleDownloadMessage = createOffscreenDownloadHandler(database, URL);
 const recordingStore = createOpfsRecordingStore();
 const handleRecordingMessage = createOffscreenRecordingHandler(recordingStore);
 let visionHandlerPromise:
-  | Promise<ReturnType<(typeof import("../../src/features/vision-stream/offscreen-hub"))["createOffscreenVisionHandler"]>>
+  | Promise<
+      ReturnType<
+        typeof import("../../src/features/vision-stream/offscreen-hub")["createOffscreenVisionHandler"]
+      >
+    >
   | undefined;
 
 function getVisionHandler() {

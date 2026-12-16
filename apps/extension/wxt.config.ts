@@ -1,7 +1,11 @@
+import { copyFile } from "node:fs/promises";
+import { join } from "node:path";
 import { PRODUCT_NAME, PRODUCT_NAME_SHORT } from "@duoflow/brand";
 import { defineConfig } from "wxt";
 import { writeBuildInfo } from "./scripts/build-info.mjs";
 import { DUOFLOW_VERSION } from "./src/version";
+
+const IS_CWS_BUILD = process.env.DUOFLOW_CWS_BUILD === "1";
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
@@ -10,14 +14,25 @@ export default defineConfig({
     // change, so the hook must follow the resolved output directory instead of
     // the production default; otherwise dev fails with ENOENT on manifest.json.
     "build:done": async (wxt) => {
-      await writeBuildInfo({ output: wxt.config.outDir });
+      const output = wxt.config.outDir;
+      await copyFile(new URL("../../LICENSE", import.meta.url), join(output, "LICENSE"));
+      await copyFile(
+        new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url),
+        join(output, "THIRD_PARTY_NOTICES.md"),
+      );
+      await writeBuildInfo({ output });
     },
   },
   manifest: {
     // Pinned 2048-bit RSA public key (SPKI DER base64) so unpacked installations
     // keep a stable extension ID (jckbjahfnkccjblakbdfcpbbdllbdoga) across directories
     // and upgrades, preserving chrome.storage and IndexedDB data.
-    key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtRoJEaW72sftnKsD2h4e8ruu1j3zTADlU4iI/JSFdjHKWYwDPznOtaeksPnZ8cJE+Z2+0+kssFxl5oQ6iOePlJqWDdnrkb9DaXJho9boya1Pf5f7eYeyyyVVbndtPeRxBOL/CvmMNofH8dMa2qkocFerkS5JCY/b36ieKfPaSKDlW7F7K3gIoMndQ00L0Gll/fmMI1oXewtxlOXPdI5IarSF7W1PL+g82ocrR/TH5C1HyOXJx3UB+/BVw8uBJFQiXC7JWhEC8oSaBufybGXAl9+bw+iUrmXSKedy4SJiilLjtn9r3/7CXB0JhcneMzJ2gf5x0c6EFHdKexBobYaoUwIDAQAB",
+    // Chrome Web Store rejects manifests with `key`, so omit it when DUOFLOW_CWS_BUILD=1.
+    ...(IS_CWS_BUILD
+      ? {}
+      : {
+          key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtRoJEaW72sftnKsD2h4e8ruu1j3zTADlU4iI/JSFdjHKWYwDPznOtaeksPnZ8cJE+Z2+0+kssFxl5oQ6iOePlJqWDdnrkb9DaXJho9boya1Pf5f7eYeyyyVVbndtPeRxBOL/CvmMNofH8dMa2qkocFerkS5JCY/b36ieKfPaSKDlW7F7K3gIoMndQ00L0Gll/fmMI1oXewtxlOXPdI5IarSF7W1PL+g82ocrR/TH5C1HyOXJx3UB+/BVw8uBJFQiXC7JWhEC8oSaBufybGXAl9+bw+iUrmXSKedy4SJiilLjtn9r3/7CXB0JhcneMzJ2gf5x0c6EFHdKexBobYaoUwIDAQAB",
+        }),
     default_locale: "en",
     name: PRODUCT_NAME,
     short_name: PRODUCT_NAME_SHORT,

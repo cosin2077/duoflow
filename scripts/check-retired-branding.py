@@ -92,10 +92,15 @@ def main():
     for root in args.roots:
         root = root.resolve(strict=True)
         for directory, dirs, files in os.walk(root, followlinks=False):
-            dirs[:] = [name for name in dirs if not private(name) and not (Path(directory) / name).is_symlink()]
+            dirs[:] = [
+                name
+                for name in dirs
+                if not private((Path(directory) / name).relative_to(root))
+                and not (Path(directory) / name).is_symlink()
+            ]
             for name in files:
                 path = Path(directory) / name
-                if private(name) or path.is_symlink():
+                if private(path.relative_to(root)) or path.is_symlink():
                     continue
                 counters["files"] += 1
                 if path.stat().st_size > MAX_ARCHIVE:

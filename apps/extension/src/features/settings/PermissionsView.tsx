@@ -427,7 +427,8 @@ export function PermissionsView({
                       ...capabilities,
                       visionStream: {
                         provider: capabilities.visionStream?.provider ?? "opendive",
-                        instantActionEnabled: capabilities.visionStream?.instantActionEnabled ?? false,
+                        instantActionEnabled:
+                          capabilities.visionStream?.instantActionEnabled ?? false,
                         jpegQuality: capabilities.visionStream?.jpegQuality ?? 65,
                         maxFps: capabilities.visionStream?.maxFps ?? 5,
                         mode: value as NonNullable<CapabilitySettings["visionStream"]>["mode"],

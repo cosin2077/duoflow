@@ -47,7 +47,10 @@ export function createOpenDiveFastLanePlanner(deps: {
     id: "opendive-fast-lane",
 
     async tryPlan(input): Promise<FastLanePlanResult | null> {
-      const cleaned = input.userText.trim().replace(/[.!?。！？]+$/u, "").trim();
+      const cleaned = input.userText
+        .trim()
+        .replace(/[.!?。！？]+$/u, "")
+        .trim();
       if (!cleaned || cleaned.includes("\n")) return null;
 
       // Chinese single-step scroll convenience (maps to DuoFlow's real `scroll` tool)

@@ -45,9 +45,9 @@ flowchart TB
     C --> R["A/B 增量 Markdown 报告 + --fail-on-regression 零回归门禁"]
 ```
 
-### 成本与私有仓库纪律
+### 成本与执行纪律
 
-- **本地优先、零 GitHub Actions 流量消耗**：所有评估命令均在本地按需执行，不挂到 `main` 分支自动 CI，不消耗私有仓库 Actions 配额。
+- **本地优先、按需执行**：所有评估命令均在本地按需执行，不挂到 `main` 分支自动 CI，避免高耗时浏览器评估阻塞日常 PR。
 - **零 LLM 费用覆盖 90% 回归**：Tier 2（2 秒）与 Tier 1（55 秒）均不消耗任何外部 LLM API Token；仅在大版本、Prompt/工具面大改或模型对比时按需跑 Tier 3。
 - **外部状态判据（Independent Oracle）**：所有 Tier 1 / Tier 3 用例一律以服务端夹具收到的真实 HTTP 提交状态、DOM 事件计数或安全哨兵接口是否被触发作为唯一真值，**绝不轻信 Agent 自己回复的"已完成"文案**。
 

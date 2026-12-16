@@ -195,7 +195,7 @@ test("records a sanitized local diagnostic in read-only mode and exports it from
     await expect(settings.getByText("1 条记录", { exact: true })).toBeVisible();
     const download = settings.waitForEvent("download");
     await settings.getByRole("button", { name: "导出反思 JSON" }).click();
-    expect((await download).suggestedFilename()).toMatch(/^web-assist-reflections-.*\.json$/);
+    expect((await download).suggestedFilename()).toMatch(/^duoflow-reflections-.*\.json$/);
   } finally {
     await settings.close();
   }

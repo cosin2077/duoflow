@@ -10,8 +10,12 @@ import {
 /**
  * Public GitHub OAuth App Client ID for DuoFlow Config Sync (Device Flow, no client_secret).
  * Scope is strictly limited to `gist` (private encrypted Gist only; no repo access).
+ * Forks and self-hosted builds can override this via `VITE_GITHUB_SYNC_CLIENT_ID`.
  */
-export const GITHUB_SYNC_CLIENT_ID = "Ov23liM0Mspc6MkTaKyp";
+export const GITHUB_SYNC_CLIENT_ID =
+  (
+    import.meta as { env?: Record<string, string | undefined> }
+  ).env?.VITE_GITHUB_SYNC_CLIENT_ID?.trim() || "Ov23liM0Mspc6MkTaKyp";
 export const GITHUB_SYNC_SCOPE = "gist";
 export const GITHUB_SYNC_GIST_FILENAME = "duoflow-config-sync.v1.json";
 export const GITHUB_SYNC_INDEX_FILENAME = "duoflow-snapshots-index.v1.json";

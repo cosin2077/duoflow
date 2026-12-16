@@ -24,7 +24,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   release:
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -42,8 +48,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify lint, repo audit, and scripts
-        run: pnpm audit:repo && pnpm check && pnpm test:scripts
+      - name: Verify lint, branding, repo audit, and scripts
+        run: pnpm audit:repo && pnpm branding:check && pnpm check && pnpm test:scripts
 
       - name: Type check extension
         run: pnpm --filter @duoflow/extension typecheck
@@ -102,8 +108,10 @@ jobs:
           if [ "${IS_PRERELEASE}" = "true" ]; then
             EXTRA_FLAGS+=(--prerelease)
           fi
+          if [ "${{ github.event_name }}" = "push" ] || [ -n "$(git rev-parse -q --verify "refs/tags/${RELEASE_TAG}")" ]; then
+            EXTRA_FLAGS+=(--verify-tag)
+          fi
           gh release create "${RELEASE_TAG}" "${ASSETS[@]}" \
             --title "DuoFlow ${RELEASE_TAG}" \
             --generate-notes \
-            --verify-tag \
             "${EXTRA_FLAGS[@]}"

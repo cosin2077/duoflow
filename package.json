@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "DuoFlow monorepo workspace (Chrome MV3 extension, Server, Companion, Website)",
+  "author": "cosin2077 <cosinco2077@gmail.com>",
   "engines": {
     "node": ">=22.18.0"
   },

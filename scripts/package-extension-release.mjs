@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFile,
+  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -14,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hashExtensionBundle } from "../apps/extension/scripts/build-info.mjs";
 
 const GITHUB_REPO_URL = "https://github.com/cosin2077/duoflow";
 const LATEST_FILENAME = "DuoFlow-latest.zip";
@@ -29,6 +31,8 @@ const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const sourceDir = resolve(repoRoot, "apps/extension/.output/chrome-mv3");
 const outDir = resolve(repoRoot, readArg("--out-dir") ?? "release-artifacts");
 const expectedTag = readArg("--expected-tag");
+const buildStoreArchive = args.includes("--store");
+const allowDirty = args.includes("--allow-dirty");
 
 const manifest = JSON.parse(await readFile(join(sourceDir, "manifest.json"), "utf8"));
 const buildInfo = JSON.parse(await readFile(join(sourceDir, "build-info.json"), "utf8"));
@@ -88,14 +92,59 @@ async function checkDirectory(directory) {
 }
 await checkDirectory(sourceDir);
 
+if (!allowDirty) {
+  const head = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).trim();
+  const dirty = execFileSync("git", ["status", "--porcelain"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).trim();
+  if (dirty || buildInfo.sourceDirty !== false || buildInfo.sourceCommit !== head) {
+    throw new Error("Package the clean build of the current commit.");
+  }
+}
+const hash = await hashExtensionBundle(sourceDir);
+if (buildInfo.bundleHash !== hash || buildInfo.buildId !== hash.slice(0, 16)) {
+  throw new Error("Bundled files differ from build-info.json. Rebuild before packaging.");
+}
+for (const legalFile of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+  const expected = await readFile(join(repoRoot, legalFile));
+  const packaged = await readFile(join(sourceDir, legalFile));
+  if (!packaged.equals(expected)) {
+    throw new Error(`The bundle must include ${legalFile} from the current commit.`);
+  }
+}
+
 const tag = `v${manifest.version}`;
 const filename = `DuoFlow-${manifest.version}.zip`;
+const storeFilename = `DuoFlow-${manifest.version}-cws.zip`;
 const temporary = await mkdtemp(join(tmpdir(), "duoflow-release-"));
 try {
   const archive = join(temporary, filename);
   execFileSync("zip", ["-q", "-r", archive, "."], { cwd: sourceDir });
   const bytes = await readFile(archive);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
+
+  let storeSha256;
+  let storeBytes;
+  if (buildStoreArchive) {
+    const storeStage = join(temporary, "store");
+    await cp(sourceDir, storeStage, { recursive: true });
+    const storeManifest = JSON.parse(await readFile(join(storeStage, "manifest.json"), "utf8"));
+    delete storeManifest.key;
+    await writeFile(
+      join(storeStage, "manifest.json"),
+      `${JSON.stringify(storeManifest, null, 2)}\n`,
+    );
+    const storeArchive = join(temporary, storeFilename);
+    execFileSync("zip", ["-q", "-r", storeArchive, "."], { cwd: storeStage });
+    storeBytes = await readFile(storeArchive);
+    storeSha256 = createHash("sha256").update(storeBytes).digest("hex");
+    await mkdir(outDir, { recursive: true });
+    await copyFile(storeArchive, join(outDir, storeFilename));
+  }
 
   const release = {
     version: manifest.version,
@@ -109,19 +158,24 @@ try {
     latestDownloadUrl: `${GITHUB_REPO_URL}/releases/latest/download/${LATEST_FILENAME}`,
     bytes: bytes.byteLength,
     sha256,
+    ...(storeSha256 && storeBytes
+      ? { storeFilename, storeBytes: storeBytes.byteLength, storeSha256 }
+      : {}),
   };
 
   await mkdir(outDir, { recursive: true });
   await copyFile(archive, join(outDir, filename));
   await copyFile(archive, join(outDir, LATEST_FILENAME));
   await writeFile(join(outDir, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
-  await writeFile(
-    join(outDir, "SHA256SUMS.txt"),
-    `${sha256}  ${filename}\n${sha256}  ${LATEST_FILENAME}\n`,
-  );
+  const checksumLines = [
+    `${sha256}  ${filename}`,
+    `${sha256}  ${LATEST_FILENAME}`,
+    ...(storeSha256 ? [`${storeSha256}  ${storeFilename}`] : []),
+  ];
+  await writeFile(join(outDir, "SHA256SUMS.txt"), `${checksumLines.join("\n")}\n`);
 
   console.log(
-    `Packaged ${filename} & ${LATEST_FILENAME} (${release.bytes} bytes, sha256=${sha256}) into ${outDir}`,
+    `Packaged ${filename} & ${LATEST_FILENAME}${storeSha256 ? ` & ${storeFilename}` : ""} (${release.bytes} bytes, sha256=${sha256}) into ${outDir}`,
   );
 } finally {
   await rm(temporary, { recursive: true, force: true });

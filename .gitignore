@@ -8,6 +8,7 @@ test-results/
 .playwright-cli/
 .tmp-*/
 output/playwright/
+/output/
 .DS_Store
 .env
 .env.*
@@ -15,8 +16,16 @@ output/playwright/
 apps/extension/output/
 .playwright-mcp/
 
-# local secrets
+# local secrets & credentials
 *-LLM-key.md
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials.json
+secrets.json
 deploy/browser-node/data/
 .eval-trajectories/
 
@@ -27,3 +36,5 @@ deploy/browser-node/data/
 /docs/qa-live-*/
 /*-qa.md
 /*-review.md
+docs/*-qa.md
+docs/*-review.md

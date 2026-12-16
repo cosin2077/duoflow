@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { accessSync, constants } from "node:fs";
+import { delimiter, join } from "node:path";
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from "fastify";
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
@@ -128,10 +130,43 @@ function isMetricsAuthorization(authorization: string | undefined, expectedToken
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const { config } = options;
+  if (config.vpsEnabled && process.platform !== "linux") {
+    throw new Error("WA_VPS_ENABLED requires Linux with Bubblewrap isolation");
+  }
+  if (config.vpsEnabled && options.vpsSandboxCommand === undefined) {
+    const bubblewrapInstalled = (process.env.PATH ?? "").split(delimiter).some((directory) => {
+      if (!directory) return false;
+      try {
+        accessSync(join(directory, "bwrap"), constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (!bubblewrapInstalled)
+      throw new Error("WA_VPS_ENABLED requires an executable bwrap in PATH");
+  }
   // API 挂载根 = 可配置 basePath + "/api"（basePath 不含 /api，默认 /duoflow，旧路径 /remote/assist 已移除）
   const apiMount = `${config.basePath}/api`;
   const app = Fastify({
-    logger: options.logger ?? true,
+    ...(typeof options.logger === "object"
+      ? { loggerInstance: options.logger }
+      : { logger: options.logger ?? true }),
+    childLoggerFactory(logger, bindings, opts) {
+      return logger.child(bindings, {
+        ...opts,
+        serializers: {
+          ...opts.serializers,
+          req(request: FastifyRequest) {
+            return {
+              method: request.method,
+              url: request.url?.split("?", 1)[0],
+              remoteAddress: request.ip,
+            };
+          },
+        },
+      });
+    },
     trustProxy: config.trustProxy,
     bodyLimit: DEFAULT_BODY_LIMIT,
     requestIdHeader: "x-request-id",
@@ -172,16 +207,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   if (config.vpsEnabled && !vpsJudge.available) {
     app.log.warn(
       "WA_VPS_ENABLED 已开启但 LLM judge 未配置（LLM_API_BASE/LLM_API_KEY/LLM_JUDGE_MODEL）：所有命令将要求人工确认",
-    );
-  }
-  // 非 Linux 平台没有 bwrap，VPS 能力只剩 L1 文本启发式 + judge 两层判定，不存在真正的隔离边界。
-  // 这里不静默：运维必须知道"沙箱"在该平台上并不存在。
-  if (config.vpsEnabled && process.platform !== "linux") {
-    app.log.warn(
-      {
-        platform: process.platform,
-      },
-      "WA_VPS_ENABLED 在非 Linux 平台开启：没有 Bubblewrap 挂载隔离，受保护路径检查只是降低误触的启发式，请勿在此平台暴露不可信命令",
     );
   }
   const tenants = new Map<string, TenantModules>();

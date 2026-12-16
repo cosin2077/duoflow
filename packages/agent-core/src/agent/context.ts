@@ -126,7 +126,8 @@ function estimateModelContentTokens(content: ModelRequest["messages"][number]["c
   if (typeof content === "string") return estimateTextTokens(content);
   return content.reduce(
     (total, part) =>
-      total + (part.type === "image" ? estimateImagePartTokens(part.data) : estimateTextTokens(part.text)),
+      total +
+      (part.type === "image" ? estimateImagePartTokens(part.data) : estimateTextTokens(part.text)),
     0,
   );
 }

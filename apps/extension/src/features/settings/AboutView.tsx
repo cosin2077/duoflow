@@ -65,6 +65,38 @@ export function AboutView({
             <dd>{build.sourceCommit.slice(0, 12)}</dd>
           </div>
         ) : null}
+        <div>
+          <dt>{t("settings.about.source")}</dt>
+          <dd>
+            <a
+              href="https://github.com/cosin2077/duoflow"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub
+            </a>
+          </dd>
+        </div>
+        <div>
+          <dt>{t("settings.about.license")}</dt>
+          <dd>
+            <a
+              href="https://github.com/cosin2077/duoflow/blob/main/LICENSE"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              MIT
+            </a>
+            {" · "}
+            <a
+              href="https://github.com/cosin2077/duoflow/blob/main/THIRD_PARTY_NOTICES.md"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t("settings.about.thirdParty")}
+            </a>
+          </dd>
+        </div>
       </dl>
     </section>
   );

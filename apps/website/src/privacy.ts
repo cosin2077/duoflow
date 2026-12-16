@@ -19,7 +19,7 @@ export function privacy(locale: Locale): string {
         [
           "permissions",
           "Browser permissions and page access",
-          "<p>To work alongside web pages, the extension injects lightweight page components and requests browser permissions such as tabs, navigation, storage, scripting, downloads, and debugger access. Bookmarks, browsing history, and Native Companion are optional permissions. Injecting page components does <strong>not</strong> send page content to an AI model on its own — content is only processed when you invoke or enable a feature.</p><p>You control how much autonomy the agent has through three permission modes: <strong>read-only</strong>, <strong>confirm as needed</strong>, and <strong>automatic</strong>. Features you explicitly turn on (such as monitors, hooks, or execution tracing) may continue running across requests until you disable them.</p>",
+          "<p>To work alongside web pages, the extension injects lightweight page components and requests browser permissions such as tabs, tab groups, navigation, storage, scripting, cookies, clipboard write, downloads, offscreen tab capture (for Teach Me Once recordings and optional Vision Stream frames), and debugger access. Bookmarks, browsing history, and Native Companion are optional permissions. Injecting page components does <strong>not</strong> send page content to an AI model on its own — content is only processed when you invoke or enable a feature.</p><p>You control how much autonomy the agent has through three permission modes: <strong>read-only</strong>, <strong>confirm as needed</strong>, and <strong>automatic</strong>. Features you explicitly turn on (such as Vision Stream, monitors, hooks, or execution tracing) may continue running across requests until you disable them.</p>",
         ],
         [
           "providers",
@@ -28,8 +28,8 @@ export function privacy(locale: Locale): string {
         ],
         [
           "drive",
-          "Google Drive and OAuth",
-          "<p>Google Drive backup is completely optional. If you enable it, the requested OAuth scope matches the mode you pick: <code>drive.file</code> for app-created files, or broader <code>drive</code> access if you choose full Drive management. You can revoke access anytime from your Google Account and disconnect in settings (disconnecting does not delete files already saved in Drive).</p><p>Google user data is used solely to provide the user-initiated backup or file feature you enabled — never for advertising, sale, creditworthiness, or unrelated model training.</p>",
+          "Cloud sync (GitHub Gist & Google Drive)",
+          "<p><strong>GitHub Encrypted Config Sync</strong> is optional and requests only the <code>gist</code> scope (via OAuth Device Flow or a personal access token). Settings — including configured provider API keys — are encrypted locally with AES-256-GCM before uploading to a private Gist. If you keep <em>Remember passphrase</em> enabled, your passphrase is stored locally in <code>chrome.storage.local</code>; uncheck it to enter the passphrase manually each time.</p><p><strong>Google Drive backup</strong> is also optional. The requested OAuth scope matches the mode you pick: <code>drive.file</code> for app-created files, or broader <code>drive</code> access if you choose full Drive management. You can revoke access anytime from your Google Account and disconnect in settings (disconnecting does not delete files already saved in Drive).</p><p>Cloud sync data is used solely to provide the user-initiated backup or sync feature you enabled — never for advertising, sale, creditworthiness, or unrelated model training.</p>",
         ],
         [
           "control",
@@ -56,7 +56,7 @@ export function privacy(locale: Locale): string {
         [
           "permissions",
           "浏览器权限与页面访问",
-          "<p>为了在网页旁协作，扩展会注入轻量页面组件，并声明标签页、导航、存储、脚本、下载、调试器等能力所需权限；书签、历史记录与 Native Companion 为可选权限。页面注入本身<strong>不等于</strong>把网页发给 AI——只有当你主动触发或开启某项能力时，才会读取并处理相应页面内容或截图。</p><p>你可以通过三种权限模式控制 Agent 的自主程度：<strong>只读</strong>、<strong>按需确认</strong>、<strong>自动执行</strong>。如果你主动开启了监控、Hook 或轨迹记录，它们会持续运行直到你关闭。</p>",
+          "<p>为了在网页旁协作，扩展会注入轻量页面组件，并声明标签页、标签组、导航、存储、脚本、Cookie、剪贴板写入、下载、离屏标签页捕获（用于「教我做一遍」录屏与可选的 Vision Stream 截帧）以及调试器等能力所需权限；书签、历史记录与 Native Companion 为可选权限。页面注入本身<strong>不等于</strong>把网页发给 AI——只有当你主动触发或开启某项能力时，才会读取并处理相应页面内容或截图。</p><p>你可以通过三种权限模式控制 Agent 的自主程度：<strong>只读</strong>、<strong>按需确认</strong>、<strong>自动执行</strong>。如果你主动开启了 Vision Stream、监控、Hook 或轨迹记录，它们会持续运行直到你关闭。</p>",
         ],
         [
           "providers",
@@ -65,8 +65,8 @@ export function privacy(locale: Locale): string {
         ],
         [
           "drive",
-          "Google Drive 与 OAuth",
-          "<p>Google Drive 备份完全可选。开启时，申请的授权范围取决于你的选择：受限模式使用 <code>drive.file</code>（仅访问应用创建的文件），全盘管理模式申请更广泛的 <code>drive</code> 权限。你可以随时在 Google 账户中撤销授权并在设置里断开（断开不会删除 Drive 中已有的文件）。</p><p>Google 用户数据仅用于你主动开启的备份或文件功能，绝不用于广告、出售、信用评估或无关的模型训练。</p>",
+          "云同步（GitHub 加密同步与 Google Drive）",
+          "<p><strong>GitHub 加密同步</strong>完全可选，仅申请 <code>gist</code> 最小权限（OAuth Device Flow 或个人访问令牌）。包含模型 API Key 在内的配置会在本地经 AES-256-GCM 加密后上传至你的私有 Gist。若保持勾选「记住口令」，口令会保存在本地 <code>chrome.storage.local</code> 中；你也可以随时取消勾选改为每次手动输入。</p><p><strong>Google Drive 备份</strong>同样完全可选。申请的授权范围取决于你的选择：受限模式使用 <code>drive.file</code>（仅访问应用创建的文件），全盘管理模式申请更广泛的 <code>drive</code> 权限。你可以随时在 Google 账户中撤销授权并在设置里断开（断开不会删除 Drive 中已有的文件）。</p><p>上述云同步数据仅用于你主动开启的同步或备份功能，绝不用于广告、出售、信用评估或无关的模型训练。</p>",
         ],
         [
           "control",
@@ -80,5 +80,5 @@ export function privacy(locale: Locale): string {
         ],
       ];
   const toc = sections.map((s) => `<li><a href="#${s[0]}">${s[1]}</a></li>`).join("");
-  return `${header(locale, "privacy")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">${en ? "LOCAL-FIRST · TRANSPARENT DATA FLOW" : "本地优先 · 透明的数据流向"}</span><h1>${en ? "Privacy policy." : "隐私政策。"}</h1><p class="page-meta">${en ? "Updated November 2026 · Open-source Chrome extension" : "更新于 2026 年 11 月 · 开源 Chrome 扩展"}</p><p>${en ? "A plain-language overview of what stays on your device, what goes to the providers you configure, and how you stay in control." : "用直白的语言说明：哪些数据留在你的设备里，哪些发往你自己配置的服务，以及你如何随时掌控它们。"}</p></div><details class="mobile-toc"><summary>${en ? "On this page" : "本页目录"}</summary><ol>${toc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="${en ? "Contents" : "目录"}"><span>${en ? "CONTENTS" : "本页目录"}</span><ol>${toc}</ol></aside><article class="legal-content"><div class="legal-summary">${en ? "<strong>In short:</strong> Your chats and settings stay local in Chrome. Nothing is sent to an AI provider unless you configure one and run a task. No accounts, no tracking cookies, no ads." : "<strong>一句话总结：</strong>你的会话和设置都保存在本地 Chrome 中；除非你自行配置并触发任务，否则不会向任何 AI 服务发送数据。无账号、无追踪 Cookie、无广告。"}</div>${sections.map((s, i) => `<section><h2 id="${s[0]}">${i + 1}. ${s[1]}</h2>${s[2]}</section>`).join("")}</article></div></main>${footer(locale)}`;
+  return `${header(locale, "privacy")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">${en ? "LOCAL-FIRST · TRANSPARENT DATA FLOW" : "本地优先 · 透明的数据流向"}</span><h1>${en ? "Privacy policy." : "隐私政策。"}</h1><p class="page-meta">${en ? "Updated December 2026 · Open-source Chrome extension" : "更新于 2026 年 12 月 · 开源 Chrome 扩展"}</p><p>${en ? "A plain-language overview of what stays on your device, what goes to the providers you configure, and how you stay in control." : "用直白的语言说明：哪些数据留在你的设备里，哪些发往你自己配置的服务，以及你如何随时掌控它们。"}</p></div><details class="mobile-toc"><summary>${en ? "On this page" : "本页目录"}</summary><ol>${toc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="${en ? "Contents" : "目录"}"><span>${en ? "CONTENTS" : "本页目录"}</span><ol>${toc}</ol></aside><article class="legal-content"><div class="legal-summary">${en ? "<strong>In short:</strong> Your chats and settings stay local in Chrome. Nothing is sent to an AI provider unless you configure one and run a task. No accounts, no tracking cookies, no ads." : "<strong>一句话总结：</strong>你的会话和设置都保存在本地 Chrome 中；除非你自行配置并触发任务，否则不会向任何 AI 服务发送数据。无账号、无追踪 Cookie、无广告。"}</div>${sections.map((s, i) => `<section><h2 id="${s[0]}">${i + 1}. ${s[1]}</h2>${s[2]}</section>`).join("")}</article></div></main>${footer(locale)}`;
 }

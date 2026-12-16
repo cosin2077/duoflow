@@ -144,9 +144,12 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     applyPixelMasks(rgba, width, height, 100, 100, [{ x: 20, y: 20, width: 30, height: 30 }]);
 
     const maskedOff = (3 * width + 3) * 4;
-    expect([rgba[maskedOff], rgba[maskedOff + 1], rgba[maskedOff + 2], rgba[maskedOff + 3]]).toEqual(
-      [0, 0, 0, 255],
-    );
+    expect([
+      rgba[maskedOff],
+      rgba[maskedOff + 1],
+      rgba[maskedOff + 2],
+      rgba[maskedOff + 3],
+    ]).toEqual([0, 0, 0, 255]);
     expect([rgba[0], rgba[1], rgba[2], rgba[3]]).toEqual([255, 255, 255, 255]);
   });
 
@@ -518,7 +521,9 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
                 ws.onmessage?.({
                   data: JSON.stringify({
                     toolCall: {
-                      functionCalls: [{ id: "call_live_1", name: "scroll", args: { direction: "down" } }],
+                      functionCalls: [
+                        { id: "call_live_1", name: "scroll", args: { direction: "down" } },
+                      ],
                     },
                     serverContent: { turnComplete: true },
                   }),

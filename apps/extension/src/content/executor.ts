@@ -3083,10 +3083,7 @@ export class ContentPageExecutor {
       const w = x2 - x1;
       const h = y2 - y1;
       if (w <= 0 || h <= 0) return;
-      if (
-        !allowFullViewport &&
-        ((w >= vw - 8 && h >= vh - 8) || w * h >= viewportArea * 0.7)
-      ) {
+      if (!allowFullViewport && ((w >= vw - 8 && h >= vh - 8) || w * h >= viewportArea * 0.7)) {
         return;
       }
       const key = `${x1},${y1},${w},${h}`;
@@ -3136,7 +3133,10 @@ export class ContentPageExecutor {
         '[role="dialog"], [role="status"], [role="alert"], [role="toolbar"], .toast, .pill, .wa-fab, button',
       )) {
         const style = view?.getComputedStyle?.(child);
-        if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) {
+        if (
+          style &&
+          (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")
+        ) {
           continue;
         }
         pushRect(child.getBoundingClientRect?.(), false);

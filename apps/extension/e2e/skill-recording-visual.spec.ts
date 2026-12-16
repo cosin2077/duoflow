@@ -4,8 +4,7 @@ import { chromium } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 
 const ARTIFACT_OUT_DIR =
-  process.env.DUOFLOW_VISUAL_DEMO_DIR ??
-  "/root/.t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/e8f38290-6c2f-465a-b8b7-eacf46cbda8c/teach-demo-shots";
+  process.env.DUOFLOW_VISUAL_DEMO_DIR ?? resolve("test-results/teach-demo-shots");
 
 interface RawOpenAiMessage {
   role: string;
