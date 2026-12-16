@@ -578,11 +578,307 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     });
 
     expect(socketRef).toBeDefined();
+    expect(socketRef?.binaryType).toBe("arraybuffer");
     expect(result.status).toBe("completed");
     expect(result.toolCalls).toBe(1);
     expect(dispatcher.dispatch).toHaveBeenCalledTimes(1);
-    expect(checkpoints.some((c) => c.type === "tool-result")).toBe(true);
+    // Bug 2 invariant: parent assistant(toolCalls) must precede tool-planned and tool-result
+    const checkpointOrder = checkpoints.map((c) => c.type);
+    expect(checkpointOrder.indexOf("assistant")).toBeLessThan(
+      checkpointOrder.indexOf("tool-planned"),
+    );
+    expect(checkpointOrder.indexOf("tool-planned")).toBeLessThan(
+      checkpointOrder.indexOf("tool-result"),
+    );
+    expect(result.messages.map((m) => m.role)).toEqual(["assistant", "tool", "assistant"]);
     expect(sentPayloads.some((p) => "setup" in p)).toBe(true);
     expect(sentPayloads.some((p) => "toolResponse" in p)).toBe(true);
+  });
+
+  it("decodes Chrome Blob frames, replies unknown_tool, keeps parent assistant before approval pause, and falls back to Hybrid on setup failure", async () => {
+    const sentPayloads: Record<string, unknown>[] = [];
+    const fakeBlobPlugin = createOpenDiveVisionPlugin({
+      createWebSocket: () => {
+        const ws: LiveWebSocketLike = {
+          readyState: 1,
+          binaryType: "blob",
+          onopen: null,
+          onmessage: null,
+          onerror: null,
+          onclose: null,
+          send(data: string) {
+            const parsed = JSON.parse(data) as Record<string, unknown>;
+            sentPayloads.push(parsed);
+            const emitBlob = (payload: unknown) =>
+              queueMicrotask(() =>
+                ws.onmessage?.({
+                  data: new Blob([JSON.stringify(payload)], { type: "application/json" }),
+                }),
+              );
+            if ("setup" in parsed) {
+              emitBlob({ setupComplete: {} });
+            } else if ("clientContent" in parsed) {
+              // Mix an unknown hallucinated tool with a real tool requiring approval pause
+              emitBlob({
+                toolCall: {
+                  functionCalls: [
+                    { id: "unk_1", name: "nonexistent_tool", args: {} },
+                    { id: "real_1", name: "click_element", args: { idx: 5 } },
+                  ],
+                },
+                serverContent: { turnComplete: true },
+              });
+            }
+          },
+          close() {
+            // noop
+          },
+        };
+        queueMicrotask(() => ws.onopen?.({}));
+        return ws;
+      },
+    });
+
+    const geminiProfile = ProviderProfileSchema.parse({
+      id: "prof_gemini_blob",
+      name: "Gemini Live",
+      kind: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-2.5-flash",
+      apiKey: "test-key",
+    });
+
+    // 1. Verify Blob decoding + parent assistant persisted before approval pause (no orphan tool row)
+    const checkpoints: AgentCheckpoint[] = [];
+    const runner = fakeBlobPlugin.createLiveRunner!({
+      config: VisionStreamSettingsSchema.parse({ mode: "live" }),
+    });
+    const pausedRes = await runner.run({
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      sessionId: createId("conversation"),
+      systemPrompt: "You are DuoFlow.",
+      userText: "Click element 5",
+      tools: SAMPLE_TOOLS,
+      profile: geminiProfile,
+      target: SAMPLE_TARGET,
+      dispatcher: {
+        dispatch: vi.fn(async () => ({
+          ok: true,
+          awaitingUser: true,
+          observation: "awaiting approval",
+        })),
+      },
+      frameSource: createStubFrameSource(),
+      checkpoint: async (cp) => {
+        checkpoints.push(cp);
+      },
+      signal: new AbortController().signal,
+    });
+    expect(pausedRes.awaitingUser).toBe(true);
+    expect(pausedRes.messages.map((m) => m.role)).toEqual(["assistant", "tool"]);
+    expect(checkpoints.map((c) => c.type)).toEqual(["assistant", "tool-planned", "tool-result"]);
+
+    // 2. Verify unknown-only toolCall still sends explicit unknown_tool functionResponse so server never hangs
+    const unknownSent: Record<string, unknown>[] = [];
+    const unknownOnlyPlugin = createOpenDiveVisionPlugin({
+      createWebSocket: () => {
+        const ws: LiveWebSocketLike = {
+          readyState: 1,
+          onopen: null,
+          onmessage: null,
+          onerror: null,
+          onclose: null,
+          send(data: string) {
+            const parsed = JSON.parse(data) as Record<string, unknown>;
+            unknownSent.push(parsed);
+            if ("setup" in parsed) {
+              queueMicrotask(() => ws.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) }));
+            } else if ("clientContent" in parsed) {
+              queueMicrotask(() =>
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    toolCall: {
+                      functionCalls: [{ id: "unk_only_1", name: "ghost_tool", args: {} }],
+                    },
+                    serverContent: { turnComplete: true },
+                  }),
+                }),
+              );
+            } else if ("toolResponse" in parsed) {
+              queueMicrotask(() =>
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    serverContent: {
+                      modelTurn: { parts: [{ text: "Recovered after unknown tool." }] },
+                      turnComplete: true,
+                    },
+                  }),
+                }),
+              );
+            }
+          },
+          close() {
+            // noop
+          },
+        };
+        queueMicrotask(() => ws.onopen?.({}));
+        return ws;
+      },
+    });
+    const unknownRunner = unknownOnlyPlugin.createLiveRunner!({
+      config: VisionStreamSettingsSchema.parse({ mode: "live" }),
+    });
+    const unkRes = await unknownRunner.run({
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      sessionId: createId("conversation"),
+      systemPrompt: "You are DuoFlow.",
+      userText: "Test unknown tool",
+      tools: SAMPLE_TOOLS,
+      profile: geminiProfile,
+      target: SAMPLE_TARGET,
+      dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
+      frameSource: createStubFrameSource(),
+      checkpoint: async () => undefined,
+      signal: new AbortController().signal,
+    });
+    expect(unkRes.status).toBe("completed");
+    expect(unknownSent).toContainEqual({
+      toolResponse: {
+        functionResponses: [
+          { id: "unk_only_1", name: "ghost_tool", response: { error: "unknown_tool" } },
+        ],
+      },
+    });
+
+    // 3. Verify zero-side-effect setup failure in Live mode falls back cleanly to Lane 1 Hybrid-REST
+    const failingLivePlugin = createOpenDiveVisionPlugin({
+      createWebSocket: () => {
+        const ws: LiveWebSocketLike = {
+          readyState: 1,
+          onopen: null,
+          onmessage: null,
+          onerror: null,
+          onclose: null,
+          send() {
+            queueMicrotask(() =>
+              ws.onclose?.({ code: 1008, reason: "models/gemini-3.8-flash is not found for bidi" }),
+            );
+          },
+          close() {
+            // noop
+          },
+        };
+        queueMicrotask(() => ws.onopen?.({}));
+        return ws;
+      },
+    });
+    const registry = createVisionPluginRegistry();
+    registry.register(failingLivePlugin);
+    const session = await createVisionStreamRunSession("run_fallback_1", {
+      registry,
+      loadSettings: async () => ({ mode: "live", provider: "opendive" }),
+      createFrameSource: () => createStubFrameSource(),
+    });
+    expect(session).toBeDefined();
+    expect(session!.getPromptSection(true)).toContain("实时视觉流模式已启用");
+    const liveRes = await session!.tryLiveRun({
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      sessionId: createId("conversation"),
+      systemPrompt: "You are DuoFlow.",
+      userText: "Hello",
+      tools: SAMPLE_TOOLS,
+      profile: geminiProfile,
+      target: SAMPLE_TARGET,
+      dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
+      checkpoint: async () => undefined,
+      signal: new AbortController().signal,
+    });
+    expect(liveRes).toBeNull();
+    // Prompt automatically downgrades to Hybrid-REST guidance after fallback
+    expect(session!.getPromptSection(true)).toBe(HYBRID_VISION_PROMPT_SECTION);
+  });
+
+  it("resets advisor stall state after a successful non-snapshot action and clears one-shot coordinate flag", async () => {
+    const frameSource = createStubFrameSource();
+    const advisor = createOpenDiveObservationAdvisor({
+      frameSource,
+      config: VisionStreamSettingsSchema.parse({ mode: "hybrid" }),
+    });
+    const baseMessages: ModelMessage[] = [{ role: "user", content: "Click Save button" }];
+    const ac = new AbortController();
+
+    // Turn 1: initial snapshot -> 0 captures
+    advisor.observeToolResult?.({
+      toolName: "page_snapshot",
+      ok: true,
+      surfaceMetrics: { domCoverage: 0.96, hasCanvas: false, domSignature: "sig_same" },
+    });
+    await advisor.enrichMessages(baseMessages, {
+      runId: "run_s",
+      sessionId: "conv_s",
+      userInstruction: "Click Save button",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(frameSource.captureOnce).toHaveBeenCalledTimes(0);
+
+    // Turn 2: repeated identical snapshot -> stall-escalation triggers 1 capture
+    advisor.observeToolResult?.({
+      toolName: "page_snapshot",
+      ok: true,
+      surfaceMetrics: { domCoverage: 0.96, hasCanvas: false, domSignature: "sig_same" },
+    });
+    await advisor.enrichMessages(baseMessages, {
+      runId: "run_s",
+      sessionId: "conv_s",
+      userInstruction: "Click Save button",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(frameSource.captureOnce).toHaveBeenCalledTimes(1);
+
+    // Turn 3: successful click_element clears sticky stall state -> 0 new captures!
+    advisor.observeToolResult?.({
+      toolName: "click_element",
+      ok: true,
+    });
+    const out3 = await advisor.enrichMessages(baseMessages, {
+      runId: "run_s",
+      sessionId: "conv_s",
+      userInstruction: "Click Save button",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(out3).toBe(baseMessages);
+    expect(frameSource.captureOnce).toHaveBeenCalledTimes(1);
+
+    // Turn 4: click_at triggers exactly 1 visual confirmation capture, then auto-resets
+    advisor.observeToolResult?.({
+      toolName: "click_at",
+      ok: true,
+      isCoordinateAction: true,
+    });
+    await advisor.enrichMessages(baseMessages, {
+      runId: "run_s",
+      sessionId: "conv_s",
+      userInstruction: "Click Save button",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(frameSource.captureOnce).toHaveBeenCalledTimes(2);
+
+    // Turn 5: no new coordinate action -> stays at 2 captures (flag was consumed, not sticky)
+    const out5 = await advisor.enrichMessages(baseMessages, {
+      runId: "run_s",
+      sessionId: "conv_s",
+      userInstruction: "Click Save button",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(out5).toBe(baseMessages);
+    expect(frameSource.captureOnce).toHaveBeenCalledTimes(2);
   });
 });

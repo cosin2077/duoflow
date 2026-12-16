@@ -114,6 +114,11 @@ export function createOpenDiveObservationAdvisor(deps: {
       } else if (event.domChanged !== undefined) {
         domChanged = event.domChanged;
         if (domChanged) repeatedSnapshotCount = 0;
+      } else if (event.toolName !== "page_snapshot" && event.ok) {
+        // A non-snapshot action succeeded (e.g. click_element / input_text): clear prior
+        // snapshot stall state so the next turn does not falsely re-trigger stall-escalation.
+        domChanged = true;
+        repeatedSnapshotCount = 0;
       }
     },
 
@@ -130,6 +135,8 @@ export function createOpenDiveObservationAdvisor(deps: {
         !isFirstTurn &&
         ((sawSnapshotThisRun && !domChanged && repeatedSnapshotCount >= 1) ||
           lastToolWasCoordinateAction);
+      // Consume one-shot coordinate-action confirmation flag so subsequent DOM turns don't stick.
+      lastToolWasCoordinateAction = false;
 
       const preDecision = decideOpenDiveObservation({
         instruction: ctx.userInstruction,
