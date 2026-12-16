@@ -275,16 +275,12 @@ export function createHostVisionFrameSource(
               type: "duoflow.offscreen.vision.startTabStream",
               streamId,
               mediaStreamId,
-              maxFps: spec.maxFps,
-              jpegQuality: spec.jpegQuality,
-              maxWidth: spec.maxWidth,
-            });
-            await deps.sendOffscreenMessage({
-              type: "duoflow.offscreen.vision.updateMasks",
-              streamId,
               masks: initialMasks.masks,
               viewportWidth: initialMasks.viewportWidth,
               viewportHeight: initialMasks.viewportHeight,
+              maxFps: spec.maxFps,
+              jpegQuality: spec.jpegQuality,
+              maxWidth: spec.maxWidth,
             });
             usingTabCapture = true;
           } else {
@@ -293,6 +289,15 @@ export function createHostVisionFrameSource(
           }
         }
       } catch {
+        if (usingTabCapture) {
+          usingTabCapture = false;
+          await deps
+            .sendOffscreenMessage({
+              type: "duoflow.offscreen.vision.stopTabStream",
+              streamId,
+            })
+            .catch(() => undefined);
+        }
         if (offscreenRelease) {
           await offscreenRelease();
           offscreenRelease = undefined;

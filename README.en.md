@@ -42,7 +42,7 @@ Most browser AI extensions stop at page summarization or sidebar chat. **DuoFlow
 
 ## What It Can Do: Common Use Cases
 
-These 5 starting use cases are built into Quick Start and the welcome page so you can try them right away—and once installed, you can combine capabilities freely in natural language or save your own starter templates:
+These 5 starting use cases are built into the welcome page (with 4 high-frequency Quick Start templates pinned by default in the side panel, all customizable in Settings) so you can try them right away—and once installed, you can combine capabilities freely in natural language:
 
 1. **Teach Me Once (Show → Reusable Skill)**  
    Click `⊙ Teach me once` in the composer, perform a repetitive workflow once (timesheets, expenses, dashboard filters—with hover menus, file inputs, and sensitive-field redaction), and reuse it with new parameters anytime—always asking your approval before final submission.

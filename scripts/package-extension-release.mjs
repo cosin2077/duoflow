@@ -24,7 +24,11 @@ const args = process.argv.slice(2);
 function readArg(flag) {
   const index = args.indexOf(flag);
   if (index === -1) return undefined;
-  return args[index + 1];
+  const value = args[index + 1];
+  if (!value || value.startsWith("-")) {
+    throw new Error(`Missing value for ${flag}`);
+  }
+  return value;
 }
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -129,6 +133,7 @@ try {
 
   let storeSha256;
   let storeBytes;
+  let storeBuildId;
   if (buildStoreArchive) {
     const storeStage = join(temporary, "store");
     await cp(sourceDir, storeStage, { recursive: true });
@@ -137,6 +142,17 @@ try {
     await writeFile(
       join(storeStage, "manifest.json"),
       `${JSON.stringify(storeManifest, null, 2)}\n`,
+    );
+    const storeBundleHash = await hashExtensionBundle(storeStage);
+    storeBuildId = storeBundleHash.slice(0, 16);
+    const storeBuildInfo = {
+      ...buildInfo,
+      buildId: storeBuildId,
+      bundleHash: storeBundleHash,
+    };
+    await writeFile(
+      join(storeStage, "build-info.json"),
+      `${JSON.stringify(storeBuildInfo, null, 2)}\n`,
     );
     const storeArchive = join(temporary, storeFilename);
     execFileSync("zip", ["-q", "-r", storeArchive, "."], { cwd: storeStage });
@@ -158,8 +174,8 @@ try {
     latestDownloadUrl: `${GITHUB_REPO_URL}/releases/latest/download/${LATEST_FILENAME}`,
     bytes: bytes.byteLength,
     sha256,
-    ...(storeSha256 && storeBytes
-      ? { storeFilename, storeBytes: storeBytes.byteLength, storeSha256 }
+    ...(storeSha256 && storeBytes && storeBuildId
+      ? { storeFilename, storeBuildId, storeBytes: storeBytes.byteLength, storeSha256 }
       : {}),
   };
 

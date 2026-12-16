@@ -539,12 +539,9 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           return "";
         }
       };
-      const provider = redactProviderErrorText(
-        readHeader("x-aigate-provider-name") || readHeader("x-provider-name"),
-        secrets,
-      );
+      const provider = redactProviderErrorText(readHeader("x-provider-name"), secrets);
       const requestId = redactProviderErrorText(
-        readHeader("x-request-id") || readHeader("x-aigate-request-id") || readHeader("request-id"),
+        readHeader("x-request-id") || readHeader("request-id"),
         secrets,
       );
       const contentType = readHeader("content-type");

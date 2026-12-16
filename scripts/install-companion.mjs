@@ -4,7 +4,7 @@ import { chmod, copyFile, mkdir, realpath, rename, stat, writeFile } from "node:
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HOST_NAME = "com.duoflow.companion";
 const EXTENSION_ID = /^[a-p]{32}$/;
@@ -14,6 +14,7 @@ const BROWSER_DIRECTORIES = {
   "chrome-for-testing": ["Google", "ChromeForTesting"],
   chromium: ["Chromium"],
 };
+export const COMPANION_BROWSERS = Object.keys(BROWSER_DIRECTORIES);
 
 export function resolveCompanionPaths(userHome = homedir(), browser = "chrome") {
   const browserDirectory = BROWSER_DIRECTORIES[browser];
@@ -93,7 +94,7 @@ export async function installCompanion({
     ...(configuredBackupRoot ? { backupRoot: configuredBackupRoot } : {}),
     ...(configuredToolsFile ? { toolsFile: configuredToolsFile } : {}),
   });
-  const launcher = `#!/usr/bin/env node
+  const launcher = `#!${process.execPath}
 import { readFile } from "node:fs/promises";
 const config = JSON.parse(await readFile(new URL("./config.json", import.meta.url), "utf8"));
 process.env.DUOFLOW_ROOTS = JSON.stringify(config.roots ?? []);
@@ -131,7 +132,9 @@ function parseArguments(arguments_) {
     } else throw new Error(`Unknown argument: ${argument}`);
     index += 1;
   }
-  options.sourceExecutable ??= resolve("apps/companion/dist/index.js");
+  options.sourceExecutable ??= fileURLToPath(
+    new URL("../apps/companion/dist/index.js", import.meta.url),
+  );
   return options;
 }
 

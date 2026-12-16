@@ -8,7 +8,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "build": "wxt build && node scripts/build-info.mjs",
+    "build": "wxt build",
     "dev": "wxt",
     "pretest": "wxt prepare",
     "pretest:e2e": "pnpm --filter @duoflow/server build && pnpm run build",
@@ -45,6 +45,7 @@
     "@testing-library/react": "16.3.2",
     "@testing-library/user-event": "14.6.5",
     "@types/chrome": "0.1.4",
+    "@types/node": "catalog:",
     "@types/pngjs": "6.0.5",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
@@ -54,6 +55,7 @@
     "pixelmatch": "7.1.0",
     "pngjs": "7.0.0",
     "tsx": "catalog:",
+    "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "license": "MIT"

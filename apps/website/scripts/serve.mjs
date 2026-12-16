@@ -158,7 +158,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (
-      /^\/(assets|fonts|downloads)\/[a-zA-Z0-9._-]+\.(css|js|woff2|txt|zip|json|jpg|png)$/.test(
+      /^\/(assets|fonts|downloads)\/[a-zA-Z0-9._-]+\.(css|js|woff2|txt|zip|json|jpg|png|svg)$/.test(
         pathname,
       ) ||
       /^\/(favicon\.svg|duoflow-logo\.(png|svg)|og-image\.(png|svg)|robots\.txt|sitemap\.xml)$/.test(

@@ -19,8 +19,8 @@ DuoFlow is an open-source, local-first Chrome MV3 extension. Your conversations,
 DuoFlow declares only the Chrome permissions required by its features (see [`apps/extension/wxt.config.ts`](apps/extension/wxt.config.ts)):
 
 - **Page interaction & context**: `<all_urls>`, `tabs`, `tabGroups`, `webNavigation`, `scripting`, `debugger` (CDP), `cookies`, `downloads`, `clipboardWrite`, `userScripts`, `webRequest` (passive HTTP metadata observation; no blocking/auth modification).
-- **Visual & recording capabilities**: `offscreen`, `tabCapture` (dual-track video capture for *Teach Me Once* recordings and optional Vision Stream frames), `unlimitedStorage`, `notifications`, `alarms`, `contextMenus`, `sidePanel`, `identity`.
-- **Optional permissions** (requested only when enabled): `bookmarks`, `history`, `nativeMessaging` (Native Companion).
+- **Visual & recording capabilities**: `storage`, `unlimitedStorage`, `offscreen`, `tabCapture` (dual-track video capture for *Teach Me Once* recordings and optional Vision Stream frames), `notifications`, `alarms`, `contextMenus`, `sidePanel`, `identity`.
+- **Optional permissions** (requested only when enabled): `nativeMessaging` (Native Companion).
 
 Injecting lightweight page components does **not** automatically send page content to any AI model. Page data or screenshots are processed only when you explicitly invoke an action or enable a background capability (such as a monitor, lifecycle hook, or execution tracing).
 

@@ -12,6 +12,9 @@ fi
 
 # 1. Configure x11vnc password file
 mkdir -p /home/browser/.vnc
+if (( ${#VNC_PASSWORD} > 8 )); then
+  echo "[duoflow-browser] WARNING: classic VNC RFB passwords are truncated to 8 characters by x11vnc." >&2
+fi
 x11vnc -storepasswd "${VNC_PASSWORD}" /home/browser/.vnc/passwd >/dev/null
 chown -R browser:browser /home/browser/.vnc
 chmod 600 /home/browser/.vnc/passwd
@@ -40,9 +43,9 @@ PYEOF
 
   PEM_PATH="/data/chrome-profile/.duoflow-crx-key.pem"
   if [[ -f "${PEM_PATH}" ]]; then
-    su -s /bin/bash browser -c "google-chrome-stable --no-sandbox --pack-extension=/tmp/duoflow-ext-src --pack-extension-key=${PEM_PATH}" >/dev/null 2>&1
+    su -s /bin/bash browser -c "google-chrome-stable --no-sandbox --pack-extension=/tmp/duoflow-ext-src --pack-extension-key=${PEM_PATH}" >/dev/null
   else
-    su -s /bin/bash browser -c "google-chrome-stable --no-sandbox --pack-extension=/tmp/duoflow-ext-src" >/dev/null 2>&1
+    su -s /bin/bash browser -c "google-chrome-stable --no-sandbox --pack-extension=/tmp/duoflow-ext-src" >/dev/null
     mv /tmp/duoflow-ext-src.pem "${PEM_PATH}"
     chmod 600 "${PEM_PATH}"
     chown browser:browser "${PEM_PATH}"
@@ -104,6 +107,8 @@ XMLEOF
   chmod 644 /var/lib/duoflow-crx/update.xml
   rm -rf /tmp/duoflow-ext-src
   echo "[duoflow-browser] Packed DuoFlow CRX: id=${EXT_ID} version=${EXT_VERSION}"
+else
+  echo "[duoflow-browser] WARNING: /opt/duoflow-extension/manifest.json not found. Run 'pnpm --filter @duoflow/extension build' on the host before starting." >&2
 fi
 
 # 4. Generate Chrome Enterprise Managed Policy (ExtensionInstallForcelist + ProxySettings + chrome.storage.managed)

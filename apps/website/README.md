@@ -26,11 +26,11 @@ pnpm website:preview
 
 ## 正式发布包与静态服务
 
-正式发布时通过环境变量注入公网域名与联系邮箱，并执行完整打包流程（构建扩展 ZIP、计算校验和、生成静态站与可独立运行的 `.tar.gz` 发布包）：
+正式发布时通过环境变量注入公网域名与联系邮箱，生成静态站与可独立运行的 `.tar.gz` 发布包（下载默认直链 GitHub Releases；如需在站点本地同时托管镜像 ZIP，先执行 `pnpm --filter @duoflow/website package:extension` 并设置 `WA_INCLUDE_LOCAL_DOWNLOAD=1`）：
 
 ```bash
 WA_SITE_ORIGIN=https://duoflow.baserun.link \
-WA_SITE_CONTACT=hello@example.com \
+WA_SITE_CONTACT=cosinco2077@gmail.com \
 pnpm website:release
 ```
 
@@ -56,4 +56,4 @@ pnpm --filter @duoflow/website verify http://127.0.0.1:8790 --require-download
 | `/tos/` | 英文服务条款 |
 | `/404/` | 自定义 404 页面 |
 
-核心文件：`src/home.ts`（首页结构）、`src/product-demo.ts`（5 场景交互演示）、`src/html.ts`（导航/页脚/SEO）、`src/install.ts`（安装与下载）、`src/generate.ts`（静态页与 `robots.txt`/`sitemap.xml` 生成）、`src/client.ts`（前端交互）、`scripts/serve.mjs`（静态服务）。
+核心文件：`src/home.ts`（首页结构）、`src/product-demo.ts`（7 场景交互演示）、`src/html.ts`（导航/页脚/SEO）、`src/install.ts`（安装与下载）、`src/generate.ts`（静态页与 `robots.txt`/`sitemap.xml` 生成）、`src/client.ts`（前端交互）、`scripts/serve.mjs`（静态服务）。

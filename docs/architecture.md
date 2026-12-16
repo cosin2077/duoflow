@@ -15,7 +15,7 @@
 | `apps/server` | Fastify + ws 服务与 `duoflow-mcp` stdio MCP Server；[main](../apps/server/src/main.ts) → [buildApp](../apps/server/src/app.ts) |
 | `apps/companion` | Node Native Messaging；[index](../apps/companion/src/index.ts) → framed session → router |
 | `apps/website` | 独立官网 Web App（中英文首页、交互演示与安装页） |
-| `scripts` | 仓库/上游审计、安装器、可重置任务评测夹具 |
+| `scripts` | 仓库安全审计、品牌校验、发布打包、安装器与评测夹具 |
 
 模型循环由 **扩展 Service Worker 中的 AgentWorkflow** 启动。原生 **Side Panel** 是唯一主对话与控制表面（含对话、摘录、任务、设置、页面源码与宽屏只读标签页视图），网页内的极简浮层 [PageOverlayApp](../apps/extension/src/app/PageOverlayApp.tsx) 仅承接状态浮标 FAB、划词工具栏、翻译/解释卡片、高亮批注、按住解释、框选截图与操作指针，不各自维护模型循环或聊天面板。
 
@@ -81,7 +81,8 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 | 格式 | 用途 | 加密/互操作 |
 | --- | --- | --- |
 | Portable Backup schemaVersion 7 | 扩展本地导出、旧 Drive Backup、Companion Backup | PBKDF2 + AES-GCM 口令包 version 1；排除凭据；只读写当前格式 |
-| Archive v5 | Userscript / Extension / Server / Drive 分块归档 | manifest、内容 hash、闭包校验、分页；不是 Portable 密文，不承诺内容对存储端不可见 |
+| Archive v5 | Extension / Server / Drive 分块归档 | manifest、内容 hash、闭包校验、分页；不是 Portable 密文，不承诺内容对存储端不可见 |
+| GitHub Encrypted Config Sync | 跨设备配置同步（私有 Gist 多快照） | 客户端 PBKDF2-SHA-256 + AES-256-GCM 端到端加密，仅申请 `gist` 最小权限 |
 
 实现分别位于 [backup/types](../apps/extension/src/features/backup/types.ts)、[backup/archive](../apps/extension/src/features/backup/archive.ts) 和 [extension-archive](../apps/extension/src/features/backup/extension-archive.ts)。模型设置的业务投影与凭据分离，真实跨客户端双向恢复仍待验收。
 

@@ -12,11 +12,13 @@ test("install copy derives version number from shared sources", () => {
   assert.equal(DISTRIBUTION_VERSION, extensionPackage.version);
   const chinese = `当前分发版本 v${extensionPackage.version} · Chrome 原生 MV3 扩展。`;
   const english = `Current release v${extensionPackage.version} · Native Chrome MV3 extension.`;
-  for (const locale of ["zh", "en"] as const) {
-    const html = install(locale, null);
-    assert.ok(html.includes(chinese));
-  }
-  assert.ok(install("en", null).includes(english));
+  const zhHtml = install("zh", null);
+  assert.ok(zhHtml.includes(chinese));
+  assert.ok(!zhHtml.includes(english));
+
+  const enHtml = install("en", null);
+  assert.ok(enHtml.includes(english));
+  assert.ok(!enHtml.includes(chinese));
 });
 
 test("install page defaults to GitHub Releases download without local server ZIP", () => {

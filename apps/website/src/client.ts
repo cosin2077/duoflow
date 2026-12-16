@@ -526,8 +526,8 @@ function finishScenarioImmediately(scenario: HTMLElement): void {
     if (caret) caret.hidden = true;
     if (homeView) homeView.hidden = true;
     if (profileView) profileView.hidden = false;
-    if (addrText) addrText.textContent = "x.com / elonmusk";
-    if (chipText) chipText.textContent = "x.com/elonmusk";
+    if (addrText) addrText.textContent = "x.com / novaorbit";
+    if (chipText) chipText.textContent = "x.com/novaorbit";
     const viewport = stage.querySelector<HTMLElement>(".mock-x-scroll-viewport");
     if (track && viewport) {
       const maxScroll = Math.max(0, track.scrollHeight - viewport.clientHeight);
@@ -966,16 +966,16 @@ function runScenarioChoreography(scenario: HTMLElement): void {
         traceSummary.textContent = zh ? "调用工具 · 步骤 1 / 3" : "Calling tool · Step 1 / 3";
       setProgress(
         true,
-        zh ? "正在执行 search_x · 在搜索框输入 @elonmusk" : "Running search_x · Typing @elonmusk",
+        zh ? "正在执行 search_x · 在搜索框输入 @novaorbit" : "Running search_x · Typing @novaorbit",
       );
       if (actPhase) actPhase.textContent = zh ? "执行工具" : "Running tool";
       if (actDetail)
-        actDetail.textContent = zh ? "search_x · 输入 @elonmusk" : "search_x · Typing @elonmusk";
+        actDetail.textContent = zh ? "search_x · 输入 @novaorbit" : "search_x · Typing @novaorbit";
       moveGhostTo(stage, searchBox, true);
       if (caret) caret.hidden = false;
       if (searchText) searchText.textContent = "";
     });
-    const query = "@elonmusk";
+    const query = "@novaorbit";
     for (let c = 1; c <= query.length; c += 1) {
       schedule(scenario, 3100 + c * 200, () => {
         if (searchText) searchText.textContent = query.slice(0, c);

@@ -224,6 +224,22 @@
   overflow-wrap: anywhere;
 }
 
+.wa-settings-options .wa-settings-about-facts a {
+  color: var(--wa-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.wa-settings-options .wa-settings-about-facts a:hover {
+  color: var(--wa-accent-strong);
+}
+
+.wa-settings-options .wa-settings-about-facts a:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
 .wa-settings-options .wa-settings-group[data-settings-group] {
   display: none;
 }

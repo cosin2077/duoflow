@@ -6,7 +6,7 @@
 | [常见使用场景（Use Cases）](usecases.md) | 5 个常见使用场景、示范 Prompt 与上手指南 |
 | [系统架构](architecture.md) | 扩展、Agent 核心、存储与可选组件架构 |
 | [视觉流与混合感知 RFC](architecture/opendive-visual-stream-rfc.md) | 4-Port 视觉流适配器架构与 `@opendive/stream` 集成设计 |
-| [插件化 Agent Harness RFC](architecture/plugin-harness-rfc.md) | 基于 Cordis 的 Chrome MV3 插件化微内核、Tab 隔离、Content 瘦身与迁移方案 |
+| [插件化 Agent Harness RFC（规划草案 / 未实施）](architecture/plugin-harness-rfc.md) | 未来演进参考草案：基于 Cordis 的 Chrome MV3 插件化微内核与迁移思路（尚未实施） |
 | [安全与权限边界](security.md) | 权限模式、授权机制、凭据与网络边界 |
 | [隐私政策](../PRIVACY.md) | 本地优先原则、权限说明、云同步与联系方式 |
 | [UI/UX 设计规范](design/README.md) | 设计 Token、共享组件与界面表面约定 |

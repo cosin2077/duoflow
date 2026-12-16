@@ -1,5 +1,7 @@
 # Remote Control WebSocket 架构升级方案与改动评估
 
+> **文档状态**：Historical Design Proposal（已于 `v0.90.0` 实施落地，现行实现综述见 [docs/architecture.md](architecture.md)）。
+
 ## 1. 背景与现状痛点
 
 `apps/server` 与扩展端的 Remote Control 最初源自 Tampermonkey 油猴脚本时代的约束：脚本运行在各标签页隔离沙箱中、缺少统一的常驻后台，且受站点 CSP 与跨域限制，因此采用了**按 Tab 独立发起 HTTP 轮询**的设计。

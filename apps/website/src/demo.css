@@ -4044,12 +4044,55 @@
   width: 15px;
   height: 15px;
   border-radius: 50%;
+  background: #475569;
   color: #fff;
   font-size: 8.5px;
   font-weight: 700;
   display: grid;
   place-items: center;
   flex-shrink: 0;
+}
+.xhs-avatar[data-xhs-av="c1"] {
+  background: #8f7560;
+}
+.xhs-avatar[data-xhs-av="ad1"] {
+  background: #ef4444;
+}
+.xhs-avatar[data-xhs-av="c2"] {
+  background: #4a6b7c;
+}
+.xhs-avatar[data-xhs-av="c3"] {
+  background: #334155;
+}
+.xhs-avatar[data-xhs-av="noise1"] {
+  background: #94a3b8;
+}
+.xhs-avatar[data-xhs-av="c4"] {
+  background: #27272a;
+}
+.xhs-avatar[data-xhs-av="ad2"] {
+  background: #ec4899;
+}
+.xhs-avatar[data-xhs-av="c5"] {
+  background: #9a6338;
+}
+.xhs-avatar[data-xhs-av="c6"] {
+  background: #5b7a5e;
+}
+.xhs-avatar[data-xhs-av="ad3"] {
+  background: #22c55e;
+}
+.xhs-avatar[data-xhs-av="c7"] {
+  background: #635b8a;
+}
+.xhs-avatar[data-xhs-av="c8"] {
+  background: #8a725a;
+}
+.xhs-avatar[data-xhs-av="ad4"] {
+  background: #3b82f6;
+}
+.xhs-avatar[data-xhs-av="c9"] {
+  background: #b87449;
 }
 .xhs-author-name {
   white-space: nowrap;

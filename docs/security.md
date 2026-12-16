@@ -4,7 +4,7 @@
 
 ## 权限与执行
 
-默认 `<all_urls>`、`document_start` 页面注入是产品选择。Chrome 内部页面和商店不能普通注入；文件 URL 需要单独允许。`debugger` 用于 CDP，`tabs`/`tabGroups`/`webNavigation` 用于文档与标签组管理，`cookies` 用于受控页面 Cookie 工具，`clipboardWrite` 用于离屏剪贴板写入，`tabCapture` + `offscreen` 用于「教我做一遍」录屏与可选的 Vision Stream 截帧，`webRequest` 仅被动读取浏览器 HTTP 事件（无 blocking/auth），`userScripts` 用于受控用户代码；`bookmarks`/`history`/`nativeMessaging` 为可选权限。完整清单见 [wxt.config.ts](../apps/extension/wxt.config.ts)。
+默认 `<all_urls>`、`document_start` 页面注入是产品选择。Chrome 内部页面和商店不能普通注入；文件 URL 需要单独允许。`debugger` 用于 CDP，`tabs`/`tabGroups`/`webNavigation` 用于文档与标签组管理，`cookies` 用于受控页面 Cookie 工具，`clipboardWrite` 用于离屏剪贴板写入，`tabCapture` + `offscreen` 用于「教我做一遍」录屏与可选的 Vision Stream 截帧，`webRequest` 仅被动读取浏览器 HTTP 事件（无 blocking/auth），`userScripts` 用于受控用户代码；`nativeMessaging` 为可选权限（用于 Native Companion）。完整清单见 [wxt.config.ts](../apps/extension/wxt.config.ts)。
 
 - **Vision Stream（`@opendive/stream`）**：默认关闭（`visionStream.mode = "off"`），零后台截帧开销。开启 `hybrid` 或 `live` 后，离屏文档会在差分与编码前调用页面遮罩接口（`getVisionMasks`）将密码框、支付字段等敏感区域涂黑（fail-closed：遮罩查询失败或文档漂移时拒绝采集帧），瞬态帧仅服务当轮推理，不落入长期对话存储。
 
@@ -34,7 +34,7 @@
 | Apps Drive | 用户选择 limited/full 后分别申请 `drive.file` / `drive`，全盘权限对应 `drive.all_files` |
 | HTTP Server Archive | 可信服务保存归档内容；远程使用 HTTPS 与鉴权 |
 
-OAuth 使用 PKCE/state、回调和 scope 绑定；managed broker 与直连授权是不同路径。Drive 既有文件覆盖/删除需 HTTP ETag，缺失时拒绝写入；授权读写串行且校验代际，断开或换账号后的旧回执不能恢复连接。本轮按用户要求仅验证逻辑，真实账号的授权/刷新/撤权、跨标签竞争和恢复未验。
+OAuth 使用 PKCE/state、回调和 scope 绑定；managed broker 与直连授权是不同路径。Drive 既有文件覆盖/删除需 HTTP ETag，缺失时拒绝写入；授权读写串行且校验代际，断开或换账号后的旧回执不能恢复连接。真实 Google 账号的授权、刷新、撤权与跨标签竞争场景建议在部署自有 OAuth Client 后单独完成端到端验收。
 
 ## 页面、网络与本机
 

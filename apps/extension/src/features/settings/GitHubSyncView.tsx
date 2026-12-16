@@ -277,15 +277,18 @@ export const GitHubSyncView = memo(function GitHubSyncView({
     }, Math.max(2, intervalSec) * 1_000);
   };
 
-  const copyText = async (text: string) => {
+  const copyText = async (text: string): Promise<boolean> => {
     try {
-      await navigator.clipboard?.writeText(text);
+      if (!navigator.clipboard?.writeText) return false;
+      await navigator.clipboard.writeText(text);
       setCopiedCode(true);
       setTimeout(() => {
         if (mountedRef.current) setCopiedCode(false);
       }, 2_000);
+      return true;
     } catch {
       /* Clipboard can be unavailable in restricted test environments. */
+      return false;
     }
   };
 
@@ -638,13 +641,19 @@ export const GitHubSyncView = memo(function GitHubSyncView({
     const generated = generateRecoveryPassphrase();
     setPassphrase(generated);
     setEditingPassphrase(true);
-    void copyText(generated);
-    showToastFeedback(
-      "success",
-      isZh
-        ? "已生成并复制高强度同步口令，请妥善保存到密码管理器，换设备时需输入同一口令解密。"
-        : "Generated and copied a strong sync passphrase. Save it in your password manager for other devices.",
-    );
+    void copyText(generated).then((copied) => {
+      if (!mountedRef.current) return;
+      showToastFeedback(
+        "success",
+        copied
+          ? isZh
+            ? "已生成并复制高强度同步口令，请妥善保存到密码管理器，换设备时需输入同一口令解密。"
+            : "Generated and copied a strong sync passphrase. Save it in your password manager for other devices."
+          : isZh
+            ? "已生成高强度同步口令（自动复制不可用，请手动复制保存），换设备时需输入同一口令解密。"
+            : "Generated a strong sync passphrase (clipboard unavailable — please copy and save it manually).",
+      );
+    });
   };
 
   const statusText = connected

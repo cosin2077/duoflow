@@ -77,6 +77,13 @@ export function isLiveSetupFallbackError(error: unknown): error is LiveSetupFall
 }
 
 const WS_OPEN = 1;
+const LIVE_SETUP_TIMEOUT_MS = 15_000;
+
+function redactApiKey(text: string, apiKey: string | undefined): string {
+  const secret = apiKey?.trim();
+  if (!secret) return text;
+  return text.split(secret).join("[REDACTED]").split(encodeURIComponent(secret)).join("[REDACTED]");
+}
 
 function buildGeminiLiveWsUrl(profile: ProviderProfile): string {
   const apiKey = encodeURIComponent(profile.apiKey ?? "");
@@ -85,8 +92,10 @@ function buildGeminiLiveWsUrl(profile: ProviderProfile): string {
     const sep = base.includes("?") ? "&" : "?";
     return apiKey ? `${base}${sep}key=${apiKey}` : base;
   }
-  const host = base ? new URL(base).host : "generativelanguage.googleapis.com";
-  return `wss://${host}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${apiKey}`;
+  const parsed = base ? new URL(base) : undefined;
+  const scheme = parsed?.protocol === "http:" ? "ws" : "wss";
+  const host = parsed ? parsed.host : "generativelanguage.googleapis.com";
+  return `${scheme}://${host}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${apiKey}`;
 }
 
 function buildGeminiLiveSetupPayload(
@@ -216,9 +225,8 @@ export function createOpenDiveGeminiLiveRunner(deps: {
           // Ignore read-only mock sockets.
         }
       } catch (err) {
-        throw new LiveSetupFallbackError(
-          err instanceof Error ? err.message : "Gemini Live WebSocket creation failed",
-        );
+        const rawMsg = err instanceof Error ? err.message : "Gemini Live WebSocket creation failed";
+        throw new LiveSetupFallbackError(redactApiKey(rawMsg, input.profile.apiKey));
       }
 
       const messages: CanonicalMessage[] = [];
@@ -238,18 +246,9 @@ export function createOpenDiveGeminiLiveRunner(deps: {
       };
 
       const frameStreamController = new AbortController();
-      const onParentAbort = () => {
+      let onParentAbort: () => void = () => {
         frameStreamController.abort(input.signal.reason);
-        if (!closed) {
-          closed = true;
-          try {
-            ws.close(1000, "aborted");
-          } catch {
-            // Ignore close failure.
-          }
-        }
       };
-      input.signal.addEventListener("abort", onParentAbort, { once: true });
 
       let frameSub:
         | Awaited<ReturnType<NonNullable<typeof input.frameSource.openStream>>>
@@ -304,10 +303,19 @@ export function createOpenDiveGeminiLiveRunner(deps: {
           // Single serialized chain preserves exact frame order even when Blob decoding is async.
           let messageChain = Promise.resolve();
           const cancelledIds = new Set<string>();
+          let setupTimer: ReturnType<typeof setTimeout> | undefined;
+
+          const clearSetupTimer = () => {
+            if (setupTimer !== undefined) {
+              clearTimeout(setupTimer);
+              setupTimer = undefined;
+            }
+          };
 
           const finish = (err?: Error) => {
             if (closed) return;
             closed = true;
+            clearSetupTimer();
             frameStreamController.abort();
             try {
               ws.close(1000, err ? "error" : "done");
@@ -319,9 +327,28 @@ export function createOpenDiveGeminiLiveRunner(deps: {
           };
 
           const failBeforeSideEffects = (message: string) => {
+            const safeMessage = redactApiKey(message, input.profile.apiKey);
             const zeroSideEffects = !setupDone && toolCallsCount === 0 && messages.length === 0;
-            finish(zeroSideEffects ? new LiveSetupFallbackError(message) : new Error(message));
+            finish(
+              zeroSideEffects ? new LiveSetupFallbackError(safeMessage) : new Error(safeMessage),
+            );
           };
+
+          onParentAbort = () => {
+            frameStreamController.abort(input.signal.reason);
+            finish(new DOMException("Aborted", "AbortError"));
+          };
+          if (input.signal.aborted) {
+            onParentAbort();
+            return;
+          }
+          input.signal.addEventListener("abort", onParentAbort, { once: true });
+
+          setupTimer = setTimeout(() => {
+            if (!setupDone) {
+              failBeforeSideEffects("Gemini Live WebSocket setup timed out");
+            }
+          }, LIVE_SETUP_TIMEOUT_MS);
 
           ws.onopen = () => {
             sendJson(buildGeminiLiveSetupPayload(input.profile, input.systemPrompt, input.tools));
@@ -333,11 +360,18 @@ export function createOpenDiveGeminiLiveRunner(deps: {
 
           ws.onclose = (ev) => {
             if (!closed) {
+              const detail = ev?.reason ? `: ${ev.reason}` : "";
               if (!setupDone) {
-                const detail = ev?.reason ? `: ${ev.reason}` : "";
                 failBeforeSideEffects(`Gemini Live WebSocket closed before setup${detail}`);
               } else {
-                finish();
+                finish(
+                  new Error(
+                    redactApiKey(
+                      `Gemini Live WebSocket disconnected unexpectedly${detail}`,
+                      input.profile.apiKey,
+                    ),
+                  ),
+                );
               }
             }
           };
@@ -347,6 +381,7 @@ export function createOpenDiveGeminiLiveRunner(deps: {
 
             if (msg.setupComplete && !setupDone) {
               setupDone = true;
+              clearSetupTimer();
               await startFramePump();
               if (closed || input.signal.aborted) return;
               sendJson({

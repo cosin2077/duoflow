@@ -1,6 +1,6 @@
 # DuoFlow P0-A 正式 A/B 增量评估报告（Prompt Cache 前缀稳定 + 工具面收口）
 
-- **Baseline**：`0.97.13` 之前工作区基线（父提交 `a2a4e9c3` 对应 `0.97.11`，本地构建产物 `0.97.12` / build `d8309d9068c35876`；独立复验基线 `0.97.13` / `cf4e1176` 已在 `browser-use-review.md` 复现相同收益）
+- **Baseline**：`0.97.13` 之前工作区基线（历史对比快照，本地构建产物 `0.97.12` / build `d8309d9068c35876`）
 - **Candidate**：`@duoflow/extension` `0.97.14`（提交 `83822f32`，构建 `0ec8380cae0c0ae1`；注：跑分在提交前采自父 SHA `cf4e1176`）
 - **门禁判定**：✅ **PASS**（Tier-2 `agent-core-micro` 通过 `agent-eval-compare.mjs --expect-fixed prompt-cache-screenshot-stability,tool-schema-surface-and-consistency --fail-on-regression`；Tier-4 与 Stage-B Compaction 通过 `agent-eval-compare.mjs --fail-on-regression`，零回归）
 - **口径说明**：Tier-2 中的 `4,725` 为按每工具 135 tokens 粗估的值（尚未低于 `docs/evals/README.md` 中的 `4,200` 长期目标，实测生产请求直出 30 工具为 `4,716` 估算 tokens）；下方 `931,011 tokens` 为按 3 份生产轨迹历史固定轮数（249 轮）外推的 Schema 节省估算，未计入按需折叠工具时偶发 `search_tools` 额外往返。

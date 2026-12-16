@@ -105,18 +105,18 @@ export function productDemo(locale: Locale): string {
     "跨页对比结论（官网示例）：方案 B 综合性价比最高（¥199/月，含团队协作与 API），方案 A 适合个人轻量试用，方案 C 仅在需要私有部署时考虑。",
     "Cross-tab comparison summary (website example): Plan B offers the best overall value ($29/mo with team sync & API), Plan A fits solo light usage, and Plan C is only needed for private hosting.",
   );
-  const elonCsv = [
+  const demoXPostsCsv = [
     "Rank,Author,Timestamp,URL,Likes,Reposts,Views,Text",
-    '1,@elonmusk,14h,https://x.com/elonmusk/status/2124942828274925651,"162K","14K","4.8M","Everyone I know at Nvidia wanted Jensen back and it shows"',
-    '2,@elonmusk,14h,https://x.com/elonmusk/status/2124944467119747335,"52K","5.1K","2.7M","Beautiful shot by Andrew McCarthy"',
-    '3,@elonmusk,16h,https://x.com/elonmusk/status/2124917923391443211,"52K","6.9K","3.8M","Those who violate the law on this platform WILL be prosecuted, WHEREVER they may be in the world."',
-    '4,@elonmusk,Nov 16,https://x.com/elonmusk/status/2122408454325416322,"48K","6.3K","5.3M","Catching a Starship from space (Pinned)"',
-    '5,@elonmusk,16h,https://x.com/elonmusk/status/2124918561617694750,"11K","1K","1.9M","True"',
-    '6,@elonmusk,Sample,https://x.com/elonmusk,"286K","37K","24.1M","Optimus Gen-3 units are now running autonomous battery-sorting shifts across the Fremont line."',
-    '7,@elonmusk,Sample,https://x.com/elonmusk,"241K","29K","19.8M","FSD v14 coast-to-coast drive completed with zero interventions in heavy rain and night traffic."',
-    '8,@elonmusk,Sample,https://x.com/elonmusk,"365K","49K","33.9M","Making life multiplanetary is the single best insurance policy for human consciousness."',
+    '1,@novaorbit,14h,https://x.com/novaorbit/status/1000000000000000001,"162K","14K","4.8M","Orbital flight telemetry confirms smooth guidance across all four booster grid fins."',
+    '2,@novaorbit,14h,https://x.com/novaorbit/status/1000000000000000002,"52K","5.1K","2.7M","Sunrise shockwave capture from Pad B coastal tracking cameras."',
+    '3,@novaorbit,16h,https://x.com/novaorbit/status/1000000000000000003,"52K","6.9K","3.8M","Public telemetry archive for Flight 8 is now open for independent verification."',
+    '4,@novaorbit,Nov 16,https://x.com/novaorbit/status/1000000000000000004,"48K","6.3K","5.3M","Tower arms catch Booster 42 cleanly on final approach (Pinned)"',
+    '5,@novaorbit,16h,https://x.com/novaorbit/status/1000000000000000005,"11K","1K","1.9M","Next static-fire window opens Thursday at 14:00 UTC."',
+    '6,@novaorbit,3d,https://x.com/novaorbit/status/1000000000000000006,"286K","37K","24.1M","Autonomous robotics line completed 1,000 continuous battery-sorting cycles."',
+    '7,@novaorbit,4d,https://x.com/novaorbit/status/1000000000000000007,"241K","29K","19.8M","All-weather vision navigation finished a 400 km coastal night trial with zero handoffs."',
+    '8,@novaorbit,5d,https://x.com/novaorbit/status/1000000000000000008,"365K","49K","33.9M","Building open, reusable orbital transport makes deep-space science accessible."',
   ].join("\n");
-  const elonCsvContent = `${elonCsv}\n`;
+  const demoXPostsCsvContent = `${demoXPostsCsv}\n`;
 
   const xhsMoodboardCsv = buildXhsMoodboardCsv(locale);
 
@@ -188,12 +188,12 @@ export function productDemo(locale: Locale): string {
       ),
       activityTime: "38s",
       reasoning: t(
-        "任务拆解：① 在当前 X.com 首页定位搜索框并键入 @elonmusk；② 点击下拉结果跳转至主页；③ 持续自动滚动时间线、提取文本与互动指标并按帖子 ID 去重至 100 条；④ 聚类话题并生成 UTF-8 BOM CSV。",
-        "Plan: 1) Locate Search on x.com/home and type @elonmusk; 2) Open profile; 3) Auto-scroll timeline and deduplicate 100 posts with engagement metrics; 4) Cluster themes & export UTF-8 BOM CSV.",
+        "任务拆解：① 在当前 X.com 首页定位搜索框并键入 @novaorbit；② 点击下拉结果跳转至主页；③ 持续自动滚动时间线、提取文本与互动指标并按帖子 ID 去重至 100 条；④ 聚类话题并生成 UTF-8 BOM CSV。",
+        "Plan: 1) Locate Search on x.com/home and type @novaorbit; 2) Open profile; 3) Auto-scroll timeline and deduplicate 100 posts with engagement metrics; 4) Cluster themes & export UTF-8 BOM CSV.",
       ),
       prompt: t(
-        "帮我搜集伊隆·马斯克（@elonmusk）最新的 100 条帖子，按互动量整理核心话题，并导出成 CSV 文件。",
-        "Collect the latest 100 posts from Elon Musk (@elonmusk), summarize top themes by engagement, and export a CSV.",
+        "帮我搜集 Nova Orbit Labs（@novaorbit）最新的 100 条帖子，按互动量整理核心话题，并导出成 CSV 文件。",
+        "Collect the latest 100 posts from Nova Orbit Labs (@novaorbit), summarize top themes by engagement, and export a CSV.",
       ),
       page: `<div class="mock-webapp mock-x-app" data-magic-stage="xcollect">
         ${renderGhostCursor(PRODUCT_NAME)}
@@ -217,33 +217,33 @@ export function productDemo(locale: Locale): string {
               </div>
               <div class="mock-x-feed">
                 <article class="mock-x-tweet">
-                  <span class="mock-x-avatar av-pg">PG</span>
+                  <span class="mock-x-avatar av-pg">HL</span>
                   <div class="mock-x-tweet-body">
-                    <div class="mock-x-tweet-head"><strong>Paul Graham</strong>${xVerifiedSvg}<span>@paulg · 42m</span></div>
+                    <div class="mock-x-tweet-head"><strong>Hannah Lin</strong>${xVerifiedSvg}<span>@hannahlin_dev · 42m</span></div>
                     <p>${t("最好的开发者工具，不是替代你思考，而是把枯燥的机械点击与复制粘贴全部接走。", "The best developer tools don’t replace your thinking—they take over every tedious click and copy-paste.")}</p>
                     ${renderXMetrics("412", "1.8K", "14.2K", "1.1M")}
                   </div>
                 </article>
                 <article class="mock-x-tweet">
-                  <span class="mock-x-avatar av-ak">AK</span>
+                  <span class="mock-x-avatar av-ak">MC</span>
                   <div class="mock-x-tweet-body">
-                    <div class="mock-x-tweet-head"><strong>Andrej Karpathy</strong>${xVerifiedSvg}<span>@karpathy · 2h</span></div>
-                    <p>${t("浏览器原生 Agent 正在成为新一代 OS：你的登录态、标签页与真实工作上下文全在里面。", "Browser-native agents are quietly becoming the new OS—your auth, tabs, and real context are already there.")}</p>
+                    <div class="mock-x-tweet-head"><strong>Marcus Chen</strong>${xVerifiedSvg}<span>@mchen_systems · 2h</span></div>
+                    <p>${t("浏览器原生 Agent 正在成为新一代工作台：你的登录态、标签页与真实工作上下文全在里面。", "Browser-native agents are quietly becoming the new workspace—your auth, tabs, and real context are already there.")}</p>
                     ${renderXMetrics("928", "4.3K", "31.5K", "2.8M")}
                   </div>
                 </article>
                 <article class="mock-x-tweet">
-                  <span class="mock-x-avatar av-dev">CD</span>
+                  <span class="mock-x-avatar av-dev">BP</span>
                   <div class="mock-x-tweet-body">
-                    <div class="mock-x-tweet-head"><strong>Chrome for Developers</strong>${xVerifiedSvg}<span>@ChromiumDev · 4h</span></div>
+                    <div class="mock-x-tweet-head"><strong>Browser Platform Notes</strong>${xVerifiedSvg}<span>@BrowserPlatform · 4h</span></div>
                     <p>${t("Side Panel API + MV3 让扩展能够与网页同屏协作，同时保持清晰可控的本地权限边界。", "Side Panel API + MV3 lets extensions collaborate beside any web page with clean local boundaries.")}</p>
                     ${renderXMetrics("184", "690", "5.4K", "420K")}
                   </div>
                 </article>
                 <article class="mock-x-tweet">
-                  <span class="mock-x-avatar av-pg">SW</span>
+                  <span class="mock-x-avatar av-pg">EP</span>
                   <div class="mock-x-tweet-body">
-                    <div class="mock-x-tweet-head"><strong>Simon Willison</strong>${xVerifiedSvg}<span>@simonw · 6h</span></div>
+                    <div class="mock-x-tweet-head"><strong>Elena Park</strong>${xVerifiedSvg}<span>@elenapark_ai · 6h</span></div>
                     <p>${t("把可复用的浏览器操作沉淀成 Skill，比每次从零写爬虫脚本省心太多了，还能直接复用你自己的模型。", "Turning repetitive browser tasks into reusable Skills beats writing one-off scrapers—especially with BYOK models.")}</p>
                     ${renderXMetrics("246", "1.1K", "8.7K", "690K")}
                   </div>
@@ -256,85 +256,85 @@ export function productDemo(locale: Locale): string {
                 <strong data-x-hud-text>${t("正在滚动采集 · 0 / 100 条", "Scrolling & collecting · 0 / 100")}</strong>
                 <span class="mock-x-hud-pct" data-x-hud-pct>0%</span>
               </div>
-              <div class="mock-x-prof-topbar"><span>←</span><div><strong>Elon Musk ${xVerifiedSvg}</strong><small>112.7K ${t("帖子", "posts")}</small></div></div>
+              <div class="mock-x-prof-topbar"><span>←</span><div><strong>Nova Orbit Labs ${xVerifiedSvg}</strong><small>12.4K ${t("帖子", "posts")}</small></div></div>
               <div class="mock-x-scroll-viewport">
                 <div class="mock-x-feed-track" data-x-track>
                   <div class="mock-x-banner" aria-hidden="true"><img class="mock-x-banner-img" src="/assets/demo-x-banner.svg" alt="" width="600" height="200"></div>
                   <div class="mock-x-prof-meta">
-                    <div class="mock-x-prof-row"><span class="mock-x-avatar av-elon is-lg"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="Elon Musk" width="56" height="56"></span><div class="mock-x-prof-btns"><span class="mock-x-icon-btn">⋯</span><span class="mock-x-follow-btn">${t("正在关注", "Following")}</span></div></div>
-                    <div class="mock-x-prof-name"><strong>Elon Musk</strong>${xVerifiedSvg}<span class="x-mini-badge">${xLogoSvg}</span></div>
-                    <span class="mock-x-handle">@elonmusk</span>
-                    <p class="mock-x-bio"><span class="mock-x-link">Terafab.AI</span> · Joined June 2009</p>
-                    <div class="mock-x-stats"><span><b>1,430</b> ${t("正在关注", "Following")}</span><span><b>240M</b> ${t("关注者", "Followers")}</span></div>
+                    <div class="mock-x-prof-row"><span class="mock-x-avatar av-elon is-lg"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="Nova Orbit Labs" width="56" height="56"></span><div class="mock-x-prof-btns"><span class="mock-x-icon-btn">⋯</span><span class="mock-x-follow-btn">${t("正在关注", "Following")}</span></div></div>
+                    <div class="mock-x-prof-name"><strong>Nova Orbit Labs</strong>${xVerifiedSvg}<span class="x-mini-badge">${xLogoSvg}</span></div>
+                    <span class="mock-x-handle">@novaorbit</span>
+                    <p class="mock-x-bio"><span class="mock-x-link">novaorbit.example</span> · Joined June 2021</p>
+                    <div class="mock-x-stats"><span><b>142</b> ${t("正在关注", "Following")}</span><span><b>4.8M</b> ${t("关注者", "Followers")}</span></div>
                   </div>
                   <div class="mock-x-tabs is-profile" aria-hidden="true"><span class="is-on">${t("帖子", "Posts")}</span><span>${t("回复", "Replies")}</span><span>${t("亮点", "Highlights")}</span><span>${t("媒体", "Media")}</span></div>
                   <article class="mock-x-tweet" data-x-post="0">
                     <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <span class="mock-x-pinned">${t("置顶帖子", "Pinned")}</span>
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · Nov 16</span><em class="x-cap-tag">#01 ✓</em></div>
-                      <p>Catching a Starship from space</p>
-                      <div class="mock-x-quote" aria-hidden="true"><strong>SpaceX</strong><span>@SpaceX · Nov 16</span><p>Don't Panic — Riding on Starship 42 during final approach to catch</p><div class="mock-x-video-thumb"><img src="/assets/demo-x-launch-thumb.svg" alt="" width="400" height="225"><span class="mock-x-play-pill">▶</span></div></div>
+                      <div class="mock-x-tweet-head"><strong>Nova Orbit Labs</strong>${xVerifiedSvg}<span>@novaorbit · Nov 16</span><em class="x-cap-tag">#01 ✓</em></div>
+                      <p>Tower arms catch Booster 42 cleanly on final approach</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>Flight Ops</strong><span>@NovaFlightOps · Nov 16</span><p>Onboard camera view — Booster 42 descending into the launch tower catch rails</p><div class="mock-x-video-thumb"><img src="/assets/demo-x-launch-thumb.svg" alt="" width="400" height="225"><span class="mock-x-play-pill">▶</span></div></div>
                       ${renderXMetrics("9K", "6.3K", "48K", "5.3M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="1">
                     <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 14h</span><em class="x-cap-tag">#14 ✓</em></div>
-                      <p>Everyone I know at Nvidia wanted Jensen back and it shows</p>
-                      <div class="mock-x-quote" aria-hidden="true"><strong>Gavin Baker</strong><span>@GavinSBaker · 15h</span><p>Scenes from Nvidia headquarters as Jensen comes back. The Nvidia employees wanted him back more than anything.</p></div>
+                      <div class="mock-x-tweet-head"><strong>Nova Orbit Labs</strong>${xVerifiedSvg}<span>@novaorbit · 14h</span><em class="x-cap-tag">#14 ✓</em></div>
+                      <p>Orbital flight telemetry confirms smooth guidance across all four booster grid fins.</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>Propulsion Team</strong><span>@NovaPropulsion · 15h</span><p>Thermal tiles held steady through peak re-entry heating with zero tile loss.</p></div>
                       ${renderXMetrics("4.7K", "14K", "162K", "4.8M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="2">
                     <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 14h</span><em class="x-cap-tag">#28 ✓</em></div>
-                      <p>Beautiful shot by Andrew McCarthy</p>
-                      <div class="mock-x-quote" aria-hidden="true"><strong>Andrew McCarthy</strong><span>@AJamesMcCarthy · 18h</span><p>I still can’t believe this is a real video I captured</p></div>
+                      <div class="mock-x-tweet-head"><strong>Nova Orbit Labs</strong>${xVerifiedSvg}<span>@novaorbit · 14h</span><em class="x-cap-tag">#28 ✓</em></div>
+                      <p>Sunrise shockwave capture from Pad B coastal tracking cameras.</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>Coastal Optics</strong><span>@CoastalOptics · 18h</span><p>High-speed telephoto frames from 12 km south of Pad B this morning.</p></div>
                       ${renderXMetrics("2.2K", "5.1K", "52K", "2.7M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="3">
                     <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 16h</span><em class="x-cap-tag">#43 ✓</em></div>
-                      <p>Those who violate the law on this platform WILL be prosecuted, WHEREVER they may be in the world.</p>
-                      <div class="mock-x-quote" aria-hidden="true"><strong>Global Government Affairs</strong><span>@GlobalAffairs · 19h</span><p>This month, as part of its Cyber-Enabled Scam Initiative, @DOJCrimDiv opened an investigation into stolen payment credentials on @XMoney.</p></div>
+                      <div class="mock-x-tweet-head"><strong>Nova Orbit Labs</strong>${xVerifiedSvg}<span>@novaorbit · 16h</span><em class="x-cap-tag">#43 ✓</em></div>
+                      <p>Public telemetry archive for Flight 8 is now open for independent verification.</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>Open Telemetry</strong><span>@OpenTelemetryLab · 19h</span><p>Full CSV & Parquet sensor logs published under CC-BY-4.0 for university labs.</p></div>
                       ${renderXMetrics("3.4K", "6.9K", "52K", "3.8M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="4">
                     <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 16h</span><em class="x-cap-tag">#61 ✓</em></div>
-                      <p>True</p>
-                      <div class="mock-x-quote" aria-hidden="true"><strong>Maye Musk</strong><span>@mayemusk · 16h</span><p>The first room at the front door was Elon’s. There was a mattress on the floor…</p></div>
+                      <div class="mock-x-tweet-head"><strong>Nova Orbit Labs</strong>${xVerifiedSvg}<span>@novaorbit · 16h</span><em class="x-cap-tag">#61 ✓</em></div>
+                      <p>Next static-fire window opens Thursday at 14:00 UTC.</p>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>Range Control</strong><span>@RangeWeather · 16h</span><p>Coastal winds forecasted at 8 kt with clear visibility through 18:00 UTC.</p></div>
                       ${renderXMetrics("894", "1K", "11K", "1.9M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="5">
                     <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 3d</span><em class="x-cap-tag">#78 ✓</em></div>
-                      <p>Optimus Gen-3 units are now running autonomous battery-sorting shifts across the Fremont line.</p>
+                      <div class="mock-x-tweet-head"><strong>Nova Orbit Labs</strong>${xVerifiedSvg}<span>@novaorbit · 3d</span><em class="x-cap-tag">#78 ✓</em></div>
+                      <p>Autonomous robotics line completed 1,000 continuous battery-sorting cycles.</p>
                       ${renderXMetrics("11.4K", "37K", "286K", "24.1M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="6">
                     <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 4d</span><em class="x-cap-tag">#92 ✓</em></div>
-                      <p>FSD v14 coast-to-coast drive completed with zero interventions in heavy rain and night traffic.</p>
+                      <div class="mock-x-tweet-head"><strong>Nova Orbit Labs</strong>${xVerifiedSvg}<span>@novaorbit · 4d</span><em class="x-cap-tag">#92 ✓</em></div>
+                      <p>All-weather vision navigation finished a 400 km coastal night trial with zero handoffs.</p>
                       ${renderXMetrics("9.8K", "29K", "241K", "19.8M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="7">
                     <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
-                      <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 5d</span><em class="x-cap-tag">#100 ✓</em></div>
-                      <p>Making life multiplanetary is the single best insurance policy for human consciousness.</p>
+                      <div class="mock-x-tweet-head"><strong>Nova Orbit Labs</strong>${xVerifiedSvg}<span>@novaorbit · 5d</span><em class="x-cap-tag">#100 ✓</em></div>
+                      <p>Building open, reusable orbital transport makes deep-space science accessible.</p>
                       ${renderXMetrics("14.1K", "49K", "365K", "33.9M")}
                     </div>
                   </article>
@@ -348,15 +348,15 @@ export function productDemo(locale: Locale): string {
               <div class="mock-x-dropdown" data-x-dropdown hidden>
                 <div class="mock-x-result-item" data-x-result-item>
                   <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
-                  <div class="mock-x-result-meta"><strong>Elon Musk ${xVerifiedSvg}</strong><span>@elonmusk · 240M</span></div>
+                  <div class="mock-x-result-meta"><strong>Nova Orbit Labs ${xVerifiedSvg}</strong><span>@novaorbit · 4.8M</span></div>
                   <span class="mock-x-enter-hint">↵</span>
                 </div>
               </div>
             </div>
             <div class="mock-x-trend-card">
               <h4>${t("有什么新鲜事", "What’s happening")}</h4>
-              <div><small>SpaceX · Trending</small><strong>Starship Flight 8</strong><span>184K posts</span></div>
-              <div><small>AI · Trending</small><strong>Grok 4 Reasoning</strong><span>92.4K posts</span></div>
+              <div><small>Aerospace · Trending</small><strong>Booster 42 Catch</strong><span>184K posts</span></div>
+              <div><small>AI · Trending</small><strong>Open Telemetry</strong><span>92.4K posts</span></div>
               <div><small>Tech · Trending</small><strong>Browser Agents</strong><span>41.2K posts</span></div>
             </div>
           </aside>
@@ -367,8 +367,8 @@ export function productDemo(locale: Locale): string {
           {
             stepKey: "search",
             tool: "search_x",
-            label: t("在 X 搜索框输入 @elonmusk", "Type @elonmusk in Search"),
-            result: t("已打开 @elonmusk 主页", "Opened @elonmusk profile"),
+            label: t("在 X 搜索框输入 @novaorbit", "Type @novaorbit in Search"),
+            result: t("已打开 @novaorbit 主页", "Opened @novaorbit profile"),
             ms: "4.8s",
           },
           {
@@ -388,10 +388,10 @@ export function productDemo(locale: Locale): string {
         ],
         t("已执行 3 步 · 38s", "3 steps · 38s"),
         t(
-          "先在 X.com 右侧搜索框定位 @elonmusk 并进入主页，再持续自动滚动提取互动指标、按帖子 ID 去重至 100 条，最后聚类高频话题并导出 CSV。",
-          "Locate Search on x.com/home to open @elonmusk, auto-scroll to capture & deduplicate 100 posts with metrics, then cluster themes & export CSV.",
+          "先在 X.com 右侧搜索框定位 @novaorbit 并进入主页，再持续自动滚动提取互动指标、按帖子 ID 去重至 100 条，最后聚类高频话题并导出 CSV。",
+          "Locate Search on x.com/home to open @novaorbit, auto-scroll to capture & deduplicate 100 posts with metrics, then cluster themes & export CSV.",
         ),
-      )}<div class="demo-final-answer" data-demo-final><h3>${t("已完成 @elonmusk 最新 100 条帖子采集与归纳。", "Collected & analyzed @elonmusk’s latest 100 posts.")}</h3><ol><li>${t("高频话题：Starship & 太空（34%）、AI 算力与科技行业（31%）、平台安全与 Tesla（25%）。", "Top themes: Starship & Space (34%), AI & Tech (31%), Platform & Tesla (25%).")}</li><li>${t("近期高互动帖：Nvidia / Jensen 动态（162K 赞 · 4.8M 浏览）、置顶 Starship 42 回收（5.3M 浏览）。", "Top recent posts: Nvidia / Jensen post (162K likes · 4.8M views), pinned Starship 42 catch (5.3M views).")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载已整理的 CSV（前 5 条为实时抓取的真实帖子，其余为演示占位行）。", "Click below to download the CSV (top 5 rows are live public posts; remaining rows are demo placeholders).")} </p><button type="button" class="demo-file" data-download-checklist data-filename="elonmusk-latest-100-posts.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(elonCsvContent)}">${icon("write")}<span>${t("下载 elonmusk-latest-100-posts.csv", "Download elonmusk-latest-100-posts.csv")}</span>${arrow}</button></div>`,
+      )}<div class="demo-final-answer" data-demo-final><h3>${t("已完成 @novaorbit 最新 100 条帖子采集与归纳。", "Collected & analyzed @novaorbit’s latest 100 posts.")}</h3><ol><li>${t("高频话题：轨道回收与发射（34%）、遥测与视觉导航（31%）、自动化产线进展（25%）。", "Top themes: Booster Recovery & Launch (34%), Telemetry & Vision Nav (31%), Robotics Line (25%).")}</li><li>${t("近期高互动帖：Booster 42 发射塔捕获（5.3M 浏览）、飞行遥测数据公开（4.8M 浏览）。", "Top recent posts: Booster 42 tower catch (5.3M views), Flight 8 telemetry release (4.8M views).")}</li></ol><p class="demo-grounding">${t("点击下方按钮下载示例 CSV 文件（本地虚构演示数据，不发起网络请求）。", "Click below to download the sample CSV (fictional local demo data; no live network requests).")} </p><button type="button" class="demo-file" data-download-checklist data-filename="novaorbit-sample-posts.csv" data-mime="text/csv;charset=utf-8" data-content="${escapeHtml(demoXPostsCsvContent)}">${icon("write")}<span>${t("下载 novaorbit-sample-posts.csv", "Download novaorbit-sample-posts.csv")}</span>${arrow}</button></div>`,
     },
     {
       key: "teach",
@@ -687,9 +687,9 @@ export function productDemo(locale: Locale): string {
             <span class="demo-document-kicker">${t("已交叉核验 12 篇一手来源 · 3 项指标对比", "12 PRIMARY SOURCES VERIFIED")}</span>
             <h3>${t("高并发吞吐与部署门槛基准", "Throughput & Setup Benchmark")}</h3>
             <div class="mock-bars" aria-hidden="true">
-              <div><div class="mock-bar-row"><span>vLLM <code>[来源 1]</code></span><b>92%</b></div><div class="mock-bar"><i class="w-92"></i></div></div>
-              <div><div class="mock-bar-row"><span>SGLang <code>[来源 2]</code></span><b>88%</b></div><div class="mock-bar"><i class="w-88"></i></div></div>
-              <div><div class="mock-bar-row"><span>Ollama / llama.cpp <code>[来源 3]</code></span><b>64%</b></div><div class="mock-bar"><i class="w-64"></i></div></div>
+              <div><div class="mock-bar-row"><span>vLLM <code>${t("[来源 1]", "[Source 1]")}</code></span><b>92%</b></div><div class="mock-bar"><i class="w-92"></i></div></div>
+              <div><div class="mock-bar-row"><span>SGLang <code>${t("[来源 2]", "[Source 2]")}</code></span><b>88%</b></div><div class="mock-bar"><i class="w-88"></i></div></div>
+              <div><div class="mock-bar-row"><span>Ollama / llama.cpp <code>${t("[来源 3]", "[Source 3]")}</code></span><b>64%</b></div><div class="mock-bar"><i class="w-64"></i></div></div>
             </div>
             <mark>${t("每条论断均绑定一手来源编号，支持直接导出带引用链接的 Markdown 报告。", "Every claim links back to a verified primary source, ready to export as Markdown.")}</mark>
           </div>

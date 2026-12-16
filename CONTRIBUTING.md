@@ -1,54 +1,55 @@
-# Contributing
+# Contributing / 贡献指南
 
-感谢你愿意参与 DuoFlow。这是一个 Chrome Manifest V3 扩展，配套可选的 Node.js Server 与 Native Companion。
+Thank you for contributing to DuoFlow! DuoFlow is an open-source Chrome Manifest V3 extension with an optional Node.js Server, Native Companion, and static Website.
 
-## 开发环境
+感谢你愿意参与 DuoFlow。这是一个 Chrome Manifest V3 扩展，配套可选的 Node.js Server、Native Companion 与官网静态站。
 
-- Node.js 22.18+（CI 使用 22，本地 24 亦可）
-- pnpm 9.15.9（`packageManager` 已锁定，建议用 Corepack）
-- Chrome 138+（加载扩展与运行 e2e）
+## Development Environment / 开发环境
+
+- **Node.js 22.18+**
+- **pnpm 9.15.9** (pinned via `packageManager`; Corepack recommended)
+- **Chrome 138+** (for loading the extension and running Playwright E2E)
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm dev            # 扩展开发模式（WXT）
+pnpm dev            # Run extension in WXT dev mode / 扩展开发模式
 ```
 
-## 提交前自检
+## Pre-PR Verification / 提交前自检
 
 ```bash
-pnpm check          # Biome：lint + format 门禁
-pnpm typecheck      # 全仓 TypeScript
-pnpm test:scripts   # 仓库自带的门禁脚本单测
-pnpm test           # 各包单测
-pnpm build          # 生产构建
+pnpm audit:repo     # Credential & repository hygiene audit / 仓库凭据与卫生审计
+pnpm branding:check # Branding consistency check / 品牌一致性校验
+pnpm check          # Biome lint & format gate / 代码与格式检查
+pnpm typecheck      # Monorepo TypeScript check / 全仓类型检查
+pnpm test           # Unit tests (including scripts) / 全仓单元测试（含脚本单测）
+pnpm build          # Production build / 全应用生产构建
 ```
 
-端到端测试需要完整 Chromium：
+Playwright E2E tests require Chromium:
 
 ```bash
 pnpm --filter @duoflow/extension exec playwright install chromium
 pnpm test:e2e
 ```
 
-CI 会对上述检查（除 e2e）逐项运行，提交 PR 前请先本地跑通。
+## Conventions / 代码约定
 
-## 代码约定
+- **UI & Styling**: Reuse existing `--wa-*` design tokens and `docs/design/README.md` patterns; verify Light/Dark themes and narrow side-panel widths.
+- **Branding**: Derive user-facing product names from `@duoflow/brand` (`PRODUCT_NAME`), rather than hardcoding strings.
+- **Commits**: Keep each commit focused on one logical change with a clear "what and why" message.
+- **Tests**: Add a regression test whenever fixing a bug.
 
-- **样式**：先复用 `docs/design/README.md` 与既有 `--wa-*` 设计 token，不要另造数值；新增 UI 需覆盖明暗两种主题与实际入口。
-- **UI 文案**：用户可见的产品名统一从 `packages/brand` 的 `PRODUCT_NAME` 派生，不要在组件里手写品牌名。
-- **提交**：一个逻辑改动一个提交，提交信息说明「改了什么、为什么」。不要把一个功能拆成无意义的碎片，也不要把无关的重构混进同一个提交。
-- **测试**：修复 bug 请尽量补一条能复现该 bug 的回归测试。
+## Pull Requests
 
-## Pull Request
+1. Branch from `main` and keep changes focused.
+2. Describe user-visible changes, affected surfaces (Side Panel / Page Overlay / Settings / Server), and the verification commands you ran.
+3. Explicitly call out changes to storage schemas, wire protocols, or permission boundaries, and update the corresponding docs.
 
-1. 从 `main` 拉分支，提交时保持范围聚焦。
-2. 描述里写清：用户可见的变化、影响的入口（Side Panel / 页内浮层 / 设置 / Server）、以及你实际跑过哪些检查。
-3. 如果改动了持久化格式、消息协议或权限边界，请在描述里显式说明，并更新对应文档。
+## Security / 安全
 
-## 安全
+Do **not** open a public GitHub Issue for security or privacy vulnerabilities. Report privately per [SECURITY.md](SECURITY.md).
 
-发现安全或隐私问题请**不要**开公开 issue，按 [SECURITY.md](SECURITY.md) 的渠道私下报告。
+## License / 许可证
 
-## 许可证
-
-提交代码即表示你同意以本仓库的 [MIT License](LICENSE) 授权你的贡献。
+By contributing, you agree that your contributions will be licensed under the repository's [MIT License](LICENSE).

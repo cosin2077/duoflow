@@ -2,9 +2,8 @@ import { PRODUCT_NAME } from "@duoflow/brand";
 export type Locale = "zh" | "en";
 
 /**
- * 站点公开域名与联系邮箱由环境变量注入，源码里不留私有域名/邮箱。
- * 生成静态站点时（`src/generate.ts`，Node 直跑 TS）读取；缺省用占位值，
- * 正式发布时用 `WA_SITE_ORIGIN` / `WA_SITE_CONTACT` 覆盖。
+ * 站点公开域名与联系邮箱默认指向 DuoFlow 官方公开地址，
+ * 生成静态站点时（`src/generate.ts`）可通过 `WA_SITE_ORIGIN` / `WA_SITE_CONTACT` 覆盖（供 fork / 自部署定制）。
  */
 export const SITE_ORIGIN = (process.env.WA_SITE_ORIGIN ?? "https://duoflow.baserun.link").replace(
   /\/+$/u,

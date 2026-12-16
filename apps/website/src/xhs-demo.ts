@@ -439,6 +439,14 @@ const xhsDiscoverSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="f
 const xhsPlusSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg>`;
 const xhsBellSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9m-4.27 13a2 2 0 0 1-3.46 0"/></svg>`;
 
+function formatXhsLikes(raw: string, en: boolean): string {
+  if (!en) return raw;
+  const match = /^(\d+(?:\.\d+)?)万$/u.exec(raw);
+  if (!match) return raw;
+  const thousands = Math.round(Number(match[1]) * 10);
+  return `${thousands}K`;
+}
+
 export function buildXhsMoodboardCsv(locale: Locale): string {
   const en = locale === "en";
   const header = en
@@ -449,7 +457,7 @@ export function buildXhsMoodboardCsv(locale: Locale): string {
     const title = en ? c.titleEn : c.titleZh;
     const author = en ? c.authorEn : c.authorZh;
     const tag = en ? c.tagEn : c.tagZh;
-    return `${c.rank},"${title}","${author}","${tag}",${c.score},${c.likes},https://www.xiaohongshu.com/explore/${c.id}`;
+    return `${c.rank},"${title}","${author}","${tag}",${c.score},${formatXhsLikes(c.likes, en)},https://www.xiaohongshu.com/explore/${c.id}`;
   });
   return `${header}\n${rows.join("\n")}\n`;
 }
@@ -490,10 +498,10 @@ export function renderXhsMockPage(locale: Locale, ghostCursorHtml: string): stri
         <p class="xhs-card-title">${escapeHtml(title)}</p>
         <div class="xhs-card-foot">
           <span class="xhs-author">
-            <span class="xhs-avatar" style="background:${card.avatarBg}">${escapeHtml(card.avatarInitials)}</span>
+            <span class="xhs-avatar" data-xhs-av="${card.id}">${escapeHtml(card.avatarInitials)}</span>
             <span class="xhs-author-name">${escapeHtml(author)}</span>
           </span>
-          <span class="xhs-likes">${xhsHeartSvg}<span>${escapeHtml(card.likes)}</span></span>
+          <span class="xhs-likes">${xhsHeartSvg}<span>${escapeHtml(formatXhsLikes(card.likes, en))}</span></span>
         </div>
       </div>
     </article>`;

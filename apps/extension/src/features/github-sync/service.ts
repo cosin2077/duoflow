@@ -303,6 +303,16 @@ export class GitHubConfigSyncService {
     };
   }
 
+  private parseNextLink(headers: Headers): string | undefined {
+    const link = headers.get("link");
+    if (!link) return undefined;
+    for (const part of link.split(",")) {
+      const match = /<([^>]+)>;\s*rel="next"/u.exec(part);
+      if (match?.[1]?.startsWith(`${GITHUB_API_BASE}/`)) return match[1];
+    }
+    return undefined;
+  }
+
   private async findVaultGist(
     token: string,
     cachedGistId?: string,
@@ -315,7 +325,11 @@ export class GitHubConfigSyncService {
       );
       if (direct.status >= 200 && direct.status < 300) {
         const parsed = GitHubGistSchema.safeParse(direct.data);
-        if (parsed.success && parsed.data.files[GITHUB_SYNC_GIST_FILENAME]) {
+        if (
+          parsed.success &&
+          parsed.data.public === false &&
+          parsed.data.files[GITHUB_SYNC_GIST_FILENAME]
+        ) {
           return parsed.data;
         }
       } else if (direct.status !== 404) {
@@ -323,19 +337,24 @@ export class GitHubConfigSyncService {
       }
     }
 
-    const list = await this.fetchJson(
-      `${GITHUB_API_BASE}/gists?per_page=100`,
-      { method: "GET", headers: this.githubApiHeaders(token) },
-      "查找 GitHub 同步 Gist",
-    );
-    if (list.status < 200 || list.status >= 300) {
-      this.throwForGitHubApiStatus(list.status, list.data, "查找 GitHub 同步 Gist");
+    let nextUrl: string | undefined = `${GITHUB_API_BASE}/gists?per_page=100`;
+    let match: GitHubGist | undefined;
+    for (let page = 0; page < 5 && nextUrl && !match; page += 1) {
+      const list = await this.fetchJson(
+        nextUrl,
+        { method: "GET", headers: this.githubApiHeaders(token) },
+        "查找 GitHub 同步 Gist",
+      );
+      if (list.status < 200 || list.status >= 300) {
+        this.throwForGitHubApiStatus(list.status, list.data, "查找 GitHub 同步 Gist");
+      }
+      const items = z.array(GitHubGistSchema).safeParse(list.data);
+      if (!items.success) return undefined;
+      match = items.data.find(
+        (gist) => gist.public === false && Boolean(gist.files[GITHUB_SYNC_GIST_FILENAME]),
+      );
+      nextUrl = match ? undefined : this.parseNextLink(list.headers);
     }
-    const items = z.array(GitHubGistSchema).safeParse(list.data);
-    if (!items.success) return undefined;
-    const match = items.data.find(
-      (gist) => gist.public === false && Boolean(gist.files[GITHUB_SYNC_GIST_FILENAME]),
-    );
     if (!match) return undefined;
     // Fetch full Gist so we get file content + revision history
     const full = await this.fetchJson(
@@ -845,14 +864,11 @@ export class GitHubConfigSyncService {
     }
     const savedGist = GitHubGistSchema.parse(data);
     const remember = options.rememberPassphrase !== false;
+    const { savedPassphrase: _prevPassphrase, ...authWithoutPassphrase } = auth;
     await this.saveAuth({
-      ...auth,
+      ...authWithoutPassphrase,
       gistId: savedGist.id,
-      ...(remember
-        ? { savedPassphrase: passphrase }
-        : auth.savedPassphrase
-          ? { savedPassphrase: auth.savedPassphrase }
-          : {}),
+      ...(remember ? { savedPassphrase: passphrase } : {}),
     });
 
     return {
@@ -918,14 +934,11 @@ export class GitHubConfigSyncService {
     });
 
     const remember = options.rememberPassphrase !== false;
+    const { savedPassphrase: _prevPassphrase, ...authWithoutPassphrase } = auth;
     await this.saveAuth({
-      ...auth,
+      ...authWithoutPassphrase,
       gistId: baseGist.id,
-      ...(remember
-        ? { savedPassphrase: passphrase }
-        : auth.savedPassphrase
-          ? { savedPassphrase: auth.savedPassphrase }
-          : {}),
+      ...(remember ? { savedPassphrase: passphrase } : {}),
     });
 
     const history = await this.buildHistoryForGist(baseGist, envelope.summary, sizeBytes);

@@ -7,7 +7,8 @@ Server 测试不依赖任何外部仓库，全部单测与互操作验证均可�
 ## 开发
 
 ```bash
-pnpm --filter @duoflow/server install
+# 在仓库根目录安装全部 workspace 依赖
+pnpm install --frozen-lockfile
 pnpm --filter @duoflow/server typecheck
 pnpm --filter @duoflow/server build
 pnpm --filter @duoflow/server test
@@ -39,3 +40,25 @@ systemd 单元会由脚本按实际目录和远端 `node` 路径生成，避免�
 - 可选托管 Google Drive OAuth broker
 - Edge TTS、OpenAPI/Scalar、metrics/readiness
 - 默认关闭、审批和 fail-closed 的 VPS 执行网关
+
+## 内置 stdio MCP Server（`duoflow-mcp`）
+
+`@duoflow/server` 内置零依赖的 stdio MCP Server（构建产物位于 `apps/server/dist/mcp.js`，`bin` 名称 `duoflow-mcp`），可直接接入 Claude Code、Codex、Antigravity 等外部 Agent：
+
+```json
+{
+  "mcpServers": {
+    "duoflow": {
+      "command": "node",
+      "args": ["/abs/path/to/duoflow/apps/server/dist/mcp.js"],
+      "env": {
+        "DUOFLOW_BASE_URL": "http://127.0.0.1:8787/duoflow/api",
+        "DUOFLOW_TOKEN": "<your-duoflow-token>",
+        "DUOFLOW_TAKEOVER_URL": "http://127.0.0.1:6080/vnc.html"
+      }
+    }
+  }
+}
+```
+
+配合 Docker Browser Node 使用方式见 [deploy/browser-node/README.md](../../deploy/browser-node/README.md)，外部 Agent 远控指南见 [skills/duoflow-remote-control/SKILL.md](../../skills/duoflow-remote-control/SKILL.md)。

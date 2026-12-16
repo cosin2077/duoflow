@@ -1369,6 +1369,12 @@ details[open] > summary .details-icon::after {
 .guide-step li + li {
   margin-top: 9px;
 }
+.guide-download-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
 .guide-step .button {
   min-height: 42px;
   padding-inline: 18px;

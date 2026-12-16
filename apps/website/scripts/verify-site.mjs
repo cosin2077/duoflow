@@ -113,15 +113,21 @@ check(
 const chineseVersionSentence = versionSentence("zh");
 const englishVersionSentence = versionSentence("en");
 for (const route of ["/install/", "/en/install/"]) {
-  check(
-    pageBodies.get(route).includes(chineseVersionSentence),
-    `${route} must show the Chinese version sentence`,
-  );
-  if (route.startsWith("/en/"))
+  if (route.startsWith("/en/")) {
     check(
       pageBodies.get(route).includes(englishVersionSentence),
       "English install must explain versions in English",
     );
+    check(
+      !pageBodies.get(route).includes(chineseVersionSentence),
+      "English install must not mix in Chinese version sentence",
+    );
+  } else {
+    check(
+      pageBodies.get(route).includes(chineseVersionSentence),
+      `${route} must show the Chinese version sentence`,
+    );
+  }
 }
 // Exercise both template branches without packaging or modifying the extension.
 for (const locale of ["zh", "en"]) {
@@ -136,15 +142,17 @@ for (const locale of ["zh", "en"]) {
     },
   ]) {
     const html = install(locale, release);
-    check(
-      html.includes(chineseVersionSentence),
-      `${locale} install must show Chinese versions with release=${Boolean(release)}`,
-    );
-    if (locale === "en")
+    if (locale === "en") {
       check(
         html.includes(englishVersionSentence),
         `English install must explain versions with release=${Boolean(release)}`,
       );
+    } else {
+      check(
+        html.includes(chineseVersionSentence),
+        `${locale} install must show Chinese versions with release=${Boolean(release)}`,
+      );
+    }
   }
 }
 for (const [route, warning] of [
@@ -181,10 +189,8 @@ check(
   "Install must distinguish distribution and upstream versions",
 );
 check(
-  installCopy.includes(
-    "未上架商店的提示属于正常情况。<br>更新需要重新解压新版安装包。<br>请勿删除扩展文件夹。",
-  ),
-  "Install must open with three setup warnings",
+  installCopy.includes("请保留扩展文件夹") && installCopy.includes("尚未上架扩展商店"),
+  "Install must warn about keeping the extension folder and store status",
 );
 for (const [route, html] of pageBodies) {
   for (const match of html.matchAll(/\b(?:href|src)="([^"\s]+)"/g)) {

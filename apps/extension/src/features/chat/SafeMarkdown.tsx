@@ -36,7 +36,10 @@ const safeMarkdownUrlTransform: UrlTransform = (url, key, node) => {
   }
   if (node.tagName === "a" && key === "href") {
     const href = url.trim();
-    return /^(?:https?:|mailto:|magnet:)/iu.test(href) || href.startsWith("/") ? href : "#";
+    return /^(?:https?:|mailto:|magnet:)/iu.test(href) ||
+      (href.startsWith("/") && !href.startsWith("//"))
+      ? href
+      : "#";
   }
   return defaultUrlTransform(url);
 };

@@ -1,6 +1,6 @@
 {
   "name": "@opendive/stream",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Bounded, interruptible visual input kernel for host agents (self-contained workspace mirror of OpenDive v2)",
@@ -21,6 +21,8 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "license": "MIT"

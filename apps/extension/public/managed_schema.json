@@ -13,7 +13,7 @@
         "name": { "type": "string" },
         "kind": {
           "type": "string",
-          "enum": ["openai-compatible", "anthropic", "gemini"]
+          "enum": ["openai-compatible", "openai-responses", "anthropic", "gemini"]
         },
         "baseUrl": { "type": "string" },
         "model": { "type": "string" },

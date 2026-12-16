@@ -1,7 +1,4 @@
-export const BROWSER_OPTIONAL_PERMISSIONS: readonly chrome.runtime.ManifestPermissions[] = [
-  "bookmarks",
-  "history",
-];
+export const BROWSER_OPTIONAL_PERMISSIONS: readonly chrome.runtime.ManifestPermissions[] = [];
 export const COMPANION_OPTIONAL_PERMISSIONS: readonly chrome.runtime.ManifestPermissions[] = [
   "nativeMessaging",
 ];
@@ -19,25 +16,11 @@ function permissionsApi(): typeof chrome.permissions | undefined {
 export async function hasChromePermissions(
   permissions: readonly chrome.runtime.ManifestPermissions[],
 ): Promise<boolean> {
+  if (permissions.length === 0) return true;
   const api = permissionsApi();
   if (!api?.contains) return true;
   try {
     return Boolean(await api.contains({ permissions: [...permissions] }));
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Requests optional browser data permissions (`bookmarks` + `history`) in a single
- * user-initiated prompt when enabling Browser Control, avoiding repeated per-tool prompts.
- */
-export async function requestBrowserOptionalPermissions(): Promise<boolean> {
-  const api = permissionsApi();
-  if (!api?.request) return true;
-  try {
-    if (await hasChromePermissions(BROWSER_OPTIONAL_PERMISSIONS)) return true;
-    return Boolean(await api.request({ permissions: [...BROWSER_OPTIONAL_PERMISSIONS] }));
   } catch {
     return false;
   }

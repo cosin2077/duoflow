@@ -65,7 +65,7 @@ export default defineConfig({
       "webRequest", // native HTTP observation (native-http-observer.ts)
       "clipboardWrite", // offscreen clipboard writes (features/clipboard/offscreen.ts)
     ],
-    optional_permissions: ["bookmarks", "history", "nativeMessaging"],
+    optional_permissions: ["nativeMessaging"],
     host_permissions: ["<all_urls>"],
     // Written out explicitly (identical to the MV3 default) so the script
     // policy is auditable in review instead of implied by the platform.

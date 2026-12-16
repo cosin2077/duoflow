@@ -11,6 +11,7 @@
 
 ## Verification
 
+- [ ] `pnpm audit:repo && pnpm branding:check`
 - [ ] `pnpm check`
 - [ ] `pnpm typecheck`
 - [ ] `pnpm test`

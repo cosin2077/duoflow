@@ -20,7 +20,7 @@
     "description": "Command description for toggle-agent"
   },
   "cmdOpenSidePanelDirect": {
-    "message": "打开 DuoFlow Side Panel",
+    "message": "打开 DuoFlow 侧栏（直达）",
     "description": "Command description for open-side-panel"
   }
 }

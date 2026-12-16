@@ -22,9 +22,9 @@ describe("extension manifest", () => {
         "userScripts",
       ]),
     );
-    expect(manifest.optional_permissions).toEqual(
-      expect.arrayContaining(["bookmarks", "history", "nativeMessaging"]),
-    );
+    expect(manifest.optional_permissions).toEqual(["nativeMessaging"]);
+    expect(manifest.optional_permissions).not.toContain("bookmarks");
+    expect(manifest.optional_permissions).not.toContain("history");
     expect(manifest.optional_permissions).not.toContain("downloads");
     expect(manifest.host_permissions).toContain("<all_urls>");
     expect(manifest.key).toEqual(expect.any(String));

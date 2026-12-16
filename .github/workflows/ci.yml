@@ -1,9 +1,11 @@
 name: CI
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  # Temporarily paused while the repository is private to avoid consuming private Actions quota.
+  # Uncomment `pull_request` and `push` below once the repository is switched to Public.
+  # pull_request:
+  # push:
+  #   branches: [main]
   workflow_call:
   workflow_dispatch:
 
@@ -12,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   verify:
@@ -57,8 +59,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
 

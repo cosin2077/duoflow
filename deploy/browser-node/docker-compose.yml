@@ -53,7 +53,7 @@ services:
       TZ: "${TZ:-Asia/Shanghai}"
       DUOFLOW_START_URL: "${DUOFLOW_START_URL:-https://x.com}"
       DUOFLOW_BOOTSTRAP_REVISION: "${DUOFLOW_BOOTSTRAP_REVISION:-v1}"
-      DUOFLOW_SERVER_URL: "${DUOFLOW_INTERNAL_SERVER_URL:-http://duoflow-server:8787/duoflow}"
+      DUOFLOW_SERVER_URL: "${DUOFLOW_INTERNAL_SERVER_URL:-http://duoflow-server:8787${WA_BASE_PATH:-/duoflow}}"
       DUOFLOW_TOKEN: "${DUOFLOW_TOKEN:-}"
       DUOFLOW_CLIENT_NAME: "${DUOFLOW_CLIENT_NAME:-DuoFlow Browser Node}"
       DUOFLOW_LLM_KIND: "${DUOFLOW_LLM_KIND:-openai-compatible}"

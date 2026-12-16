@@ -186,7 +186,7 @@ limitations under the License.
       PARTICULAR PURPOSE. You are solely responsible for determining the
       appropriate rights and limitations under the License.
 
-   8. Limitation of Liability. In no event and under no event of law,
+   8. Limitation of Liability. In no event and under no legal theory,
       whether in tort (including negligence), contract, or otherwise,
       unless required by applicable law (such as deliberate and grossly
       negligent acts) or agreed to in writing, shall any Contributor be
@@ -219,13 +219,15 @@ limitations under the License.
 The following runtime libraries bundled into DuoFlow extension, server, or companion distributions are licensed under MIT, ISC, or BSD licenses:
 
 - **React & React DOM** (`react`, `react-dom`) — MIT License — Copyright (c) Meta Platforms, Inc. and affiliates
+- **React Hook Form** (`react-hook-form`) — MIT License — Copyright (c) Beier (Bill) Luo
 - **Lucide React** (`lucide-react`) — ISC License — Copyright (c) Lucide Contributors
+- **WXT & React Module** (`wxt`, `@wxt-dev/module-react`) — MIT License — Copyright (c) Aaron Krauss and contributors
 - **Zod** (`zod`) — MIT License — Copyright (c) Colin McDonnell
+- **EventSource Parser** (`eventsource-parser`) — MIT License — Copyright (c) Espen Hovlandsdal
 - **React Markdown & Unified ecosystem** (`react-markdown`, `remark-gfm`, `unified`, `hast-*`, `mdast-*`, `micromark*`) — MIT License — Copyright (c) Titus Wormer and contributors
 - **Acorn** (`acorn`) — MIT License — Copyright (c) Marijn Haverbeke and contributors
 - **Parse5** (`parse5`) — MIT License — Copyright (c) Ivan Nikulin and contributors
-- **Fastify** (`fastify`, `@fastify/*`) — MIT License — Copyright (c) Fastify Contributors
-- **Model Context Protocol SDK** (`@modelcontextprotocol/sdk`) — MIT License — Copyright (c) Anthropic, PBC and contributors
+- **Fastify & API ecosystem** (`fastify`, `@fastify/*`, `fastify-type-provider-zod`, `@scalar/fastify-api-reference`, `openapi-types`) — MIT License — Copyright (c) Fastify Contributors and respective authors
 - **ws** (`ws`) — MIT License — Copyright (c) Einar Otto Stangvik and contributors
 - **@opendive/stream** (`packages/opendive-stream`) — MIT License — Copyright (c) 2026 cosin2077
 

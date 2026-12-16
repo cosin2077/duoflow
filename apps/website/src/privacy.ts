@@ -19,7 +19,7 @@ export function privacy(locale: Locale): string {
         [
           "permissions",
           "Browser permissions and page access",
-          "<p>To work alongside web pages, the extension injects lightweight page components and requests browser permissions such as tabs, tab groups, navigation, storage, scripting, cookies, clipboard write, downloads, offscreen tab capture (for Teach Me Once recordings and optional Vision Stream frames), and debugger access. Bookmarks, browsing history, and Native Companion are optional permissions. Injecting page components does <strong>not</strong> send page content to an AI model on its own — content is only processed when you invoke or enable a feature.</p><p>You control how much autonomy the agent has through three permission modes: <strong>read-only</strong>, <strong>confirm as needed</strong>, and <strong>automatic</strong>. Features you explicitly turn on (such as Vision Stream, monitors, hooks, or execution tracing) may continue running across requests until you disable them.</p>",
+          "<p>To work alongside web pages, the extension injects lightweight page components and requests browser permissions such as tabs, tab groups, navigation, storage, scripting, cookies, clipboard write, downloads, offscreen tab capture (for Teach Me Once recordings and optional Vision Stream frames), and debugger access. Native Companion (`nativeMessaging`) is an optional permission. Injecting page components does <strong>not</strong> send page content to an AI model on its own — content is only processed when you invoke or enable a feature.</p><p>You control how much autonomy the agent has through three permission modes: <strong>read-only</strong>, <strong>confirm as needed</strong>, and <strong>automatic</strong>. Features you explicitly turn on (such as Vision Stream, monitors, hooks, or execution tracing) may continue running across requests until you disable them.</p>",
         ],
         [
           "providers",
@@ -56,7 +56,7 @@ export function privacy(locale: Locale): string {
         [
           "permissions",
           "浏览器权限与页面访问",
-          "<p>为了在网页旁协作，扩展会注入轻量页面组件，并声明标签页、标签组、导航、存储、脚本、Cookie、剪贴板写入、下载、离屏标签页捕获（用于「教我做一遍」录屏与可选的 Vision Stream 截帧）以及调试器等能力所需权限；书签、历史记录与 Native Companion 为可选权限。页面注入本身<strong>不等于</strong>把网页发给 AI——只有当你主动触发或开启某项能力时，才会读取并处理相应页面内容或截图。</p><p>你可以通过三种权限模式控制 Agent 的自主程度：<strong>只读</strong>、<strong>按需确认</strong>、<strong>自动执行</strong>。如果你主动开启了 Vision Stream、监控、Hook 或轨迹记录，它们会持续运行直到你关闭。</p>",
+          "<p>为了在网页旁协作，扩展会注入轻量页面组件，并声明标签页、标签组、导航、存储、脚本、Cookie、剪贴板写入、下载、离屏标签页捕获（用于「教我做一遍」录屏与可选的 Vision Stream 截帧）以及调试器等能力所需权限；Native Companion（`nativeMessaging`）为可选权限。页面注入本身<strong>不等于</strong>把网页发给 AI——只有当你主动触发或开启某项能力时，才会读取并处理相应页面内容或截图。</p><p>你可以通过三种权限模式控制 Agent 的自主程度：<strong>只读</strong>、<strong>按需确认</strong>、<strong>自动执行</strong>。如果你主动开启了 Vision Stream、监控、Hook 或轨迹记录，它们会持续运行直到你关闭。</p>",
         ],
         [
           "providers",

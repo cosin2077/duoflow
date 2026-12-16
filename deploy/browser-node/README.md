@@ -8,6 +8,8 @@
 
 ## 一、3 步快速启动
 
+> **平台说明**：浏览器镜像基于官方 `google-chrome-stable`（`linux/amd64`），仅支持 x86_64/amd64 宿主机（ARM64 宿主机需启用 amd64 仿真或单独构建）。如需启用 `COMPOSE_PROFILES=proxy` 代理容器，请先创建配置文件 `./data/proxy/config.yaml`（不要留空让 Docker 建出同名目录）。
+
 ### 1. 先构建 DuoFlow 扩展
 在仓库根目录执行：
 ```bash
@@ -74,6 +76,9 @@ pnpm --filter @duoflow/server build
 - `duoflow_steer_task`：对运行中的任务中途纠偏
 - `duoflow_list_conversations` / `duoflow_read_conversation`：查看会话记录
 - `duoflow_get_takeover_info`：返回 noVNC 网页接管链接，方便需要登录/2FA/最终确认时交给你人工操作
+- **Fast Path 低延迟直连工具**：`duoflow_open_tab`、`duoflow_close_tab`、`duoflow_navigate_tab`、`duoflow_screenshot_tab`、`duoflow_read_tab_content`、`duoflow_eval_tab`
+
+> 外部 Agent 远控操作规范亦可直接加载本仓库自带的 Skill：[skills/duoflow-remote-control/SKILL.md](../../skills/duoflow-remote-control/SKILL.md)。
 
 ---
 

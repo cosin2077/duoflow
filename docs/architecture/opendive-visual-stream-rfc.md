@@ -21,7 +21,7 @@
    - 4.5 [System Prompt 与上下文投影对齐](#45-system-prompt-与上下文投影对齐)
    - 4.6 [画布交互原语补齐（`drag_path` 的 CDP 帧步进升级）](#46-画布交互原语补齐drag_path-的-cdp-帧步进升级)
 5. [安全、隐私与 MV3 不变量（Fail-Closed）](#5-安全隐私与-mv3-不变量fail-closed)
-6. [现有代码逐模块改动清单（Migration Map）](#6-现有代码逐模块改动清单migration-map)
+6. [现有代码逐模块改动清单（Migration Map）](#6-现有代码逐模块改动清单migration-map--插件适配器落地版)
 7. [分阶段落地路线（Milestone 1–4）与回滚边界](#7-分阶段落地路线milestone-14与回滚边界)
 8. [量化验收门禁与评测矩阵](#8-量化验收门禁与评测矩阵)
 

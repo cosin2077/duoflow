@@ -1,16 +1,29 @@
 #!/usr/bin/env node
 
-import { rm } from "node:fs/promises";
+import { access, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { resolveCompanionPaths } from "./install-companion.mjs";
+import { COMPANION_BROWSERS, resolveCompanionPaths } from "./install-companion.mjs";
 
 export async function uninstallCompanion({ userHome = homedir(), browser = "chrome" } = {}) {
   const paths = resolveCompanionPaths(userHome, browser);
   await rm(paths.manifest, { force: true });
-  await rm(paths.hostDirectory, { recursive: true, force: true });
+  let otherManifestExists = false;
+  for (const otherBrowser of COMPANION_BROWSERS) {
+    if (otherBrowser === browser) continue;
+    try {
+      await access(resolveCompanionPaths(userHome, otherBrowser).manifest);
+      otherManifestExists = true;
+      break;
+    } catch {
+      // Not installed for this browser.
+    }
+  }
+  if (!otherManifestExists) {
+    await rm(paths.hostDirectory, { recursive: true, force: true });
+  }
   return paths;
 }
 

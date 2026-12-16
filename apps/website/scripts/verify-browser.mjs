@@ -17,6 +17,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(url);
       for (const [key, label] of [
+        ["xhs", zh ? "小红书精选情绪板" : "REDnote moodboard"],
         ["xcollect", zh ? "X 刷推采集 100 条" : "X.com 100-post scrape"],
         ["teach", zh ? "教我做一遍" : "Teach me once"],
         ["overlay", zh ? "改造当前页面" : "Restyle this page"],
@@ -75,11 +76,11 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
           `${language}/${width}/${key}: horizontal overflow`,
         );
       }
-      results.push({ language, width, scenarios: 5 });
+      results.push({ language, width, scenarios: 7 });
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(url);
-    const preview = page.locator("#demo-panel-xcollect");
+    const preview = page.locator("#demo-panel-xhs");
     await preview.locator("[data-demo-skip]").click();
     await preview
       .getByRole("button", { name: zh ? "关闭示例对话" : "Close example conversation" })
@@ -121,7 +122,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
       "Escape must restore navigation focus",
     );
     const first = page.getByRole("tab", {
-      name: zh ? "X 刷推采集 100 条" : "X.com 100-post scrape",
+      name: zh ? "小红书精选情绪板" : "REDnote moodboard",
       exact: true,
     });
     await first.focus();
@@ -133,7 +134,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
     await page.keyboard.press("ArrowRight");
     check(
       (await page
-        .getByRole("tab", { name: zh ? "教我做一遍" : "Teach me once", exact: true })
+        .getByRole("tab", { name: zh ? "X 刷推采集 100 条" : "X.com 100-post scrape", exact: true })
         .getAttribute("aria-selected")) === "true",
       "Horizontal tabs must activate on ArrowRight",
     );

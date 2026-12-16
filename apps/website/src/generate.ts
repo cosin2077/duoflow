@@ -129,7 +129,7 @@ pages.push({
   path: "/tos/",
   title: `Terms of service — ${PRODUCT_NAME}`,
   description: `Open-source terms of use for ${PRODUCT_NAME} (MIT License).`,
-  body: `${header("en", "tos")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">OPEN-SOURCE · MIT LICENSE</span><h1>Terms of service.</h1><p class="page-meta">Updated November 2026 · Open-source edition</p><p>Simple, open-source-friendly terms for an exploratory project. Use it freely, review AI output, and stay in control of your own providers.</p></div><details class="mobile-toc"><summary>On this page</summary><ol>${termToc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="Contents"><span>CONTENTS</span><ol>${termToc}</ol></aside><article class="legal-content">${terms}</article></div></main>${footer("en")}`,
+  body: `${header("en", "tos")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">OPEN-SOURCE · MIT LICENSE</span><h1>Terms of service.</h1><p class="page-meta">Updated December 2026 · Open-source edition</p><p>Simple, open-source-friendly terms for an exploratory project. Use it freely, review AI output, and stay in control of your own providers.</p></div><details class="mobile-toc"><summary>On this page</summary><ol>${termToc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="Contents"><span>CONTENTS</span><ol>${termToc}</ol></aside><article class="legal-content">${terms}</article></div></main>${footer("en")}`,
 });
 pages.push({
   locale: "zh",

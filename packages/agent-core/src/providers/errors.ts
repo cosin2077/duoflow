@@ -431,12 +431,9 @@ export async function providerHttpError(
   const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
   const headerValue = (name: string): string =>
     response.headers.get(name)?.trim().slice(0, 160) ?? "";
-  const provider = redactProviderErrorText(
-    headerValue("x-aigate-provider-name") || headerValue("x-provider-name"),
-    secret,
-  );
+  const provider = redactProviderErrorText(headerValue("x-provider-name"), secret);
   const requestId = redactProviderErrorText(
-    headerValue("x-request-id") || headerValue("x-aigate-request-id") || headerValue("request-id"),
+    headerValue("x-request-id") || headerValue("request-id"),
     secret,
   );
   const diagnostics = [provider && `provider ${provider}`, requestId && `request_id ${requestId}`]

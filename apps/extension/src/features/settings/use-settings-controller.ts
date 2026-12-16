@@ -10,7 +10,6 @@ import { type FocusEvent, type RefObject, useEffect, useRef, useState } from "re
 import { RpcClientError } from "../../platform/messaging/client";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { dismissToast, type PageToast, upsertToast } from "../notifications/page-toasts";
-import { requestBrowserOptionalPermissions } from "./chrome-permissions";
 import type { SettingsContext } from "./contracts";
 import { findActiveProvider, findProviderForSite, splitProviderForSite } from "./model";
 import {
@@ -515,9 +514,6 @@ export function useSettingsController({
   };
 
   const savePermission = (name: PermissionName, enabled: boolean) => {
-    if (name === "browserControl" && enabled) {
-      void requestBrowserOptionalPermissions();
-    }
     const current = settingsRef.current;
     const permissions: PermissionSettings = {
       ...current.permissions,

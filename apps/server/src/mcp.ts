@@ -1,5 +1,7 @@
 #!/usr/bin/env node
+import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { SERVER_VERSION } from "./version.js";
 
 export interface DuoFlowMcpConfig {
@@ -589,7 +591,7 @@ export async function handleJsonRpcMessage(
   config: DuoFlowMcpConfig,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Record<string, unknown> | null> {
-  if (request.method === "notifications/initialized") {
+  if (request.id === undefined || request.method.startsWith("notifications/")) {
     return null;
   }
 
@@ -687,11 +689,15 @@ function startStdioServer(): void {
   });
 }
 
-const isMainModule =
-  typeof process !== "undefined" &&
-  process.argv[1] &&
-  (process.argv[1].endsWith("/mcp.js") || process.argv[1].endsWith("/mcp.ts"));
+function isMainEntry(): boolean {
+  if (typeof process === "undefined" || !process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
 
-if (isMainModule) {
+if (isMainEntry()) {
   startStdioServer();
 }
