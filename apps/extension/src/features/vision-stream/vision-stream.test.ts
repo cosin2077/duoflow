@@ -13,6 +13,8 @@ import {
 } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
+import { createDomSnapshot } from "../../content/dom-snapshot";
+import { ContentPageExecutor } from "../../content/executor";
 import type { LiveWebSocketLike } from "./adapters/opendive/live-runner";
 import {
   createHostVisionFrameSource,
@@ -99,7 +101,7 @@ function createStubFrameSource(overrides?: Partial<VisionFrameSource>): VisionFr
         capturedAt: Date.now(),
         viewportWidth: 1280,
         viewportHeight: 720,
-        mediaType: "image/jpeg",
+        mediaType: "image/jpeg" as const,
         dataBase64: "AAAA",
         bytes: 3,
         changedAreaRatio: 0.12,
@@ -245,6 +247,7 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       bytes: 4,
     }));
     const release = vi.fn(async () => undefined);
+    const acquire = vi.fn(async () => release);
     let docCurrent = true;
     const querySensitiveMasks = vi.fn(
       async () =>
@@ -256,7 +259,7 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     );
 
     const source = createHostVisionFrameSource("stream_fail_closed", {
-      offscreenCoordinator: { acquire: async () => release },
+      offscreenCoordinator: { acquire },
       sendOffscreenMessage,
       querySensitiveMasks,
       captureTabImage: vi.fn(async () => ({ dataUrl: "data:image/jpeg;base64,RAW" })),
@@ -269,24 +272,28 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     ).toBeNull();
     expect(sendOffscreenMessage).not.toHaveBeenCalled();
 
-    querySensitiveMasks.mockResolvedValueOnce({
+    // Multiple captures reuse the same session-scoped Offscreen lease so OpenDive's diff baseline persists
+    querySensitiveMasks.mockResolvedValue({
       viewportWidth: 1280,
       viewportHeight: 720,
       masks: [],
     });
-    const frame = await source.captureOnce({ tabId: 10, documentId: "doc_1", signal: ac.signal });
-    expect(frame?.dataBase64).toBe("MASKED");
-    expect(release).toHaveBeenCalledTimes(1);
+    const frame1 = await source.captureOnce({ tabId: 10, documentId: "doc_1", signal: ac.signal });
+    const frame2 = await source.captureOnce({ tabId: 10, documentId: "doc_1", signal: ac.signal });
+    expect(frame1?.dataBase64).toBe("MASKED");
+    expect(frame2?.dataBase64).toBe("MASKED");
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
 
+    // Document drifted -> returns null immediately
     docCurrent = false;
-    querySensitiveMasks.mockResolvedValueOnce({
-      viewportWidth: 1280,
-      viewportHeight: 720,
-      masks: [],
-    });
     expect(
       await source.captureOnce({ tabId: 10, documentId: "doc_1", signal: ac.signal }),
     ).toBeNull();
+
+    // Session dispose deterministically resets stream and releases the Offscreen lease once
+    await source.dispose?.();
+    expect(release).toHaveBeenCalledTimes(1);
   });
 
   it("keeps structured DOM tasks at 0 frames and attaches ephemeral frame on canvas/stall", async () => {
@@ -880,5 +887,180 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     });
     expect(out5).toBe(baseMessages);
     expect(frameSource.captureOnce).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips full-viewport transparent #duoflow-page-shell-host wrapper in getVisionMasks while masking passwords and bounded shadow widgets", async () => {
+    const prevInnerWidth = window.innerWidth;
+    const prevInnerHeight = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 840, configurable: true });
+    document.body.innerHTML = "";
+    const executor = new ContentPageExecutor(document, "doc_mask_1");
+    try {
+      // Full-viewport transparent page shell host (must NOT black out the entire 1280x840 viewport!)
+      const shellHost = document.createElement("div");
+      shellHost.id = "duoflow-page-shell-host";
+      shellHost.dataset.duoflowOwned = "duoflow";
+      shellHost.dataset.duoflowRoot = "true";
+      shellHost.getBoundingClientRect = () => new DOMRect(0, 0, 1280, 840);
+      const shadow = shellHost.attachShadow({ mode: "open" });
+      const fab = document.createElement("button");
+      fab.className = "wa-fab";
+      fab.getBoundingClientRect = () => new DOMRect(1220, 780, 44, 44);
+      shadow.append(fab);
+
+      // Sensitive password field (MUST always be masked)
+      const pwd = document.createElement("input");
+      pwd.type = "password";
+      pwd.getBoundingClientRect = () => new DOMRect(100, 200, 240, 32);
+
+      document.body.append(shellHost, pwd);
+
+      const res = (await executor.execute({ type: "getVisionMasks" })) as {
+        masks: { x: number; y: number; width: number; height: number }[];
+      };
+
+      // No mask should cover the full viewport
+      expect(res.masks.some((m) => m.width >= 1200 && m.height >= 800)).toBe(false);
+      // Both password input and bounded FAB widget are masked
+      expect(res.masks.some((m) => m.x <= 100 && m.y <= 200 && m.width >= 240)).toBe(true);
+      expect(res.masks.some((m) => m.x <= 1220 && m.y <= 780 && m.width <= 60)).toBe(true);
+    } finally {
+      executor.dispose();
+      document.body.innerHTML = "";
+      Object.defineProperty(window, "innerWidth", { value: prevInnerWidth, configurable: true });
+      Object.defineProperty(window, "innerHeight", { value: prevInnerHeight, configurable: true });
+    }
+  });
+
+  it("exposes hidden-checkbox label as role=checkbox in createDomSnapshot so Lane 0 matches time.gov 24-Hour checkbox", async () => {
+    document.body.innerHTML = `
+      <input id="fmt24" type="checkbox" style="display:none" />
+      <label for="fmt24">24-Hour</label>
+    `;
+    try {
+      const label = document.querySelector("label")!;
+      label.getBoundingClientRect = () => new DOMRect(20, 40, 90, 24);
+
+      const { snapshot } = createDomSnapshot(document, "doc_time_1", 1);
+      const node = snapshot.nodes.find((n) => n.name === "24-Hour");
+      expect(node?.role).toBe("checkbox");
+
+      const planner = createOpenDiveFastLanePlanner({ frameSource: createStubFrameSource() });
+      const plan = await planner.tryPlan({
+        userText: "Click the 24-Hour checkbox",
+        target: SAMPLE_TARGET,
+        elements: snapshot.nodes.map((n) => ({
+          idx: n.index,
+          role: n.role,
+          label: n.name,
+          enabled: !n.disabled,
+        })),
+        viewportWidth: 1280,
+        viewportHeight: 720,
+      });
+      expect(plan?.toolName).toBe("click_element");
+      expect(plan?.arguments).toEqual({ idx: node!.index });
+    } finally {
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("throttles visual-priority frames across routine DOM turns and suppresses unchanged frames", async () => {
+    let diffRatio = 0.25;
+    const frameSource = createStubFrameSource({
+      captureOnce: vi.fn(async (req) => ({
+        frameId: 1,
+        epoch: 1,
+        tabId: req.tabId,
+        documentId: req.documentId,
+        capturedAt: Date.now(),
+        viewportWidth: 1280,
+        viewportHeight: 840,
+        mediaType: "image/jpeg" as const,
+        dataBase64: "FRAME",
+        bytes: 5,
+        changedAreaRatio: diffRatio,
+        salient: diffRatio > 0.05,
+      })),
+    });
+    const advisor = createOpenDiveObservationAdvisor({
+      frameSource,
+      config: VisionStreamSettingsSchema.parse({ mode: "hybrid" }),
+    });
+    const baseMessages: ModelMessage[] = [{ role: "user", content: "Draw a note on the canvas" }];
+    const ac = new AbortController();
+
+    // Turn 1 (canvas visual-priority): attaches initial frame
+    advisor.observeToolResult?.({
+      toolName: "page_snapshot",
+      ok: true,
+      surfaceMetrics: { domCoverage: 0.4, hasCanvas: true, domSignature: "canvas_1" },
+    });
+    const out1 = await advisor.enrichMessages(baseMessages, {
+      runId: "run_c",
+      sessionId: "conv_c",
+      userInstruction: "Draw a note on the canvas",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(out1.length).toBe(baseMessages.length + 1);
+    expect(frameSource.captureOnce).toHaveBeenCalledTimes(1);
+
+    // Turn 2 & 3 (routine input_text / press_key): throttled -> 0 extra captures!
+    advisor.observeToolResult?.({ toolName: "input_text", ok: true });
+    const out2 = await advisor.enrichMessages(baseMessages, {
+      runId: "run_c",
+      sessionId: "conv_c",
+      userInstruction: "Draw a note on the canvas",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(out2).toBe(baseMessages);
+    advisor.observeToolResult?.({ toolName: "press_key", ok: true });
+    const out3 = await advisor.enrichMessages(baseMessages, {
+      runId: "run_c",
+      sessionId: "conv_c",
+      userInstruction: "Draw a note on the canvas",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(out3).toBe(baseMessages);
+    expect(frameSource.captureOnce).toHaveBeenCalledTimes(1);
+
+    // Turn 4 (new snapshot with 0% pixel change): captures once to check diff, suppresses identical frame
+    diffRatio = 0;
+    advisor.observeToolResult?.({
+      toolName: "page_snapshot",
+      ok: true,
+      surfaceMetrics: { domCoverage: 0.4, hasCanvas: true, domSignature: "canvas_2" },
+    });
+    const out4 = await advisor.enrichMessages(baseMessages, {
+      runId: "run_c",
+      sessionId: "conv_c",
+      userInstruction: "Draw a note on the canvas",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(out4).toBe(baseMessages);
+    expect(frameSource.captureOnce).toHaveBeenCalledTimes(2);
+    expect(advisor.getSummary?.().framesAttached).toBe(1);
+
+    // Turn 5 (after coordinate action click_at): attaches confirmation frame even if diff is small
+    diffRatio = 0.08;
+    advisor.observeToolResult?.({
+      toolName: "click_at",
+      ok: true,
+      isCoordinateAction: true,
+    });
+    const out5 = await advisor.enrichMessages(baseMessages, {
+      runId: "run_c",
+      sessionId: "conv_c",
+      userInstruction: "Draw a note on the canvas",
+      target: SAMPLE_TARGET,
+      signal: ac.signal,
+    });
+    expect(out5.length).toBe(baseMessages.length + 1);
+    expect(advisor.getSummary?.().framesAttached).toBe(2);
   });
 });

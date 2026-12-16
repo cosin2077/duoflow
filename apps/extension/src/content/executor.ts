@@ -3069,12 +3069,48 @@ export class ContentPageExecutor {
     const vw = Math.max(1, view?.innerWidth ?? this.document.documentElement?.clientWidth ?? 1280);
     const vh = Math.max(1, view?.innerHeight ?? this.document.documentElement?.clientHeight ?? 720);
     const dpr = Math.max(1, Number(view?.devicePixelRatio ?? 1) || 1);
-    const selector = [
+    const masks: { x: number; y: number; width: number; height: number }[] = [];
+    const seen = new Set<string>();
+    const pad = 4;
+    const viewportArea = vw * vh;
+
+    const pushRect = (rect: DOMRect | undefined, allowFullViewport: boolean) => {
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      const x1 = Math.max(0, Math.floor(rect.left - pad));
+      const y1 = Math.max(0, Math.floor(rect.top - pad));
+      const x2 = Math.min(vw, Math.ceil(rect.right + pad));
+      const y2 = Math.min(vh, Math.ceil(rect.bottom + pad));
+      const w = x2 - x1;
+      const h = y2 - y1;
+      if (w <= 0 || h <= 0) return;
+      if (
+        !allowFullViewport &&
+        ((w >= vw - 8 && h >= vh - 8) || w * h >= viewportArea * 0.7)
+      ) {
+        return;
+      }
+      const key = `${x1},${y1},${w},${h}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      masks.push({ x: x1, y: y1, width: w, height: h });
+    };
+
+    // 1. Sensitive form controls are ALWAYS masked (fail-closed, never exempted by size).
+    const sensitiveInputSelector = [
       'input[type="password"]',
       'input[autocomplete*="cc-"]',
       'input[autocomplete="current-password"]',
       'input[autocomplete="new-password"]',
       'input[autocomplete="one-time-code"]',
+    ].join(", ");
+    for (const el of this.document.querySelectorAll(sensitiveInputSelector)) {
+      pushRect(el.getBoundingClientRect?.(), true);
+    }
+
+    // 2. DuoFlow extension UI overlays: skip transparent full-viewport Shadow DOM wrappers
+    //    (e.g. #duoflow-page-shell-host, #webassist-agent-pointer) and mask only bounded visible
+    //    widgets/badges so the page viewport is never blacked out.
+    const ownedOverlaySelector = [
       "[data-duoflow-owned]",
       "[data-duoflow-root]",
       "#duoflow-page-shell-host",
@@ -3083,23 +3119,28 @@ export class ContentPageExecutor {
       "#webassist-skill-recording-bar",
       "#webassist-human-takeover-guard",
     ].join(", ");
-    const masks: { x: number; y: number; width: number; height: number }[] = [];
-    const seen = new Set<string>();
-    const pad = 4;
-    for (const el of this.document.querySelectorAll(selector)) {
+    for (const el of this.document.querySelectorAll(ownedOverlaySelector)) {
       const rect = el.getBoundingClientRect?.();
       if (!rect || rect.width <= 0 || rect.height <= 0) continue;
-      const x1 = Math.max(0, Math.floor(rect.left - pad));
-      const y1 = Math.max(0, Math.floor(rect.top - pad));
-      const x2 = Math.min(vw, Math.ceil(rect.right + pad));
-      const y2 = Math.min(vh, Math.ceil(rect.bottom + pad));
-      if (x2 <= x1 || y2 <= y1) continue;
-      // Ignore full-viewport pointer host wrapper; mask only opaque interactive badges/overlays
-      if (el.id === "webassist-agent-pointer" && x2 - x1 >= vw - 4 && y2 - y1 >= vh - 4) continue;
-      const key = `${x1},${y1},${x2 - x1},${y2 - y1}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      masks.push({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 });
+      const isFullViewportWrapper =
+        (rect.width >= vw - 8 && rect.height >= vh - 8) ||
+        rect.width * rect.height >= viewportArea * 0.7;
+      if (!isFullViewportWrapper) {
+        pushRect(rect, false);
+        continue;
+      }
+      // Inspect Shadow DOM children for actual bounded floating controls (FAB, toast, dialog)
+      const shadow = el instanceof HTMLElement ? el.shadowRoot : null;
+      if (!shadow) continue;
+      for (const child of shadow.querySelectorAll(
+        '[role="dialog"], [role="status"], [role="alert"], [role="toolbar"], .toast, .pill, .wa-fab, button',
+      )) {
+        const style = view?.getComputedStyle?.(child);
+        if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) {
+          continue;
+        }
+        pushRect(child.getBoundingClientRect?.(), false);
+      }
     }
     return { viewportWidth: vw, viewportHeight: vh, devicePixelRatio: dpr, masks };
   }

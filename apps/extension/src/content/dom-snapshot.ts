@@ -830,7 +830,11 @@ export function createDomSnapshot(
         : undefined);
     const role = (
       element.getAttribute("role")?.trim().split(/\s+/u)[0] ||
-      (associatedSelect ? "combobox" : implicitRole(element))
+      (associatedSelect
+        ? "combobox"
+        : hiddenLabelControl
+          ? hiddenLabelControl.type
+          : implicitRole(element))
     ).slice(0, MAX_SNAPSHOT_ROLE_CHARS);
     const ariaChecked = element.getAttribute("aria-checked");
     const checked =
@@ -1350,7 +1354,7 @@ function computeSurfaceMetrics(
   nodes: readonly SnapshotNode[],
 ): { domCoverage: number; hasCanvas: boolean; domSignature: string } {
   let labeled = 0;
-  const sigParts: string[] = [document.location.pathname, document.location.hash];
+  const sigParts: string[] = [document.location?.pathname ?? "", document.location?.hash ?? ""];
   for (const node of nodes) {
     const hasLabel = Boolean(
       node.name.trim() || node.placeholder?.trim() || node.value?.trim(),

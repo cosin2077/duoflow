@@ -121,24 +121,62 @@ export function createHostVisionFrameSource(
 ): VisionFrameSource {
   let epoch = 1;
   let lastBoundKey: string | undefined;
+  let disposed = false;
+  // Session-scoped Offscreen lease: acquired lazily on first capture/stream and released only
+  // when the session disposes so OpenDive's 256x144 diff baseline persists across turns.
+  let sessionOffscreenRelease: (() => Promise<void>) | undefined;
+  let sessionOffscreenAcquire: Promise<void> | undefined;
+
+  const ensureOffscreenLease = async (): Promise<void> => {
+    if (disposed) return;
+    if (sessionOffscreenRelease) return;
+    if (!sessionOffscreenAcquire) {
+      sessionOffscreenAcquire = deps.offscreenCoordinator
+        .acquire()
+        .then((release) => {
+          if (disposed) {
+            void release().catch(() => undefined);
+            return;
+          }
+          sessionOffscreenRelease = release;
+        })
+        .finally(() => {
+          sessionOffscreenAcquire = undefined;
+        });
+    }
+    await sessionOffscreenAcquire;
+  };
+
+  const releaseOffscreenLease = async (): Promise<void> => {
+    if (sessionOffscreenAcquire) {
+      await sessionOffscreenAcquire.catch(() => undefined);
+    }
+    const release = sessionOffscreenRelease;
+    sessionOffscreenRelease = undefined;
+    if (release) {
+      await release().catch(() => undefined);
+    }
+  };
 
   const ensureDocumentEpoch = (tabId: number, documentId: string): number => {
     const key = `${tabId}:${documentId}`;
     if (lastBoundKey !== undefined && lastBoundKey !== key) {
       epoch += 1;
-      void deps
-        .sendOffscreenMessage({
-          type: "duoflow.offscreen.vision.resetStream",
-          streamId,
-        })
-        .catch(() => undefined);
+      if (sessionOffscreenRelease) {
+        void deps
+          .sendOffscreenMessage({
+            type: "duoflow.offscreen.vision.resetStream",
+            streamId,
+          })
+          .catch(() => undefined);
+      }
     }
     lastBoundKey = key;
     return epoch;
   };
 
   const captureOnce: VisionFrameSource["captureOnce"] = async (req) => {
-    if (req.signal.aborted) return null;
+    if (disposed || req.signal.aborted) return null;
     if (deps.isDocumentCurrent && !deps.isDocumentCurrent(req.tabId, req.documentId)) {
       return null;
     }
@@ -146,48 +184,46 @@ export function createHostVisionFrameSource(
     const maskInfo = await deps.querySensitiveMasks(req.tabId, req.documentId).catch(() => null);
     // Fail-closed: if we cannot query sensitive masks from the bound document, do not emit raw pixels.
     if (!maskInfo) return null;
-    if (req.signal.aborted || captureEpoch !== epoch) return null;
+    if (disposed || req.signal.aborted || captureEpoch !== epoch) return null;
 
     const raw = await deps.captureTabImage(req.tabId, req.jpegQuality ?? 65).catch(() => null);
     if (!raw || !raw.dataUrl) return null;
-    if (req.signal.aborted || captureEpoch !== epoch) return null;
+    if (disposed || req.signal.aborted || captureEpoch !== epoch) return null;
 
-    const release = await deps.offscreenCoordinator.acquire();
-    try {
-      if (req.signal.aborted || captureEpoch !== epoch) return null;
-      const processed = await deps.sendOffscreenMessage({
-        type: "duoflow.offscreen.vision.processFrame",
-        streamId,
-        imageDataUrl: raw.dataUrl,
-        masks: maskInfo.masks,
-        viewportWidth: maskInfo.viewportWidth || raw.viewportWidth || 1280,
-        viewportHeight: maskInfo.viewportHeight || raw.viewportHeight || 720,
-        jpegQuality: req.jpegQuality ?? 65,
-        maxWidth: 1280,
-      });
-      if (!isProcessedFrame(processed)) return null;
-      if (req.signal.aborted || captureEpoch !== epoch) return null;
-      if (deps.isDocumentCurrent && !deps.isDocumentCurrent(req.tabId, req.documentId)) {
-        return null;
-      }
-      return {
-        frameId: processed.frameId,
-        epoch: captureEpoch,
-        tabId: req.tabId,
-        documentId: req.documentId,
-        capturedAt: processed.capturedAt,
-        viewportWidth: processed.width,
-        viewportHeight: processed.height,
-        mediaType: "image/jpeg",
-        dataBase64: processed.jpegBase64,
-        bytes: processed.bytes,
-        changedAreaRatio: processed.changedAreaRatio,
-        ...(processed.changedRect ? { changedRect: processed.changedRect } : {}),
-        salient: processed.salient,
-      };
-    } finally {
-      await release();
+    await ensureOffscreenLease();
+    if (disposed || req.signal.aborted || captureEpoch !== epoch || !sessionOffscreenRelease) {
+      return null;
     }
+    const processed = await deps.sendOffscreenMessage({
+      type: "duoflow.offscreen.vision.processFrame",
+      streamId,
+      imageDataUrl: raw.dataUrl,
+      masks: maskInfo.masks,
+      viewportWidth: maskInfo.viewportWidth || raw.viewportWidth || 1280,
+      viewportHeight: maskInfo.viewportHeight || raw.viewportHeight || 720,
+      jpegQuality: req.jpegQuality ?? 65,
+      maxWidth: 1280,
+    });
+    if (!isProcessedFrame(processed)) return null;
+    if (disposed || req.signal.aborted || captureEpoch !== epoch) return null;
+    if (deps.isDocumentCurrent && !deps.isDocumentCurrent(req.tabId, req.documentId)) {
+      return null;
+    }
+    return {
+      frameId: processed.frameId,
+      epoch: captureEpoch,
+      tabId: req.tabId,
+      documentId: req.documentId,
+      capturedAt: processed.capturedAt,
+      viewportWidth: processed.width,
+      viewportHeight: processed.height,
+      mediaType: "image/jpeg",
+      dataBase64: processed.jpegBase64,
+      bytes: processed.bytes,
+      changedAreaRatio: processed.changedAreaRatio,
+      ...(processed.changedRect ? { changedRect: processed.changedRect } : {}),
+      salient: processed.salient,
+    };
   };
 
   const waitForSettle: NonNullable<VisionFrameSource["waitForSettle"]> = async (req) => {
@@ -367,18 +403,40 @@ export function createHostVisionFrameSource(
     };
   };
 
-  return {
-    captureOnce,
-    openStream,
-    waitForSettle,
-    invalidate() {
-      epoch += 1;
-      void deps
+  const dispose = async () => {
+    if (disposed) return;
+    disposed = true;
+    epoch += 1;
+    if (sessionOffscreenRelease) {
+      await deps
         .sendOffscreenMessage({
           type: "duoflow.offscreen.vision.resetStream",
           streamId,
         })
         .catch(() => undefined);
+    }
+    await releaseOffscreenLease();
+  };
+
+  return {
+    captureOnce,
+    openStream,
+    waitForSettle,
+    invalidate(reason) {
+      epoch += 1;
+      if (reason === "advisor-disposed" || reason === "session-disposed") {
+        void dispose();
+        return;
+      }
+      if (sessionOffscreenRelease) {
+        void deps
+          .sendOffscreenMessage({
+            type: "duoflow.offscreen.vision.resetStream",
+            streamId,
+          })
+          .catch(() => undefined);
+      }
     },
+    dispose,
   };
 }
