@@ -550,6 +550,15 @@ function retryableProviderFailure(error: unknown): boolean {
   );
 }
 
+function isMalformedProviderJsonError(error: unknown): boolean {
+  if (!retryableProviderFailure(error)) return false;
+  const message =
+    typeof error === "object" && error !== null && "message" in error
+      ? String((error as { message?: unknown }).message ?? "")
+      : "";
+  return /malformed JSON/iu.test(message);
+}
+
 export function computeModelRetryDelayMs(attempt: number, error: unknown): number {
   const record =
     typeof error === "object" && error !== null ? (error as Record<string, unknown>) : {};
@@ -629,6 +638,7 @@ async function collectRoundWithRetry(
     const attemptController = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let progressed = false;
+    let visibleTextProgressed = false;
     let outputOrToolProgressed = false;
     let responseStarted = false;
     let timeoutError: ProviderStreamError | undefined;
@@ -681,6 +691,7 @@ async function collectRoundWithRetry(
       onResponseStarted,
       (kind) => {
         progressed = true;
+        if (kind === "text") visibleTextProgressed = true;
         if (kind === "text" || kind === "tool") outputOrToolProgressed = true;
         onGenerationProgress?.();
         scheduleTimeout(streamIdleTimeoutMs, "stream_idle");
@@ -717,12 +728,13 @@ async function collectRoundWithRetry(
               : maxRetries;
       const effectiveRetryLimit = Math.min(maxRetries, phaseRetryLimit);
       const remainingBudget = retryBudgetMs - Math.max(0, Date.now() - startedAt);
-      const canRetryReasoningOnlyFailure =
-        !outputOrToolProgressed &&
+      const canRetryBeforeVisibleOutput =
         timeoutError === undefined &&
-        retryableProviderFailure(lastError);
+        retryableProviderFailure(lastError) &&
+        (!outputOrToolProgressed ||
+          (!visibleTextProgressed && isMalformedProviderJsonError(lastError)));
       if (
-        (progressed && !canRetryReasoningOnlyFailure) ||
+        (progressed && !canRetryBeforeVisibleOutput) ||
         !retryableProviderFailure(lastError) ||
         attempt >= effectiveRetryLimit
       ) {
@@ -906,7 +918,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const deliveryReserveMs =
     timeBudgetMs === undefined
       ? undefined
-      : Math.max(Math.round(timeBudgetMs * 0.12), Math.min(45_000, Math.round(timeBudgetMs * 0.4)));
+      : Math.max(Math.round(timeBudgetMs * 0.15), Math.min(65_000, Math.round(timeBudgetMs * 0.4)));
   const deliveryAtMs =
     timeBudgetMs !== undefined && deliveryReserveMs !== undefined
       ? Math.max(0, timeBudgetMs - deliveryReserveMs)
@@ -914,6 +926,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   let toolCalls = 0;
   let outputLimitRecoveries = 0;
   let reasoningOnlyRecoveries = 0;
+  let emptyResponseRecoveries = 0;
   let monitorHandoffUserId: string | undefined;
   let outputRecovery: ModelMessage | undefined;
   let repeatedFailureKey = "";
@@ -1437,6 +1450,24 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           toolCalls,
           incompleteReason,
         };
+      }
+      if (
+        (incompleteReason === undefined || incompleteReason === "empty_response") &&
+        toolCalls > 0 &&
+        emptyResponseRecoveries < 1 &&
+        turns < maxTurns &&
+        !options.steering?.hasPending() &&
+        !(await options.hasQueuedInstructions?.())
+      ) {
+        await verifyAuthority();
+        signal.throwIfAborted();
+        emptyResponseRecoveries += 1;
+        outputRecovery = {
+          role: "user",
+          content:
+            '<wa_control source="empty-response-recovery">上一轮模型返回了空响应。请基于现有工具结果继续执行下一步工具调用，或直接输出完整的最终答复。</wa_control>',
+        };
+        continue;
       }
       await options.checkpoint({
         type: "empty-response",

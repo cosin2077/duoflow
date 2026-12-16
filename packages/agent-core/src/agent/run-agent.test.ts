@@ -2803,6 +2803,71 @@ describe("runAgent", () => {
     expect(result.messages.at(-1)?.content).toBe("Recovered cleanly.");
   });
 
+  it("retries once on malformed provider JSON even after tool-call-progress deltas arrived", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream() {
+        attempts += 1;
+        if (attempts === 1) {
+          yield { type: "tool-call-progress", id: "call_partial_1", name: "page_snapshot" };
+          throw new ProviderStreamError(
+            "PROVIDER_ERROR",
+            "The model provider returned malformed JSON",
+            true,
+          );
+        }
+        yield { type: "text", delta: "Recovered from mid-tool malformed JSON." };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: { retryDelayMs: 0 },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(attempts).toBe(2);
+    expect(result.messages.at(-1)?.content).toBe("Recovered from mid-tool malformed JSON.");
+  });
+
+  it("recovers once from a mid-run empty response after tool calls have already run", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "call_nav_1", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [{ type: "finish", reason: "stop" }],
+      [
+        { type: "text", delta: "Recovered after empty response." },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage("Check page")],
+      tools: [snapshotTool],
+      maxTurns: 10,
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: '{"url":"https://example.com"}' };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(result.messages.at(-1)?.content).toBe("Recovered after empty response.");
+  });
+
   it("retries once on a transient provider 502/api_error when only hidden reasoning deltas arrived before failure", async () => {
     let attempts = 0;
     const provider: ModelProvider = {
