@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import { useEffect } from "react";
+import type { GitHubSyncSource } from "../features/github-sync/source";
 import type { ServerSource } from "../features/server/source";
 import type { SettingsContext } from "../features/settings/contracts";
 import { SettingsView } from "../features/settings/SettingsView";
@@ -32,6 +33,7 @@ function readSiteContext(origin: string | null | undefined): SettingsContext | u
 export function OptionsApp({
   settingsSource,
   serverSource,
+  githubSyncSource,
   surface = "options",
   onClose,
   onAskAgentConfig,
@@ -39,6 +41,7 @@ export function OptionsApp({
 }: {
   settingsSource?: SettingsSource;
   serverSource?: ServerSource;
+  githubSyncSource?: GitHubSyncSource;
   surface?: "options" | "sidepanel";
   onClose?: () => void;
   onAskAgentConfig?: (prompt: string) => void;
@@ -71,6 +74,7 @@ export function OptionsApp({
         {...(onAskAgentConfig === undefined ? {} : { onAskAgentConfig })}
         {...(settingsSource === undefined ? {} : { settingsSource })}
         {...(serverSource === undefined ? {} : { serverSource })}
+        {...(githubSyncSource === undefined ? {} : { githubSyncSource })}
       />
     </ChromeI18nProvider>
   );

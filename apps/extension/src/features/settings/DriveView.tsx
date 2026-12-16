@@ -161,7 +161,9 @@ export function DriveView({
                 <span>{statusLabel(connection)}</span>
               </span>
             </div>
-            <div className="wa-service-meta">OAuth 授权后可手动或自动备份配置与会话。</div>
+            <div className="wa-service-meta">
+              需填写自建 Google OAuth Client ID，授权后可将配置与完整会话加密备份到个人网盘。
+            </div>
           </div>
         </div>
         <SettingsField

@@ -165,6 +165,8 @@ import {
   UserScriptExecutor,
 } from "../src/features/enhanced-control/user-scripts";
 import { DynamicExtensionGateway } from "../src/features/extensions/gateway";
+import { registerGitHubSyncRoutes } from "../src/features/github-sync/routes";
+import { GitHubConfigSyncService } from "../src/features/github-sync/service";
 import { ConversationVisibilityRegistry } from "../src/features/notifications/conversation-visibility";
 import { OffscreenNotificationSoundService } from "../src/features/notifications/notification-sound";
 import {
@@ -228,12 +230,6 @@ import { RuntimeStartupGate } from "../src/features/runtime/runtime-startup";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/scheduler";
 import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
 import { DynamicWebSearch } from "../src/features/search/web-search";
-import {
-  createHostVisionFrameSource,
-  createTabImageCapturerWithCdpFallback,
-  createVisionPluginRegistry,
-  openDiveVisionPlugin,
-} from "../src/features/vision-stream";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
 import { ServerConfigSyncService } from "../src/features/server/config-sync";
 import { registerServerRoutes } from "../src/features/server/routes";
@@ -283,6 +279,12 @@ import { buildExportedLlmRequestPayload } from "../src/features/trajectory/expor
 import { ObservationCoordinator } from "../src/features/trajectory/observation-coordinator";
 import { instrumentModelProvider } from "../src/features/trajectory/provider";
 import { TrajectoryRecorder } from "../src/features/trajectory/recorder";
+import {
+  createHostVisionFrameSource,
+  createTabImageCapturerWithCdpFallback,
+  createVisionPluginRegistry,
+  openDiveVisionPlugin,
+} from "../src/features/vision-stream";
 import { safeErrorMessage } from "../src/platform/logging/safe-error";
 import { createBackgroundMessageHandler } from "../src/platform/messaging/background-handler";
 import { createRpcClient } from "../src/platform/messaging/client";
@@ -4130,6 +4132,13 @@ export default defineBackground(() => {
     },
   });
   const driveRouter = registerDriveRoutes(new RpcRouter(), drive);
+  const githubConfigSync = new GitHubConfigSyncService({
+    settings,
+    database,
+    storageArea: chrome.storage.local,
+    extensionVersion: DUOFLOW_VERSION,
+  });
+  const githubSyncRouter = registerGitHubSyncRoutes(new RpcRouter(), githubConfigSync);
   const companionRouter = registerCompanionRoutes(new RpcRouter(), companionBackup, async () => {
     await requirePermission("companion");
     if (!(await chrome.permissions.contains({ permissions: ["nativeMessaging"] }))) {
@@ -5035,6 +5044,7 @@ export default defineBackground(() => {
     trustedRoutes: {
       settings: (request) => settingsRouter.dispatch(request),
       drive: (request) => driveRouter.dispatch(request),
+      githubSync: (request) => githubSyncRouter.dispatch(request),
       companion: (request) => companionRouter.dispatch(request),
       server: (request) => serverRouter.dispatch(request),
       archive: (request) => archiveRouter.dispatch(request),

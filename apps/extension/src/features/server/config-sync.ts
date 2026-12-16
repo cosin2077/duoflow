@@ -275,19 +275,18 @@ async function deriveAesKey(
   );
 }
 
-export async function encryptConfigSyncPayload(
+export async function encryptConfigSyncPayloadWithSecret(
   payload: ConfigSyncPayload,
-  server: ServerSettings,
+  secret: string,
+  domainContext: string,
   summary: ConfigSyncSummary,
   options: { iterations?: number; updatedAt?: number } = {},
 ): Promise<ConfigSyncEnvelope> {
-  const origin = canonicalServerOrigin(server.url);
-  const secret = serverCredentialSecret(server);
   const iterations = options.iterations ?? CONFIG_SYNC_KDF_ITERATIONS;
   const salt = randomHex(16);
   const ivBytes = new Uint8Array(12);
   globalThis.crypto.getRandomValues(ivBytes);
-  const key = await deriveAesKey(secret, origin, salt, iterations, ["encrypt"]);
+  const key = await deriveAesKey(secret, domainContext, salt, iterations, ["encrypt"]);
   const plaintext = textEncoder.encode(JSON.stringify(payload));
   const encrypted = await globalThis.crypto.subtle.encrypt(
     {
@@ -309,6 +308,17 @@ export async function encryptConfigSyncPayload(
     updatedAt: options.updatedAt ?? Date.now(),
     summary,
   });
+}
+
+export async function encryptConfigSyncPayload(
+  payload: ConfigSyncPayload,
+  server: ServerSettings,
+  summary: ConfigSyncSummary,
+  options: { iterations?: number; updatedAt?: number } = {},
+): Promise<ConfigSyncEnvelope> {
+  const origin = canonicalServerOrigin(server.url);
+  const secret = serverCredentialSecret(server);
+  return encryptConfigSyncPayloadWithSecret(payload, secret, origin, summary, options);
 }
 
 type ConfigSyncPayloadMigration = (payload: Record<string, unknown>) => Record<string, unknown>;
@@ -401,13 +411,15 @@ export function evolveConfigSyncPayload(
   return parsed.data;
 }
 
-export async function decryptConfigSyncEnvelope(
+export async function decryptConfigSyncEnvelopeWithSecret(
   envelope: ConfigSyncEnvelope,
-  server: ServerSettings,
+  secret: string,
+  domainContext: string,
+  mismatchMessage = "解密失败：同步口令或凭据与云端加密配置不一致",
 ): Promise<ConfigSyncPayload> {
-  const origin = canonicalServerOrigin(server.url);
-  const secret = serverCredentialSecret(server);
-  const key = await deriveAesKey(secret, origin, envelope.salt, envelope.iterations, ["decrypt"]);
+  const key = await deriveAesKey(secret, domainContext, envelope.salt, envelope.iterations, [
+    "decrypt",
+  ]);
   let decrypted: ArrayBuffer;
   try {
     decrypted = await globalThis.crypto.subtle.decrypt(
@@ -420,10 +432,7 @@ export async function decryptConfigSyncEnvelope(
       base64ToBytes(envelope.ciphertext) as BufferSource,
     );
   } catch {
-    throw domainError(
-      "PERMISSION_DENIED",
-      "解密失败：当前 Server Token 或域名与云端配置加密时使用的凭据不一致",
-    );
+    throw domainError("PERMISSION_DENIED", mismatchMessage);
   }
   let parsedJson: unknown;
   try {
@@ -432,6 +441,20 @@ export async function decryptConfigSyncEnvelope(
     throw domainError("INVALID_MESSAGE", "云端配置解密后格式无效");
   }
   return evolveConfigSyncPayload(parsedJson);
+}
+
+export async function decryptConfigSyncEnvelope(
+  envelope: ConfigSyncEnvelope,
+  server: ServerSettings,
+): Promise<ConfigSyncPayload> {
+  const origin = canonicalServerOrigin(server.url);
+  const secret = serverCredentialSecret(server);
+  return decryptConfigSyncEnvelopeWithSecret(
+    envelope,
+    secret,
+    origin,
+    "解密失败：当前 Server Token 或域名与云端配置加密时使用的凭据不一致",
+  );
 }
 
 function scrubServerConnection(settings: SettingsSnapshot): SettingsSnapshot {
@@ -628,6 +651,188 @@ function buildRestoredSettings(
   });
 }
 
+export interface LocalConfigSyncState {
+  readonly memories: MemoryEntry[];
+  readonly globalState: GlobalStateRecord[];
+  readonly lifecycleHooks: ConfigSyncPayload["lifecycleHooks"];
+  readonly pageAutomations: ConfigSyncPayload["pageAutomations"];
+  readonly summary: ConfigSyncSummary;
+}
+
+export async function collectLocalConfigSyncState(
+  snapshot: SettingsSnapshot,
+  deps: {
+    readonly database: Pick<DuoFlowDatabase, "memories" | "globalState">;
+    readonly storageArea: ConfigSyncStorageArea;
+    readonly extensionVersion?: string | undefined;
+  },
+): Promise<LocalConfigSyncState> {
+  const [memories, allGlobalState, storedRuntime] = await Promise.all([
+    deps.database.memories.toArray(),
+    deps.database.globalState.toArray(),
+    deps.storageArea.get([LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]),
+  ]);
+  const globalState = allGlobalState.filter((row) => isSyncedGlobalStateKey(row.key));
+  const skillGuideCount = globalState.filter((row) =>
+    row.key.startsWith(SKILL_GUIDE_KEY_PREFIX),
+  ).length;
+  const lifecycleHooks = arrayOrEmpty(storedRuntime[LIFECYCLE_HOOK_STORAGE_KEY]).flatMap((item) => {
+    const parsed = LifecycleHookInputSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
+  const pageAutomations = arrayOrEmpty(storedRuntime[PAGE_AUTOMATION_STORAGE_KEY]).flatMap(
+    (item) => {
+      const parsed = PageAutomationRuleInputSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    },
+  );
+  const deviceName = snapshot.permissions.remoteControl.clientName?.trim();
+  const summary = ConfigSyncSummarySchema.parse({
+    providerCount: snapshot.providers.profiles.length,
+    memoryCount: memories.length,
+    skillGuideCount,
+    hookCount: lifecycleHooks.length,
+    automationCount: pageAutomations.length,
+    ...(deviceName ? { deviceName } : {}),
+    ...(deps.extensionVersion ? { extensionVersion: deps.extensionVersion } : {}),
+  });
+  return { memories, globalState, lifecycleHooks, pageAutomations, summary };
+}
+
+export function buildConfigSyncPayload(
+  snapshot: SettingsSnapshot,
+  local: LocalConfigSyncState,
+  createdAt = Date.now(),
+): ConfigSyncPayload {
+  return ConfigSyncPayloadSchema.parse({
+    schemaVersion: CONFIG_SYNC_SCHEMA_VERSION,
+    kind: "duoflow-cloud-config",
+    createdAt,
+    settings: scrubServerConnection(snapshot),
+    memories: local.memories,
+    globalState: local.globalState,
+    lifecycleHooks: local.lifecycleHooks,
+    pageAutomations: local.pageAutomations,
+  });
+}
+
+async function restoreSyncedStorageList(
+  storageArea: ConfigSyncStorageArea,
+  key: string,
+  items: unknown[],
+): Promise<void> {
+  if (items.length > 0) {
+    await storageArea.set({ [key]: items });
+  } else {
+    await storageArea.remove(key);
+  }
+}
+
+async function rollbackRestoredConfigSync(
+  deps: {
+    readonly settings: ServerRouteSettings;
+    readonly database: Pick<DuoFlowDatabase, "memories" | "globalState" | "transaction">;
+    readonly storageArea: ConfigSyncStorageArea;
+  },
+  prevSettings: SettingsSnapshot,
+  prevMemories: MemoryEntry[],
+  prevGlobalState: GlobalStateRecord[],
+  prevRuntime: Record<string, unknown>,
+): Promise<void> {
+  await deps.settings.replaceSnapshot(prevSettings, {
+    includeIncomingSecretsAndPermissions: true,
+  });
+  await deps.database.transaction(
+    "rw",
+    deps.database.memories,
+    deps.database.globalState,
+    async () => {
+      await deps.database.memories.clear();
+      const currentSyncedKeys = (await deps.database.globalState.toArray())
+        .filter((row) => isSyncedGlobalStateKey(row.key))
+        .map((row) => row.key);
+      if (currentSyncedKeys.length > 0) {
+        await deps.database.globalState.bulkDelete(currentSyncedKeys);
+      }
+      if (prevMemories.length > 0) await deps.database.memories.bulkPut(prevMemories);
+      if (prevGlobalState.length > 0) await deps.database.globalState.bulkPut(prevGlobalState);
+    },
+  );
+  for (const key of [LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]) {
+    if (prevRuntime[key] !== undefined) {
+      await deps.storageArea.set({ [key]: prevRuntime[key] });
+    } else {
+      await deps.storageArea.remove(key);
+    }
+  }
+}
+
+export async function applyRestoredConfigSyncPayload(
+  current: SettingsSnapshot,
+  payload: ConfigSyncPayload,
+  mode: ConfigSyncPullMode,
+  deps: {
+    readonly settings: ServerRouteSettings;
+    readonly database: Pick<DuoFlowDatabase, "memories" | "globalState" | "transaction">;
+    readonly storageArea: ConfigSyncStorageArea;
+  },
+): Promise<SettingsSnapshot> {
+  const nextSettings = buildRestoredSettings(current, payload.settings, mode);
+  const [prevMemories, allPrevGlobalState, prevRuntime] = await Promise.all([
+    deps.database.memories.toArray(),
+    deps.database.globalState.toArray(),
+    deps.storageArea.get([LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]),
+  ]);
+  const prevGlobalState = allPrevGlobalState.filter((row) => isSyncedGlobalStateKey(row.key));
+
+  const nextHooks =
+    mode === "merge"
+      ? mergeById(arrayOrEmpty(prevRuntime[LIFECYCLE_HOOK_STORAGE_KEY]), payload.lifecycleHooks)
+      : payload.lifecycleHooks;
+  const nextAutomations =
+    mode === "merge"
+      ? mergeById(arrayOrEmpty(prevRuntime[PAGE_AUTOMATION_STORAGE_KEY]), payload.pageAutomations)
+      : payload.pageAutomations;
+
+  try {
+    const persistedSettings = await deps.settings.replaceSnapshot(nextSettings, {
+      includeIncomingSecretsAndPermissions: true,
+    });
+    await deps.database.transaction(
+      "rw",
+      deps.database.memories,
+      deps.database.globalState,
+      async () => {
+        if (mode === "replace") {
+          await deps.database.memories.clear();
+          if (prevGlobalState.length > 0) {
+            await deps.database.globalState.bulkDelete(prevGlobalState.map((row) => row.key));
+          }
+        }
+        if (payload.memories.length > 0) {
+          await deps.database.memories.bulkPut(payload.memories as MemoryEntry[]);
+        }
+        const syncedRows = payload.globalState.filter((row) => isSyncedGlobalStateKey(row.key));
+        if (syncedRows.length > 0) {
+          await deps.database.globalState.bulkPut(syncedRows as GlobalStateRecord[]);
+        }
+      },
+    );
+    await restoreSyncedStorageList(deps.storageArea, LIFECYCLE_HOOK_STORAGE_KEY, nextHooks);
+    await restoreSyncedStorageList(deps.storageArea, PAGE_AUTOMATION_STORAGE_KEY, nextAutomations);
+    return persistedSettings;
+  } catch (error) {
+    await rollbackRestoredConfigSync(
+      deps,
+      current,
+      prevMemories,
+      prevGlobalState,
+      prevRuntime,
+    ).catch(() => undefined);
+    throw error;
+  }
+}
+
 export class ServerConfigSyncService {
   private readonly client: ServerClient;
   private readonly settings: ServerRouteSettings;
@@ -645,45 +850,12 @@ export class ServerConfigSyncService {
     this.iterations = deps.iterations ?? CONFIG_SYNC_KDF_ITERATIONS;
   }
 
-  private async collectLocalState(snapshot: SettingsSnapshot): Promise<{
-    memories: MemoryEntry[];
-    globalState: GlobalStateRecord[];
-    lifecycleHooks: ConfigSyncPayload["lifecycleHooks"];
-    pageAutomations: ConfigSyncPayload["pageAutomations"];
-    summary: ConfigSyncSummary;
-  }> {
-    const [memories, allGlobalState, storedRuntime] = await Promise.all([
-      this.database.memories.toArray(),
-      this.database.globalState.toArray(),
-      this.storageArea.get([LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]),
-    ]);
-    const globalState = allGlobalState.filter((row) => isSyncedGlobalStateKey(row.key));
-    const skillGuideCount = globalState.filter((row) =>
-      row.key.startsWith(SKILL_GUIDE_KEY_PREFIX),
-    ).length;
-    const lifecycleHooks = arrayOrEmpty(storedRuntime[LIFECYCLE_HOOK_STORAGE_KEY]).flatMap(
-      (item) => {
-        const parsed = LifecycleHookInputSchema.safeParse(item);
-        return parsed.success ? [parsed.data] : [];
-      },
-    );
-    const pageAutomations = arrayOrEmpty(storedRuntime[PAGE_AUTOMATION_STORAGE_KEY]).flatMap(
-      (item) => {
-        const parsed = PageAutomationRuleInputSchema.safeParse(item);
-        return parsed.success ? [parsed.data] : [];
-      },
-    );
-    const deviceName = snapshot.permissions.remoteControl.clientName?.trim();
-    const summary = ConfigSyncSummarySchema.parse({
-      providerCount: snapshot.providers.profiles.length,
-      memoryCount: memories.length,
-      skillGuideCount,
-      hookCount: lifecycleHooks.length,
-      automationCount: pageAutomations.length,
-      ...(deviceName ? { deviceName } : {}),
-      ...(this.extensionVersion ? { extensionVersion: this.extensionVersion } : {}),
+  private async collectLocalState(snapshot: SettingsSnapshot): Promise<LocalConfigSyncState> {
+    return collectLocalConfigSyncState(snapshot, {
+      database: this.database,
+      storageArea: this.storageArea,
+      extensionVersion: this.extensionVersion,
     });
-    return { memories, globalState, lifecycleHooks, pageAutomations, summary };
   }
 
   async status(): Promise<ConfigSyncStatusResult> {
@@ -711,16 +883,7 @@ export class ServerConfigSyncService {
     const snapshot = await this.settings.getSnapshot();
     const local = await this.collectLocalState(snapshot);
     const now = Date.now();
-    const payload = ConfigSyncPayloadSchema.parse({
-      schemaVersion: CONFIG_SYNC_SCHEMA_VERSION,
-      kind: "duoflow-cloud-config",
-      createdAt: now,
-      settings: scrubServerConnection(snapshot),
-      memories: local.memories,
-      globalState: local.globalState,
-      lifecycleHooks: local.lifecycleHooks,
-      pageAutomations: local.pageAutomations,
-    });
+    const payload = buildConfigSyncPayload(snapshot, local, now);
     const envelope = await encryptConfigSyncPayload(
       payload,
       snapshot.services.server,
@@ -767,57 +930,11 @@ export class ServerConfigSyncService {
     if (!parsed.envelope) throw new Error("云端配置响应缺少加密载荷");
 
     const payload = await decryptConfigSyncEnvelope(parsed.envelope, current.services.server);
-    const nextSettings = buildRestoredSettings(current, payload.settings, mode);
-
-    const [prevMemories, allPrevGlobalState, prevRuntime] = await Promise.all([
-      this.database.memories.toArray(),
-      this.database.globalState.toArray(),
-      this.storageArea.get([LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]),
-    ]);
-    const prevGlobalState = allPrevGlobalState.filter((row) => isSyncedGlobalStateKey(row.key));
-
-    const nextHooks =
-      mode === "merge"
-        ? mergeById(arrayOrEmpty(prevRuntime[LIFECYCLE_HOOK_STORAGE_KEY]), payload.lifecycleHooks)
-        : payload.lifecycleHooks;
-    const nextAutomations =
-      mode === "merge"
-        ? mergeById(arrayOrEmpty(prevRuntime[PAGE_AUTOMATION_STORAGE_KEY]), payload.pageAutomations)
-        : payload.pageAutomations;
-
-    let persistedSettings: SettingsSnapshot;
-    try {
-      persistedSettings = await this.settings.replaceSnapshot(nextSettings, {
-        includeIncomingSecretsAndPermissions: true,
-      });
-      await this.database.transaction(
-        "rw",
-        this.database.memories,
-        this.database.globalState,
-        async () => {
-          if (mode === "replace") {
-            await this.database.memories.clear();
-            if (prevGlobalState.length > 0) {
-              await this.database.globalState.bulkDelete(prevGlobalState.map((row) => row.key));
-            }
-          }
-          if (payload.memories.length > 0) {
-            await this.database.memories.bulkPut(payload.memories as MemoryEntry[]);
-          }
-          const syncedRows = payload.globalState.filter((row) => isSyncedGlobalStateKey(row.key));
-          if (syncedRows.length > 0) {
-            await this.database.globalState.bulkPut(syncedRows as GlobalStateRecord[]);
-          }
-        },
-      );
-      await this.restoreStorageList(LIFECYCLE_HOOK_STORAGE_KEY, nextHooks);
-      await this.restoreStorageList(PAGE_AUTOMATION_STORAGE_KEY, nextAutomations);
-    } catch (error) {
-      await this.rollback(current, prevMemories, prevGlobalState, prevRuntime).catch(
-        () => undefined,
-      );
-      throw error;
-    }
+    const persistedSettings = await applyRestoredConfigSyncPayload(current, payload, mode, {
+      settings: this.settings,
+      database: this.database,
+      storageArea: this.storageArea,
+    });
 
     return {
       found: true,
@@ -845,47 +962,5 @@ export class ServerConfigSyncService {
       { timeoutMs: 20_000 },
     );
     return ConfigSyncDeleteResultSchema.parse(raw);
-  }
-
-  private async restoreStorageList(key: string, items: unknown[]): Promise<void> {
-    if (items.length > 0) {
-      await this.storageArea.set({ [key]: items });
-    } else {
-      await this.storageArea.remove(key);
-    }
-  }
-
-  private async rollback(
-    prevSettings: SettingsSnapshot,
-    prevMemories: MemoryEntry[],
-    prevGlobalState: GlobalStateRecord[],
-    prevRuntime: Record<string, unknown>,
-  ): Promise<void> {
-    await this.settings.replaceSnapshot(prevSettings, {
-      includeIncomingSecretsAndPermissions: true,
-    });
-    await this.database.transaction(
-      "rw",
-      this.database.memories,
-      this.database.globalState,
-      async () => {
-        await this.database.memories.clear();
-        const currentSyncedKeys = (await this.database.globalState.toArray())
-          .filter((row) => isSyncedGlobalStateKey(row.key))
-          .map((row) => row.key);
-        if (currentSyncedKeys.length > 0) {
-          await this.database.globalState.bulkDelete(currentSyncedKeys);
-        }
-        if (prevMemories.length > 0) await this.database.memories.bulkPut(prevMemories);
-        if (prevGlobalState.length > 0) await this.database.globalState.bulkPut(prevGlobalState);
-      },
-    );
-    for (const key of [LIFECYCLE_HOOK_STORAGE_KEY, PAGE_AUTOMATION_STORAGE_KEY]) {
-      if (prevRuntime[key] !== undefined) {
-        await this.storageArea.set({ [key]: prevRuntime[key] });
-      } else {
-        await this.storageArea.remove(key);
-      }
-    }
   }
 }

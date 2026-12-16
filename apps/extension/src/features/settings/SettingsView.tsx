@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
+import type { GitHubSyncSource } from "../github-sync/source";
 import { dismissToast, ToastViewport, upsertToast } from "../notifications/page-toasts";
 import {
   type RuntimeTaskSource,
@@ -31,6 +32,7 @@ import {
   GeneralPreferenceSwitches,
   PageContextAndExclusionSettings,
 } from "./GeneralPreferencesSection";
+import { GitHubSyncView } from "./GitHubSyncView";
 import { extensionVersion } from "./model";
 import { OptionsSettingsLayout } from "./OptionsSettingsLayout";
 import { PageExtensionsView } from "./PageExtensionsView";
@@ -79,6 +81,7 @@ function runtimeTaskSummaryLabel(summary: RuntimeTaskSummary): string {
 export function SettingsView({
   settingsSource = chromeSettingsSource,
   serverSource,
+  githubSyncSource,
   runtimeTaskSource = chromeRuntimeTaskSource,
   surface = "options",
   initialCategory,
@@ -93,6 +96,7 @@ export function SettingsView({
 }: {
   settingsSource?: SettingsSource;
   serverSource?: ServerSource;
+  githubSyncSource?: GitHubSyncSource;
   runtimeTaskSource?: RuntimeTaskSource;
   surface?: "options" | "sidepanel";
   initialCategory?: string;
@@ -166,6 +170,10 @@ export function SettingsView({
   } = controller;
 
   const [companionOpen, setCompanionOpen] = useState(false);
+  const [serverOpen, setServerOpen] = useState(false);
+  const [driveOpen, setDriveOpen] = useState(false);
+  const autoOpenedServerRef = useRef(false);
+  const autoOpenedDriveRef = useRef(false);
   const [activeAdvancedCount, setActiveAdvancedCount] = useState(() =>
     countStaticAdvancedSections(activeCategory),
   );
@@ -201,6 +209,18 @@ export function SettingsView({
   useEffect(() => {
     if (settings.permissions.companion.enabled) setCompanionOpen(true);
   }, [settings.permissions.companion.enabled]);
+
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    if (!autoOpenedServerRef.current && settings.services.server.url.trim()) {
+      autoOpenedServerRef.current = true;
+      setServerOpen(true);
+    }
+    if (!autoOpenedDriveRef.current && settings.services.drive.clientId.trim()) {
+      autoOpenedDriveRef.current = true;
+      setDriveOpen(true);
+    }
+  }, [settingsLoaded, settings.services.server.url, settings.services.drive.clientId]);
 
   // Synchronize section/unit visibility from the declarative `SETTINGS_SECTION_META` registry so
   // all 19 sections remain queryable/searchable in DOM order while non-active categories and
@@ -371,10 +391,13 @@ export function SettingsView({
     extensions: [t("settings.head.extensionsTitle"), t("settings.head.extensionsDesc")],
     services: [t("settings.head.servicesTitle"), t("settings.head.servicesDesc")],
     integrations: isZh
-      ? ["服务与外部集成", "连接本地服务、Google Drive 云备份、共享资料与 Native Companion。"]
+      ? [
+          "服务与外部集成",
+          "按需开启跨端加密同步，或接入自部署服务与本机桌面助手；不需要的项目留空即可。",
+        ]
       : [
           "Services & Integrations",
-          "Connect local server, Google Drive backup, shared store, and Native Companion.",
+          "Enable encrypted cross-device sync, or connect optional cloud and desktop backends.",
         ],
   };
   const [referenceTitle, referenceDescription] = localizedHeadings[activeCategory];
@@ -584,56 +607,120 @@ export function SettingsView({
           className="wa-settings-section"
           aria-labelledby="services-title"
           data-settings-section="services"
-          title={isZh ? "服务与备份" : "Services & Backup"}
+          title={isZh ? "跨端同步与云端服务" : "Sync & Cloud Services"}
           groupedChildren
           heading={
             <>
               <header className="wa-section-heading">
                 <Server size={16} strokeWidth={1.75} aria-hidden="true" />
-                <h2 id="services-title">{isZh ? "服务与备份" : "Services & Backup"}</h2>
+                <h2 id="services-title">{isZh ? "跨端同步与云端服务" : "Sync & Cloud Services"}</h2>
               </header>
               <p className="wa-section-description">
                 {isZh
-                  ? "管理本地服务与 Google Drive 云端同步。"
-                  : "Manage DuoFlow Server and Google Drive sync."}
+                  ? "日常多设备同步推荐直接用 GitHub 加密同步；自部署服务与 Google Drive 按需展开配置。"
+                  : "Use GitHub Encrypted Sync for zero-server sync across devices; expand self-hosted Server or Google Drive only when needed."}
               </p>
             </>
           }
         >
           <div className="wa-service-stack">
-            <ServerView
-              settings={settings.services.server}
-              archive={settings.services.archive}
-              resetSignal={formResetRevision}
-              {...(serverSource === undefined ? {} : { source: serverSource })}
-              remoteControlEnabled={settings.permissions.remoteControl.enabled}
-              remoteClientName={settings.permissions.remoteControl.clientName}
-              onRemoteControlChange={(enabled) => savePermission("remoteControl", enabled)}
-              onRemoteClientNameChange={(clientName) => {
-                const permissions: PermissionSettings = {
-                  ...settings.permissions,
-                  remoteControl: { ...settings.permissions.remoteControl, clientName },
-                };
-                save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
-              }}
-              onSave={(server) => saveServices({ server })}
-              onArchiveChange={(archive) => saveServices({ archive })}
-              onRestore={applyRestoredSettings}
-            />
-            <DriveView
-              variant="shared"
-              settings={settings.services.drive}
-              resetSignal={formResetRevision}
-              onSave={(drive) => saveServices({ drive })}
+            <GitHubSyncView
+              active={activeCategory === "integrations"}
+              {...(githubSyncSource === undefined ? {} : { source: githubSyncSource })}
               onRestore={async () => {
                 applyRestoredSettings(await settingsSource.load());
               }}
             />
-            <SharedStoreManagerView />
+            <details
+              className="wa-service-block wa-service-disclosure"
+              data-service-disclosure="server"
+              open={serverOpen}
+              onToggle={(event) => setServerOpen(event.currentTarget.open)}
+            >
+              <summary>
+                <span>
+                  <strong>
+                    {isZh ? "DuoFlow Server（自部署云端服务）" : "DuoFlow Server (Self-hosted)"}
+                  </strong>
+                  <small>
+                    {isZh
+                      ? "可选：接入你自己的 HTTP/VPS 服务，解锁服务端抓页、远程控制、沙箱命令与云端归档。"
+                      : "Optional: connect your own HTTP/VPS backend for server fetch, remote control, sandbox, and cloud archive."}
+                  </small>
+                </span>
+                <span className="wa-status-pill">
+                  {settings.services.server.url.trim()
+                    ? isZh
+                      ? "已配置"
+                      : "Configured"
+                    : isZh
+                      ? "未配置"
+                      : "Not configured"}
+                </span>
+              </summary>
+              <div className="wa-service-body">
+                <ServerView
+                  settings={settings.services.server}
+                  archive={settings.services.archive}
+                  resetSignal={formResetRevision}
+                  {...(serverSource === undefined ? {} : { source: serverSource })}
+                  remoteControlEnabled={settings.permissions.remoteControl.enabled}
+                  remoteClientName={settings.permissions.remoteControl.clientName}
+                  onRemoteControlChange={(enabled) => savePermission("remoteControl", enabled)}
+                  onRemoteClientNameChange={(clientName) => {
+                    const permissions: PermissionSettings = {
+                      ...settings.permissions,
+                      remoteControl: { ...settings.permissions.remoteControl, clientName },
+                    };
+                    save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
+                  }}
+                  onSave={(server) => saveServices({ server })}
+                  onArchiveChange={(archive) => saveServices({ archive })}
+                  onRestore={applyRestoredSettings}
+                />
+              </div>
+            </details>
+            <details
+              className="wa-service-block wa-service-disclosure"
+              data-service-disclosure="drive"
+              open={driveOpen}
+              onToggle={(event) => setDriveOpen(event.currentTarget.open)}
+            >
+              <summary>
+                <span>
+                  <strong>{isZh ? "Google Drive 网盘备份" : "Google Drive Backup"}</strong>
+                  <small>
+                    {isZh
+                      ? "可选：将配置与完整会话加密备份到个人 Google Drive（需自备 Google OAuth Client ID）。"
+                      : "Optional: back up settings and full conversations to Google Drive (requires your own OAuth Client ID)."}
+                  </small>
+                </span>
+                <span className="wa-status-pill">
+                  {settings.services.drive.clientId.trim()
+                    ? isZh
+                      ? "已配置"
+                      : "Configured"
+                    : isZh
+                      ? "未配置"
+                      : "Not configured"}
+                </span>
+              </summary>
+              <div className="wa-service-body">
+                <DriveView
+                  variant="shared"
+                  settings={settings.services.drive}
+                  resetSignal={formResetRevision}
+                  onSave={(drive) => saveServices({ drive })}
+                  onRestore={async () => {
+                    applyRestoredSettings(await settingsSource.load());
+                  }}
+                />
+              </div>
+            </details>
           </div>
         </SettingsSection>
         <SettingsSection
-          title="Native Companion"
+          title={isZh ? "本机桌面助手（Native Companion）" : "Native Companion"}
           groupedChildren
           heading={null}
           className="wa-settings-section"
@@ -647,8 +734,14 @@ export function SettingsView({
           >
             <summary>
               <span>
-                <strong>Native Companion</strong>
-                <small>{t("settings.permissions.companionDesc")}</small>
+                <strong>
+                  {isZh ? "本机桌面助手（Native Companion）" : "Desktop Helper (Native Companion)"}
+                </strong>
+                <small>
+                  {isZh
+                    ? "可选：连接本机宿主程序，用于访问授权本地目录、本机语音播报与离线加密备份。"
+                    : t("settings.permissions.companionDesc")}
+                </small>
               </span>
               <span className="wa-status-pill">
                 {settings.permissions.companion.enabled
@@ -683,15 +776,21 @@ export function SettingsView({
           </details>
         </SettingsSection>
         <section className="wa-ref-backup" data-settings-section="local-backup">
-          <h2>{isZh ? "配置备份与恢复" : "Backup & Restore"}</h2>
+          <h2>{isZh ? "配置备份与数据管理" : "Backup & Data"}</h2>
           <p>
             {isZh
-              ? "使用加密备份导入或导出本机配置与会话。"
-              : "Import or export local settings and conversations with encrypted backups."}
+              ? "使用本地加密文件导入导出配置与会话，或管理 Agent 跨会话共享资料库。"
+              : "Import or export local encrypted backups and manage Agent Shared Store items."}
           </p>
           <details>
-            <summary>{isZh ? "管理备份与诊断" : "Manage backups & diagnostics"}</summary>
+            <summary>
+              {isZh ? "管理本地加密备份与诊断" : "Manage local backups & diagnostics"}
+            </summary>
             <DataSettingsView />
+          </details>
+          <details>
+            <summary>{isZh ? "管理共享资料库（Shared Store）" : "Manage Shared Store"}</summary>
+            <SharedStoreManagerView />
           </details>
         </section>
         <AboutView version={extensionVersion()} />
@@ -816,6 +915,8 @@ export function SettingsView({
                 let ancestor: HTMLElement | null = element;
                 while (ancestor) {
                   if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
+                    if (ancestor.dataset.serviceDisclosure === "server") setServerOpen(true);
+                    else if (ancestor.dataset.serviceDisclosure === "drive") setDriveOpen(true);
                     ancestor.open = true;
                   }
                   ancestor = ancestor.parentElement;
@@ -829,6 +930,8 @@ export function SettingsView({
                 isZh,
                 jumpToSection: jumpToSettingsSection,
                 openCompanion: () => setCompanionOpen(true),
+                openServer: () => setServerOpen(true),
+                openDrive: () => setDriveOpen(true),
               })}
               summary={buildOptionsSummary({
                 settings,
