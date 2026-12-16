@@ -52,6 +52,7 @@ export interface BackgroundMessageHandlerDependencies {
   trustedRoutes: {
     settings: Route;
     drive: Route;
+    githubSync?: Route;
     companion: Route;
     server: Route;
     archive?: Route;
@@ -131,6 +132,7 @@ function trustedRoute(
 ): Route | undefined {
   if (method.startsWith("settings.")) return routes.settings;
   if (method.startsWith("drive.")) return routes.drive;
+  if (method.startsWith("github-sync.")) return routes.githubSync;
   if (method.startsWith("companion.")) return routes.companion;
   if (method.startsWith("server.")) return routes.server;
   if (method.startsWith("archive.")) return routes.archive;

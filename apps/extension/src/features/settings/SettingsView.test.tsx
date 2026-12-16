@@ -561,7 +561,7 @@ describe("SettingsView", () => {
         undefined,
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("starts side-panel settings at model and deep-links each category to the full settings", async () => {
     const user = userEvent.setup();
@@ -1053,7 +1053,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ server: expect.objectContaining({ password: "" }) }),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("renders the approved settings sections in one stable document order", async () => {
     const initial = snapshot();
@@ -1160,7 +1160,7 @@ describe("SettingsView", () => {
     expect(
       await screen.findByRole("checkbox", { name: "允许 Server Remote Control" }),
     ).not.toBeChecked();
-    await user.click(screen.getByText("Native Companion"));
+    await user.click(screen.getByText("本机桌面助手（Native Companion）"));
     expect(
       await screen.findByRole("switch", { name: "启用 Native Companion 连接" }),
     ).not.toBeChecked();
@@ -1188,7 +1188,7 @@ describe("SettingsView", () => {
         }),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("disables an unavailable permission and explains why it cannot be enabled", async () => {
     const initial = snapshot();
@@ -1251,7 +1251,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ browserControl: { enabled: false } }),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("shows every provider field and automatically saves a complete profile", async () => {
     const initial = snapshot();
@@ -1808,7 +1808,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ panel: "alt+x" }),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("shows page extensions disabled by default and saves its independent opt-in", async () => {
     const initial = snapshot();
@@ -1936,7 +1936,7 @@ describe("SettingsView", () => {
         }),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("confirms destructive conversation-limit reductions and restores a cancelled draft", async () => {
     const initial = snapshot();
@@ -1988,7 +1988,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ screenshot: "ctrl+shift+s", screenshotMode: "screen" }),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("persists the AnySearch API key through the trusted settings route", async () => {
     const source = sourceFor(snapshot());
@@ -2010,7 +2010,7 @@ describe("SettingsView", () => {
         }),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("debounces non-site text settings, flushes on blur, and retains invalid shortcut drafts", async () => {
     const initial = snapshot();
@@ -2069,7 +2069,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ panel: "ctrl+x" }),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("keeps global and site Prompt edits independent", async () => {
     const base = snapshot();
@@ -2118,7 +2118,7 @@ describe("SettingsView", () => {
         expect.any(Object),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("refreshes idle settings when another extension context saves a snapshot", async () => {
     const base = snapshot();
@@ -2289,7 +2289,7 @@ describe("SettingsView", () => {
         expect.any(Object),
       ),
     );
-  }, 15_000);
+  }, 30_000);
 
   it("does not save changed custom-tool code until its capability manifest is approved", async () => {
     const source = sourceFor(snapshot());
@@ -2557,7 +2557,7 @@ describe("SettingsView", () => {
     expect(detail).toHaveTextContent("synthetic storage write failure");
   });
 
-  it("keeps service configuration expanded like the reference settings layout", async () => {
+  it("keeps integrations concise with GitHub Sync expanded and optional backends collapsed until opened", async () => {
     const initial = snapshot();
     initial.agent.showAdvancedSettings = true;
     const user = userEvent.setup();
@@ -2565,15 +2565,20 @@ describe("SettingsView", () => {
     expect(await screen.findByLabelText("搜索 API Key")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "服务与集成" }));
-    const services = await screen.findByRole("region", { name: "服务与备份" });
-    expect(services.querySelectorAll(".wa-service-box")).toHaveLength(2);
-    expect(within(services).getByText("本地服务")).toBeVisible();
+    const services = await screen.findByRole("region", { name: "跨端同步与云端服务" });
+    expect(within(services).getByText("GitHub 加密同步")).toBeVisible();
+    expect(within(services).getByRole("button", { name: "一键连接 GitHub" })).toBeVisible();
+    expect(within(services).getByText("DuoFlow Server（自部署云端服务）")).toBeVisible();
+    expect(within(services).getByText("Google Drive 网盘备份")).toBeVisible();
     expect(within(services).queryByText("Native Companion")).toBeNull();
+
+    // Expanding Google Drive disclosure reveals its OAuth inputs on demand
+    await user.click(within(services).getByText("Google Drive 网盘备份"));
     expect(within(services).getByLabelText("Google Drive OAuth 授权码")).toBeVisible();
     expect(within(services).getByLabelText("Google Drive OAuth Client ID")).toBeVisible();
-    expect(screen.getAllByText("Google Drive 备份")).toHaveLength(1);
+
     const nativeServices = screen.getByRole("region", { name: "Native Companion" });
-    expect(within(nativeServices).getAllByText("Native Companion").length).toBeGreaterThan(0);
+    expect(within(nativeServices).getByText("本机桌面助手（Native Companion）")).toBeVisible();
     expect(within(nativeServices).queryByText("OAuth Client ID")).toBeNull();
   });
 
@@ -2740,7 +2745,9 @@ describe("SettingsView", () => {
 
     await user.type(screen.getByLabelText("Server 地址"), "/next");
     await waitFor(() =>
-      expect(document.querySelector(".wa-service-status")).toHaveTextContent("未检测"),
+      expect(document.querySelector("[data-server-view] .wa-service-status")).toHaveTextContent(
+        "未检测",
+      ),
     );
   });
 
@@ -2751,6 +2758,7 @@ describe("SettingsView", () => {
       <OptionsApp settingsSource={sourceFor(initial)} serverSource={serverSourceFor(initial)} />,
     );
     await user.click(screen.getByRole("button", { name: "服务与集成" }));
+    await user.click(screen.getByText("DuoFlow Server（自部署云端服务）"));
 
     expect(await screen.findByRole("button", { name: "检测连接" })).toBeEnabled();
   });

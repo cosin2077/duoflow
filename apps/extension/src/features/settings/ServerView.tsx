@@ -775,11 +775,13 @@ export function ServerView({
     await pendingSave.current;
   };
   return (
-    <div className="wa-service-box">
+    <div className="wa-service-box" data-server-view="">
       <div className="wa-service-head">
         <div>
           <div className="wa-service-heading">
-            <div className="wa-service-title">{isZh ? "本地服务" : "DuoFlow Server"}</div>
+            <div className="wa-service-title">
+              {isZh ? "DuoFlow Server（自部署服务）" : "DuoFlow Server"}
+            </div>
             <span
               className={`wa-service-status ${serviceStatusClass}`}
               role="status"
@@ -791,8 +793,8 @@ export function ServerView({
           </div>
           <div className="wa-service-meta">
             {isZh
-              ? "API 根地址；留空禁用服务端抓取、本地文件读写与归档备份。远程部署必须使用 HTTPS。"
-              : "API base URL. Leave blank to disable server fetch, workspace files, and cloud backups. Remote deployments require HTTPS."}
+              ? "填写自部署 HTTP/VPS 地址以开启服务端抓页、远程操控、沙箱与云端归档；不用可留空（远程部署需 HTTPS）。"
+              : "Self-hosted HTTP/VPS API URL for server fetch, remote control, sandbox, and cloud archive. Leave blank if unused (HTTPS required remotely)."}
           </div>
         </div>
       </div>

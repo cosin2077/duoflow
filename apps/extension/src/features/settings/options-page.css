@@ -1760,6 +1760,134 @@
   min-width: 0;
 }
 
+.wa-settings-options .wa-github-sync-box {
+  display: grid;
+  gap: var(--wa-md);
+  padding-bottom: var(--wa-xl);
+  border-bottom: 1px solid var(--wa-line-subtle);
+}
+.wa-settings-options .wa-github-sync-box .wa-settings-button.is-primary {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+  color: var(--wa-on-accent);
+}
+.wa-settings-options .wa-github-sync-box .wa-settings-button.is-primary:hover:not(:disabled) {
+  border-color: var(--wa-accent-strong);
+  background: var(--wa-accent-strong);
+  color: var(--wa-on-accent);
+}
+.wa-settings-options .wa-sync-recommend-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--wa-sm);
+  border-radius: var(--wa-radius-pill);
+  border: 1px solid var(--wa-accent-line);
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-ink);
+  font-size: var(--wa-font-2xs);
+  font-weight: 600;
+  line-height: 16px;
+}
+.wa-settings-options .wa-github-sync-connect,
+.wa-settings-options .wa-github-sync-connected {
+  display: grid;
+  gap: var(--wa-md);
+}
+.wa-settings-options .wa-github-device-card {
+  display: grid;
+  gap: var(--wa-sm);
+  padding: var(--wa-md);
+  border: 1px solid var(--wa-accent-line);
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-surface-2);
+}
+.wa-settings-options .wa-github-device-head {
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+}
+.wa-settings-options .wa-github-device-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-sm);
+}
+.wa-settings-options .wa-github-device-code {
+  padding: var(--wa-xs) var(--wa-md);
+  border: 1px solid var(--wa-line-strong);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-surface);
+  color: var(--wa-ink);
+  font-family: var(--wa-font-mono);
+  font-size: var(--wa-font-md);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.wa-settings-options .wa-github-device-link {
+  text-decoration: none;
+}
+.wa-settings-options .wa-github-pat-disclosure {
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-settings-options .wa-github-pat-disclosure > summary {
+  cursor: pointer;
+  user-select: none;
+}
+.wa-settings-options .wa-github-pat-body {
+  display: grid;
+  gap: var(--wa-xs);
+  margin-top: var(--wa-sm);
+}
+.wa-settings-options .wa-github-passphrase-control {
+  display: grid;
+  gap: var(--wa-sm);
+  min-width: 0;
+}
+.wa-settings-options .wa-github-passphrase-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-sm);
+}
+.wa-settings-options .wa-github-passphrase-row > .wa-secret-input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.wa-settings-options .wa-github-passphrase-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  padding: var(--wa-sm) var(--wa-md);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-surface-2);
+}
+.wa-settings-options .wa-github-history-panel {
+  display: grid;
+  gap: var(--wa-sm);
+  padding: var(--wa-md);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-surface-2);
+}
+.wa-settings-options .wa-github-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+}
+.wa-settings-options .wa-github-history-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
+}
+.wa-settings-options .wa-service-stack .wa-service-disclosure > .wa-service-body {
+  padding-top: var(--wa-md);
+}
+
 @media (min-width: 1200px) {
   .wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings {
     grid-template-columns: 240px minmax(0, 480px);
@@ -1806,6 +1934,7 @@
     > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker),
   .wa-settings-options .wa-service-stack .wa-server-client-control,
   .wa-settings-options .wa-service-stack .wa-server-config-sync-control,
+  .wa-settings-options .wa-service-stack .wa-github-passphrase-control,
   .wa-settings-options .wa-service-stack .wa-service-archive-control,
   .wa-settings-options .wa-service-stack .wa-field > .wa-server-grid,
   .wa-settings-options

@@ -1,0 +1,91 @@
+import { z } from "zod";
+import {
+  ConfigSyncHistoryItemSchema,
+  ConfigSyncPullModeSchema,
+  ConfigSyncPullResultSchema,
+  ConfigSyncPushResultSchema,
+  ConfigSyncStatusResultSchema,
+} from "../server/config-sync";
+
+/**
+ * Public GitHub OAuth App Client ID for DuoFlow Config Sync (Device Flow, no client_secret).
+ * Scope is strictly limited to `gist` (private encrypted Gist only; no repo access).
+ */
+export const GITHUB_SYNC_CLIENT_ID = "Ov23liM0Mspc6MkTaKyp";
+export const GITHUB_SYNC_SCOPE = "gist";
+export const GITHUB_SYNC_GIST_FILENAME = "duoflow-config-sync.v1.json";
+export const GITHUB_SYNC_GIST_DESCRIPTION = "DuoFlow Encrypted Config Sync (AES-256-GCM)";
+
+export const GitHubSyncAuthStateSchema = z.discriminatedUnion("state", [
+  z
+    .object({
+      state: z.literal("disconnected"),
+    })
+    .strict(),
+  z
+    .object({
+      state: z.literal("connected"),
+      login: z.string().min(1).max(120),
+      avatarUrl: z.string().url().optional(),
+      authMethod: z.enum(["device_flow", "pat"]),
+      gistId: z.string().min(1).max(128).optional(),
+      hasSavedPassphrase: z.boolean(),
+    })
+    .strict(),
+]);
+
+export type GitHubSyncAuthState = z.infer<typeof GitHubSyncAuthStateSchema>;
+
+export const GitHubDeviceFlowStartResultSchema = z
+  .object({
+    userCode: z.string().min(1).max(64),
+    verificationUri: z.string().url(),
+    expiresAt: z.number().int().positive(),
+    intervalSec: z.number().int().min(1).max(60),
+  })
+  .strict();
+
+export type GitHubDeviceFlowStartResult = z.infer<typeof GitHubDeviceFlowStartResultSchema>;
+
+export const GitHubDeviceFlowPollResultSchema = z
+  .object({
+    status: z.enum(["pending", "slow_down", "expired", "denied", "connected"]),
+    intervalSec: z.number().int().min(1).max(60).optional(),
+    auth: GitHubSyncAuthStateSchema.optional(),
+    message: z.string().max(400).optional(),
+  })
+  .strict();
+
+export type GitHubDeviceFlowPollResult = z.infer<typeof GitHubDeviceFlowPollResultSchema>;
+
+export const GitHubSyncStatusResultSchema = z
+  .object({
+    auth: GitHubSyncAuthStateSchema,
+    sync: ConfigSyncStatusResultSchema.optional(),
+    syncError: z.string().max(400).optional(),
+  })
+  .strict();
+
+export type GitHubSyncStatusResult = z.infer<typeof GitHubSyncStatusResultSchema>;
+
+export const GitHubSyncPushResultSchema = ConfigSyncPushResultSchema.extend({
+  gistId: z.string().min(1).max(128),
+});
+
+export type GitHubSyncPushResult = z.infer<typeof GitHubSyncPushResultSchema>;
+
+export const GitHubSyncPullResultSchema = ConfigSyncPullResultSchema;
+export type GitHubSyncPullResult = z.infer<typeof GitHubSyncPullResultSchema>;
+
+export const GitHubSyncDeleteResultSchema = z
+  .object({
+    ok: z.literal(true),
+    deleted: z.boolean(),
+  })
+  .strict();
+
+export type GitHubSyncDeleteResult = z.infer<typeof GitHubSyncDeleteResultSchema>;
+
+export const GitHubSyncRevisionSchema = z.string().regex(/^[a-f0-9]{7,64}$/i);
+
+export { ConfigSyncHistoryItemSchema, ConfigSyncPullModeSchema };

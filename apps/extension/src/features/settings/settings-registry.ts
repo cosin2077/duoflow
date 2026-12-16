@@ -171,11 +171,15 @@ export function buildOptionsSearchItems({
   isZh,
   jumpToSection,
   openCompanion,
+  openServer,
+  openDrive,
 }: {
   t: Translator;
   isZh: boolean;
   jumpToSection(category: SettingsCategoryId, sectionId: SettingsSectionId): void;
   openCompanion(): void;
+  openServer?(): void;
+  openDrive?(): void;
 }): OptionsSearchItem[] {
   const integrationsLabel = isZh ? "服务与集成" : "Integrations";
   return [
@@ -588,8 +592,27 @@ export function buildOptionsSearchItems({
       onSelect: () => jumpToSection("services", "about"),
     },
     {
+      id: "github-sync",
+      label: isZh ? "GitHub 加密跨端同步" : "GitHub Encrypted Sync",
+      categoryLabel: integrationsLabel,
+      keywords: [
+        "github",
+        "gist",
+        "oauth",
+        "device",
+        "sync",
+        "e2ee",
+        "passphrase",
+        "跨端同步",
+        "加密同步",
+        "一键连接",
+        "同步口令",
+      ],
+      onSelect: () => jumpToSection("integrations", "services"),
+    },
+    {
       id: "server",
-      label: isZh ? "DuoFlow Server 本地/远程服务" : "DuoFlow Server (HTTP)",
+      label: isZh ? "DuoFlow Server（自部署云端服务）" : "DuoFlow Server (Self-hosted)",
       categoryLabel: integrationsLabel,
       keywords: [
         "server",
@@ -603,12 +626,16 @@ export function buildOptionsSearchItems({
         "duoflow-server",
         "服务",
         "本地服务",
+        "自部署服务",
         "服务器",
         "地址",
         "令牌",
         "鉴权",
       ],
-      onSelect: () => jumpToSection("integrations", "services"),
+      onSelect: () => {
+        openServer?.();
+        jumpToSection("integrations", "services");
+      },
     },
     {
       id: "cloud-sync",
@@ -633,35 +660,47 @@ export function buildOptionsSearchItems({
         "一键上传",
         "一键还原",
       ],
-      onSelect: () => jumpToSection("integrations", "services"),
+      onSelect: () => {
+        openServer?.();
+        jumpToSection("integrations", "services");
+      },
     },
     {
       id: "archive-v5",
       label: isZh ? "Archive v5 自动归档备份" : "Archive v5 auto backup",
       categoryLabel: integrationsLabel,
       keywords: ["archive", "auto backup", "v5", "归档", "自动归档", "会话备份"],
-      onSelect: () => jumpToSection("integrations", "services"),
+      onSelect: () => {
+        openServer?.();
+        jumpToSection("integrations", "services");
+      },
     },
     {
       id: "remote-control",
       label: isZh ? "远程控制（Remote Control）" : "Remote Control",
       categoryLabel: integrationsLabel,
       keywords: ["remote", "remote control", "client", "device", "远程", "远程控制", "设备名称"],
-      onSelect: () => jumpToSection("integrations", "services"),
+      onSelect: () => {
+        openServer?.();
+        jumpToSection("integrations", "services");
+      },
     },
     {
       id: "google-drive",
       label: isZh ? "Google Drive 云备份" : "Google Drive backup",
       categoryLabel: integrationsLabel,
       keywords: ["drive", "google drive", "oauth", "client id", "谷歌", "云盘", "网盘"],
-      onSelect: () => jumpToSection("integrations", "services"),
+      onSelect: () => {
+        openDrive?.();
+        jumpToSection("integrations", "services");
+      },
     },
     {
       id: "shared-store",
       label: isZh ? "共享资料库（Shared Store）" : "Shared Store",
-      categoryLabel: integrationsLabel,
+      categoryLabel: t("settings.cat.services"),
       keywords: ["shared", "shared store", "knowledge", "file", "共享", "共享资料", "资料库"],
-      onSelect: () => jumpToSection("integrations", "services"),
+      onSelect: () => jumpToSection("services", "local-backup"),
     },
     {
       id: "native-companion",
