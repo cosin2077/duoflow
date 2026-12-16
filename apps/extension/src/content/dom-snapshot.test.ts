@@ -425,4 +425,31 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     expect(snapshot.outline).toContain("lines omitted");
     expect(snapshot.outline).toContain('button "Apply Final Changes"');
   });
+
+  it("exposes multi-select selected labels, (multiple) flag, and CSS-hidden radio label checked state", () => {
+    document.body.innerHTML = `
+      <form>
+        <label for="groups">Customer Groups</label>
+        <select id="groups" name="customer_group_ids" multiple>
+          <option value="0">NOT LOGGED IN</option>
+          <option value="1" selected>General</option>
+          <option value="2" selected>Wholesale</option>
+          <option value="3">Retailer</option>
+        </select>
+        <div class="rating">
+          <input id="r1" type="radio" name="rating" value="1" title="1 star" style="opacity:0" />
+          <label for="r1">★</label>
+          <input id="r4" type="radio" name="rating" value="4" title="4 stars" checked style="opacity:0" />
+          <label for="r4">★</label>
+        </div>
+      </form>
+    `;
+    const { snapshot } = createDomSnapshot(document, "doc_multiselect_radio", 1);
+    const outline = snapshot.outline ?? "";
+    expect(outline).toContain("(multiple)");
+    expect(outline).toContain('selected="General, Wholesale"');
+    expect(outline).toContain("options: NOT LOGGED IN | General | Wholesale | Retailer");
+    expect(outline).toContain('label "★ (1 star)" (unchecked)');
+    expect(outline).toContain('label "★ (4 stars)" (checked)');
+  });
 });

@@ -168,7 +168,13 @@ const PressKeySchema = z.object({
   key: z.string().min(1).max(64),
   modifiers: z.array(ModifierSchema).max(4).default([]),
 });
-const SelectSchema = IndexedSchema.extend({ value: z.string().max(50_000) });
+const SelectSchema = IndexedSchema.extend({
+  value: z.string().max(50_000).optional(),
+  values: z.array(z.string().max(50_000)).min(1).max(100).optional(),
+}).refine(
+  (input) => input.value !== undefined || (input.values !== undefined && input.values.length > 0),
+  { message: "select_option requires value or values" },
+);
 const CheckSchema = IndexedSchema.extend({ checked: z.boolean().optional() });
 const BatchStepInputSchema = z.preprocess((raw) => {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
@@ -1330,22 +1336,30 @@ export function registerPageTools(
     .register(
       defineTool(
         "select_option",
-        "按 value 或可见文本选择下拉控件中的一个或多个选项",
+        "按 value 或可见文本选择下拉控件中的一个或多个选项；单选传 value，多选（<select multiple>）传 values 字符串数组，返回实际选中项回执",
         objectParameters(
           {
             ...(indexedParameters.properties as Record<string, unknown>),
-            value: { type: "string" },
+            value: { type: "string", description: "单个选项的 value 或可见文本" },
+            values: {
+              type: "array",
+              items: { type: "string" },
+              minItems: 1,
+              maxItems: 100,
+              description: "多选下拉控件（multiple）时传入多个选项的 value 或可见文本",
+            },
           },
-          ["idx", "value"],
+          ["idx"],
         ),
         contentWrite,
       ),
       async (call, context) => {
         const input = SelectSchema.parse(call.arguments);
+        const values = input.values ?? (input.value !== undefined ? [input.value] : []);
         return execute(context, {
           type: "selectOption",
           ...indexed(input),
-          values: [input.value],
+          values,
         });
       },
     )

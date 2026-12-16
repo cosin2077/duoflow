@@ -107,6 +107,8 @@ interface BatchStepReceipt {
   value?: string;
   length?: number;
   selected?: string[];
+  selectedLabels?: string[];
+  multiple?: boolean;
   checked?: boolean;
   verified?: boolean;
   pressed?: string;
@@ -1672,14 +1674,19 @@ export class ContentPageExecutor {
         await this.guardForegroundWrite(target, "选择选项", operationSignal);
         this.showOperationPointer(target, "选择");
         try {
-          selectElementOptions(target, command.values);
-          return { selected: command.values };
+          const outcome = selectElementOptions(target, command.values);
+          return {
+            selected: outcome.selected,
+            selectedLabels: outcome.selectedLabels,
+            ...(outcome.multiple ? { multiple: true } : {}),
+          };
         } finally {
           this.hideOperationPointer();
         }
       }
       case "hover": {
         const target = this.resolve(command.index, command.revision);
+        this.humanTakeoverGuard?.suppressFor(1_500);
         this.showOperationPointer(target, "悬停");
         try {
           hoverElement(target);
@@ -2046,6 +2053,7 @@ export class ContentPageExecutor {
         };
       }
       case "pointerCue": {
+        this.humanTakeoverGuard?.suppressFor(3_000);
         if (command.scriptPhase === "start") {
           this.startScriptPointerObserver(command.action);
           return { shown: true };
@@ -2296,11 +2304,13 @@ export class ContentPageExecutor {
           ...(delta.focusMovedTo ? { focusMovedTo: delta.focusMovedTo } : {}),
         });
         if (command.phase === "start") {
+          this.humanTakeoverGuard?.suppressFor(3_000);
           this.operationPointer?.root.setAttribute("data-passthrough", "1");
           this.startClickDiffObserver(targetEl);
           return { started: true };
         }
         if (command.phase === "collect") {
+          this.humanTakeoverGuard?.endSuppression(350);
           this.operationPointer?.root.removeAttribute("data-passthrough");
           const active = this.pendingClickDiff;
           if (!active) return { added: [] };
@@ -2842,12 +2852,20 @@ export class ContentPageExecutor {
             sawSettlingAction = true;
             const target = this.resolve(step.idx, stepRevision);
             this.showOperationPointer(target, "选择");
+            let outcome: ReturnType<typeof selectElementOptions>;
             try {
-              selectElementOptions(target, step.values);
+              outcome = selectElementOptions(target, step.values);
             } finally {
               this.hideOperationPointer();
             }
-            steps.push({ index, action: "select", ok: true, selected: step.values });
+            steps.push({
+              index,
+              action: "select",
+              ok: true,
+              selected: outcome.selected,
+              selectedLabels: outcome.selectedLabels,
+              ...(outcome.multiple ? { multiple: true } : {}),
+            });
           } else if (step.action === "check") {
             sawSettlingAction = true;
             const target = this.resolve(step.idx, stepRevision);

@@ -1055,4 +1055,41 @@ describe("bounded ordinary tool results", () => {
     });
     expect(new TextEncoder().encode(receipt.preview).byteLength).toBeLessThanOrEqual(8 * 1024);
   });
+
+  it("keeps self-bounded page_snapshot outlines inline between 12 KiB and 16 KiB so 80/20 tail controls are not chopped off", async () => {
+    const { db, artifacts } = setup();
+    const fileSystem = new FileSystemService(db);
+    const outline =
+      Array.from(
+        { length: 205 },
+        (_, index) => `[${index + 1}] link "Product Item Number ${index + 1} — View Details & Pricing"`,
+      ).join("\n") + '\n[206] button "Save Changes"';
+    const observation = JSON.stringify({
+      documentId: "doc-inline",
+      revision: 1,
+      url: "https://shop.example/admin",
+      title: "Admin Grid",
+      truncated: false,
+      outline,
+      nodeCount: 206,
+    });
+    const bytes = new TextEncoder().encode(observation).byteLength;
+    expect(bytes).toBeGreaterThan(12 * 1024);
+    expect(bytes).toBeLessThan(16 * 1024);
+
+    const result = await createToolResultNormalizer({ artifacts, fileSystem, fetch })(
+      { observation },
+      {
+        ...context,
+        conversationId: "conversation-snapshot-inline",
+        parentRunId: "run-snapshot-inline",
+        toolCallId: "provider-call-snapshot-inline",
+        toolName: "page_snapshot",
+      },
+    );
+    expect(result.observation).toBe(observation);
+    expect((JSON.parse(result.observation) as { outline: string }).outline).toContain(
+      'button "Save Changes"',
+    );
+  });
 });

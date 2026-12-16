@@ -5,7 +5,7 @@ export const MAX_PAGE_SNAPSHOT_NODES = 250;
 export const MAX_PAGE_SNAPSHOT_BYTES = 64 * 1024;
 const MAX_PAGE_SNAPSHOT_SCAN_NODES = 20_000;
 const MAX_PAGE_SNAPSHOT_SCAN_MS = 4_000;
-const MAX_OUTLINE_CHARS = 14_000;
+const MAX_OUTLINE_CHARS = 11_000;
 const MAX_OUTLINE_SCAN_NODES = 12_000;
 const MAX_OUTLINE_SCAN_MS = 1_200;
 const MAX_OUTLINE_STYLE_CHECKS = 40;
@@ -802,12 +802,23 @@ export function createDomSnapshot(
     const associatedSelect =
       element instanceof HTMLSelectElement ? undefined : customSelectByTrigger.get(element);
     const select = element instanceof HTMLSelectElement ? element : associatedSelect;
+    const hiddenLabelControl =
+      element instanceof HTMLLabelElement &&
+      element.control instanceof HTMLInputElement &&
+      ["checkbox", "radio"].includes(element.control.type) &&
+      isHidden(element.control, ancestorHiddenCache)
+        ? element.control
+        : undefined;
     const value = fieldValue(element);
     const disabled =
       element.matches(":disabled") ||
       element.getAttribute("aria-disabled") === "true" ||
       Boolean(
         associatedSelect && (associatedSelect.disabled || associatedSelect.matches(":disabled")),
+      ) ||
+      Boolean(
+        hiddenLabelControl &&
+          (hiddenLabelControl.disabled || hiddenLabelControl.matches(":disabled")),
       );
     const invalid =
       element.getAttribute("aria-invalid") === "true" ||
@@ -825,18 +836,33 @@ export function createDomSnapshot(
     const checked =
       element instanceof HTMLInputElement && ["checkbox", "radio"].includes(element.type)
         ? element.checked
-        : ["checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio"].includes(role) &&
-            ["true", "false", "mixed"].includes(ariaChecked ?? "")
-          ? ariaChecked === "mixed"
-            ? "mixed"
-            : ariaChecked === "true"
-          : undefined;
+        : hiddenLabelControl
+          ? hiddenLabelControl.checked
+          : ["checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio"].includes(role) &&
+              ["true", "false", "mixed"].includes(ariaChecked ?? "")
+            ? ariaChecked === "mixed"
+              ? "mixed"
+              : ariaChecked === "true"
+            : undefined;
     const placeholder = elementPlaceholder(element, isSensitiveField(element));
     const selectName = associatedSelect ? accessibleName(associatedSelect) : "";
-    const name =
+    let name =
       associatedSelect && selectName && selectName !== "select"
         ? selectName
         : accessibleName(element);
+    if (hiddenLabelControl && name.length <= 3) {
+      const hint = (
+        hiddenLabelControl.getAttribute("aria-label") ||
+        hiddenLabelControl.getAttribute("title") ||
+        hiddenLabelControl.value ||
+        ""
+      )
+        .replace(/\s+/gu, " ")
+        .trim();
+      if (hint && !name.toLowerCase().includes(hint.toLowerCase())) {
+        name = (name ? `${name} (${hint})` : hint).slice(0, MAX_SNAPSHOT_NAME_CHARS);
+      }
+    }
     const isElementOrMenuScrollable = (el: Element): boolean => {
       const win = el.ownerDocument.defaultView;
       if (!win) return false;
@@ -884,14 +910,20 @@ export function createDomSnapshot(
       ...(placeholder ? { placeholder } : {}),
       ...(checked === undefined ? {} : { checked }),
       ...(select && value !== "[redacted]" && !isSensitiveField(select)
-        ? {
-            ...(select.selectedOptions[0]?.text
-              ? { current: select.selectedOptions[0].text.trim().slice(0, 120) }
-              : {}),
-            options: [...select.options]
-              .slice(0, 8)
-              .map((option) => (option.text || option.value).trim().slice(0, 120)),
-          }
+        ? (() => {
+            const selectedTexts = [...select.selectedOptions]
+              .map((option) => (option.text || option.value).trim())
+              .filter(Boolean);
+            const current = select.multiple
+              ? selectedTexts.join(", ").slice(0, 160)
+              : (selectedTexts[0] ?? "").slice(0, 120);
+            return {
+              ...(current ? { current } : {}),
+              options: [...select.options]
+                .slice(0, 12)
+                .map((option) => (option.text || option.value).trim().slice(0, 120)),
+            };
+          })()
         : {}),
       ...(disabled ? { disabled: true } : {}),
       ...(invalid ? { invalid: true } : {}),
@@ -1012,7 +1044,7 @@ function clipOutlineText(text: string, max: number): string {
   return compact.length > max ? `${compact.slice(0, max)}…` : compact;
 }
 
-function formatOutlineControl(node: SnapshotNode, isNew: boolean): string {
+function formatOutlineControl(node: SnapshotNode, isNew: boolean, element?: Element): string {
   const prefix = isNew ? "*" : "";
   const name = clipOutlineText(node.name, 140);
   const parts = [`${prefix}[${node.index}] ${node.role}`];
@@ -1026,17 +1058,18 @@ function formatOutlineControl(node: SnapshotNode, isNew: boolean): string {
   if (node.checked === true) states.push("checked");
   else if (node.checked === false) states.push("unchecked");
   else if (node.checked === "mixed") states.push("mixed");
+  if (element instanceof HTMLSelectElement && element.multiple) states.push("multiple");
   if (node.disabled) states.push("disabled");
   if (node.invalid) states.push("invalid");
   if (node.scrollable) states.push("scrollable");
   if (node.frameBoundary) states.push("iframe");
   if (states.length > 0) parts.push(`(${states.join(", ")})`);
   if (node.current && node.current !== node.value) {
-    parts.push(`selected=${JSON.stringify(clipOutlineText(node.current, 60))}`);
+    parts.push(`selected=${JSON.stringify(clipOutlineText(node.current, 120))}`);
   }
   if (node.options && node.options.length > 0) {
-    const shown = node.options.slice(0, 6).map((opt) => clipOutlineText(opt, 48));
-    const more = node.options.length > 6 ? ` | …+${node.options.length - 6}` : "";
+    const shown = node.options.slice(0, 10).map((opt) => clipOutlineText(opt, 48));
+    const more = node.options.length > 10 ? ` | …+${node.options.length - 10}` : "";
     parts.push(`options: ${shown.join(" | ")}${more}`);
   }
   if (node.error) {
@@ -1171,7 +1204,7 @@ function buildReadingOrderOutline(
       flushText();
       emittedIndices.add(snapNode.index);
       const isNew = Boolean(previousElements && !previousElements.has(el));
-      const controlLine = formatOutlineControl(snapNode, isNew);
+      const controlLine = formatOutlineControl(snapNode, isNew, el);
       // Avoid duplicate standalone label line directly preceding the labeled control
       const prevLine = lines.at(-1);
       if (
@@ -1235,6 +1268,7 @@ function buildReadingOrderOutline(
             formatOutlineControl(
               cellSnap,
               Boolean(previousElements && !previousElements.has(cell)),
+              cell,
             ),
           );
           continue;
@@ -1276,7 +1310,7 @@ function buildReadingOrderOutline(
     if (emittedIndices.has(node.index)) continue;
     const el = elements.get(node.index);
     const isNew = Boolean(previousElements && el && !previousElements.has(el));
-    lines.push(formatOutlineControl(node, isNew));
+    lines.push(formatOutlineControl(node, isNew, el));
   }
 
   if (lines.length === 0) {
