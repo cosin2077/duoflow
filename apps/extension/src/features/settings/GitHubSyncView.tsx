@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Cloud,
@@ -457,7 +458,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
       : "Not connected";
 
   return (
-    <div className="wa-service-box wa-github-sync-box" data-github-sync>
+    <div className="wa-service-box wa-sync-service-box wa-github-sync-box" data-github-sync>
       <div className="wa-service-head wa-github-sync-head">
         <div className="wa-github-sync-head-main">
           <div className="wa-service-heading">
@@ -897,13 +898,14 @@ export const GitHubSyncView = memo(function GitHubSyncView({
       )}
 
       {notice ? (
-        <div className="wa-github-feedback" role="status">
+        <p className="wa-sync-feedback wa-github-feedback" role="status">
           <CheckCircle2 size={14} aria-hidden="true" />
-          <span>{notice}</span>
-        </div>
+          {notice}
+        </p>
       ) : null}
       {error ? (
-        <p className="wa-agent-error" role="alert">
+        <p className="wa-sync-error wa-agent-error" role="alert">
+          <AlertCircle size={14} aria-hidden="true" />
           {error}
         </p>
       ) : null}

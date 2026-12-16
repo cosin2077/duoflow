@@ -1,6 +1,17 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import type { ServiceSettings, SettingsSnapshot } from "@duoflow/contracts";
-import { RefreshCw, Trash2, X } from "lucide-react";
+import {
+  CheckCircle2,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
+  History,
+  Loader2,
+  RefreshCw,
+  Trash2,
+  Unplug,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatBytes } from "../../platform/format-bytes";
 import { useI18n } from "../../platform/i18n/I18nContext";
@@ -774,10 +785,31 @@ export function ServerView({
     flush();
     await pendingSave.current;
   };
+  const hasAnyServerConfig = Boolean(
+    server.url.trim() || server.token || server.password || server.username.trim(),
+  );
+  const handleDisconnectServer = () => {
+    void (async () => {
+      const confirmed = await confirmDialog(
+        isZh
+          ? "断开 DuoFlow Server 将清空本机保存的服务地址与鉴权凭据，并关闭 Remote Control；不会删除服务端已保存的云端备份与归档。确认断开？"
+          : "Disconnect DuoFlow Server and clear the saved URL and credentials? Cloud backups on your server will stay intact.",
+      );
+      if (!confirmed) return;
+      setTokenDraft("");
+      setPasswordDraft("");
+      setCloudSnapshotsOpen(false);
+      if (remoteControlEnabled) {
+        onRemoteControlChange?.(false);
+      }
+      update({ url: "", token: "", username: "", password: "" }, true);
+      setMessage(isZh ? "已断开 DuoFlow Server 连接" : "Disconnected from DuoFlow Server");
+    })();
+  };
   return (
-    <div className="wa-service-box" data-server-view="">
-      <div className="wa-service-head">
-        <div>
+    <div className="wa-service-box wa-sync-service-box" data-server-view="">
+      <div className="wa-service-head wa-github-sync-head">
+        <div className="wa-github-sync-head-main">
           <div className="wa-service-heading">
             <div className="wa-service-title">
               {isZh ? "DuoFlow Server（自部署服务）" : "DuoFlow Server"}
@@ -797,6 +829,19 @@ export function ServerView({
               : "Self-hosted HTTP/VPS API URL for server fetch, remote control, sandbox, and cloud archive. Leave blank if unused (HTTPS required remotely)."}
           </div>
         </div>
+        {hasAnyServerConfig ? (
+          <div className="wa-github-header-actions">
+            <button
+              type="button"
+              className="wa-github-ghost-btn is-danger"
+              disabled={busy !== undefined}
+              onClick={handleDisconnectServer}
+            >
+              <Unplug size={13} aria-hidden="true" />
+              <span>{isZh ? "断开连接" : "Disconnect"}</span>
+            </button>
+          </div>
+        ) : null}
       </div>
       <div className="wa-field wa-server-url-field">
         <label className="wa-field-label" htmlFor="wa-server-url">
@@ -830,7 +875,12 @@ export function ServerView({
               })
             }
           >
-            <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
+            <RefreshCw
+              size={14}
+              strokeWidth={1.75}
+              className={busy === "health" ? "wa-spin" : undefined}
+              aria-hidden="true"
+            />
             <span>
               {busy === "health" ? (isZh ? "检测中" : "Testing") : isZh ? "测试" : "Test"}
             </span>
@@ -960,43 +1010,73 @@ export function ServerView({
             {isZh ? "云端加密配置同步" : "Encrypted cloud config sync"}
           </span>
           <div className="wa-server-config-sync-control">
-            <div className="wa-drive-actions wa-server-actions">
-              <button
-                className={
-                  preferRestorePrimary
-                    ? "wa-settings-button"
-                    : "wa-settings-button wa-primary-command"
-                }
-                type="button"
-                disabled={!hasServerCredentials || busy !== undefined}
-                onClick={handleCloudConfigPush}
-              >
-                {busy === "config-sync-push"
-                  ? isZh
-                    ? "上传中..."
-                    : "Uploading..."
-                  : isZh
-                    ? "一键上传配置"
-                    : "Upload config"}
-              </button>
-              <button
-                className={
-                  preferRestorePrimary
-                    ? "wa-settings-button wa-primary-command"
-                    : "wa-settings-button"
-                }
-                type="button"
-                disabled={!hasServerCredentials || busy !== undefined}
-                onClick={() => handleCloudConfigPull("replace")}
-              >
-                {busy === "config-sync-pull"
-                  ? isZh
-                    ? "还原中..."
-                    : "Restoring..."
-                  : isZh
-                    ? "一键还原"
-                    : "Restore"}
-              </button>
+            <div className="wa-github-status-strip wa-sync-status-strip" aria-live="polite">
+              <div className="wa-github-status-main">
+                <Cloud
+                  size={15}
+                  className={
+                    cloudStatus?.found ? "wa-github-status-icon is-ready" : "wa-github-status-icon"
+                  }
+                  aria-hidden="true"
+                />
+                <span>{formatCloudSyncStatus(cloudStatus, isZh)}</span>
+              </div>
+            </div>
+            <div className="wa-github-actions-bar wa-sync-actions-bar">
+              <div className="wa-github-actions-primary">
+                <button
+                  className={
+                    preferRestorePrimary
+                      ? "wa-settings-button"
+                      : "wa-settings-button is-primary wa-primary-command"
+                  }
+                  type="button"
+                  aria-busy={busy === "config-sync-push"}
+                  disabled={!hasServerCredentials || busy !== undefined}
+                  onClick={handleCloudConfigPush}
+                >
+                  {busy === "config-sync-push" ? (
+                    <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                  ) : (
+                    <CloudUpload size={14} aria-hidden="true" />
+                  )}
+                  <span>
+                    {busy === "config-sync-push"
+                      ? isZh
+                        ? "上传中..."
+                        : "Uploading..."
+                      : isZh
+                        ? "一键上传配置"
+                        : "Upload config"}
+                  </span>
+                </button>
+                <button
+                  className={
+                    preferRestorePrimary
+                      ? "wa-settings-button is-primary wa-primary-command"
+                      : "wa-settings-button"
+                  }
+                  type="button"
+                  aria-busy={busy === "config-sync-pull"}
+                  disabled={!hasServerCredentials || busy !== undefined}
+                  onClick={() => handleCloudConfigPull("replace")}
+                >
+                  {busy === "config-sync-pull" ? (
+                    <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                  ) : (
+                    <CloudDownload size={14} aria-hidden="true" />
+                  )}
+                  <span>
+                    {busy === "config-sync-pull"
+                      ? isZh
+                        ? "还原中..."
+                        : "Restoring..."
+                      : isZh
+                        ? "一键还原"
+                        : "Restore"}
+                  </span>
+                </button>
+              </div>
               {source.configSyncStatus ? (
                 <button
                   className="wa-settings-button"
@@ -1004,23 +1084,24 @@ export function ServerView({
                   disabled={!hasServerCredentials || busy !== undefined}
                   onClick={handleOpenCloudSnapshots}
                 >
-                  {cloudSnapshots.length > 0
-                    ? isZh
-                      ? `管理备份 (${cloudSnapshots.length})`
-                      : `Manage backups (${cloudSnapshots.length})`
-                    : isZh
-                      ? "管理备份"
-                      : "Manage backups"}
+                  <History size={14} aria-hidden="true" />
+                  <span>
+                    {cloudSnapshots.length > 0
+                      ? isZh
+                        ? `管理备份 (${cloudSnapshots.length})`
+                        : `Manage backups (${cloudSnapshots.length})`
+                      : isZh
+                        ? "管理备份"
+                        : "Manage backups"}
+                  </span>
                 </button>
               ) : null}
             </div>
-            <div className="wa-hint" aria-live="polite">
-              {formatCloudSyncStatus(cloudStatus, isZh)}
-            </div>
             {message ? (
-              <div className="wa-hint" role="status" aria-live="polite">
+              <p className="wa-sync-feedback wa-github-feedback" role="status" aria-live="polite">
+                <CheckCircle2 size={14} aria-hidden="true" />
                 {message}
-              </div>
+              </p>
             ) : null}
           </div>
           {renderCloudSnapshotsModal()}
@@ -1111,6 +1192,12 @@ export function ServerView({
           </div>
         </div>
       </div>
+      {!showCloudConfigSync && message ? (
+        <p className="wa-sync-feedback wa-github-feedback" role="status" aria-live="polite">
+          <CheckCircle2 size={14} aria-hidden="true" />
+          {message}
+        </p>
+      ) : null}
     </div>
   );
 }

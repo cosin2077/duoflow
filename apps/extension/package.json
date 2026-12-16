@@ -1,6 +1,6 @@
 {
   "name": "@duoflow/extension",
-  "version": "0.99.13",
+  "version": "0.99.14",
   "private": true,
   "type": "module",
   "description": "DuoFlow Chrome Manifest V3 extension",

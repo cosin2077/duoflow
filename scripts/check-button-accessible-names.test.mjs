@@ -63,9 +63,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.97.95 adds structured /help sheet close + command buttons and aborted-turn regenerate action (+3); 435 now.
     // 0.97.99 adds unified platform/ui primitives (Button, IconButton, CopyButton = +3) while keeping 0 nameless buttons; 438 now.
     // 0.97.107 purges unreachable `sidepanel` branches and dead exported views from Options-only settings components (-22); 416 now.
-    // 0.99.11 adds GitHub Encrypted Sync controls (+15); 0.99.12 adds passphrase edit cancel button (+1); 432 now.
-    432,
-    "Expected exactly 432 buttons across src and entrypoints",
+    // 0.99.11–0.99.14 adds GitHub Encrypted Sync controls (+16) and DuoFlow Server confirmation-guarded disconnect (+1); 433 now.
+    433,
+    "Expected exactly 433 buttons across src and entrypoints",
   );
 });
 
