@@ -208,6 +208,11 @@ const GuideOverlayArgumentsSchema = z
     (input) => input.action !== "show" || (input.steps !== undefined && input.steps.length > 0),
     "action='show' 需要至少 1 个步骤",
   );
+const RequestPageControlArgumentsSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
 const DragSchema = z
   .object({
     from_idx: z.number().int().positive(),
@@ -1510,6 +1515,29 @@ export function registerPageTools(
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.revision === undefined ? {} : { revision: input.revision }),
           ...(input.steps === undefined ? {} : { steps: input.steps }),
+        });
+      },
+    )
+    .register(
+      defineTool(
+        "request_page_control",
+        "当当前页面反复操作失败或察觉用户正在同时操作页面导致状态/焦点冲突时，弹出友好弹窗告知用户该页面需要暂时完全交给 Agent 操作，并等待用户确认；后台标签页会自动跳过弹窗。",
+        objectParameters({
+          reason: {
+            type: "string",
+            maxLength: 200,
+            description: "简短说明需要独占当前页面的原因（可选）",
+          },
+        }),
+        contentWait,
+      ),
+      async (call, context) => {
+        const input = RequestPageControlArgumentsSchema.parse(call.arguments);
+        return execute(context, {
+          type: "exclusiveControl",
+          action: "request",
+          reason: "agent_requested",
+          ...(input.reason === undefined ? {} : { detail: input.reason }),
         });
       },
     )

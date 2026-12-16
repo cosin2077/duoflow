@@ -936,6 +936,7 @@ describe("page tool registry", () => {
         "record_reflection",
         "remove_element",
         "render_ui",
+        "request_page_control",
         "resolve_text",
         "run_js",
         "run_skill_guide",

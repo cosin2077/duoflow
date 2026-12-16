@@ -905,6 +905,17 @@ export const GuideOverlayCommandSchema = z
     "Showing coach guide overlay requires at least one step",
   );
 
+export const ExclusiveControlCommandSchema = z
+  .object({
+    type: z.literal("exclusiveControl"),
+    action: z.enum(["reportFailure", "request"]),
+    reason: z.enum(["human_interference", "repeated_failures", "agent_requested"]).optional(),
+    actionName: z.string().max(64).optional(),
+    code: z.string().max(64).optional(),
+    detail: z.string().trim().max(240).optional(),
+  })
+  .strict();
+
 export const BatchActionsCommandSchema = z
   .object({
     type: z.literal("batchActions"),
@@ -1007,6 +1018,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   ManageSkillRecordingCommandSchema,
   BatchActionsCommandSchema,
   GuideOverlayCommandSchema,
+  ExclusiveControlCommandSchema,
 ]);
 
 export type BatchActionStep = z.infer<typeof BatchActionStepSchema>;

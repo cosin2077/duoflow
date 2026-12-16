@@ -313,6 +313,7 @@ const DEFERRED_CATEGORY_RULES: Array<{ label: string; test: (name: string) => bo
         "render_ui",
         "create_ui",
         "guide_overlay",
+        "request_page_control",
       ].includes(name),
   },
   {

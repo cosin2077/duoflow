@@ -128,6 +128,8 @@ const BILINGUAL_ALIASES: Record<string, readonly string[]> = {
   guide: ["guide_overlay", "coach", "teach", "指路", "指引", "教学", "引导"],
   coach: ["guide_overlay", "guide", "teach", "指路", "教学"],
   teach: ["guide_overlay", "guide", "coach", "教学", "演示"],
+  exclusive: ["request_page_control", "takeover", "独占", "接管", "交出页面", "干扰"],
+  takeover: ["request_page_control", "exclusive", "独占", "接管", "干扰"],
 };
 
 function searchableText(definition: ToolDefinition): string {

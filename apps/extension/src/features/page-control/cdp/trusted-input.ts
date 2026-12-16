@@ -951,6 +951,13 @@ export function createTrustedPageCommandSender(
           try {
             await lease.send("Input.insertText", { text: command.value });
           } catch {
+            void synthetic(target, {
+              type: "exclusiveControl",
+              action: "reportFailure",
+              actionName: "input",
+              code: "UNCERTAIN_SIDE_EFFECT",
+              detail: "文字输入回执未确认",
+            }).catch(() => undefined);
             throw domainError("UNCERTAIN_SIDE_EFFECT", "文字输入回执未确认，禁止自动重放", true);
           }
           return {
@@ -1032,6 +1039,13 @@ export function createTrustedPageCommandSender(
         try {
           await lease.send("Input.insertText", { text: command.value });
         } catch {
+          void synthetic(target, {
+            type: "exclusiveControl",
+            action: "reportFailure",
+            actionName: "input",
+            code: "UNCERTAIN_SIDE_EFFECT",
+            detail: "文字输入回执未确认",
+          }).catch(() => undefined);
           throw domainError("UNCERTAIN_SIDE_EFFECT", "文字输入回执未确认，禁止自动重放", true);
         }
         let readback: { value: string; length: number } | undefined;

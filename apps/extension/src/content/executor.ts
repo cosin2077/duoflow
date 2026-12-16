@@ -99,6 +99,57 @@ interface ClickOutcome {
   network?: CausalDeltaNetworkItem[];
 }
 
+const EXCLUSIVE_PROMPT_GATED_COMMANDS = new Set<PageCommand["type"]>([
+  "snapshot",
+  "click",
+  "clickAt",
+  "input",
+  "selectOption",
+  "check",
+  "pressKey",
+  "drag",
+  "dragPath",
+  "batchActions",
+  "hover",
+  "scroll",
+  "uploadFiles",
+  "getElementRect",
+  "verifyElementHit",
+  "verifyElementFocus",
+  "resolveClickAt",
+]);
+
+const FAILURE_MONITORED_COMMANDS = new Set<PageCommand["type"]>([
+  "click",
+  "clickAt",
+  "input",
+  "selectOption",
+  "check",
+  "pressKey",
+  "drag",
+  "dragPath",
+  "batchActions",
+  "hover",
+  "scroll",
+  "uploadFiles",
+  "verifyElementHit",
+  "verifyElementFocus",
+  "resolveClickAt",
+  "getElementRect",
+]);
+
+const WRITE_SUCCESS_COMMANDS = new Set<PageCommand["type"]>([
+  "click",
+  "clickAt",
+  "input",
+  "selectOption",
+  "check",
+  "pressKey",
+  "drag",
+  "dragPath",
+  "uploadFiles",
+]);
+
 interface BatchStepReceipt {
   index: number;
   action: string;
@@ -1429,24 +1480,11 @@ export class ContentPageExecutor {
     return this.coachOverlay;
   }
 
-  private async guardForegroundWrite(
-    target: Element,
-    actionLabel: string,
-    signal: AbortSignal,
-    showPreview = true,
-  ): Promise<void> {
+  private async waitIfExclusivePromptOpen(signal: AbortSignal): Promise<void> {
     if (signal.aborted) throw abortError(signal);
     const guard = this.humanTakeoverGuard;
     if (!guard || this.document.visibilityState === "hidden") return;
     await guard.waitIfPaused(signal);
-    if (showPreview && this.operationPointerActivity.active && this.operationPointerEnabled) {
-      const durationMs = this.operationPointerPace === "demo" ? 800 : 600;
-      const proceed = await guard.previewAction(target, actionLabel, { durationMs, signal });
-      if (!proceed) {
-        if (signal.aborted) throw abortError(signal);
-        await guard.waitIfPaused(signal);
-      }
-    }
   }
 
   async click(command: ClickCommand, signal?: AbortSignal): Promise<ClickOutcome> {
@@ -1477,7 +1515,7 @@ export class ContentPageExecutor {
           : "click";
     const clickAction =
       clickEffect === "right-click" ? "右键点击" : clickEffect === "double-click" ? "双击" : "点击";
-    await this.guardForegroundWrite(target, clickAction, operationSignal);
+    await this.waitIfExclusivePromptOpen(operationSignal);
     this.showOperationPointer(target, clickAction, true, undefined, clickEffect);
     await this.dwellForDemoPointer(operationSignal);
     try {
@@ -1546,9 +1584,68 @@ export class ContentPageExecutor {
 
   async execute(input: unknown, signal?: AbortSignal): Promise<unknown> {
     const command = PageCommandSchema.parse(input);
+    if (EXCLUSIVE_PROMPT_GATED_COMMANDS.has(command.type) && this.humanTakeoverGuard?.isPaused()) {
+      await this.waitIfExclusivePromptOpen(this.operationSignal(signal));
+    }
     if (["snapshot", "getPageText", "getPageHtml", "resolveText"].includes(command.type)) {
       await waitForDocumentReady(this.document, this.lifetime.signal);
     }
+    try {
+      const result = await this.executeCommand(command, input, signal);
+      if (command.type === "batchActions") {
+        const outcome = result as BatchActionsOutcome;
+        const failedStep = outcome.steps.find((step) => !step.ok);
+        if (failedStep) {
+          this.humanTakeoverGuard?.recordActionFailure({
+            action: `batch:${failedStep.action}`,
+            ...(failedStep.error === undefined ? {} : { message: failedStep.error }),
+          });
+        } else if (outcome.completedCount > 0) {
+          this.humanTakeoverGuard?.recordActionSuccess();
+        }
+      } else if (
+        WRITE_SUCCESS_COMMANDS.has(command.type) ||
+        (command.type === "observeClickDiff" && command.phase === "collect")
+      ) {
+        this.humanTakeoverGuard?.recordActionSuccess();
+      }
+      return result;
+    } catch (error) {
+      if (
+        FAILURE_MONITORED_COMMANDS.has(command.type) &&
+        !(error instanceof DOMException && error.name === "AbortError")
+      ) {
+        const code = error instanceof PageControlError ? error.code : undefined;
+        const message = error instanceof Error ? error.message : String(error ?? "");
+        const outcome = this.humanTakeoverGuard?.recordActionFailure({
+          action: command.type,
+          ...(code === undefined ? {} : { code }),
+          message,
+        });
+        if (error instanceof PageControlError && outcome) {
+          if (outcome.promptOpened) {
+            throw new PageControlError(
+              error.code,
+              `${error.message}（已弹出页面独占请求弹窗，正在等待用户确认将页面交给 Agent）`,
+            );
+          }
+          if (outcome.humanInterference) {
+            throw new PageControlError(
+              error.code,
+              `${error.message}（检测到页面同时有用户操作，可能影响了本次执行）`,
+            );
+          }
+        }
+      }
+      throw error;
+    }
+  }
+
+  private async executeCommand(
+    command: PageCommand,
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
     switch (command.type) {
       case "snapshot":
         return this.snapshot({
@@ -1586,21 +1683,7 @@ export class ContentPageExecutor {
       }
       case "input": {
         const operationSignal = this.operationSignal(signal);
-        const previewEl =
-          command.index === undefined
-            ? undefined
-            : (() => {
-                try {
-                  return this.resolve(command.index, command.revision);
-                } catch {
-                  return undefined;
-                }
-              })();
-        if (previewEl) {
-          await this.guardForegroundWrite(previewEl, "输入文本", operationSignal);
-        } else {
-          await this.humanTakeoverGuard?.waitIfPaused(operationSignal);
-        }
+        await this.waitIfExclusivePromptOpen(operationSignal);
         await this.input(command);
         let label: string | undefined;
         let readback: { value: string; length: number } | undefined;
@@ -1671,7 +1754,7 @@ export class ContentPageExecutor {
       case "selectOption": {
         const operationSignal = this.operationSignal(signal);
         const target = this.resolve(command.index, command.revision);
-        await this.guardForegroundWrite(target, "选择选项", operationSignal);
+        await this.waitIfExclusivePromptOpen(operationSignal);
         this.showOperationPointer(target, "选择");
         try {
           const outcome = selectElementOptions(target, command.values);
@@ -1698,11 +1781,7 @@ export class ContentPageExecutor {
       case "check": {
         const operationSignal = this.operationSignal(signal);
         const target = this.resolve(command.index, command.revision);
-        await this.guardForegroundWrite(
-          target,
-          command.checked ? "勾选" : "切换勾选",
-          operationSignal,
-        );
+        await this.waitIfExclusivePromptOpen(operationSignal);
         this.showOperationPointer(target, command.checked ? "勾选" : "切换", true);
         try {
           return { checked: checkElement(target, command.checked) };
@@ -2025,6 +2104,13 @@ export class ContentPageExecutor {
         const element = this.resolve(command.index, command.revision);
         if (command.pointerAction) this.showOperationPointer(element, command.pointerAction);
         const rect = element.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+          this.humanTakeoverGuard?.recordActionFailure({
+            action: "getElementRect",
+            code: "NOT_FOUND",
+            message: "目标元素不可见或已移出视口",
+          });
+        }
         const hitPoint = resolveUnobstructedHitPoint(this.document, element, rect);
         const view = this.document.defaultView;
         return {
@@ -2765,6 +2851,35 @@ export class ContentPageExecutor {
           allowExecute: step.allowExecute,
         }));
         return overlay.show(resolvedSteps, command.title);
+      }
+      case "exclusiveControl": {
+        if (command.action === "reportFailure") {
+          const outcome = this.humanTakeoverGuard?.recordActionFailure({
+            ...(command.actionName === undefined ? {} : { action: command.actionName }),
+            ...(command.code === undefined ? {} : { code: command.code }),
+            ...(command.detail === undefined ? {} : { message: command.detail }),
+          });
+          return (
+            outcome ?? {
+              humanInterference: false,
+              promptOpened: false,
+              mode: "coexisting",
+            }
+          );
+        }
+        const guard = this.getHumanTakeoverGuard();
+        if (!guard) {
+          return {
+            granted: false,
+            mode: "coexisting",
+            reason: command.reason ?? "agent_requested",
+          };
+        }
+        return guard.requestExclusiveControl({
+          ...(command.reason === undefined ? {} : { reason: command.reason }),
+          ...(command.detail === undefined ? {} : { detail: command.detail }),
+          signal: this.operationSignal(signal),
+        });
       }
     }
   }
