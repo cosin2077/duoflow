@@ -29,7 +29,10 @@ export interface UseResearchOverlapOptions {
     y: number,
     options?: { preserveOverlap?: boolean },
   ) => void;
-  revealResearchAnchorById: (id: string) => boolean;
+  revealResearchAnchorById: (
+    id: string,
+    preferredBounds?: { left: number; bottom: number },
+  ) => boolean;
   refreshResearchData: () => Promise<void>;
 }
 
@@ -155,15 +158,25 @@ export function useResearchOverlap({
     const onV3CardOpened = () => {
       dismissOtherReadingCards("none", { dismissV3: false });
     };
+    const findResearchMark = (event: Event): HTMLElement | null => {
+      if (typeof event.composedPath === "function") {
+        for (const node of event.composedPath()) {
+          if (node instanceof HTMLElement && node.matches("mark[data-duoflow-research]")) {
+            return node;
+          }
+        }
+      }
+      const raw = event.target;
+      const el = raw instanceof Element ? raw : raw instanceof Node ? raw.parentElement : null;
+      return el?.closest<HTMLElement>("mark[data-duoflow-research]") ?? null;
+    };
     const onResearchMarkClick = (event: MouseEvent) => {
+      if (event.button !== 0) return;
       const currentSelection = document.getSelection();
       if (currentSelection && !currentSelection.isCollapsed && currentSelection.toString().trim()) {
         return;
       }
-      const target =
-        event.target instanceof Element
-          ? event.target.closest<HTMLElement>("mark[data-duoflow-research]")
-          : null;
+      const target = findResearchMark(event);
       if (!target) return;
       if (isOverlapClickHandled(event) || !markOverlapClickHandled(event)) return;
       const id = target.dataset.duoflowResearch;
@@ -196,13 +209,16 @@ export function useResearchOverlap({
       };
       document.dispatchEvent(new CustomEvent(DUOFLOW_COLLECT_OVERLAP_EVENT, { detail }));
       const merged = mergeOverlapCandidates(detail.v3Candidates, detail.researchCandidates);
+      const bounds = target.getBoundingClientRect();
       if (merged.length > 1 && merged[0]) {
-        const bounds = target.getBoundingClientRect();
         selectOverlapCandidate(merged[0], merged, bounds.left, bounds.bottom + 8);
         event.preventDefault();
         return;
       }
-      if (!revealResearchAnchorById(id)) return;
+      if (!revealResearchAnchorById(id, { left: bounds.left, bottom: bounds.bottom })) {
+        void refreshResearchData();
+        return;
+      }
       event.preventDefault();
     };
     const onResearchAnchorReveal = (event: Event) => {
@@ -235,14 +251,14 @@ export function useResearchOverlap({
     document.addEventListener(DUOFLOW_COLLECT_OVERLAP_EVENT, onCollectOverlap);
     document.addEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
     document.addEventListener(DUOFLOW_V3_CARD_OPENED_EVENT, onV3CardOpened);
-    document.addEventListener("click", onResearchMarkClick);
+    document.addEventListener("click", onResearchMarkClick, true);
     window.addEventListener("__wa_rar", onResearchAnchorReveal);
     window.addEventListener("__wa_ra", onReadingAidChange);
     return () => {
       document.removeEventListener(DUOFLOW_COLLECT_OVERLAP_EVENT, onCollectOverlap);
       document.removeEventListener(DUOFLOW_OPEN_OVERLAP_EVENT, onOpenOverlap);
       document.removeEventListener(DUOFLOW_V3_CARD_OPENED_EVENT, onV3CardOpened);
-      document.removeEventListener("click", onResearchMarkClick);
+      document.removeEventListener("click", onResearchMarkClick, true);
       window.removeEventListener("__wa_rar", onResearchAnchorReveal);
       window.removeEventListener("__wa_ra", onReadingAidChange);
     };

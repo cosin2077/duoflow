@@ -27,6 +27,7 @@ export interface SelectionState {
 }
 
 export interface TranslationCardState {
+  requestId?: string;
   kind: "translation" | "explanation";
   selectedText: string;
   anchor?: TextQuoteAnchor;

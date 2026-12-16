@@ -410,6 +410,7 @@ export function PageOverlayApp({
               ...(current.anchor ? { anchor: current.anchor } : {}),
               ...(current.range ? { range: current.range } : {}),
               ...(current.researchAnchorId ? { researchAnchorId: current.researchAnchorId } : {}),
+              ...(current.requestId ? { replaceRequestId: current.requestId } : {}),
             });
           }}
           {...(translationCard.researchAnchorId

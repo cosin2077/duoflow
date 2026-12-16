@@ -59,11 +59,18 @@ export function useOverlayResearch({
   >([]);
   const [translationCard, setTranslationCard] = useState<TranslationCardState>();
   const [overlapCandidates, setOverlapCandidates] = useState<OverlapCandidate[]>([]);
-  const translationAbortRef = useRef<AbortController | undefined>(undefined);
+  const translationCardRef = useRef<TranslationCardState | undefined>(undefined);
+  translationCardRef.current = translationCard;
+  const inflightTranslationsRef = useRef(new Map<string, AbortController>());
+  const activeTranslationRequestIdRef = useRef<string | undefined>(undefined);
 
   useEffect(
     () => () => {
-      translationAbortRef.current?.abort();
+      for (const controller of inflightTranslationsRef.current.values()) {
+        controller.abort();
+      }
+      inflightTranslationsRef.current.clear();
+      activeTranslationRequestIdRef.current = undefined;
     },
     [],
   );
@@ -72,11 +79,26 @@ export function useOverlayResearch({
     document.dispatchEvent(new CustomEvent(DUOFLOW_DISMISS_V3_CARD_EVENT));
   }, []);
 
+  const notifyBackgroundContinuation = useCallback(
+    (card: TranslationCardState | undefined) => {
+      if (!card?.loading || !card.requestId) return;
+      if (!inflightTranslationsRef.current.has(card.requestId)) return;
+      if (!card.anchor && !card.researchAnchorId) return;
+      const shortText =
+        card.selectedText.length > 16 ? `${card.selectedText.slice(0, 16)}…` : card.selectedText;
+      const actionLabel = card.kind === "explanation" ? "解释" : "翻译";
+      pushPageToast("info", `正在后台${actionLabel}「${shortText}」，完成后自动标记`);
+    },
+    [pushPageToast],
+  );
+
   const closeTranslationCard = useCallback(() => {
-    translationAbortRef.current?.abort();
+    const current = translationCardRef.current;
+    activeTranslationRequestIdRef.current = undefined;
     setTranslationCard(undefined);
     setOverlapCandidates([]);
-  }, []);
+    notifyBackgroundContinuation(current);
+  }, [notifyBackgroundContinuation]);
 
   const dismissOtherReadingCards = useCallback(
     (
@@ -85,7 +107,7 @@ export function useOverlayResearch({
     ) => {
       if (options?.dismissV3 !== false) dismissV3AnnotationCard();
       if (keep !== "translation") {
-        translationAbortRef.current?.abort();
+        activeTranslationRequestIdRef.current = undefined;
         setTranslationCard(undefined);
       }
       if (keep !== "annotation") {
@@ -150,9 +172,15 @@ export function useOverlayResearch({
 
   useEffect(() => {
     void refreshResearchData();
-    const onPageShow = () => void refreshResearchData();
-    window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
+    const onRefresh = () => void refreshResearchData();
+    window.addEventListener("pageshow", onRefresh);
+    window.addEventListener("popstate", onRefresh);
+    window.addEventListener("hashchange", onRefresh);
+    return () => {
+      window.removeEventListener("pageshow", onRefresh);
+      window.removeEventListener("popstate", onRefresh);
+      window.removeEventListener("hashchange", onRefresh);
+    };
   }, [refreshResearchData]);
 
   // Paint persisted highlights (non-Chrome test harnesses only; Chrome renders V3 annotations in executor)
@@ -254,7 +282,7 @@ export function useOverlayResearch({
     [pushPageToast, research, shortcuts.highlightColor],
   );
 
-  // Streaming translation / explanation card.
+  // Streaming translation / explanation card (continues in background when dismissed; only explicit stop aborts).
   const runTranslation = useCallback(
     (input: {
       text: string;
@@ -263,14 +291,24 @@ export function useOverlayResearch({
       range?: Range;
       kind?: "translation" | "explanation";
       researchAnchorId?: ResearchAnchorRecord["id"];
+      replaceRequestId?: string;
     }) => {
       dismissOtherReadingCards("translation");
-      translationAbortRef.current?.abort();
+      if (input.replaceRequestId) {
+        inflightTranslationsRef.current.get(input.replaceRequestId)?.abort();
+        inflightTranslationsRef.current.delete(input.replaceRequestId);
+      }
+      const requestId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const controller = new AbortController();
-      translationAbortRef.current = controller;
+      inflightTranslationsRef.current.set(requestId, controller);
+      activeTranslationRequestIdRef.current = requestId;
       const resolvedKind =
         input.kind ?? (isChineseSelection(input.text) ? "explanation" : "translation");
+      const actionLabel = resolvedKind === "explanation" ? "解释" : "翻译";
+      const shortText = input.text.length > 16 ? `${input.text.slice(0, 16)}…` : input.text;
+      const pageUrlAtStart = location.href;
       setTranslationCard({
+        requestId,
         kind: resolvedKind,
         selectedText: input.text,
         ...(input.anchor ? { anchor: input.anchor } : {}),
@@ -285,14 +323,14 @@ export function useOverlayResearch({
           ? {
               kind: "explain" as const,
               text: input.text,
-              pageUrl: location.href,
+              pageUrl: pageUrlAtStart,
               ...(context ? { context } : {}),
             }
           : {
               kind: "translate" as const,
               text: input.text,
               targetLanguage: "zh-CN",
-              pageUrl: location.href,
+              pageUrl: pageUrlAtStart,
               ...(context ? { context } : {}),
             };
       const operation = research.completeStreaming
@@ -300,7 +338,7 @@ export function useOverlayResearch({
             request,
             (partial) => {
               setTranslationCard((current) =>
-                current && !controller.signal.aborted && translationAbortRef.current === controller
+                current && !controller.signal.aborted && current.requestId === requestId
                   ? { ...current, result: partial }
                   : current,
               );
@@ -310,6 +348,7 @@ export function useOverlayResearch({
         : research.complete(request);
       void operation
         .then((finished) => {
+          inflightTranslationsRef.current.delete(requestId);
           if (controller.signal.aborted) return;
           const readingAid = buildReadingAidResult({
             kind: finished.kind ?? resolvedKind,
@@ -317,8 +356,9 @@ export function useOverlayResearch({
             explanation: finished.explanation,
             sources: finished.sources,
           });
+          const cardStillViewingThis = activeTranslationRequestIdRef.current === requestId;
           setTranslationCard((current) =>
-            current && !controller.signal.aborted && translationAbortRef.current === controller
+            current && !controller.signal.aborted && current.requestId === requestId
               ? {
                   ...current,
                   loading: false,
@@ -336,10 +376,15 @@ export function useOverlayResearch({
                   model: finished.model,
                   readingAid: readingAid ?? null,
                 },
-                location.href,
+                pageUrlAtStart,
               ),
             )
               .then(() => refreshResearchData())
+              .then(() => {
+                if (!cardStillViewingThis) {
+                  pushPageToast("info", `已完成「${shortText}」的${actionLabel}，点击下划线查看`);
+                }
+              })
               .catch(() => undefined);
           } else if (input.anchor) {
             const readingFields = {
@@ -351,7 +396,7 @@ export function useOverlayResearch({
               resolvedKind === "translation"
                 ? {
                     kind: "translation" as const,
-                    pageUrl: location.href,
+                    pageUrl: pageUrlAtStart,
                     anchor: input.anchor,
                     content: finished.text,
                     model: finished.model,
@@ -360,7 +405,7 @@ export function useOverlayResearch({
                   }
                 : {
                     kind: "explanation" as const,
-                    pageUrl: location.href,
+                    pageUrl: pageUrlAtStart,
                     anchor: input.anchor,
                     content: finished.text,
                     model: finished.model,
@@ -374,9 +419,7 @@ export function useOverlayResearch({
                     : undefined;
                 if (persisted?.id) {
                   setTranslationCard((current) =>
-                    current &&
-                    !controller.signal.aborted &&
-                    translationAbortRef.current === controller
+                    current && !controller.signal.aborted && current.requestId === requestId
                       ? {
                           ...current,
                           researchAnchorId: persisted.id,
@@ -387,23 +430,34 @@ export function useOverlayResearch({
                 }
                 return refreshResearchData();
               })
+              .then(() => {
+                if (!cardStillViewingThis) {
+                  pushPageToast("info", `已完成「${shortText}」的${actionLabel}，点击下划线查看`);
+                }
+              })
               .catch(() => undefined);
           }
         })
         .catch((cause: unknown) => {
+          inflightTranslationsRef.current.delete(requestId);
           if (controller.signal.aborted) return;
+          const errorMessage = cause instanceof Error ? cause.message : "请求失败，请重试";
+          if (activeTranslationRequestIdRef.current !== requestId) {
+            pushPageToast("error", `「${shortText}」${actionLabel}失败：${errorMessage}`);
+            return;
+          }
           setTranslationCard((current) =>
-            current && !controller.signal.aborted && translationAbortRef.current === controller
+            current && !controller.signal.aborted && current.requestId === requestId
               ? {
                   ...current,
                   loading: false,
-                  error: cause instanceof Error ? cause.message : "请求失败，请重试",
+                  error: errorMessage,
                 }
               : current,
           );
         });
     },
-    [dismissOtherReadingCards, refreshResearchData, research],
+    [dismissOtherReadingCards, pushPageToast, refreshResearchData, research],
   );
 
   // Open a saved translation/explanation anchor card (with optional overlap preservation).
@@ -415,7 +469,7 @@ export function useOverlayResearch({
       options?: { preserveOverlap?: boolean },
     ) => {
       if (record.kind !== "translation" && record.kind !== "explanation") return;
-      translationAbortRef.current?.abort();
+      activeTranslationRequestIdRef.current = undefined;
       dismissOtherReadingCards("translation", {
         preserveOverlap: Boolean(options?.preserveOverlap),
       });
@@ -443,14 +497,20 @@ export function useOverlayResearch({
   );
 
   const revealResearchAnchorById = useCallback(
-    (id: string): boolean => {
+    (id: string, preferredBounds?: { left: number; bottom: number }): boolean => {
       const record = researchAnchors.find((item) => item.id === id);
       if (!record || (record.kind !== "translation" && record.kind !== "explanation")) return false;
       const range = document.body ? resolveTextQuote(record.anchor, document.body) : undefined;
-      const bounds =
+      const fallbackBounds =
         range && typeof range.getBoundingClientRect === "function"
           ? range.getBoundingClientRect()
           : { left: window.innerWidth / 2 - 120, bottom: 120 };
+      const bounds =
+        preferredBounds &&
+        Number.isFinite(preferredBounds.left) &&
+        Number.isFinite(preferredBounds.bottom)
+          ? preferredBounds
+          : fallbackBounds;
       openSavedReadingAnchor(record, bounds.left, bounds.bottom + 8);
       return true;
     },
@@ -495,7 +555,12 @@ export function useOverlayResearch({
   );
 
   const handleCancelTranslation = useCallback(() => {
-    translationAbortRef.current?.abort();
+    const requestId =
+      activeTranslationRequestIdRef.current ?? translationCardRef.current?.requestId;
+    if (requestId) {
+      inflightTranslationsRef.current.get(requestId)?.abort();
+      inflightTranslationsRef.current.delete(requestId);
+    }
     setTranslationCard((current) => (current ? { ...current, loading: false } : undefined));
   }, []);
 
