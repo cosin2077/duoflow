@@ -81,6 +81,21 @@ it("does not use a media play triangle for the autonomous mode", async () => {
   expect(container).toBeTruthy();
 });
 
+it("marks overridden conversation modes with state attributes while keeping follow-global neutral", () => {
+  const { container, rerender } = render(
+    <ConversationPermission effectiveMode="autonomous" onChange={async () => undefined} />,
+  );
+  const root = container.querySelector(".wa-permission-control");
+  expect(root).not.toHaveClass("is-override");
+  expect(root).not.toHaveAttribute("data-permission-mode");
+
+  for (const mode of ["read_only", "guarded", "autonomous"] as const) {
+    rerender(<ConversationPermission mode={mode} onChange={async () => undefined} />);
+    expect(root).toHaveClass("is-override");
+    expect(root).toHaveAttribute("data-permission-mode", mode);
+  }
+});
+
 it.each([
   ["read_only", "只读"],
   ["guarded", "按需确认"],
