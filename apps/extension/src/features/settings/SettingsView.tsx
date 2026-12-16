@@ -5,12 +5,19 @@ import {
   type PermissionSettings,
 } from "@duoflow/contracts";
 import { Clock, Cpu, MessageSquare, Plug, Server, Settings2, Shield, Terminal } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
 import type { GitHubSyncSource } from "../github-sync/source";
-import { dismissToast, ToastViewport, upsertToast } from "../notifications/page-toasts";
+import {
+  dismissToast,
+  SettingsToastContext,
+  SettingsToastDismissContext,
+  type ToastInput,
+  ToastViewport,
+  upsertToast,
+} from "../notifications/page-toasts";
 import {
   type RuntimeTaskSource,
   type RuntimeTaskSummary,
@@ -797,156 +804,178 @@ export function SettingsView({
       </div>
     ) : null;
 
+  const pushSettingsToast = useCallback(
+    (toast: ToastInput) => {
+      setToasts((current) => upsertToast(current, toast));
+    },
+    [setToasts],
+  );
+  const dismissSettingsToast = useCallback(
+    (idOrKey: string) => {
+      setToasts((current) => dismissToast(current, idOrKey));
+    },
+    [setToasts],
+  );
+
   return (
-    <SettingsDesignContext value={surface === "sidepanel"}>
-      <main
-        ref={closeDialogRef}
-        className={`wa-surface wa-settings-view wa-settings-${surface}`}
-        data-settings-density="medium"
-        data-settings-reference=""
-        onFocusCapture={handleFocusCapture}
-        onBlurCapture={handleBlurCapture}
-      >
-        {closeConfirmation ? (
-          <SettingsCloseConfirmation
-            onCancel={() => {
-              closeAfterSave.current = false;
-              setCloseConfirmation(false);
-            }}
-            onConfirm={() => {
-              if (pendingSaves.current.size === 0) onCloseRef.current?.();
-            }}
-            onDontRemind={rememberClosePreference}
-            onRetry={rememberClosePreference}
-            saving={pendingSaveCount > 0}
-            closeWhenSaved={closeAfterSave.current}
-            hasUnsavedChanges={hasInvalidSettings || error !== undefined || saveState === "error"}
-            error={closePreferenceError}
-            retryAvailable={closeRetryAvailable}
-            canRemember={!hasInvalidSettings && error === undefined && saveState !== "error"}
-          />
-        ) : null}
-        <style>{referenceContentStyles}</style>
-        <div className="wa-settings-card">
-          <SettingsHeader
-            theme={settingsLoaded ? settings.agent.uiTheme : undefined}
-            onThemeChange={(uiTheme) => saveChatPreference({ uiTheme })}
-            version={extensionVersion()}
-            surface={surface}
-            {...(surface === "options"
-              ? { onClose: requestClose, saveStatus }
-              : onClose === undefined
-                ? {}
-                : { onClose })}
-          />
-          <ToastViewport
-            toasts={toasts}
-            onDismiss={(id) => setToasts((current) => dismissToast(current, id))}
-            onClear={() => setToasts([])}
-            placement="settings"
-          />
-          {saveErrorDetail}
-          {surface === "sidepanel" ? (
-            <SidePanelSettingsLayout
-              saveStatus={saveStatus}
-              flow={settingsFlow}
-              category={activeCategory}
-              onCategory={(category) =>
-                setActiveCategory(resolveSettingsCategory(category, surface))
-              }
-              version={extensionVersion()}
-              onAskAgentConfig={onAskAgentConfig}
-              onOpenFullSettings={
-                onOpenFullSettings ? () => onOpenFullSettings(fullSettingsFocus) : undefined
-              }
-              onBackToWorkbench={requestClose}
-              onError={reportOpenSettingsError}
-            >
-              <SidePanelQuickSettings
-                activeCategory={activeCategory}
-                settings={settings}
-                settingsLoaded={settingsLoaded}
-                profile={profile}
-                siteKey={siteKey}
-                siteOverride={siteOverride}
-                onTestProvider={(candidate) => settingsSource.testProvider(candidate)}
-                onSwitchProfile={(item) => {
-                  const providers = {
-                    ...settingsRef.current.providers,
-                    activeProfileId: item.id,
-                  };
-                  save({ ...settingsRef.current, providers }, settingsSource.saveProvider(item));
+    <SettingsToastContext.Provider value={pushSettingsToast}>
+      <SettingsToastDismissContext.Provider value={dismissSettingsToast}>
+        <SettingsDesignContext value={surface === "sidepanel"}>
+          <main
+            ref={closeDialogRef}
+            className={`wa-surface wa-settings-view wa-settings-${surface}`}
+            data-settings-density="medium"
+            data-settings-reference=""
+            onFocusCapture={handleFocusCapture}
+            onBlurCapture={handleBlurCapture}
+          >
+            {closeConfirmation ? (
+              <SettingsCloseConfirmation
+                onCancel={() => {
+                  closeAfterSave.current = false;
+                  setCloseConfirmation(false);
                 }}
-                onSaveChatPreference={saveChatPreference}
-                onSaveCapabilityFlag={saveCapabilityFlag}
-                openSettingsAt={openSettingsAt}
+                onConfirm={() => {
+                  if (pendingSaves.current.size === 0) onCloseRef.current?.();
+                }}
+                onDontRemind={rememberClosePreference}
+                onRetry={rememberClosePreference}
+                saving={pendingSaveCount > 0}
+                closeWhenSaved={closeAfterSave.current}
+                hasUnsavedChanges={
+                  hasInvalidSettings || error !== undefined || saveState === "error"
+                }
+                error={closePreferenceError}
+                retryAvailable={closeRetryAvailable}
+                canRemember={!hasInvalidSettings && error === undefined && saveState !== "error"}
               />
-            </SidePanelSettingsLayout>
-          ) : (
-            <OptionsSettingsLayout
-              categories={localizedCategories}
-              category={activeCategory}
-              onCategory={navigateToCategory}
-              title={referenceTitle}
-              description={referenceDescription}
-              showAdvancedControl={activeAdvancedCount > 0}
-              showAdvanced={showAdvanced}
-              advancedCount={activeAdvancedCount}
-              onAdvanced={updateAdvanced}
-              resolveSectionCategoryLabel={(sectionId) => {
-                const categoryKey = getSettingsSectionCategory(sectionId);
-                return (
-                  localizedCategories.find((cat) => cat.key === categoryKey)?.label ??
-                  t("settings.cat.services")
-                );
-              }}
-              onSelectSearchElement={(sectionId, element) => {
-                const categoryKey = getSettingsSectionCategory(sectionId);
-                if (sectionId === "native-services") setCompanionOpen(true);
-                userNavigatedRef.current = true;
-                setActiveCategory(resolveSettingsCategory(categoryKey, surface));
-                const needsAdvanced =
-                  isAdvancedSettingsSection(sectionId) ||
-                  element.closest('[data-settings-level="advanced"]') !== null;
-                if (needsAdvanced && !showAdvanced) {
-                  showAdvancedDirty.current = true;
-                  setShowAdvanced(true);
-                }
-                let ancestor: HTMLElement | null = element;
-                while (ancestor) {
-                  if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
-                    if (ancestor.dataset.serviceDisclosure === "server") setServerOpen(true);
-                    else if (ancestor.dataset.serviceDisclosure === "drive") setDriveOpen(true);
-                    ancestor.open = true;
+            ) : null}
+            <style>{referenceContentStyles}</style>
+            <div className="wa-settings-card">
+              <SettingsHeader
+                theme={settingsLoaded ? settings.agent.uiTheme : undefined}
+                onThemeChange={(uiTheme) => saveChatPreference({ uiTheme })}
+                version={extensionVersion()}
+                surface={surface}
+                {...(surface === "options"
+                  ? { onClose: requestClose, saveStatus }
+                  : onClose === undefined
+                    ? {}
+                    : { onClose })}
+              />
+              {saveErrorDetail}
+              {surface === "sidepanel" ? (
+                <SidePanelSettingsLayout
+                  saveStatus={saveStatus}
+                  flow={settingsFlow}
+                  category={activeCategory}
+                  onCategory={(category) =>
+                    setActiveCategory(resolveSettingsCategory(category, surface))
                   }
-                  ancestor = ancestor.parentElement;
-                }
-                window.setTimeout(() => {
-                  element.scrollIntoView?.({ block: "center", behavior: "smooth" });
-                }, 60);
-              }}
-              searchItems={buildOptionsSearchItems({
-                t,
-                isZh,
-                jumpToSection: jumpToSettingsSection,
-                openCompanion: () => setCompanionOpen(true),
-                openServer: () => setServerOpen(true),
-                openDrive: () => setDriveOpen(true),
-              })}
-              summary={buildOptionsSummary({
-                settings,
-                profile,
-                t,
-                executionModeLabel,
-                navigateToCategory,
-                jumpToSection: jumpToSettingsSection,
-              })}
-            >
-              {optionsContent}
-            </OptionsSettingsLayout>
-          )}
-        </div>
-      </main>
-    </SettingsDesignContext>
+                  version={extensionVersion()}
+                  onAskAgentConfig={onAskAgentConfig}
+                  onOpenFullSettings={
+                    onOpenFullSettings ? () => onOpenFullSettings(fullSettingsFocus) : undefined
+                  }
+                  onBackToWorkbench={requestClose}
+                  onError={reportOpenSettingsError}
+                >
+                  <SidePanelQuickSettings
+                    activeCategory={activeCategory}
+                    settings={settings}
+                    settingsLoaded={settingsLoaded}
+                    profile={profile}
+                    siteKey={siteKey}
+                    siteOverride={siteOverride}
+                    onTestProvider={(candidate) => settingsSource.testProvider(candidate)}
+                    onSwitchProfile={(item) => {
+                      const providers = {
+                        ...settingsRef.current.providers,
+                        activeProfileId: item.id,
+                      };
+                      save(
+                        { ...settingsRef.current, providers },
+                        settingsSource.saveProvider(item),
+                      );
+                    }}
+                    onSaveChatPreference={saveChatPreference}
+                    onSaveCapabilityFlag={saveCapabilityFlag}
+                    openSettingsAt={openSettingsAt}
+                  />
+                </SidePanelSettingsLayout>
+              ) : (
+                <OptionsSettingsLayout
+                  categories={localizedCategories}
+                  category={activeCategory}
+                  onCategory={navigateToCategory}
+                  title={referenceTitle}
+                  description={referenceDescription}
+                  showAdvancedControl={activeAdvancedCount > 0}
+                  showAdvanced={showAdvanced}
+                  advancedCount={activeAdvancedCount}
+                  onAdvanced={updateAdvanced}
+                  resolveSectionCategoryLabel={(sectionId) => {
+                    const categoryKey = getSettingsSectionCategory(sectionId);
+                    return (
+                      localizedCategories.find((cat) => cat.key === categoryKey)?.label ??
+                      t("settings.cat.services")
+                    );
+                  }}
+                  onSelectSearchElement={(sectionId, element) => {
+                    const categoryKey = getSettingsSectionCategory(sectionId);
+                    if (sectionId === "native-services") setCompanionOpen(true);
+                    userNavigatedRef.current = true;
+                    setActiveCategory(resolveSettingsCategory(categoryKey, surface));
+                    const needsAdvanced =
+                      isAdvancedSettingsSection(sectionId) ||
+                      element.closest('[data-settings-level="advanced"]') !== null;
+                    if (needsAdvanced && !showAdvanced) {
+                      showAdvancedDirty.current = true;
+                      setShowAdvanced(true);
+                    }
+                    let ancestor: HTMLElement | null = element;
+                    while (ancestor) {
+                      if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
+                        if (ancestor.dataset.serviceDisclosure === "server") setServerOpen(true);
+                        else if (ancestor.dataset.serviceDisclosure === "drive") setDriveOpen(true);
+                        ancestor.open = true;
+                      }
+                      ancestor = ancestor.parentElement;
+                    }
+                    window.setTimeout(() => {
+                      element.scrollIntoView?.({ block: "center", behavior: "smooth" });
+                    }, 60);
+                  }}
+                  searchItems={buildOptionsSearchItems({
+                    t,
+                    isZh,
+                    jumpToSection: jumpToSettingsSection,
+                    openCompanion: () => setCompanionOpen(true),
+                    openServer: () => setServerOpen(true),
+                    openDrive: () => setDriveOpen(true),
+                  })}
+                  summary={buildOptionsSummary({
+                    settings,
+                    profile,
+                    t,
+                    executionModeLabel,
+                    navigateToCategory,
+                    jumpToSection: jumpToSettingsSection,
+                  })}
+                >
+                  {optionsContent}
+                </OptionsSettingsLayout>
+              )}
+              <ToastViewport
+                toasts={toasts}
+                onDismiss={dismissSettingsToast}
+                onClear={() => setToasts([])}
+                placement="settings"
+              />
+            </div>
+          </main>
+        </SettingsDesignContext>
+      </SettingsToastDismissContext.Provider>
+    </SettingsToastContext.Provider>
   );
 }

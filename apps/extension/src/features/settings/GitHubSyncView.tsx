@@ -26,6 +26,7 @@ import {
   type GitHubSyncStatusResult,
 } from "../github-sync/contracts";
 import { chromeGitHubSyncSource, type GitHubSyncSource } from "../github-sync/source";
+import { useSettingsToast } from "../notifications/page-toasts";
 import type { ConfigSyncPullMode, ConfigSyncSummary } from "../server/config-sync";
 import { type CloudSnapshotRow, CloudSnapshotsModal } from "./CloudSnapshotsModal";
 import { SecretInput } from "./SecretInput";
@@ -99,6 +100,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
   const { locale } = useI18n();
   const isZh = locale === "zh-CN";
   const confirmDialog = useConfirmDialog();
+  const { notify: pushToast, dismiss: dismissToast } = useSettingsToast();
   const fieldId = useId();
 
   const [status, setStatus] = useState<GitHubSyncStatusResult>();
@@ -111,9 +113,34 @@ export const GitHubSyncView = memo(function GitHubSyncView({
   const [copiedCode, setCopiedCode] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
+  const [fieldError, setFieldError] = useState<string>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [modalRefreshing, setModalRefreshing] = useState(false);
   const [modalError, setModalError] = useState<string>();
+
+  const showToastFeedback = useCallback(
+    (kind: "success" | "info" | "error", title: string, key = "github-sync-feedback") => {
+      setFieldError(undefined);
+      if (pushToast) {
+        setNotice(undefined);
+        setError(undefined);
+        pushToast({ key, kind, title });
+      } else if (kind === "error") {
+        setNotice(undefined);
+        setError(title);
+      } else {
+        setError(undefined);
+        setNotice(title);
+      }
+    },
+    [pushToast],
+  );
+  const clearFeedback = useCallback(() => {
+    setNotice(undefined);
+    setError(undefined);
+    setFieldError(undefined);
+    dismissToast?.("github-sync-feedback");
+  }, [dismissToast]);
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mountedRef = useRef(true);
@@ -140,7 +167,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         setModalError(undefined);
       } else if (!silent) {
         setBusy("status");
-        setError(undefined);
+        clearFeedback();
       }
       try {
         const next = await source.status();
@@ -149,10 +176,10 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         setStatus(next);
         if (next.syncError) {
           if (forModal) setModalError(next.syncError);
-          setError(next.syncError);
+          if (!silent && !forModal) showToastFeedback("error", next.syncError);
         } else {
           if (forModal) setModalError(undefined);
-          if (!silent) setError(undefined);
+          else if (!silent) clearFeedback();
         }
         return next;
       } catch (cause) {
@@ -162,8 +189,8 @@ export const GitHubSyncView = memo(function GitHubSyncView({
           isZh ? "获取 GitHub 同步状态失败" : "Failed to load status",
         );
         if (forModal) setModalError(message);
-        if (!silent || forModal) {
-          setError(message);
+        if (!silent && !forModal) {
+          showToastFeedback("error", message);
         }
         return undefined;
       } finally {
@@ -173,7 +200,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         }
       }
     },
-    [isZh, source],
+    [clearFeedback, isZh, showToastFeedback, source],
   );
 
   useEffect(() => {
@@ -214,7 +241,8 @@ export const GitHubSyncView = memo(function GitHubSyncView({
           if (result.status === "connected") {
             stopPolling();
             setDeviceFlow(undefined);
-            setNotice(
+            showToastFeedback(
+              "success",
               isZh
                 ? `已连接 GitHub 账号 @${result.auth?.state === "connected" ? result.auth.login : ""}`
                 : "Connected to GitHub",
@@ -225,7 +253,8 @@ export const GitHubSyncView = memo(function GitHubSyncView({
           if (result.status === "expired" || result.status === "denied") {
             stopPolling();
             setDeviceFlow(undefined);
-            setError(
+            showToastFeedback(
+              "error",
               result.message ??
                 (isZh ? "GitHub 授权未完成，请重试" : "GitHub authorization was not completed"),
             );
@@ -236,7 +265,8 @@ export const GitHubSyncView = memo(function GitHubSyncView({
           if (!mountedRef.current) return;
           stopPolling();
           setDeviceFlow(undefined);
-          setError(
+          showToastFeedback(
+            "error",
             readableError(
               cause,
               isZh ? "轮询 GitHub 授权状态失败" : "Failed to poll GitHub authorization",
@@ -261,8 +291,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
 
   const handleStartDeviceFlow = () => {
     setBusy("device-start");
-    setError(undefined);
-    setNotice(undefined);
+    clearFeedback();
     void (async () => {
       try {
         const started = await source.startDeviceFlow();
@@ -275,7 +304,8 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         schedulePoll(started.intervalSec);
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(
+        showToastFeedback(
+          "error",
           readableError(cause, isZh ? "发起 GitHub 登录失败" : "Failed to start GitHub sign-in"),
         );
       } finally {
@@ -294,14 +324,14 @@ export const GitHubSyncView = memo(function GitHubSyncView({
     const trimmed = patInput.trim();
     if (!trimmed || busy !== undefined) return;
     setBusy("pat");
-    setError(undefined);
-    setNotice(undefined);
+    clearFeedback();
     void (async () => {
       try {
         const auth = await source.connectWithToken(trimmed);
         if (!mountedRef.current) return;
         setPatInput("");
-        setNotice(
+        showToastFeedback(
+          "success",
           isZh
             ? `已通过 Token 连接 @${auth.state === "connected" ? auth.login : ""}`
             : "Connected via Personal Access Token",
@@ -309,7 +339,10 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         await refreshStatus(true);
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(readableError(cause, isZh ? "Token 连接失败" : "Failed to connect with token"));
+        showToastFeedback(
+          "error",
+          readableError(cause, isZh ? "Token 连接失败" : "Failed to connect with token"),
+        );
       } finally {
         if (mountedRef.current) setBusy(undefined);
       }
@@ -327,8 +360,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
       stopPolling();
       setDeviceFlow(undefined);
       setBusy("disconnect");
-      setError(undefined);
-      setNotice(undefined);
+      clearFeedback();
       try {
         await source.disconnect();
         if (!mountedRef.current) return;
@@ -336,10 +368,13 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         setEditingPassphrase(false);
         setHistoryOpen(false);
         setStatus({ auth: { state: "disconnected" } });
-        setNotice(isZh ? "已断开 GitHub 账号" : "Disconnected from GitHub");
+        showToastFeedback("success", isZh ? "已断开 GitHub 账号" : "Disconnected from GitHub");
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(readableError(cause, isZh ? "断开连接失败" : "Failed to disconnect"));
+        showToastFeedback(
+          "error",
+          readableError(cause, isZh ? "断开连接失败" : "Failed to disconnect"),
+        );
       } finally {
         if (mountedRef.current) setBusy(undefined);
       }
@@ -356,15 +391,19 @@ export const GitHubSyncView = memo(function GitHubSyncView({
     const trimmed = passphrase.trim();
     if (trimmed) {
       if (trimmed.length < 8) {
-        setError(isZh ? "同步口令至少需要 8 个字符" : "Sync passphrase must be at least 8 chars");
+        setFieldError(
+          isZh ? "同步口令至少需要 8 个字符" : "Sync passphrase must be at least 8 chars",
+        );
         return undefined;
       }
+      setFieldError(undefined);
       return trimmed;
     }
     if (hasSavedPassphrase && !editingPassphrase) {
+      setFieldError(undefined);
       return "";
     }
-    setError(
+    setFieldError(
       isZh
         ? "请先输入至少 8 位同步口令（或点击「生成随机口令」），用于端到端加密"
         : "Enter an 8+ character sync passphrase for end-to-end encryption",
@@ -376,8 +415,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
     const resolved = ensurePassphraseForAction();
     if (resolved === undefined || busy !== undefined) return;
     setBusy("push");
-    setError(undefined);
-    setNotice(undefined);
+    clearFeedback();
     void (async () => {
       try {
         // Pre-flight refresh to detect newer remote updates and guard against empty/smaller local overwrites
@@ -415,7 +453,8 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         if (!mountedRef.current) return;
         setPassphrase("");
         setEditingPassphrase(false);
-        setNotice(
+        showToastFeedback(
+          "success",
           isZh
             ? `已加密上传至私有 Gist（${formatBytes(result.sizeBytes)}）`
             : `Encrypted upload complete (${formatBytes(result.sizeBytes)})`,
@@ -428,7 +467,10 @@ export const GitHubSyncView = memo(function GitHubSyncView({
           typeof cause === "object" &&
           "code" in cause &&
           (cause as { code?: unknown }).code === "REVISION_CONFLICT";
-        setError(readableError(cause, isZh ? "加密上传失败" : "Failed to upload config"));
+        showToastFeedback(
+          "error",
+          readableError(cause, isZh ? "加密上传失败" : "Failed to upload config"),
+        );
         if (isConflict) {
           void refreshStatus(true);
         }
@@ -452,8 +494,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
             : "Merge encrypted GitHub backup into local settings?";
       if (!(await confirmDialog(confirmMsg))) return;
       setBusy(version ? `pull-${version}` : `pull-${mode}`);
-      setError(undefined);
-      setNotice(undefined);
+      clearFeedback();
       try {
         const result = await source.pull({
           ...(resolved ? { passphrase: resolved } : {}),
@@ -463,14 +504,18 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         });
         if (!mountedRef.current) return;
         if (!result.found) {
-          setNotice(isZh ? "GitHub 上尚无已上传的加密配置" : "No encrypted backup found on GitHub");
+          showToastFeedback(
+            "info",
+            isZh ? "GitHub 上尚无已上传的加密配置" : "No encrypted backup found on GitHub",
+          );
           return;
         }
         setPassphrase("");
         setEditingPassphrase(false);
         setHistoryOpen(false);
         await onRestore?.();
-        setNotice(
+        showToastFeedback(
+          "success",
           isZh
             ? `已从 GitHub 加密备份${mode === "merge" ? "合并" : "还原"}（${formatSummaryCounts(result.summary, true)}）`
             : `Restored from GitHub (${formatSummaryCounts(result.summary, false)})`,
@@ -478,7 +523,10 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         await refreshStatus(true);
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(readableError(cause, isZh ? "拉取并解密失败" : "Failed to pull and decrypt"));
+        showToastFeedback(
+          "error",
+          readableError(cause, isZh ? "拉取并解密失败" : "Failed to pull and decrypt"),
+        );
       } finally {
         if (mountedRef.current) setBusy(undefined);
       }
@@ -497,17 +545,22 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         return;
       }
       setBusy("delete");
-      setError(undefined);
-      setNotice(undefined);
+      clearFeedback();
       try {
         await source.deleteBackup();
         if (!mountedRef.current) return;
         setHistoryOpen(false);
-        setNotice(isZh ? "已删除全部 GitHub 云端同步备份" : "Deleted all GitHub cloud backups");
+        showToastFeedback(
+          "success",
+          isZh ? "已删除全部 GitHub 云端同步备份" : "Deleted all GitHub cloud backups",
+        );
         await refreshStatus(true);
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(readableError(cause, isZh ? "删除云端备份失败" : "Failed to delete backup"));
+        showToastFeedback(
+          "error",
+          readableError(cause, isZh ? "删除云端备份失败" : "Failed to delete backup"),
+        );
       } finally {
         if (mountedRef.current) setBusy(undefined);
       }
@@ -525,16 +578,21 @@ export const GitHubSyncView = memo(function GitHubSyncView({
           : "Delete this historical cloud snapshot? This cannot be undone.";
       if (!(await confirmDialog(confirmMsg))) return;
       setBusy(`delete-${version}`);
-      setError(undefined);
-      setNotice(undefined);
+      clearFeedback();
       try {
         await source.deleteBackup({ version });
         if (!mountedRef.current) return;
-        setNotice(isZh ? "已删除所选云端快照" : "Deleted selected cloud snapshot");
+        showToastFeedback(
+          "success",
+          isZh ? "已删除所选云端快照" : "Deleted selected cloud snapshot",
+        );
         await refreshStatus(true);
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(readableError(cause, isZh ? "删除云端快照失败" : "Failed to delete snapshot"));
+        showToastFeedback(
+          "error",
+          readableError(cause, isZh ? "删除云端快照失败" : "Failed to delete snapshot"),
+        );
       } finally {
         if (mountedRef.current) setBusy(undefined);
       }
@@ -554,19 +612,22 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         return;
       }
       setBusy("prune");
-      setError(undefined);
-      setNotice(undefined);
+      clearFeedback();
       try {
         const res = await source.deleteBackup({ versions: olderIds });
         if (!mountedRef.current) return;
         const count = res.deletedCount ?? olderIds.length;
-        setNotice(
+        showToastFeedback(
+          "success",
           isZh ? `已清理 ${count} 份历史快照，仅保留最新一份` : `Pruned ${count} older snapshot(s)`,
         );
         await refreshStatus(true);
       } catch (cause) {
         if (!mountedRef.current) return;
-        setError(readableError(cause, isZh ? "清理旧快照失败" : "Failed to prune snapshots"));
+        showToastFeedback(
+          "error",
+          readableError(cause, isZh ? "清理旧快照失败" : "Failed to prune snapshots"),
+        );
       } finally {
         if (mountedRef.current) setBusy(undefined);
       }
@@ -578,12 +639,12 @@ export const GitHubSyncView = memo(function GitHubSyncView({
     setPassphrase(generated);
     setEditingPassphrase(true);
     void copyText(generated);
-    setNotice(
+    showToastFeedback(
+      "success",
       isZh
         ? "已生成并复制高强度同步口令，请妥善保存到密码管理器，换设备时需输入同一口令解密。"
         : "Generated and copied a strong sync passphrase. Save it in your password manager for other devices.",
     );
-    setError(undefined);
   };
 
   const statusText = connected
@@ -1036,16 +1097,16 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         </div>
       )}
 
-      {notice ? (
+      {!pushToast && notice ? (
         <p className="wa-sync-feedback wa-github-feedback" role="status">
           <CheckCircle2 size={14} aria-hidden="true" />
           {notice}
         </p>
       ) : null}
-      {error ? (
+      {fieldError || (!pushToast && error) ? (
         <p className="wa-sync-error wa-agent-error" role="alert">
           <AlertCircle size={14} aria-hidden="true" />
-          {error}
+          {fieldError ?? error}
         </p>
       ) : null}
     </div>

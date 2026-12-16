@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { formatCompanionCapabilities } from "../companion/capabilities";
 import { type CompanionSource, chromeCompanionSource } from "../companion/source";
+import { useSettingsToast } from "../notifications/page-toasts";
 import { SecretInput } from "./SecretInput";
 
 export function CompanionView({
@@ -16,6 +17,7 @@ export function CompanionView({
   enabled?: boolean;
 }) {
   const { t } = useI18n();
+  const { notify: pushToast, dismiss: dismissToast } = useSettingsToast();
   const [health, setHealth] = useState<CompanionHealth>();
   const [error, setError] = useState<string>();
   const [connecting, setConnecting] = useState(false);
@@ -23,17 +25,40 @@ export function CompanionView({
   const [backupAction, setBackupAction] = useState<"backup" | "restore">();
   const [result, setResult] = useState<string>();
   const effectiveHost = hostName?.trim() || "com.duoflow.companion";
+  const showFeedback = (kind: "success" | "error", title: string) => {
+    if (pushToast) {
+      setResult(undefined);
+      setError(undefined);
+      pushToast({ key: "companion-feedback", kind, title });
+    } else if (kind === "error") {
+      setResult(undefined);
+      setError(title);
+    } else {
+      setError(undefined);
+      setResult(title);
+    }
+  };
   const connect = () => {
     if (!enabled) {
       setHealth(undefined);
-      setError(t("settings.companion.authRequiredHint"));
+      showFeedback("error", t("settings.companion.authRequiredHint"));
       return;
     }
     setConnecting(true);
     setError(undefined);
+    dismissToast?.("companion-feedback");
     void source
       .connect(hostName)
-      .then(setHealth)
+      .then((nextHealth) => {
+        setHealth(nextHealth);
+        if (pushToast) {
+          pushToast({
+            key: "companion-feedback",
+            kind: "success",
+            title: t("settings.companion.connected", { version: nextHealth.hostVersion }),
+          });
+        }
+      })
       .catch((cause: unknown) => {
         setHealth(undefined);
         const detail = cause instanceof Error ? cause.message : String(cause ?? "");
@@ -42,15 +67,15 @@ export function CompanionView({
           lower.includes("permission") ||
           (lower.includes("native messaging") && !lower.includes("not found"))
         ) {
-          setError(t("settings.companion.permissionDeniedError"));
+          showFeedback("error", t("settings.companion.permissionDeniedError"));
         } else if (
           lower.includes("not found") ||
           lower.includes("enoent") ||
           lower.includes("specified native messaging host")
         ) {
-          setError(t("settings.companion.hostNotFoundError", { host: effectiveHost }));
+          showFeedback("error", t("settings.companion.hostNotFoundError", { host: effectiveHost }));
         } else {
-          setError(t("settings.companion.connectError"));
+          showFeedback("error", t("settings.companion.connectError"));
         }
       })
       .finally(() => setConnecting(false));
@@ -62,17 +87,20 @@ export function CompanionView({
     }
     setError(undefined);
     setResult(undefined);
+    dismissToast?.("companion-feedback");
     setBackupAction(action);
     void source[action](passphrase)
       .then((value) =>
-        setResult(
+        showFeedback(
+          "success",
           action === "backup"
             ? t("settings.companion.backupDone", { bytes: "bytes" in value ? value.bytes : 0 })
             : t("settings.companion.restoreDone"),
         ),
       )
       .catch(() =>
-        setError(
+        showFeedback(
+          "error",
           action === "backup"
             ? t("settings.companion.backupFailed")
             : t("settings.companion.restoreFailed"),
@@ -150,7 +178,7 @@ export function CompanionView({
                 : t("settings.companion.restoreBtn")}
             </button>
           </div>
-          {result ? <p role="status">{result}</p> : null}
+          {!pushToast && result ? <p role="status">{result}</p> : null}
         </div>
       ) : null}
       {error && enabled ? (

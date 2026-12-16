@@ -5,6 +5,7 @@ import {
   createContext,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -36,6 +37,18 @@ export const SidePanelToastContext = createContext<
 export const SidePanelToastDismissContext = createContext<((idOrKey: string) => void) | undefined>(
   undefined,
 );
+export const SettingsToastContext = createContext<((toast: ToastInput) => void) | undefined>(
+  undefined,
+);
+export const SettingsToastDismissContext = createContext<((idOrKey: string) => void) | undefined>(
+  undefined,
+);
+export function useSettingsToast() {
+  return {
+    notify: useContext(SettingsToastContext),
+    dismiss: useContext(SettingsToastDismissContext),
+  };
+}
 export type ToastInput = Omit<PageToast, "id"> & { id?: string };
 export type ToastPlacement =
   | "sidepanel"

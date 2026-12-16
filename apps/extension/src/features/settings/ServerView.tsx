@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
+import { useSettingsToast } from "../notifications/page-toasts";
 import type {
   ConfigSyncPullMode,
   ConfigSyncStatusResult,
@@ -191,7 +192,21 @@ export function ServerView({
   );
   const { locale } = useI18n();
   const confirmDialog = useConfirmDialog();
+  const { notify: pushToast, dismiss: dismissToast } = useSettingsToast();
   const isZh = locale === "zh-CN";
+  const showFeedback = (kind: "success" | "info" | "error", title: string) => {
+    if (pushToast) {
+      setMessage(undefined);
+      setError(undefined);
+      pushToast({ key: "server-sync-feedback", kind, title });
+    } else if (kind === "error") {
+      setMessage(undefined);
+      setError(title);
+    } else {
+      setError(undefined);
+      setMessage(title);
+    }
+  };
   const serviceStatusText = health
     ? isZh
       ? `已连接 · ${health.version}${toolDiagnostics.length > 0 ? " · 有工具诊断" : ""}`
@@ -265,13 +280,14 @@ export function ServerView({
     setError(undefined);
     setProbeError(undefined);
     setMessage(undefined);
+    dismissToast?.("server-sync-feedback");
     void operation(isCurrent)
       .catch((cause: unknown) => {
         if (!isCurrent()) return;
         // A probe reports its own failure: the status badge must not fall back to 未检测 once
         // the user has actually tested the connection and it did not work.
         if (name === "health") setProbeError(connectionErrorMessage(cause, false));
-        else setError(connectionErrorMessage(cause, true));
+        else showFeedback("error", connectionErrorMessage(cause, true));
       })
       .finally(() => {
         if (generation === requestGeneration.current) setBusy(undefined);
@@ -455,7 +471,7 @@ export function ServerView({
           localSummary: result.summary,
         });
       }
-      setMessage("已加密上传全部配置到云端（含 API Key、记忆、技能指南与规则）");
+      showFeedback("success", "已加密上传全部配置到云端（含 API Key、记忆、技能指南与规则）");
     });
   const handleCloudConfigPull = (mode: ConfigSyncPullMode = "replace", version?: string) => {
     const confirmText =
@@ -488,7 +504,7 @@ export function ServerView({
               automationCount: 0,
             },
           }));
-          setMessage("云端尚无配置备份，请先在已配置的设备上点击「一键上传配置」");
+          showFeedback("info", "云端尚无配置备份，请先在已配置的设备上点击「一键上传配置」");
           return;
         }
         if (source.configSyncStatus !== undefined) {
@@ -510,7 +526,9 @@ export function ServerView({
           });
         }
         onRestore?.(result.settings);
-        setMessage(
+        setCloudSnapshotsOpen(false);
+        showFeedback(
+          "success",
           version !== undefined
             ? mode === "merge"
               ? "已将所选云端快照合并到本机（当前 Server 连接与设备名称已保留）"
@@ -534,7 +552,7 @@ export function ServerView({
   const handleCloudConfigDelete = (version: string | undefined, isLatest: boolean) => {
     if (!source.configSyncDelete) return;
     if (!supportsVersionedDelete || !version) {
-      setError("当前 Server 版本不支持按版本删除备份，请先更新并重启 duoflow-server");
+      showFeedback("error", "当前 Server 版本不支持按版本删除备份，请先更新并重启 duoflow-server");
       return;
     }
     const confirmText = isLatest
@@ -552,17 +570,20 @@ export function ServerView({
           if (isCurrent()) setCloudStatus(refreshed);
         }
         if (result && !result.deleted) {
-          setError("未找到要删除的云端快照（请确认 Server 已更新到最新版本）");
+          showFeedback("error", "未找到要删除的云端快照（请确认 Server 已更新到最新版本）");
           return;
         }
-        setMessage("已删除所选云端配置快照");
+        showFeedback("success", "已删除所选云端配置快照");
       });
     })();
   };
   const handleCloudConfigPruneHistory = () => {
     if (!source.configSyncDelete || pruneTargets.length === 0) return;
     if (!supportsVersionedDelete) {
-      setError("当前 Server 版本不支持按版本清理旧备份，请先更新并重启 duoflow-server");
+      showFeedback(
+        "error",
+        "当前 Server 版本不支持按版本清理旧备份，请先更新并重启 duoflow-server",
+      );
       return;
     }
     const count = pruneTargets.length;
@@ -587,10 +608,10 @@ export function ServerView({
           if (isCurrent()) setCloudStatus(refreshed);
         }
         if (deletedCount === 0) {
-          setError("未能清理旧备份（请确认 Server 已更新到最新版本）");
+          showFeedback("error", "未能清理旧备份（请确认 Server 已更新到最新版本）");
           return;
         }
-        setMessage(`已清理 ${deletedCount} 份历史备份，仅保留最新一份`);
+        showFeedback("success", `已清理 ${deletedCount} 份历史备份，仅保留最新一份`);
       });
     })();
   };
@@ -610,7 +631,6 @@ export function ServerView({
       if (reportError && generation === cloudRefreshGeneration.current) {
         const message = connectionErrorMessage(cause, true);
         setCloudError(message);
-        setError(message);
       }
     } finally {
       if (generation === cloudRefreshGeneration.current) {
@@ -663,7 +683,10 @@ export function ServerView({
         onRemoteControlChange?.(false);
       }
       update({ url: "", token: "", username: "", password: "" }, true);
-      setMessage(isZh ? "已断开 DuoFlow Server 连接" : "Disconnected from DuoFlow Server");
+      showFeedback(
+        "success",
+        isZh ? "已断开 DuoFlow Server 连接" : "Disconnected from DuoFlow Server",
+      );
     })();
   };
   return (
@@ -957,7 +980,7 @@ export function ServerView({
                 </button>
               ) : null}
             </div>
-            {message ? (
+            {!pushToast && message ? (
               <p className="wa-sync-feedback wa-github-feedback" role="status" aria-live="polite">
                 <CheckCircle2 size={14} aria-hidden="true" />
                 {message}
@@ -1052,7 +1075,7 @@ export function ServerView({
           </div>
         </div>
       </div>
-      {!showCloudConfigSync && message ? (
+      {!pushToast && !showCloudConfigSync && message ? (
         <p className="wa-sync-feedback wa-github-feedback" role="status" aria-live="polite">
           <CheckCircle2 size={14} aria-hidden="true" />
           {message}

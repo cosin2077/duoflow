@@ -5,6 +5,7 @@ import { useI18n } from "../../platform/i18n/I18nContext";
 import type { ConfigImportMode } from "../backup/config-portable";
 import { type BackupSource, createChromeBackupSource } from "../backup/source";
 import { createChromeDiagnosticSource, type DiagnosticSource } from "../diagnostics/source";
+import { useSettingsToast } from "../notifications/page-toasts";
 import { SecretInput } from "./SecretInput";
 import { SettingsButton, SettingsField, SettingsSection } from "./SettingsDesign";
 
@@ -30,6 +31,7 @@ export function DataSettingsView({
   diagnosticsSource?: DiagnosticSource;
 }) {
   const { t } = useI18n();
+  const { notify: pushToast, dismiss: dismissToast } = useSettingsToast();
   const [passphrase, setPassphrase] = useState("");
   const [file, setFile] = useState<File>();
   const [configFile, setConfigFile] = useState<File>();
@@ -38,14 +40,26 @@ export function DataSettingsView({
   const configFileInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<string>();
   const [error, setError] = useState<string>();
-  const run = (operation: () => Promise<string>) => {
+  const run = (operation: () => Promise<string>, kind: "success" | "info" = "success") => {
     setError(undefined);
     setStatus(undefined);
+    dismissToast?.("data-settings-feedback");
     void operation()
-      .then(setStatus)
-      .catch((cause: unknown) =>
-        setError(dataOperationMessage(cause, t("settings.data.opFailed"))),
-      );
+      .then((message) => {
+        if (pushToast) {
+          pushToast({ key: "data-settings-feedback", kind, title: message });
+        } else {
+          setStatus(message);
+        }
+      })
+      .catch((cause: unknown) => {
+        const message = dataOperationMessage(cause, t("settings.data.opFailed"));
+        if (pushToast) {
+          pushToast({ key: "data-settings-feedback", kind: "error", title: message });
+        } else {
+          setError(message);
+        }
+      });
   };
   const requirePassphrase = () => {
     if (passphrase.length < 8) throw new Error(t("settings.data.passphraseMin"));
@@ -217,7 +231,7 @@ export function DataSettingsView({
               run(async () => {
                 const estimate = await backupSource().estimateStorage();
                 return `${formatBytes(estimate.usage)} / ${formatBytes(estimate.quota)}`;
-              })
+              }, "info")
             }
           >
             <Database aria-hidden="true" />
@@ -241,8 +255,8 @@ export function DataSettingsView({
           </button>
         </div>
       </div>
-      {status ? <p role="status">{status}</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {!pushToast && status ? <p role="status">{status}</p> : null}
+      {!pushToast && error ? <p role="alert">{error}</p> : null}
     </SettingsSection>
   );
 }

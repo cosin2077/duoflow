@@ -2,6 +2,7 @@ import { changeSelect } from "../../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SettingsToastContext, type ToastInput } from "../notifications/page-toasts";
 import type { ServerSource } from "../server/source";
 import type { ServerConnectionStatus } from "../server/types";
 import { ServerView } from "./ServerView";
@@ -381,5 +382,76 @@ describe("ServerView probe failure", () => {
     } finally {
       confirm.mockRestore();
     }
+  });
+
+  it("routes Server config sync success and failure feedback to SettingsToastContext", async () => {
+    const pushToast = vi.fn<(toast: ToastInput) => void>();
+    const source: ServerSource = {
+      health: vi.fn(async () => ({ ok: true as const, version: "0.26.0", capabilities: [] })),
+      configSyncStatus: vi.fn(async () => ({
+        found: false as const,
+        history: [],
+        localSummary: {
+          providerCount: 1,
+          memoryCount: 0,
+          skillGuideCount: 0,
+          hookCount: 0,
+          automationCount: 0,
+        },
+      })),
+      configSyncPush: vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true as const,
+          updatedAt: Date.now(),
+          sizeBytes: 1024,
+          summary: {
+            providerCount: 1,
+            memoryCount: 0,
+            skillGuideCount: 0,
+            hookCount: 0,
+            automationCount: 0,
+          },
+        })
+        .mockRejectedValueOnce(new Error("同步服务暂时不可用")),
+      configSyncPull: vi.fn(),
+    };
+
+    render(
+      <SettingsToastContext.Provider value={pushToast}>
+        <ServerView
+          settings={{
+            url: "https://server.example",
+            authMode: "token",
+            token: "secret-token",
+            username: "",
+            password: "",
+          }}
+          source={source}
+          onSave={async () => undefined}
+        />
+      </SettingsToastContext.Provider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "一键上传配置" }));
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "success",
+          title: expect.stringContaining("已加密上传全部配置到云端"),
+        }),
+      ),
+    );
+    expect(document.querySelector(".wa-sync-feedback")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "一键上传配置" }));
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "error",
+          title: "同步服务暂时不可用",
+        }),
+      ),
+    );
   });
 });

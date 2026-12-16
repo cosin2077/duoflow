@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChromeI18nProvider } from "../../platform/i18n/I18nContext";
 import { ConfirmDialogProvider } from "../../platform/ui/Dialog";
 import type { GitHubSyncSource } from "../github-sync/source";
+import { SettingsToastContext, type ToastInput } from "../notifications/page-toasts";
 import { GitHubSyncView } from "./GitHubSyncView";
 
 afterEach(cleanup);
@@ -236,5 +237,116 @@ describe("GitHubSyncView", () => {
     expect(alertDialog).toHaveTextContent(/本机尚未配置任何模型/);
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(source.push).not.toHaveBeenCalled();
+  });
+
+  it("routes action success and failure to SettingsToastContext instead of inline flow", async () => {
+    const pushToast = vi.fn<(toast: ToastInput) => void>();
+    const source: GitHubSyncSource = {
+      status: vi.fn(async () => ({
+        auth: {
+          state: "connected" as const,
+          login: "octocat",
+          authMethod: "device_flow" as const,
+          gistId: "gist_1",
+          hasSavedPassphrase: true,
+        },
+        sync: {
+          found: true as const,
+          id: "1765871400000-abcdef12",
+          updatedAt: Date.now() - 60_000,
+          sizeBytes: 4096,
+          summary: {
+            providerCount: 1,
+            memoryCount: 1,
+            skillGuideCount: 1,
+            hookCount: 0,
+            automationCount: 0,
+          },
+          history: [
+            {
+              id: "1765871400000-abcdef12",
+              updatedAt: Date.now() - 60_000,
+              sizeBytes: 4096,
+              summary: {
+                providerCount: 1,
+                memoryCount: 1,
+                skillGuideCount: 1,
+                hookCount: 0,
+                automationCount: 0,
+              },
+            },
+          ],
+          localSummary: {
+            providerCount: 1,
+            memoryCount: 1,
+            skillGuideCount: 1,
+            hookCount: 0,
+            automationCount: 0,
+          },
+        },
+      })),
+      startDeviceFlow: vi.fn(),
+      pollDeviceFlow: vi.fn(),
+      cancelDeviceFlow: vi.fn(),
+      connectWithToken: vi.fn(),
+      disconnect: vi.fn(),
+      clearSavedPassphrase: vi.fn(),
+      push: vi.fn(async () => ({
+        ok: true as const,
+        gistId: "gist_1",
+        updatedAt: Date.now(),
+        sizeBytes: 4200,
+        summary: {
+          providerCount: 1,
+          memoryCount: 1,
+          skillGuideCount: 1,
+          hookCount: 0,
+          automationCount: 0,
+        },
+        historyCount: 1,
+      })),
+      pull: vi.fn(),
+      deleteBackup: vi.fn(async () => {
+        throw new Error("GitHub API 500");
+      }),
+    };
+
+    const user = userEvent.setup();
+    render(
+      <ChromeI18nProvider initialPreference="zh-CN">
+        <ConfirmDialogProvider>
+          <SettingsToastContext.Provider value={pushToast}>
+            <GitHubSyncView source={source} />
+          </SettingsToastContext.Provider>
+        </ConfirmDialogProvider>
+      </ChromeI18nProvider>,
+    );
+
+    expect(await screen.findByText("已连接 @octocat")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "一键上传" }));
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "success",
+          title: expect.stringContaining("已加密上传至私有 Gist"),
+        }),
+      ),
+    );
+    expect(document.querySelector(".wa-sync-feedback")).toBeNull();
+
+    // Open modal and trigger a failing delete: error should go to toast (visible over modal)
+    await user.click(screen.getByRole("button", { name: /管理备份/ }));
+    await screen.findByRole("dialog", { name: "管理云端备份" });
+    await user.click(screen.getByRole("button", { name: "删除此备份" }));
+    await user.click(await screen.findByRole("button", { name: "确认" }));
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "error",
+          title: "GitHub API 500",
+        }),
+      ),
+    );
+    expect(document.querySelector(".wa-sync-error")).toBeNull();
   });
 });

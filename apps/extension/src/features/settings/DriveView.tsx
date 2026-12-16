@@ -20,6 +20,7 @@ import { Select } from "../../platform/ui/Select";
 import type { ArchiveSummary } from "../backup/archive";
 import type { DriveConnectionStatus } from "../drive/contracts";
 import { chromeDriveSource, type DriveSource } from "../drive/source";
+import { useSettingsToast } from "../notifications/page-toasts";
 import { SecretInput } from "./SecretInput";
 import { SettingsField } from "./SettingsDesign";
 import { useDebouncedCommit } from "./use-debounced-commit";
@@ -46,6 +47,7 @@ export function DriveView({
   variant?: "shared" | "native";
 }) {
   const confirmDialog = useConfirmDialog();
+  const { notify: pushToast, dismiss: dismissToast } = useSettingsToast();
   const fieldId = useId();
   const {
     draft: drive,
@@ -99,12 +101,26 @@ export function DriveView({
       active = false;
     };
   }, [configured, source]);
+  const showFeedback = (kind: "success" | "info" | "error", title: string) => {
+    if (pushToast) {
+      setResult(undefined);
+      setError(undefined);
+      pushToast({ key: "drive-sync-feedback", kind, title });
+    } else if (kind === "error") {
+      setResult(undefined);
+      setError(title);
+    } else {
+      setError(undefined);
+      setResult(title);
+    }
+  };
   const execute = (name: string, operation: () => Promise<void>) => {
     setBusy(name);
     setError(undefined);
     setResult(undefined);
+    dismissToast?.("drive-sync-feedback");
     void operation()
-      .catch(() => setError("Google Drive 操作失败，请检查授权和网络后重试"))
+      .catch(() => showFeedback("error", "Google Drive 操作失败，请检查授权和网络后重试"))
       .finally(() => setBusy(undefined));
   };
   const submitManualCode = () => {
@@ -113,7 +129,7 @@ export function DriveView({
     execute("manualComplete", async () => {
       setConnection(await source.completeManual(code));
       setAuthorizationCode("");
-      setResult("Google Drive 已连接");
+      showFeedback("success", "Google Drive 已连接");
     });
   };
   const disconnect = () => {
@@ -123,7 +139,8 @@ export function DriveView({
       execute("disconnect", async () => {
         const result = await source.disconnect();
         setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
-        setResult(
+        showFeedback(
+          "success",
           result.remoteRevoked
             ? "已断开 Google Drive，并已在 Google 端撤销授权"
             : "已清除本地 Google Drive 授权；远端授权未撤销，可到 Google 账号页移除访问权限",
@@ -143,7 +160,7 @@ export function DriveView({
       execute("restore", async () => {
         await source.restore(passphrase);
         await onRestore?.();
-        setResult("已从云端恢复");
+        showFeedback("success", "已从云端恢复");
       });
     })();
   };
@@ -200,7 +217,7 @@ export function DriveView({
               onClick={() =>
                 execute("test", async () => {
                   setConnection(await source.test());
-                  setResult("连接正常");
+                  showFeedback("success", "Google Drive 连接正常");
                 })
               }
             >
@@ -296,7 +313,10 @@ export function DriveView({
                   execute("manualStart", async () => {
                     flush();
                     await source.startManual(drive.clientId);
-                    setResult("已打开 Google 授权页，授权后请粘贴回调 URL 中的 code 参数");
+                    showFeedback(
+                      "info",
+                      "已打开 Google 授权页，授权后请粘贴回调 URL 中的 code 参数",
+                    );
                   })
                 }
               >
@@ -316,7 +336,7 @@ export function DriveView({
               onClick={() =>
                 execute("backup", async () => {
                   const backedUp = await source.backup(passphrase);
-                  setResult(`已备份 ${formatBytes(backedUp.bytes)}`);
+                  showFeedback("success", `已备份 ${formatBytes(backedUp.bytes)}`);
                 })
               }
             >
@@ -350,7 +370,8 @@ export function DriveView({
                 onClick={() =>
                   execute("archiveBackup", async () => {
                     const result = await source.archiveBackup?.();
-                    setResult(
+                    showFeedback(
+                      "success",
                       result
                         ? `已创建归档 ${result.sites} 个站点 · ${formatBytes(result.bytes)}`
                         : "已创建归档",
@@ -497,7 +518,8 @@ export function DriveView({
                             archive.sourceId,
                           );
                           await onRestore?.();
-                          setResult(
+                          showFeedback(
+                            "success",
                             restored?.skipped?.length
                               ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
                               : "已从归档恢复",
@@ -527,13 +549,13 @@ export function DriveView({
           />
           <label htmlFor="wa-drive-auto">会话变更后自动备份到 Google Drive</label>
         </div>
-        {result ? (
+        {!pushToast && result ? (
           <p className="wa-sync-feedback wa-github-feedback" role="status">
             <CheckCircle2 size={14} aria-hidden="true" />
             {result}
           </p>
         ) : null}
-        {error ? (
+        {!pushToast && error ? (
           <p className="wa-sync-error wa-agent-error" role="alert">
             <AlertCircle size={14} aria-hidden="true" />
             {error}
@@ -597,7 +619,7 @@ export function DriveView({
             onClick={() =>
               execute("test", async () => {
                 setConnection(await source.test());
-                setResult("连接正常");
+                showFeedback("success", "连接正常");
               })
             }
           >
@@ -619,7 +641,7 @@ export function DriveView({
             onClick={() =>
               execute("backup", async () => {
                 const backedUp = await source.backup(passphrase);
-                setResult(`已备份 ${formatBytes(backedUp.bytes)}`);
+                showFeedback("success", `已备份 ${formatBytes(backedUp.bytes)}`);
               })
             }
           >
@@ -644,8 +666,8 @@ export function DriveView({
           />
           配置变更后自动备份到 Google Drive
         </label>
-        {result ? <p role="status">{result}</p> : null}
-        {error ? <p role="alert">{error}</p> : null}
+        {!pushToast && result ? <p role="status">{result}</p> : null}
+        {!pushToast && error ? <p role="alert">{error}</p> : null}
       </div>
     </details>
   );
