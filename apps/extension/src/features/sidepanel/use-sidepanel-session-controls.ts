@@ -108,7 +108,8 @@ export function useSidePanelSessionControls({
   const permission: ChatShellProps["permission"] = permissionSource?.setConversationPermission
     ? {
         mode: session ? session.conversation.executionMode : defaultConversationMode,
-        // R11: 触发器视觉呈现真实继承的模式；可访问名称仍为「跟随全局设置」。
+        // effectiveMode 用于在悬停提示、可访问说明和菜单副标题中展示实际继承的全局模式；
+        // 触发器本身始终与菜单中选中的选项保持一致（跟随时显示「跟随全局」+ 齿轮图标）。
         effectiveMode: session?.run.mode ?? defaultConversationMode ?? inheritedExecutionMode,
         disabled:
           providerConfigured !== true ||
