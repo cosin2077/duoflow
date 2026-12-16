@@ -8,10 +8,7 @@ const scriptDirectory = import.meta.dirname;
 const defaultOutput = resolve(scriptDirectory, "../.output/chrome-mv3");
 const defaultRepository = resolve(scriptDirectory, "../../..");
 
-export async function writeBuildInfo({
-  output = defaultOutput,
-  repository = defaultRepository,
-} = {}) {
+export async function hashExtensionBundle(output = defaultOutput) {
   async function files(directory) {
     const result = [];
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -22,7 +19,6 @@ export async function writeBuildInfo({
     return result;
   }
 
-  const manifest = JSON.parse(await readFile(join(output, "manifest.json"), "utf8"));
   const digest = createHash("sha256");
   for (const path of (await files(output)).sort()) {
     digest.update(relative(output, path).replaceAll("\\", "/"));
@@ -34,7 +30,15 @@ export async function writeBuildInfo({
     );
     digest.update("\0");
   }
-  const bundleHash = digest.digest("hex");
+  return digest.digest("hex");
+}
+
+export async function writeBuildInfo({
+  output = defaultOutput,
+  repository = defaultRepository,
+} = {}) {
+  const manifest = JSON.parse(await readFile(join(output, "manifest.json"), "utf8"));
+  const bundleHash = await hashExtensionBundle(output);
   const git = (args) => {
     try {
       return execFileSync("git", args, {

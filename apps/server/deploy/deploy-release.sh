@@ -3,7 +3,7 @@ set -euo pipefail
 
 git_ref="${1:-main}"
 host="${WA_DEPLOY_HOST:?Set WA_DEPLOY_HOST to your target SSH host}"
-repo_url="${WA_REPO_URL:-git@github.com:cosin2077/duoflow.git}"
+repo_url="${WA_REPO_URL:-https://github.com/cosin2077/duoflow.git}"
 server_subdir="${WA_SERVER_SUBDIR:-apps/server}"
 env_file="${WA_ENV_FILE:-$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)/.env}"
 auth_file="${WA_DEPLOY_AUTH_FILE:-${WA_AUTH_FILE:-$(CDPATH= cd -- "$(dirname "$env_file")" && pwd -P)/wa_auth_users.env}}"

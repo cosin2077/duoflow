@@ -1356,9 +1356,7 @@ function computeSurfaceMetrics(
   let labeled = 0;
   const sigParts: string[] = [document.location?.pathname ?? "", document.location?.hash ?? ""];
   for (const node of nodes) {
-    const hasLabel = Boolean(
-      node.name.trim() || node.placeholder?.trim() || node.value?.trim(),
-    );
+    const hasLabel = Boolean(node.name.trim() || node.placeholder?.trim() || node.value?.trim());
     if (hasLabel) labeled += 1;
     if (sigParts.length < 48) {
       sigParts.push(`${node.role}:${node.name.slice(0, 24)}:${node.checked ?? ""}`);

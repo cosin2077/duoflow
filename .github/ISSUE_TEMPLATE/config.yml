@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a Security Vulnerability (Private)
+    url: https://github.com/cosin2077/duoflow/security/advisories/new
+    about: Please report security or privacy vulnerabilities privately instead of opening a public issue.

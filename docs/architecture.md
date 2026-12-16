@@ -11,7 +11,8 @@
 | `packages/contracts` | Zod 合同、ID、消息、工具、Run、设置、远控 WS 帧与持久记录 |
 | `packages/brand` | 统一产品品牌名称、描述与文案组合常量 |
 | `packages/i18n` | 中英文文案目录与本地化格式化辅助 |
-| `apps/server` | Fastify + ws 服务；[main](../apps/server/src/main.ts) → [buildApp](../apps/server/src/app.ts) |
+| `packages/opendive-stream` | 有界、可中断的视觉流与混合感知内核（`@opendive/stream`） |
+| `apps/server` | Fastify + ws 服务与 `duoflow-mcp` stdio MCP Server；[main](../apps/server/src/main.ts) → [buildApp](../apps/server/src/app.ts) |
 | `apps/companion` | Node Native Messaging；[index](../apps/companion/src/index.ts) → framed session → router |
 | `apps/website` | 独立官网 Web App（中英文首页、交互演示与安装页） |
 | `scripts` | 仓库/上游审计、安装器、可重置任务评测夹具 |

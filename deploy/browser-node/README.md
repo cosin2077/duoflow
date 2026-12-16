@@ -32,10 +32,7 @@ docker compose up -d --build
 ## 二、首次初始化（只需做一次，之后永久持久化）
 
 1. 浏览器打开网页接管地址：`http://127.0.0.1:6080/vnc.html`（远程服务器建议通过 **Tailscale** 或带鉴权的反代访问，不要直接公网裸奔），输入 `.env` 中的 `VNC_PASSWORD`。
-2. 在容器 Chrome 中打开 `chrome://extensions`：
-   - 开启右上角 **开发者模式**；
-   - 点击 **加载已解压的扩展程序**，选择 `/opt/duoflow-extension`。
-   - 加载完成后，扩展会自动读取 `chrome.storage.managed` 策略，**自动填好 LLM Provider、DuoFlow Server 地址/Token，并开启 Remote Control 连上 Server**（无需手动填表单）。
+2. 容器启动时 `entrypoint.sh` 会自动将 `/opt/duoflow-extension` 打包为 CRX3 并通过 Chrome 企业策略（`ExtensionInstallForcelist`）自动安装，同时写入 `chrome.storage.managed` 策略——**自动填好 LLM Provider、DuoFlow Server 地址/Token，并开启 Remote Control 连上 Server**（无需手动开启开发者模式加载）。
 3. 在同一个 Chrome 里登录你的目标网站（例如 `https://x.com`）。登录态、Cookie 与扩展都会保存在 `./data/chrome-profile`，之后重启容器全部保留。
 
 验证节点已上线：
@@ -90,4 +87,5 @@ pnpm --filter @duoflow/server build
 ## 五、安全边界说明
 
 - `duoflow-browser` 默认通过 `cap_add: [SYS_ADMIN]` 启用 Google Chrome 原生沙箱（`chrome-sandbox`），建议仅部署在受信任的个人主机或隔离虚拟机中；如需更严格隔离，可将 `cap_add: [SYS_ADMIN]` 替换为自定义 Chrome seccomp profile。
+- **高权限托管策略提醒**：当 `.env` 中配置了 `DUOFLOW_SERVER_URL` 时，`browser/entrypoint.sh` 默认在托管策略中开启 `executionMode: "autonomous"`、`fullAccessEnabled: true`、`browserControlEnabled: true`、`pageSourceEnabled: true` 与 `enhancedControlEnabled: true`，以便无人值守的远控节点执行自动化任务。请勿在未隔离或不可信的环境中直接复用该默认策略。
 - `duoflow-server`（8787）与 noVNC（6080）默认仅绑定 `127.0.0.1`，远程访问请通过 Tailscale 或带认证的 HTTPS 反向代理。

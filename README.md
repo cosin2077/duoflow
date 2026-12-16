@@ -12,8 +12,9 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/cosin2077/duoflow/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/cosin2077/duoflow/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
   <a href="https://duoflow.baserun.link"><img src="https://img.shields.io/badge/Website-duoflow.baserun.link-316bfa?style=flat-square" alt="Website" /></a>
-  <a href="https://duoflow.baserun.link/install/"><img src="https://img.shields.io/badge/Release-Latest-1c1d1f?style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/cosin2077/duoflow/releases"><img src="https://img.shields.io/badge/Releases-GitHub-1c1d1f?style=flat-square" alt="GitHub Releases" /></a>
   <img src="https://img.shields.io/badge/Chrome-138%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome 138+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -62,7 +63,7 @@
 
 ### 方式 A：下载预构建安装包（推荐）
 
-1. 前往官网安装页 **[duoflow.baserun.link/install](https://duoflow.baserun.link/install/)** 下载最新 `DuoFlow-*.zip` 并解压到固定目录（请勿删除该文件夹）。
+1. 前往 **[GitHub Releases](https://github.com/cosin2077/duoflow/releases)** 或官网安装页 **[duoflow.baserun.link/install](https://duoflow.baserun.link/install/)** 下载最新 `DuoFlow-*.zip` 并解压到固定目录（请勿删除该文件夹）。
 2. 在 Chrome 地址栏打开 `chrome://extensions`，开启右上角 **开发者模式**。
 3. 点击 **加载已解压的扩展程序**，选择解压后的扩展目录。
 4. 点击扩展图标打开侧边栏 → **设置 → 模型**，填入你的 API Base、API Key 与模型名称（支持 OpenAI-compatible、Anthropic、Gemini），保存后即可开始。
@@ -86,16 +87,19 @@ pnpm --filter @duoflow/extension build
 - **三档会话权限**：输入框旁随时切换 **只读** / **按需确认**（默认：普通浏览直接执行，提交、写入与代码执行需你批准） / **自动执行**（主 Agent 可直接执行大多数高风险动作，仍受硬性安全规则与不可绕过的审批约束，如生命周期钩子修改）。
 - **直连你选择的模型**：不经第三方中转，API Key 仅保存在本机 Chrome 扩展存储中。
 
-详细架构与安全边界见 [docs/security.md](docs/security.md) 与 [SECURITY.md](SECURITY.md)。
+详细架构与安全边界见 [docs/security.md](docs/security.md)、[SECURITY.md](SECURITY.md) 与 [PRIVACY.md](PRIVACY.md)。
 
 ---
 
-## 可选进阶组件
+## 可选进阶组件与云同步
 
 上述全部核心能力均在 Chrome 扩展内独立运行，**无需部署任何服务端**。如需进阶能力可按需启用：
 
-- **自托管 Server（`apps/server`）**：提供可选的远程工具、归档存储与 Remote Control WebSocket 复用通道，详见 [apps/server/README.md](apps/server/README.md)。
-- **Native Companion（`apps/companion`）**：经显式授权后连接本机指定目录与本地工具。
+- **GitHub 端到端加密配置同步**：仅申请 `gist` 最小权限（OAuth Device Flow / PAT），客户端 AES-256-GCM 加密后同步配置快照至你的私有 Gist。
+- **视觉流混合感知（`packages/opendive-stream`）**：默认关闭（`visionStream.mode="off"`），按需开启 `hybrid` / `live` 与零模型极速动作通道，敏感字段采集前自动像素遮罩（见 [视觉流架构 RFC](docs/architecture/opendive-visual-stream-rfc.md)）。
+- **自托管 Server 与内置 MCP Server（`apps/server`）**：提供可选的远程工具、归档存储、Remote Control WebSocket 复用通道以及零依赖的 `duoflow-mcp` stdio MCP Server，详见 [apps/server/README.md](apps/server/README.md)。
+- **Docker Browser Node（`deploy/browser-node`）**：一键拉起常驻 Chrome + noVNC 人工接管 + Server + MCP 节点，详见 [deploy/browser-node/README.md](deploy/browser-node/README.md)。
+- **Native Companion（`apps/companion`）**：经显式授权后连接本机指定目录与本地工具（当前安装脚本支持 macOS），详见 [apps/companion/README.md](apps/companion/README.md)。
 
 ---
 
@@ -103,29 +107,36 @@ pnpm --filter @duoflow/extension build
 
 ```text
 apps/
-  extension/    # Chrome MV3 扩展主体（WXT + React）
-  website/      # 官网静态站与 5 场景交互演示（Vite + TypeScript）
-  server/       # 可选独立 Node.js 服务端（Fastify 5 + OpenAPI）
-  companion/    # 可选本机 Native Companion
+  extension/       # Chrome MV3 扩展主体（WXT + React）
+  website/         # 官网静态站与 5 场景交互演示（Vite + TypeScript）
+  server/          # 可选独立 Node.js 服务端（Fastify 5 + OpenAPI + duoflow-mcp）
+  companion/       # 可选本机 Native Companion
 packages/
-  agent-core/   # Agent 运行时状态机、工具编排与研究流
-  contracts/    # 共享 Zod Schema 与通信协议
-  i18n/         # 中英双语词条
-  brand/        # 品牌单一真值源
+  agent-core/      # Agent 运行时状态机、工具编排与研究流
+  contracts/       # 共享 Zod Schema 与通信协议
+  i18n/            # 中英双语词条
+  brand/           # 品牌单一真值源
+  opendive-stream/ # 可插拔视觉流内核（@opendive/stream）
+deploy/
+  browser-node/    # 常驻 Chrome + noVNC + Server Docker Compose 方案
 ```
 
 ```bash
-pnpm check        # Biome 代码与格式检查
-pnpm typecheck    # 全仓 TypeScript 类型检查
-pnpm test         # 运行全部单元测试
-pnpm build        # 构建全部应用（扩展、官网、服务端、Companion）
-pnpm website:dev  # 启动官网本地开发预览
+pnpm dev            # 启动扩展 WXT 本地开发模式
+pnpm server:dev     # 启动可选 Server 本地开发模式
+pnpm check          # Biome 代码与格式检查
+pnpm typecheck      # 全仓 TypeScript 类型检查
+pnpm test           # 运行全部单元测试
+pnpm build          # 构建全部应用（扩展、官网、服务端、Companion）
+pnpm audit:repo     # 仓库凭据与安全审计
+pnpm branding:check # 品牌一致性校验
+pnpm website:dev    # 启动官网本地开发预览
 ```
 
 ---
 
 ## 文档与贡献
 
-- [文档索引](docs/README.md) · [使用场景（Use Cases）](docs/usecases.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [UI/UX 规范](docs/design/README.md)
-- 欢迎通过 [GitHub Issues](https://github.com/cosin2077/duoflow/issues) 反馈问题或提交 PR，贡献前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
-- License: [MIT](LICENSE)
+- [文档索引](docs/README.md) · [使用场景（Use Cases）](docs/usecases.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [隐私政策](PRIVACY.md) · [UI/UX 规范](docs/design/README.md) · [更新日志](CHANGELOG.md)
+- 欢迎通过 [GitHub Issues](https://github.com/cosin2077/duoflow/issues) 反馈问题或提交 PR，贡献前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请参阅 [SECURITY.md](SECURITY.md)。
+- License: [MIT](LICENSE) · [第三方开源许可声明](THIRD_PARTY_NOTICES.md)

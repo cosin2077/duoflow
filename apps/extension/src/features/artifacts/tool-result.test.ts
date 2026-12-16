@@ -1062,7 +1062,8 @@ describe("bounded ordinary tool results", () => {
     const outline =
       Array.from(
         { length: 205 },
-        (_, index) => `[${index + 1}] link "Product Item Number ${index + 1} — View Details & Pricing"`,
+        (_, index) =>
+          `[${index + 1}] link "Product Item Number ${index + 1} — View Details & Pricing"`,
       ).join("\n") + '\n[206] button "Save Changes"';
     const observation = JSON.stringify({
       documentId: "doc-inline",

@@ -12,8 +12,9 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/cosin2077/duoflow/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/cosin2077/duoflow/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
   <a href="https://duoflow.baserun.link/en/"><img src="https://img.shields.io/badge/Website-duoflow.baserun.link-316bfa?style=flat-square" alt="Website" /></a>
-  <a href="https://duoflow.baserun.link/en/install/"><img src="https://img.shields.io/badge/Release-Latest-1c1d1f?style=flat-square" alt="Release" /></a>
+  <a href="https://github.com/cosin2077/duoflow/releases"><img src="https://img.shields.io/badge/Releases-GitHub-1c1d1f?style=flat-square" alt="GitHub Releases" /></a>
   <img src="https://img.shields.io/badge/Chrome-138%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome 138+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -60,7 +61,7 @@ These 5 starting use cases are built into Quick Start and the welcome page so yo
 
 ### Option A: Download Prebuilt Package (Recommended)
 
-1. Download the latest `DuoFlow-*.zip` from **[duoflow.baserun.link/en/install](https://duoflow.baserun.link/en/install/)** and extract it to a folder you keep.
+1. Download the latest `DuoFlow-*.zip` from **[GitHub Releases](https://github.com/cosin2077/duoflow/releases)** or **[duoflow.baserun.link/en/install](https://duoflow.baserun.link/en/install/)** and extract it to a folder you keep.
 2. Open `chrome://extensions` in Chrome and enable **Developer mode**.
 3. Click **Load unpacked** and select the extracted folder.
 4. Click the DuoFlow icon to open the side panel → **Settings → Models**, enter your API Base, API Key, and model name (OpenAI-compatible, Anthropic, or Gemini), and start with any Quick Start card.
@@ -84,16 +85,19 @@ Load `apps/extension/.output/chrome-mv3` as an unpacked extension in Chrome.
 - **Three session permission modes**: switch between **Read only**, **Ask as needed** (default—reviews submissions, writes, and code while ordinary browsing proceeds), and **Automatic** (still retains mandatory high-risk confirmations).
 - **Direct to your provider**: requests go directly to the model endpoint you configure.
 
-See [docs/security.md](docs/security.md) and [SECURITY.md](SECURITY.md) for the full security model.
+See [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), and [docs/security.md](docs/security.md) (ZH) for the full security and privacy model.
 
 ---
 
-## Optional Components
+## Optional Components & Cloud Sync
 
-All of these use cases run completely standalone inside the Chrome extension with **no backend server required**. Optional add-ons:
+All core features run completely standalone inside the Chrome extension with **no backend server required**. Optional add-ons:
 
-- **Self-hosted Server (`apps/server`)**: remote tools, archive storage, and Remote Control WebSocket multiplexing ([apps/server/README.md](apps/server/README.md)).
-- **Native Companion (`apps/companion`)**: explicitly scoped local filesystem and tool access.
+- **GitHub Encrypted Config Sync**: opt-in `gist`-scoped sync (OAuth Device Flow or PAT) encrypting settings client-side with AES-256-GCM into a private Gist.
+- **Vision Stream (`packages/opendive-stream`)**: disabled by default (`visionStream.mode="off"`). Optional hybrid/live visual perception and instant-action lane with fail-closed sensitive pixel masking.
+- **Self-hosted Server & stdio MCP Server (`apps/server`)**: remote tools, archive storage, Remote Control WebSocket multiplexing, and zero-dependency `duoflow-mcp` ([apps/server/README.md](apps/server/README.md)).
+- **Docker Browser Node (`deploy/browser-node`)**: persistent Chrome Stable + noVNC human takeover + Server + MCP stack ([deploy/browser-node/README.md](deploy/browser-node/README.md)).
+- **Native Companion (`apps/companion`)**: explicitly scoped local filesystem and tool access (macOS installer; [apps/companion/README.md](apps/companion/README.md)).
 
 ---
 
@@ -101,28 +105,36 @@ All of these use cases run completely standalone inside the Chrome extension wit
 
 ```text
 apps/
-  extension/    # Chrome MV3 extension (WXT + React)
-  website/      # Static marketing site & interactive 5-scenario demo (Vite + TypeScript)
-  server/       # Optional standalone Node.js server (Fastify 5 + OpenAPI)
-  companion/    # Optional Native Companion host
+  extension/       # Chrome MV3 extension (WXT + React)
+  website/         # Static marketing site & interactive 5-scenario demo (Vite + TypeScript)
+  server/          # Optional standalone Node.js server (Fastify 5 + OpenAPI + duoflow-mcp)
+  companion/       # Optional Native Companion host
 packages/
-  agent-core/   # Agent runtime state machine, tool orchestration & research flow
-  contracts/    # Shared Zod schemas & RPC contracts
-  i18n/         # English & Simplified Chinese message catalogs
-  brand/        # Single source of truth for user-facing brand strings
+  agent-core/      # Agent runtime state machine, tool orchestration & research flow
+  contracts/       # Shared Zod schemas & RPC contracts
+  i18n/            # English & Simplified Chinese message catalogs
+  brand/           # Single source of truth for user-facing brand strings
+  opendive-stream/ # Pluggable visual stream kernel (@opendive/stream)
+deploy/
+  browser-node/    # Persistent Chrome + noVNC + Server Docker Compose setup
 ```
 
 ```bash
-pnpm check        # Biome lint & format check
-pnpm typecheck    # Monorepo TypeScript check
-pnpm test         # Run unit tests
-pnpm build        # Build all apps
-pnpm website:dev  # Run local website preview
+pnpm dev            # Run extension WXT dev mode
+pnpm server:dev     # Run optional Server dev mode
+pnpm check          # Biome lint & format check
+pnpm typecheck      # Monorepo TypeScript check
+pnpm test           # Run unit tests
+pnpm build          # Build all apps
+pnpm audit:repo     # Repository credential & hygiene audit
+pnpm branding:check # Verify branding consistency
+pnpm website:dev    # Run local website preview
 ```
 
 ---
 
-## Contributing & License
+## Documentation, Contributing & License
 
-- Contributions are welcome via [GitHub Issues](https://github.com/cosin2077/duoflow/issues) and Pull Requests—please read [CONTRIBUTING.md](CONTRIBUTING.md).
-- Licensed under the [MIT License](LICENSE).
+- [Docs Index (ZH)](docs/README.md) · [Architecture (ZH)](docs/architecture.md) · [Security (ZH)](docs/security.md) · [Privacy Policy](PRIVACY.md) · [UI/UX Spec (ZH)](docs/design/README.md) · [Changelog](CHANGELOG.md)
+- Contributions are welcome via [GitHub Issues](https://github.com/cosin2077/duoflow/issues) and Pull Requests—please read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+- Licensed under the [MIT License](LICENSE) · [Third-Party Notices](THIRD_PARTY_NOTICES.md).

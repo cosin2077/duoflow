@@ -29,7 +29,7 @@ export function decideOpenDiveObservation(
 }
 
 export const HYBRID_VISION_PROMPT_SECTION = [
-  "自动混合视觉观测已启用：当你操作画布/地图或页面操作出现停滞时，系统会在工具观测之后自动为你附带最新全视口图像（坐标系与 `click_at(space=\"normalized\")` 1:1 一致，敏感区域已自动遮罩）。",
+  '自动混合视觉观测已启用：当你操作画布/地图或页面操作出现停滞时，系统会在工具观测之后自动为你附带最新全视口图像（坐标系与 `click_at(space="normalized")` 1:1 一致，敏感区域已自动遮罩）。',
   "如果当前轮消息中已经附带了最新视口图像，请直接基于该图像与 DOM 快照采取行动，不要重复调用 `take_screenshot`；仅当未附图且确实需要独立核验视觉细节时再调用 `take_screenshot`。",
 ].join("\n");
 
@@ -184,12 +184,7 @@ export function createOpenDiveObservationAdvisor(deps: {
       }
 
       // Skip redundant identical frames when the persistent OpenDive diff baseline reports 0% change.
-      if (
-        framesAttached > 0 &&
-        !stalled &&
-        !wasCoordinateAction &&
-        frame.changedAreaRatio === 0
-      ) {
+      if (framesAttached > 0 && !stalled && !wasCoordinateAction && frame.changedAreaRatio === 0) {
         lastDecision = { mode: "dom-only", reason: "frame-unchanged-suppressed" };
         return messages;
       }

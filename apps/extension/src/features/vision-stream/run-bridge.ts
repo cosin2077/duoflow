@@ -90,7 +90,9 @@ export interface VisionStreamRunSession {
   dispose(): Promise<void>;
 }
 
-function extractSurfaceMetricsFromObservation(observation?: string): PageSurfaceMetrics | undefined {
+function extractSurfaceMetricsFromObservation(
+  observation?: string,
+): PageSurfaceMetrics | undefined {
   if (!observation || !observation.includes("surfaceMetrics")) return undefined;
   try {
     const parsed = JSON.parse(observation) as {
@@ -149,8 +151,7 @@ export async function createVisionStreamRunSession(
   const fastLane = config.instantActionEnabled
     ? plugin.createFastLane?.({ frameSource, config })
     : undefined;
-  const liveRunner =
-    config.mode === "live" ? plugin.createLiveRunner?.({ config }) : undefined;
+  const liveRunner = config.mode === "live" ? plugin.createLiveRunner?.({ config }) : undefined;
   let liveFallenBackToHybrid = false;
 
   return {
@@ -190,9 +191,7 @@ export async function createVisionStreamRunSession(
 
     async tryFastLane(input) {
       if (!fastLane || !options.loadSnapshotElements) return null;
-      const snap = await options
-        .loadSnapshotElements(input.target, input.signal)
-        .catch(() => null);
+      const snap = await options.loadSnapshotElements(input.target, input.signal).catch(() => null);
       if (!snap || input.signal.aborted) return null;
 
       const plan = await fastLane

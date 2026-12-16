@@ -92,6 +92,9 @@ export const zhCN = {
   "settings.sidepanel.footerSync": "设置保存在本机浏览器",
   "settings.about.title": "关于",
   "settings.about.version": "版本",
+  "settings.about.source": "开源仓库",
+  "settings.about.license": "开源协议",
+  "settings.about.thirdParty": "第三方许可声明",
   "settings.commands.aria": "内置斜杠指令",
   "settings.commands.title": "斜杠自动化技能",
   "settings.commands.introPrefix": "在输入框键入 ",
@@ -1080,12 +1083,14 @@ export const zhCN = {
   "settings.permissions.pointerPaceNormal": "标准",
   "settings.permissions.pointerPaceDemo": "慢速演示",
   "settings.permissions.visionStreamMode": "视觉流感知插件",
-  "settings.permissions.visionStreamModeHelp": "默认关闭（纯 DOM 原生模式）；混合模式按需附带脱敏瞬态视口帧，实时模式支持持续视频流。",
+  "settings.permissions.visionStreamModeHelp":
+    "默认关闭（纯 DOM 原生模式）；混合模式按需附带脱敏瞬态视口帧，实时模式支持持续视频流。",
   "settings.permissions.visionStreamOff": "关闭（原生 DOM）",
   "settings.permissions.visionStreamHybrid": "混合视觉流（按需附图 · OpenDive）",
   "settings.permissions.visionStreamLive": "实时视频流（Gemini Live · 实验）",
   "settings.permissions.visionStreamInstant": "零模型快车道",
-  "settings.permissions.visionStreamInstantDesc": "对明确的单步页面点击/滚动指令先走快车道，仍强制经过既有权限审批与审计。",
+  "settings.permissions.visionStreamInstantDesc":
+    "对明确的单步页面点击/滚动指令先走快车道，仍强制经过既有权限审批与审计。",
   "settings.permissions.scopeTitle": "适用范围",
   "settings.permissions.scopePages": "可执行页面",
   "settings.permissions.scopePagesDesc":

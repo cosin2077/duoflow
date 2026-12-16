@@ -17,7 +17,11 @@
     "./orchestrator": "./src/orchestrator.ts"
   },
   "scripts": {
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "vitest": "catalog:"
   },
   "license": "MIT"
 }

@@ -4,8 +4,7 @@ import { chromium } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 
 const ARTIFACT_OUT_DIR =
-  process.env.DUOFLOW_VISUAL_DEMO_DIR ??
-  "./test-results/teach-demo-shots";
+  process.env.DUOFLOW_VISUAL_DEMO_DIR ?? resolve("test-results/teach-demo-shots");
 
 interface RawOpenAiMessage {
   role: string;

@@ -259,9 +259,9 @@ export function productDemo(locale: Locale): string {
               <div class="mock-x-prof-topbar"><span>←</span><div><strong>Elon Musk ${xVerifiedSvg}</strong><small>112.7K ${t("帖子", "posts")}</small></div></div>
               <div class="mock-x-scroll-viewport">
                 <div class="mock-x-feed-track" data-x-track>
-                  <div class="mock-x-banner" aria-hidden="true"><img class="mock-x-banner-img" src="/assets/elon-banner.jpg" alt="" width="600" height="200"></div>
+                  <div class="mock-x-banner" aria-hidden="true"><img class="mock-x-banner-img" src="/assets/demo-x-banner.svg" alt="" width="600" height="200"></div>
                   <div class="mock-x-prof-meta">
-                    <div class="mock-x-prof-row"><span class="mock-x-avatar av-elon is-lg"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="Elon Musk" width="56" height="56"></span><div class="mock-x-prof-btns"><span class="mock-x-icon-btn">⋯</span><span class="mock-x-follow-btn">${t("正在关注", "Following")}</span></div></div>
+                    <div class="mock-x-prof-row"><span class="mock-x-avatar av-elon is-lg"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="Elon Musk" width="56" height="56"></span><div class="mock-x-prof-btns"><span class="mock-x-icon-btn">⋯</span><span class="mock-x-follow-btn">${t("正在关注", "Following")}</span></div></div>
                     <div class="mock-x-prof-name"><strong>Elon Musk</strong>${xVerifiedSvg}<span class="x-mini-badge">${xLogoSvg}</span></div>
                     <span class="mock-x-handle">@elonmusk</span>
                     <p class="mock-x-bio"><span class="mock-x-link">Terafab.AI</span> · Joined June 2009</p>
@@ -269,17 +269,17 @@ export function productDemo(locale: Locale): string {
                   </div>
                   <div class="mock-x-tabs is-profile" aria-hidden="true"><span class="is-on">${t("帖子", "Posts")}</span><span>${t("回复", "Replies")}</span><span>${t("亮点", "Highlights")}</span><span>${t("媒体", "Media")}</span></div>
                   <article class="mock-x-tweet" data-x-post="0">
-                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <span class="mock-x-pinned">${t("置顶帖子", "Pinned")}</span>
                       <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · Nov 16</span><em class="x-cap-tag">#01 ✓</em></div>
                       <p>Catching a Starship from space</p>
-                      <div class="mock-x-quote" aria-hidden="true"><strong>SpaceX</strong><span>@SpaceX · Nov 16</span><p>Don't Panic — Riding on Starship 42 during final approach to catch</p><div class="mock-x-video-thumb"><img src="/assets/elon-starship-thumb.jpg" alt="" width="400" height="225"><span class="mock-x-play-pill">▶</span></div></div>
+                      <div class="mock-x-quote" aria-hidden="true"><strong>SpaceX</strong><span>@SpaceX · Nov 16</span><p>Don't Panic — Riding on Starship 42 during final approach to catch</p><div class="mock-x-video-thumb"><img src="/assets/demo-x-launch-thumb.svg" alt="" width="400" height="225"><span class="mock-x-play-pill">▶</span></div></div>
                       ${renderXMetrics("9K", "6.3K", "48K", "5.3M")}
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="1">
-                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 14h</span><em class="x-cap-tag">#14 ✓</em></div>
                       <p>Everyone I know at Nvidia wanted Jensen back and it shows</p>
@@ -288,7 +288,7 @@ export function productDemo(locale: Locale): string {
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="2">
-                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 14h</span><em class="x-cap-tag">#28 ✓</em></div>
                       <p>Beautiful shot by Andrew McCarthy</p>
@@ -297,7 +297,7 @@ export function productDemo(locale: Locale): string {
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="3">
-                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 16h</span><em class="x-cap-tag">#43 ✓</em></div>
                       <p>Those who violate the law on this platform WILL be prosecuted, WHEREVER they may be in the world.</p>
@@ -306,7 +306,7 @@ export function productDemo(locale: Locale): string {
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="4">
-                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 16h</span><em class="x-cap-tag">#61 ✓</em></div>
                       <p>True</p>
@@ -315,7 +315,7 @@ export function productDemo(locale: Locale): string {
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="5">
-                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 3d</span><em class="x-cap-tag">#78 ✓</em></div>
                       <p>Optimus Gen-3 units are now running autonomous battery-sorting shifts across the Fremont line.</p>
@@ -323,7 +323,7 @@ export function productDemo(locale: Locale): string {
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="6">
-                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 4d</span><em class="x-cap-tag">#92 ✓</em></div>
                       <p>FSD v14 coast-to-coast drive completed with zero interventions in heavy rain and night traffic.</p>
@@ -331,7 +331,7 @@ export function productDemo(locale: Locale): string {
                     </div>
                   </article>
                   <article class="mock-x-tweet" data-x-post="7">
-                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                    <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                     <div class="mock-x-tweet-body">
                       <div class="mock-x-tweet-head"><strong>Elon Musk</strong>${xVerifiedSvg}<span>@elonmusk · 5d</span><em class="x-cap-tag">#100 ✓</em></div>
                       <p>Making life multiplanetary is the single best insurance policy for human consciousness.</p>
@@ -347,7 +347,7 @@ export function productDemo(locale: Locale): string {
               <div class="mock-x-search-box" data-x-search>${xSearchSvg}<span data-x-search-text>${t("搜索", "Search")}</span><i class="x-caret" data-x-caret hidden></i></div>
               <div class="mock-x-dropdown" data-x-dropdown hidden>
                 <div class="mock-x-result-item" data-x-result-item>
-                  <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/elon-avatar.jpg" alt="" width="32" height="32"></span>
+                  <span class="mock-x-avatar av-elon"><img class="mock-x-avatar-img" src="/assets/demo-x-avatar.svg" alt="" width="32" height="32"></span>
                   <div class="mock-x-result-meta"><strong>Elon Musk ${xVerifiedSvg}</strong><span>@elonmusk · 240M</span></div>
                   <span class="mock-x-enter-hint">↵</span>
                 </div>

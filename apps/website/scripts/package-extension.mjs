@@ -54,6 +54,14 @@ async function checkDirectory(directory) {
   }
 }
 await checkDirectory(source);
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+for (const legalFile of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+  const expected = await readFile(join(repoRoot, legalFile));
+  const packaged = await readFile(join(source, legalFile));
+  if (!packaged.equals(expected)) {
+    throw new Error(`Extension bundle must include ${legalFile} from the current commit.`);
+  }
+}
 const filename = `DuoFlow-${manifest.version}.zip`;
 const temporary = await mkdtemp(join(tmpdir(), "duoflow-website-release-"));
 try {

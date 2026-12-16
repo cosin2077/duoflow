@@ -6090,7 +6090,8 @@ export class AgentWorkflow {
           }
         }
         if (visionHandledResult === null && visionSession && run.target && !researchMode) {
-          const systemMsg = preparedContext.messages.find((m) => m.role === "system")?.content ?? "";
+          const systemMsg =
+            preparedContext.messages.find((m) => m.role === "system")?.content ?? "";
           const promptBeforeLive = visionSession.getPromptSection(hasPageTarget);
           visionHandledResult = await visionSession.tryLiveRun({
             runId: initial.run.id,
@@ -6130,265 +6131,267 @@ export class AgentWorkflow {
         result =
           visionHandledResult ??
           (await runAgent({
-          runId: initial.run.id,
-          sessionId: initial.conversation.id,
-          hasQueuedInstructions: async () =>
-            (await this.queue.listPending(conversationId)).length > 0,
-          messages: preparedContext.messages,
-          tools: preparedContext.tools,
-          allTools: preparedContext.allTools,
-          provider: wrappedProvider,
-          ...(conversation.reasoningEffort === undefined
-            ? {}
-            : { reasoningEffort: conversation.reasoningEffort }),
-          ...(this.options.prepareModelMessages === undefined && visionSession === undefined
-            ? {}
-            : {
-                prepareMessages: async (input, context) => {
-                  const baseMessages = this.options.prepareModelMessages
-                    ? await this.options.prepareModelMessages(input, {
-                        ...context,
-                        profile: provider.profile,
-                        sessionId: conversationId,
-                      })
-                    : input;
-                  if (!visionSession) return baseMessages;
-                  const latestTarget = (await currentRun()).target;
-                  return visionSession.enrichMessages(baseMessages, {
-                    runId: initial.run.id,
-                    sessionId: conversationId,
-                    userInstruction: latestUserInstruction(),
-                    ...(latestTarget ? { target: latestTarget } : {}),
-                    signal: context.signal,
-                  });
-                },
-              }),
-          ...(this.options.recoverModelInput === undefined
-            ? {}
-            : {
-                recoverModelInput: (error, input, context) =>
-                  this.options.recoverModelInput?.(error, input, {
-                    ...context,
-                    profile: provider.profile,
-                    sessionId: conversationId,
-                  }) ?? Promise.resolve(undefined),
-              }),
-          getAgentStatus: async ({ iteration, toolCalls }) => {
-            await prepareProviderRequest();
-            const current = await currentRun();
-            const aggregate = await this.conversations.get(conversationId);
-            return this.projectAgentStatus(current, aggregate, iteration, toolCalls, maxTurns);
-          },
-          dispatcher,
-          resolveToolCall: async (call) => {
-            if (call.name !== "call_tool" || !this.options.resolveDiscoveredTool) return call;
-            try {
-              await currentRun();
-              return await this.options.resolveDiscoveredTool(call.arguments, {
-                ...dispatchContext(),
-                parentRunId: initial.run.id,
-              });
-            } catch {
-              // Unresolved calls hit the rejecting facade; no target action is executed.
-              return call;
-            }
-          },
-          afterToolRound: async ({ signal }) => {
-            fileReadBudgetState = createToolFileReadBudgetState();
-            const latestRun = await currentRun();
-            const nextUrl = latestRun.target?.url ?? "about:blank";
-            const nextDocId = latestRun.target?.documentId;
-            let runtimeChanged = false;
-            if (nextUrl !== runtimeTargetUrl || nextDocId !== runtimeDocumentId) {
-              visionSession?.invalidate("target-changed");
-              runtime = await this.options.loadRuntimeContext?.(nextUrl, latestRun.target);
-              runtimeTargetUrl = nextUrl;
-              runtimeDocumentId = nextDocId;
-              runtimeChanged = true;
-            }
-            const compacted = await this.runRequestedCompaction(initial.run.id, signal);
-            if (!compacted && !runtimeChanged) return undefined;
-            if (compacted) {
-              conversation = compacted.conversation;
-              setMessages(compacted.messages);
-              contextCalibrationByModel = ContextCalibrationMapSchema.parse(
-                conversation.stats?.contextCalibrationByModel ?? {},
-              );
-            }
-            const nextContext = buildRuntimeModelContext(
-              conversation,
-              messages,
-              researchMode,
-              this.options.tools,
-              mergeVisionPrompt(runtime, Boolean(latestRun.target?.documentId)),
-              this.now(),
-              Boolean(latestRun.target?.documentId),
-              latestRun.target?.url,
-            );
-            return {
-              messages: nextContext.messages,
-              tools: nextContext.tools,
-              allTools: nextContext.allTools,
-            };
-          },
-          getContextCalibrationFactor,
-          onContextOverflow: async (estimatedPromptTokens, error, recoveryContext) => {
-            if (
-              !(
-                error instanceof ProviderStreamError &&
-                error.providerCode === "context_window_preflight_overflow"
-              )
-            )
-              await updateContextOverflowCalibration(estimatedPromptTokens, error);
-            const snapshot = await this.requireSnapshot(initial.run.id);
-            const latestUserIndex = snapshot.messages.findLastIndex(
-              (message) =>
-                message.role === "user" &&
-                message.kind !== "background-tab-outcome" &&
-                isCompactionContent(message),
-            );
-            const isSafeCompactionBoundary = (message: CanonicalMessage) =>
-              isCompactionContent(message) &&
-              !(message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0);
-            let through =
-              latestUserIndex > 0
-                ? snapshot.messages.slice(0, latestUserIndex).findLast(isSafeCompactionBoundary)
-                : undefined;
-            if (!through && latestUserIndex >= 0) {
-              // First turn (no prior user turns): never split the latest assistant(toolCalls)
-              // from its paired tool receipts, and never swallow the only user instruction +
-              // active tool batch when there is no earlier settled tool round.
-              const tailAfterUser = snapshot.messages.slice(latestUserIndex + 1);
-              const lastAssistantToolCallOffset = tailAfterUser.findLastIndex(
-                (message) => message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0,
-              );
-              if (lastAssistantToolCallOffset > 0) {
-                through = tailAfterUser
-                  .slice(0, lastAssistantToolCallOffset)
-                  .findLast(isSafeCompactionBoundary);
-              }
-            }
-            if (!through)
-              return {
-                calibrationFactor: getContextCalibrationFactor(),
-                messages: buildRuntimeModelContext(
-                  snapshot.conversation,
-                  snapshot.messages,
-                  researchMode,
-                  this.options.tools,
-                  runtime,
-                  this.now(),
-                  Boolean(snapshot.run.target?.documentId),
-                  snapshot.run.target?.url,
-                ).messages,
-              };
-            const preflight =
-              error instanceof ProviderStreamError &&
-              error.providerCode === "context_window_preflight_overflow";
-            const availableHistoryBudget = Math.max(
-              0,
-              Math.floor(
-                resolveProviderContextCompactionThreshold(
-                  resolveProviderContextWindow(provider.profile),
-                  provider.profile.maxOutputTokens,
-                  {
-                    compactThresholdTokens: provider.profile.compactThresholdTokens,
-                    compactThresholdRatio: provider.profile.compactThresholdRatio,
+            runId: initial.run.id,
+            sessionId: initial.conversation.id,
+            hasQueuedInstructions: async () =>
+              (await this.queue.listPending(conversationId)).length > 0,
+            messages: preparedContext.messages,
+            tools: preparedContext.tools,
+            allTools: preparedContext.allTools,
+            provider: wrappedProvider,
+            ...(conversation.reasoningEffort === undefined
+              ? {}
+              : { reasoningEffort: conversation.reasoningEffort }),
+            ...(this.options.prepareModelMessages === undefined && visionSession === undefined
+              ? {}
+              : {
+                  prepareMessages: async (input, context) => {
+                    const baseMessages = this.options.prepareModelMessages
+                      ? await this.options.prepareModelMessages(input, {
+                          ...context,
+                          profile: provider.profile,
+                          sessionId: conversationId,
+                        })
+                      : input;
+                    if (!visionSession) return baseMessages;
+                    const latestTarget = (await currentRun()).target;
+                    return visionSession.enrichMessages(baseMessages, {
+                      runId: initial.run.id,
+                      sessionId: conversationId,
+                      userInstruction: latestUserInstruction(),
+                      ...(latestTarget ? { target: latestTarget } : {}),
+                      signal: context.signal,
+                    });
                   },
-                ) / getContextCalibrationFactor(),
-              ) - recoveryContext.fixedInputTokens,
-            );
-            // Use a low-watermark target (~30% of available history budget) so each
-            // auto-compaction frees substantial headroom and avoids compacting every turn.
-            const targetRecentHistoryBudget = Math.min(
-              resolveRecentHistoryProjectionBudget(resolveProviderContextWindow(provider.profile)),
-              Math.floor(availableHistoryBudget * 0.3),
-            );
-            const mode =
-              (preflight || parseContextWindowUsage(error)?.promptTokens) &&
-              targetRecentHistoryBudget >= 600
-                ? "normal"
-                : "super";
-            await supervisor.transitionWith(
-              initial.run.id,
-              "compaction_requested",
-              { throughMessageId: through.id, reason: "context-overflow" },
-              (next) =>
-                AgentRunSchema.parse({
-                  ...next,
-                  compactionRequestedThroughMessageId: through.id,
-                  compactionRequestedMode: mode,
-                  compactionRequestedReason: "context-overflow",
-                  compactionRequestedHistoryBudget:
-                    mode === "super" ? 0 : targetRecentHistoryBudget,
                 }),
-            );
-            const compacted = await this.runRequestedCompaction(
-              initial.run.id,
-              active.controller.signal,
-            );
-            const recovered = compacted ?? (await this.requireSnapshot(initial.run.id));
-            // Failed logical compaction is settled too; it must not be scheduled
-            // a second time after a hard-budget-safe main request completes.
-            if (!compacted) await this.clearCompactionRequest(initial.run.id);
-            conversation = recovered.conversation;
-            setMessages(recovered.messages);
-            contextCalibrationByModel = ContextCalibrationMapSchema.parse(
-              conversation.stats?.contextCalibrationByModel ?? {},
-            );
-            return {
-              calibrationFactor: getContextCalibrationFactor(),
-              messages: buildRuntimeModelContext(
+            ...(this.options.recoverModelInput === undefined
+              ? {}
+              : {
+                  recoverModelInput: (error, input, context) =>
+                    this.options.recoverModelInput?.(error, input, {
+                      ...context,
+                      profile: provider.profile,
+                      sessionId: conversationId,
+                    }) ?? Promise.resolve(undefined),
+                }),
+            getAgentStatus: async ({ iteration, toolCalls }) => {
+              await prepareProviderRequest();
+              const current = await currentRun();
+              const aggregate = await this.conversations.get(conversationId);
+              return this.projectAgentStatus(current, aggregate, iteration, toolCalls, maxTurns);
+            },
+            dispatcher,
+            resolveToolCall: async (call) => {
+              if (call.name !== "call_tool" || !this.options.resolveDiscoveredTool) return call;
+              try {
+                await currentRun();
+                return await this.options.resolveDiscoveredTool(call.arguments, {
+                  ...dispatchContext(),
+                  parentRunId: initial.run.id,
+                });
+              } catch {
+                // Unresolved calls hit the rejecting facade; no target action is executed.
+                return call;
+              }
+            },
+            afterToolRound: async ({ signal }) => {
+              fileReadBudgetState = createToolFileReadBudgetState();
+              const latestRun = await currentRun();
+              const nextUrl = latestRun.target?.url ?? "about:blank";
+              const nextDocId = latestRun.target?.documentId;
+              let runtimeChanged = false;
+              if (nextUrl !== runtimeTargetUrl || nextDocId !== runtimeDocumentId) {
+                visionSession?.invalidate("target-changed");
+                runtime = await this.options.loadRuntimeContext?.(nextUrl, latestRun.target);
+                runtimeTargetUrl = nextUrl;
+                runtimeDocumentId = nextDocId;
+                runtimeChanged = true;
+              }
+              const compacted = await this.runRequestedCompaction(initial.run.id, signal);
+              if (!compacted && !runtimeChanged) return undefined;
+              if (compacted) {
+                conversation = compacted.conversation;
+                setMessages(compacted.messages);
+                contextCalibrationByModel = ContextCalibrationMapSchema.parse(
+                  conversation.stats?.contextCalibrationByModel ?? {},
+                );
+              }
+              const nextContext = buildRuntimeModelContext(
                 conversation,
                 messages,
                 researchMode,
                 this.options.tools,
-                runtime,
+                mergeVisionPrompt(runtime, Boolean(latestRun.target?.documentId)),
                 this.now(),
-                Boolean(run.target?.documentId),
-                run.target?.url,
-              ).messages,
-            };
-          },
-          steering: active.steering,
-          signal: active.controller.signal,
-          retry: {
-            maxRetries: MODEL_RETRY_MAX_RETRIES,
-            retryBudgetMs: MODEL_RETRY_BUDGET_MS,
-            preOutputTimeoutRetries: 1,
-            // A wrong API base fails the same way every attempt, so a transport failure gets
-            // one extra try (matching the upstream schedule's first step) instead of six.
-            transportFailureRetries: 1,
-            onRetry: async (error, delayMs, attempt, maxRetries) => {
-              await this.options.supervisor.setActivity(
-                initial.run.id,
-                "retrying",
-                `${safeErrorMessage(error).slice(0, 120)}（${attempt}/${maxRetries}，${Math.max(0, Math.round(delayMs / 1000))} 秒后重试）`,
+                Boolean(latestRun.target?.documentId),
+                latestRun.target?.url,
               );
+              return {
+                messages: nextContext.messages,
+                tools: nextContext.tools,
+                allTools: nextContext.allTools,
+              };
             },
-          },
-          onInterruptedUsage: async (usage, durationMs, estimatedPromptTokens) => {
-            await updateConversationUsage({
-              accumulateWhilePending: true,
-              usage: usageCounters(usage),
-              latencyMs: durationMs,
-              estimatedPromptTokens,
-            });
-          },
-          maxTurns,
-          ...(active.timeBudgetMs === undefined ? {} : { timeBudgetMs: active.timeBudgetMs }),
-          maxToolCalls: researchMode
-            ? maxTurns
-            : Math.min(
-                RUNTIME_TURN_SAFETY_LIMIT,
-                Math.max(1, Math.floor(this.options.maxToolCalls ?? RUNTIME_TURN_SAFETY_LIMIT)),
-              ),
-          parallelToolNames: PARALLEL_TOOL_NAMES,
-          maxParallelTools: 3,
-          transientMessages: [...active.transientMessages, ...preparedContext.transient],
-          checkpoint: handleCheckpoint,
-          verifyAuthority: () => this.verifyOrRecoverConversationLease(conversationId),
-        }));
+            getContextCalibrationFactor,
+            onContextOverflow: async (estimatedPromptTokens, error, recoveryContext) => {
+              if (
+                !(
+                  error instanceof ProviderStreamError &&
+                  error.providerCode === "context_window_preflight_overflow"
+                )
+              )
+                await updateContextOverflowCalibration(estimatedPromptTokens, error);
+              const snapshot = await this.requireSnapshot(initial.run.id);
+              const latestUserIndex = snapshot.messages.findLastIndex(
+                (message) =>
+                  message.role === "user" &&
+                  message.kind !== "background-tab-outcome" &&
+                  isCompactionContent(message),
+              );
+              const isSafeCompactionBoundary = (message: CanonicalMessage) =>
+                isCompactionContent(message) &&
+                !(message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0);
+              let through =
+                latestUserIndex > 0
+                  ? snapshot.messages.slice(0, latestUserIndex).findLast(isSafeCompactionBoundary)
+                  : undefined;
+              if (!through && latestUserIndex >= 0) {
+                // First turn (no prior user turns): never split the latest assistant(toolCalls)
+                // from its paired tool receipts, and never swallow the only user instruction +
+                // active tool batch when there is no earlier settled tool round.
+                const tailAfterUser = snapshot.messages.slice(latestUserIndex + 1);
+                const lastAssistantToolCallOffset = tailAfterUser.findLastIndex(
+                  (message) => message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0,
+                );
+                if (lastAssistantToolCallOffset > 0) {
+                  through = tailAfterUser
+                    .slice(0, lastAssistantToolCallOffset)
+                    .findLast(isSafeCompactionBoundary);
+                }
+              }
+              if (!through)
+                return {
+                  calibrationFactor: getContextCalibrationFactor(),
+                  messages: buildRuntimeModelContext(
+                    snapshot.conversation,
+                    snapshot.messages,
+                    researchMode,
+                    this.options.tools,
+                    runtime,
+                    this.now(),
+                    Boolean(snapshot.run.target?.documentId),
+                    snapshot.run.target?.url,
+                  ).messages,
+                };
+              const preflight =
+                error instanceof ProviderStreamError &&
+                error.providerCode === "context_window_preflight_overflow";
+              const availableHistoryBudget = Math.max(
+                0,
+                Math.floor(
+                  resolveProviderContextCompactionThreshold(
+                    resolveProviderContextWindow(provider.profile),
+                    provider.profile.maxOutputTokens,
+                    {
+                      compactThresholdTokens: provider.profile.compactThresholdTokens,
+                      compactThresholdRatio: provider.profile.compactThresholdRatio,
+                    },
+                  ) / getContextCalibrationFactor(),
+                ) - recoveryContext.fixedInputTokens,
+              );
+              // Use a low-watermark target (~30% of available history budget) so each
+              // auto-compaction frees substantial headroom and avoids compacting every turn.
+              const targetRecentHistoryBudget = Math.min(
+                resolveRecentHistoryProjectionBudget(
+                  resolveProviderContextWindow(provider.profile),
+                ),
+                Math.floor(availableHistoryBudget * 0.3),
+              );
+              const mode =
+                (preflight || parseContextWindowUsage(error)?.promptTokens) &&
+                targetRecentHistoryBudget >= 600
+                  ? "normal"
+                  : "super";
+              await supervisor.transitionWith(
+                initial.run.id,
+                "compaction_requested",
+                { throughMessageId: through.id, reason: "context-overflow" },
+                (next) =>
+                  AgentRunSchema.parse({
+                    ...next,
+                    compactionRequestedThroughMessageId: through.id,
+                    compactionRequestedMode: mode,
+                    compactionRequestedReason: "context-overflow",
+                    compactionRequestedHistoryBudget:
+                      mode === "super" ? 0 : targetRecentHistoryBudget,
+                  }),
+              );
+              const compacted = await this.runRequestedCompaction(
+                initial.run.id,
+                active.controller.signal,
+              );
+              const recovered = compacted ?? (await this.requireSnapshot(initial.run.id));
+              // Failed logical compaction is settled too; it must not be scheduled
+              // a second time after a hard-budget-safe main request completes.
+              if (!compacted) await this.clearCompactionRequest(initial.run.id);
+              conversation = recovered.conversation;
+              setMessages(recovered.messages);
+              contextCalibrationByModel = ContextCalibrationMapSchema.parse(
+                conversation.stats?.contextCalibrationByModel ?? {},
+              );
+              return {
+                calibrationFactor: getContextCalibrationFactor(),
+                messages: buildRuntimeModelContext(
+                  conversation,
+                  messages,
+                  researchMode,
+                  this.options.tools,
+                  runtime,
+                  this.now(),
+                  Boolean(run.target?.documentId),
+                  run.target?.url,
+                ).messages,
+              };
+            },
+            steering: active.steering,
+            signal: active.controller.signal,
+            retry: {
+              maxRetries: MODEL_RETRY_MAX_RETRIES,
+              retryBudgetMs: MODEL_RETRY_BUDGET_MS,
+              preOutputTimeoutRetries: 1,
+              // A wrong API base fails the same way every attempt, so a transport failure gets
+              // one extra try (matching the upstream schedule's first step) instead of six.
+              transportFailureRetries: 1,
+              onRetry: async (error, delayMs, attempt, maxRetries) => {
+                await this.options.supervisor.setActivity(
+                  initial.run.id,
+                  "retrying",
+                  `${safeErrorMessage(error).slice(0, 120)}（${attempt}/${maxRetries}，${Math.max(0, Math.round(delayMs / 1000))} 秒后重试）`,
+                );
+              },
+            },
+            onInterruptedUsage: async (usage, durationMs, estimatedPromptTokens) => {
+              await updateConversationUsage({
+                accumulateWhilePending: true,
+                usage: usageCounters(usage),
+                latencyMs: durationMs,
+                estimatedPromptTokens,
+              });
+            },
+            maxTurns,
+            ...(active.timeBudgetMs === undefined ? {} : { timeBudgetMs: active.timeBudgetMs }),
+            maxToolCalls: researchMode
+              ? maxTurns
+              : Math.min(
+                  RUNTIME_TURN_SAFETY_LIMIT,
+                  Math.max(1, Math.floor(this.options.maxToolCalls ?? RUNTIME_TURN_SAFETY_LIMIT)),
+                ),
+            parallelToolNames: PARALLEL_TOOL_NAMES,
+            maxParallelTools: 3,
+            transientMessages: [...active.transientMessages, ...preparedContext.transient],
+            checkpoint: handleCheckpoint,
+            verifyAuthority: () => this.verifyOrRecoverConversationLease(conversationId),
+          }));
         run = await currentRun();
         if (
           (result.status === "completed" || result.status === "empty-response") &&

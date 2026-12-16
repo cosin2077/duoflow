@@ -169,7 +169,7 @@ test("live summarizer merges missing-attachment 'live bench: <id>' trials into t
       caseId: "js-dialog-confirm",
       phase: "P0",
       category: "dialog",
-      model: "aigate::dsv4",
+      model: "gateway::dsv4",
       verified: true,
       elapsedMs: 5200,
       toolCalls: 2,

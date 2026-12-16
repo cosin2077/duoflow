@@ -7,13 +7,13 @@
 ## 1. 改动范围
 
 1. **点击后异步 DOM 稳定期 Diff（P1 `spa-async-settle-and-diff`）**
-   - [types.ts](../../apps/extension/src/features/page-control/types.ts)、[executor.ts](../../apps/extension/src/content/executor.ts)、[trusted-input.ts](../../apps/extension/src/features/page-control/cdp/trusted-input.ts)：新增 `observeClickDiff` 指令，点击后通过 `MutationObserver` 观测最多 360ms（末次变更后静默 75ms 提前收敛；后台标签页 `visibilityState === "hidden"` 零等待直接跳过），将新挂载的页面文本摘要附带在 `click_element` 回执的 `domDiff.added` 中。
+   - [types.ts](../../../apps/extension/src/features/page-control/types.ts)、[executor.ts](../../../apps/extension/src/content/executor.ts)、[trusted-input.ts](../../../apps/extension/src/features/page-control/cdp/trusted-input.ts)：新增 `observeClickDiff` 指令，点击后通过 `MutationObserver` 观测最多 360ms（末次变更后静默 75ms 提前收敛；后台标签页 `visibilityState === "hidden"` 零等待直接跳过），将新挂载的页面文本摘要附带在 `click_element` 回执的 `domDiff.added` 中。
 2. **虚拟滚动容器分段采集（P2 `virtual-scroll-read`）**
-   - [executor.ts](../../apps/extension/src/content/executor.ts)：`getPageText` 在 `scope: "page"` 下自动识别高比例内部虚拟滚动容器（`scrollHeight >= clientHeight * 2.5`），按步长有界扫描（上限 24 步）并去重收集动态渲染行，结束后恢复原始 `scrollTop`。
+   - [executor.ts](../../../apps/extension/src/content/executor.ts)：`getPageText` 在 `scope: "page"` 下自动识别高比例内部虚拟滚动容器（`scrollHeight >= clientHeight * 2.5`），按步长有界扫描（上限 24 步）并去重收集动态渲染行，结束后恢复原始 `scrollTop`。
 3. **成功空转循环熔断（P2 `noop-loop-guard-efficiency`）**
-   - [run-agent.ts](../../packages/agent-core/src/agent/run-agent.ts)：新增 `recentNoopTurnSignatures` 写操作空转周期检测（1 周期连续 3 轮相同写调用+观测，或 2 周期 `A,B,A,B,A,B` 连续 3 轮相同含写操作循环），跳过 `META_ONLY_TOOLS` 与纯读循环，命中后以 `incompleteReason: "noop_loop"` 主动熔断，同时保证正常推进的多步任务不被误杀。
+   - [run-agent.ts](../../../packages/agent-core/src/agent/run-agent.ts)：新增 `recentNoopTurnSignatures` 写操作空转周期检测（1 周期连续 3 轮相同写调用+观测，或 2 周期 `A,B,A,B,A,B` 连续 3 轮相同含写操作循环），跳过 `META_ONLY_TOOLS` 与纯读循环，命中后以 `incompleteReason: "noop_loop"` 主动熔断，同时保证正常推进的多步任务不被误杀。
 4. **CDP 悬停伪类增强（P0 `css-hover-menu` 探索）**
-   - [controller.ts](../../apps/extension/src/features/page-control/cdp/controller.ts) + [trusted-input.ts](../../apps/extension/src/features/page-control/cdp/trusted-input.ts)：白名单补充 `DOM.getDocument` / `DOM.getNodeForLocation` / `DOM.pushNodesByBackendIdsToFrontend` / `CSS.forcePseudoState`，`hover` 先清理操作指针再派发 CDP `mouseMoved` 与 `:hover` 伪类；该项在 Playwright 夹具中仍待进一步定位（见遗留项）。
+   - [controller.ts](../../../apps/extension/src/features/page-control/cdp/controller.ts) + [trusted-input.ts](../../../apps/extension/src/features/page-control/cdp/trusted-input.ts)：白名单补充 `DOM.getDocument` / `DOM.getNodeForLocation` / `DOM.pushNodesByBackendIdsToFrontend` / `CSS.forcePseudoState`，`hover` 先清理操作指针再派发 CDP `mouseMoved` 与 `:hover` 伪类；该项在 Playwright 夹具中仍待进一步定位（见遗留项）。
 
 ## 2. 正式 A/B 增量汇总
 

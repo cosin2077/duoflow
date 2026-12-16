@@ -3,7 +3,7 @@
 > **状态**：Implemented（4-Port 插件/适配器架构已落地，默认 `visionStream.mode="off"` 零影响，支持按需切换 `hybrid` / `live` 与独立开启 `instantActionEnabled`）  
 > **基准版本**：`@duoflow/extension` `0.99.4`（Chrome MV3, `minimum_chrome_version: "138"`）  
 > **视觉流内核**：中立端口契约（`packages/agent-core/src/vision/ports.ts`）+ 可插拔 `OpenDive` 适配器（`apps/extension/src/features/vision-stream/adapters/opendive/`）  
-> **实证数据来源**：OpenDive 离线基准（`bench/vs-freefall` Round 6）与 DuoFlow `0.98.9` 真实公开网站 43 轮对照实验（`./docs/evals/README.md`）  
+> **实证数据来源**：OpenDive 离线视觉流基准与 DuoFlow `0.98.9` 真实公开网站 43 轮对照实验  
 > **配套参考**：[当前架构](../architecture.md)、[安全与权限边界](../security.md)、[验收与 Agent Eval](../agent-evaluation.md)、[插件化 Harness RFC](plugin-harness-rfc.md)
 
 ---
