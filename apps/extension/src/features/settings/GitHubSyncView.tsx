@@ -1,12 +1,18 @@
 import {
   Check,
+  CheckCircle2,
+  Cloud,
   CloudDownload,
   CloudUpload,
   Copy,
   ExternalLink,
+  GitMerge,
   History,
   KeyRound,
+  Loader2,
+  Lock,
   RefreshCw,
+  ShieldCheck,
   Trash2,
   Unplug,
   X,
@@ -28,21 +34,25 @@ function generateRecoveryPassphrase(): string {
   return `DF-${chars.slice(0, 4).join("")}-${chars.slice(4, 8).join("")}-${chars.slice(8, 12).join("")}-${chars.slice(12, 16).join("")}`;
 }
 
-function formatSummaryCounts(summary: ConfigSyncSummary, isZh: boolean): string {
+function buildSummaryBadges(summary: ConfigSyncSummary, isZh: boolean): string[] {
   if (!isZh) {
     const parts = [`${summary.providerCount} model(s)`];
     if (summary.memoryCount > 0) parts.push(`${summary.memoryCount} memories`);
     if (summary.skillGuideCount > 0) parts.push(`${summary.skillGuideCount} skills`);
     const rules = summary.hookCount + summary.automationCount;
     if (rules > 0) parts.push(`${rules} rules`);
-    return parts.join(" · ");
+    return parts;
   }
   const parts = [`${summary.providerCount} 个模型`];
   if (summary.memoryCount > 0) parts.push(`${summary.memoryCount} 条记忆`);
   if (summary.skillGuideCount > 0) parts.push(`${summary.skillGuideCount} 个技能`);
   const rules = summary.hookCount + summary.automationCount;
   if (rules > 0) parts.push(`${rules} 条规则`);
-  return parts.join(" · ");
+  return parts;
+}
+
+function formatSummaryCounts(summary: ConfigSyncSummary, isZh: boolean): string {
+  return buildSummaryBadges(summary, isZh).join(" · ");
 }
 
 function formatTimestamp(ms: number): string {
@@ -336,7 +346,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         setEditingPassphrase(false);
         setNotice(
           isZh
-            ? `已加密上传到私有 Gist（${formatBytes(result.sizeBytes)} · ${formatSummaryCounts(result.summary, true)}）`
+            ? `已加密上传至私有 Gist（${formatBytes(result.sizeBytes)}）`
             : `Encrypted upload complete (${formatBytes(result.sizeBytes)})`,
         );
         await refreshStatus(true);
@@ -448,8 +458,8 @@ export const GitHubSyncView = memo(function GitHubSyncView({
 
   return (
     <div className="wa-service-box wa-github-sync-box" data-github-sync>
-      <div className="wa-service-head">
-        <div>
+      <div className="wa-service-head wa-github-sync-head">
+        <div className="wa-github-sync-head-main">
           <div className="wa-service-heading">
             <div className="wa-service-title">
               {isZh ? "GitHub 加密同步" : "GitHub Encrypted Sync"}
@@ -470,6 +480,33 @@ export const GitHubSyncView = memo(function GitHubSyncView({
               : "Zero self-hosting: end-to-end encrypted sync for models (including API keys), memories, skills, and rules via a private GitHub Gist (minimal gist scope only)."}
           </div>
         </div>
+        {connected ? (
+          <div className="wa-github-header-actions">
+            <button
+              type="button"
+              className="wa-github-ghost-btn"
+              aria-label={isZh ? "刷新 GitHub 同步状态" : "Refresh GitHub sync status"}
+              disabled={busy !== undefined}
+              onClick={() => void refreshStatus(false)}
+            >
+              <RefreshCw
+                size={13}
+                className={busy === "status" ? "wa-spin" : undefined}
+                aria-hidden="true"
+              />
+              <span>{isZh ? "刷新" : "Refresh"}</span>
+            </button>
+            <button
+              type="button"
+              className="wa-github-ghost-btn is-danger"
+              disabled={busy !== undefined}
+              onClick={handleDisconnect}
+            >
+              <Unplug size={13} aria-hidden="true" />
+              <span>{isZh ? "断开连接" : "Disconnect"}</span>
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {!connected ? (
@@ -477,16 +514,32 @@ export const GitHubSyncView = memo(function GitHubSyncView({
           {deviceFlow ? (
             <div className="wa-github-device-card" role="status" aria-live="polite">
               <div className="wa-github-device-head">
-                <span>
+                <span className="wa-github-device-title">
                   {isZh
-                    ? "请在打开的 GitHub 页面输入以下一次性授权码（已自动复制）："
+                    ? "请在 GitHub 授权页输入以下一次性授权码（已自动复制）："
                     : "Enter this one-time code on GitHub (copied automatically):"}
                 </span>
+                <button
+                  type="button"
+                  className="wa-github-ghost-btn"
+                  onClick={handleCancelDeviceFlow}
+                >
+                  {isZh ? "取消" : "Cancel"}
+                </button>
               </div>
               <div className="wa-github-device-code-row">
                 <code className="wa-github-device-code" data-github-user-code>
                   {deviceFlow.userCode}
                 </code>
+                <a
+                  className="wa-settings-button is-primary wa-github-device-link"
+                  href={deviceFlow.verificationUri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink size={14} aria-hidden="true" />
+                  <span>{isZh ? "打开授权页" : "Open GitHub"}</span>
+                </a>
                 <button
                   type="button"
                   className="wa-settings-button"
@@ -501,37 +554,28 @@ export const GitHubSyncView = memo(function GitHubSyncView({
                     {copiedCode ? (isZh ? "已复制" : "Copied") : isZh ? "复制授权码" : "Copy code"}
                   </span>
                 </button>
-                <a
-                  className="wa-settings-button wa-github-device-link"
-                  href={deviceFlow.verificationUri}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <ExternalLink size={14} aria-hidden="true" />
-                  <span>{isZh ? "打开授权页" : "Open GitHub"}</span>
-                </a>
-                <button
-                  type="button"
-                  className="wa-settings-button"
-                  onClick={handleCancelDeviceFlow}
-                >
-                  {isZh ? "取消" : "Cancel"}
-                </button>
               </div>
-              <p className="wa-hint">
-                {isZh
-                  ? "完成授权后此处会自动连接，无需手动刷新。"
-                  : "Waiting for authorization on GitHub…"}
+              <p className="wa-github-device-waiting">
+                <Loader2 size={13} className="wa-spin" aria-hidden="true" />
+                <span>
+                  {isZh
+                    ? "正在等待 GitHub 授权完成，通过后将自动连接…"
+                    : "Waiting for authorization on GitHub…"}
+                </span>
               </p>
             </div>
           ) : (
-            <div className="wa-drive-actions">
+            <div className="wa-github-actions-bar">
               <button
                 type="button"
                 className="wa-settings-button is-primary"
+                aria-busy={busy === "device-start"}
                 disabled={busy !== undefined}
                 onClick={handleStartDeviceFlow}
               >
+                {busy === "device-start" ? (
+                  <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                ) : null}
                 <span>
                   {busy === "device-start"
                     ? isZh
@@ -584,138 +628,203 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         </div>
       ) : (
         <div className="wa-github-sync-connected">
-          <div className="wa-github-sync-summary">
-            <p className="wa-hint">
-              {sync === undefined
-                ? isZh
-                  ? "正在检查云端同步状态…"
-                  : "Checking GitHub sync status…"
-                : sync.found
-                  ? isZh
-                    ? `云端已有加密备份（${formatTimestamp(sync.updatedAt)} · ${formatBytes(sync.sizeBytes)}）· ${formatSummaryCounts(sync.summary, true)}${sync.history.length > 1 ? ` · 共 ${sync.history.length} 个历史版本` : ""}`
-                    : `Encrypted backup (${formatTimestamp(sync.updatedAt)} · ${formatBytes(sync.sizeBytes)}) · ${formatSummaryCounts(sync.summary, false)}`
-                  : isZh
-                    ? `云端尚无配置备份（本机：${formatSummaryCounts(sync.localSummary, true)}）；设置同步口令后点击「一键上传」即可开始跨端同步。`
-                    : `No cloud backup yet (local: ${formatSummaryCounts(sync.localSummary, false)}).`}
-            </p>
+          <div className="wa-github-status-strip">
+            {sync === undefined ? (
+              <div className="wa-github-status-main">
+                <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                <span>{isZh ? "正在检查云端同步状态…" : "Checking GitHub sync status…"}</span>
+              </div>
+            ) : sync.found ? (
+              <>
+                <div className="wa-github-status-main">
+                  <Cloud size={15} className="wa-github-status-icon is-ready" aria-hidden="true" />
+                  <span className="wa-github-status-title">
+                    {isZh ? "云端已有加密备份" : "Encrypted backup ready"}
+                  </span>
+                  <span className="wa-github-status-meta">
+                    {formatTimestamp(sync.updatedAt)} · {formatBytes(sync.sizeBytes)}
+                  </span>
+                </div>
+                <div className="wa-github-status-pills">
+                  {buildSummaryBadges(sync.summary, isZh).map((badge) => (
+                    <span key={badge} className="wa-github-count-pill">
+                      {badge}
+                    </span>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="wa-github-status-main">
+                <Cloud size={15} className="wa-github-status-icon" aria-hidden="true" />
+                <span className="wa-github-status-title">
+                  {isZh ? "云端尚无配置备份" : "No cloud backup yet"}
+                </span>
+                <span className="wa-github-status-meta">
+                  {isZh
+                    ? `本机待同步：${formatSummaryCounts(sync.localSummary, true)}`
+                    : `Local: ${formatSummaryCounts(sync.localSummary, false)}`}
+                </span>
+              </div>
+            )}
           </div>
 
           {needPassphraseInput ? (
-            <div className="wa-field">
-              <label className="wa-field-label" htmlFor={`${fieldId}-passphrase`}>
-                {isZh ? "同步口令（E2EE）" : "Sync passphrase (E2EE)"}
-              </label>
-              <div className="wa-github-passphrase-control">
-                <div className="wa-github-passphrase-row">
-                  <SecretInput
-                    id={`${fieldId}-passphrase`}
-                    label={isZh ? "GitHub 同步口令" : "GitHub sync passphrase"}
-                    autoComplete="new-password"
-                    placeholder={
-                      isZh
-                        ? "至少 8 位，多台设备需输入同一口令"
-                        : "At least 8 chars (same across devices)"
-                    }
-                    value={passphrase}
-                    onChange={(event) => setPassphrase(event.currentTarget.value)}
-                  />
+            <div className="wa-github-passphrase-card">
+              <div className="wa-github-passphrase-head">
+                <label className="wa-github-passphrase-label" htmlFor={`${fieldId}-passphrase`}>
+                  <Lock size={13} aria-hidden="true" />
+                  <span>{isZh ? "同步口令（端到端加密）" : "Sync passphrase (E2EE)"}</span>
+                </label>
+                {auth.hasSavedPassphrase ? (
                   <button
                     type="button"
-                    className="wa-settings-button"
-                    disabled={busy !== undefined}
-                    onClick={handleGeneratePassphrase}
+                    className="wa-github-ghost-btn"
+                    onClick={() => {
+                      setEditingPassphrase(false);
+                      setPassphrase("");
+                      setError(undefined);
+                    }}
                   >
-                    <KeyRound size={14} aria-hidden="true" />
-                    <span>{isZh ? "生成随机口令" : "Generate"}</span>
+                    {isZh ? "取消修改" : "Cancel"}
                   </button>
-                </div>
-                <label className="wa-service-check">
-                  <input
-                    type="checkbox"
-                    checked={rememberPassphrase}
-                    onChange={(event) => setRememberPassphrase(event.currentTarget.checked)}
-                  />
-                  <span>
-                    {isZh
-                      ? "在本机记住口令（仅存本机受信任存储，后续一键同步免重复输入）"
-                      : "Remember on this device (stored locally only)"}
-                  </span>
-                </label>
+                ) : null}
               </div>
+              <div className="wa-github-passphrase-row">
+                <SecretInput
+                  id={`${fieldId}-passphrase`}
+                  label={isZh ? "GitHub 同步口令" : "GitHub sync passphrase"}
+                  autoComplete="new-password"
+                  placeholder={
+                    isZh
+                      ? "至少 8 位，多台设备需输入同一口令"
+                      : "At least 8 chars (same across devices)"
+                  }
+                  value={passphrase}
+                  onChange={(event) => setPassphrase(event.currentTarget.value)}
+                />
+                <button
+                  type="button"
+                  className="wa-settings-button wa-github-generate-btn"
+                  disabled={busy !== undefined}
+                  onClick={handleGeneratePassphrase}
+                >
+                  <KeyRound size={14} aria-hidden="true" />
+                  <span>{isZh ? "生成随机口令" : "Generate"}</span>
+                </button>
+              </div>
+              <label className="wa-check-line wa-service-check wa-github-remember-check">
+                <input
+                  type="checkbox"
+                  checked={rememberPassphrase}
+                  onChange={(event) => setRememberPassphrase(event.currentTarget.checked)}
+                />
+                <span>
+                  {isZh
+                    ? "在本机记住口令（仅存本机受信任存储，后续一键同步免重复输入）"
+                    : "Remember on this device (stored locally only)"}
+                </span>
+              </label>
             </div>
           ) : (
             <div className="wa-github-passphrase-saved">
-              <span className="wa-hint">
-                {isZh
-                  ? "已记住本机同步口令（PBKDF2-SHA256 + AES-256-GCM 端到端加密）"
-                  : "Sync passphrase remembered on this device (AES-256-GCM)"}
-              </span>
+              <div className="wa-github-passphrase-saved-info">
+                <ShieldCheck size={16} className="wa-github-shield-icon" aria-hidden="true" />
+                <div className="wa-github-passphrase-saved-text">
+                  <span className="wa-github-passphrase-saved-title">
+                    {isZh ? "已记住本机同步口令" : "Sync passphrase remembered"}
+                  </span>
+                  <span className="wa-github-passphrase-saved-meta">
+                    {isZh
+                      ? "PBKDF2-SHA256 + AES-256-GCM 端到端加密"
+                      : "PBKDF2-SHA256 + AES-256-GCM E2EE"}
+                  </span>
+                </div>
+              </div>
               <button
                 type="button"
-                className="wa-settings-button"
+                className="wa-settings-button wa-github-compact-btn"
                 disabled={busy !== undefined}
                 onClick={() => setEditingPassphrase(true)}
               >
-                {isZh ? "更换口令" : "Change passphrase"}
+                {isZh ? "更换口令" : "Change"}
               </button>
             </div>
           )}
 
-          <div className="wa-drive-actions">
-            <button
-              type="button"
-              className="wa-settings-button is-primary"
-              disabled={busy !== undefined}
-              onClick={handlePush}
-            >
-              <CloudUpload size={14} aria-hidden="true" />
-              <span>
-                {busy === "push"
-                  ? isZh
-                    ? "加密上传中…"
-                    : "Uploading…"
-                  : isZh
-                    ? "一键上传"
-                    : "Upload"}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="wa-settings-button"
-              disabled={busy !== undefined || !sync?.found}
-              onClick={() => handlePull("replace")}
-            >
-              <CloudDownload size={14} aria-hidden="true" />
-              <span>
-                {busy === "pull-replace"
-                  ? isZh
-                    ? "还原中…"
-                    : "Restoring…"
-                  : isZh
-                    ? "拉取覆盖"
-                    : "Pull & Replace"}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="wa-settings-button"
-              disabled={busy !== undefined || !sync?.found}
-              onClick={() => handlePull("merge")}
-            >
-              <span>
-                {busy === "pull-merge"
-                  ? isZh
-                    ? "合并中…"
-                    : "Merging…"
-                  : isZh
-                    ? "合并拉取"
-                    : "Merge"}
-              </span>
-            </button>
-            {sync?.found && sync.history.length > 0 ? (
+          <div className="wa-github-actions-bar">
+            <div className="wa-github-actions-primary">
+              <button
+                type="button"
+                className="wa-settings-button is-primary"
+                aria-busy={busy === "push"}
+                disabled={busy !== undefined}
+                onClick={handlePush}
+              >
+                {busy === "push" ? (
+                  <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                ) : (
+                  <CloudUpload size={14} aria-hidden="true" />
+                )}
+                <span>
+                  {busy === "push"
+                    ? isZh
+                      ? "加密上传中…"
+                      : "Uploading…"
+                    : isZh
+                      ? "一键上传"
+                      : "Upload"}
+                </span>
+              </button>
               <button
                 type="button"
                 className="wa-settings-button"
+                aria-busy={busy === "pull-merge"}
+                disabled={busy !== undefined || !sync?.found}
+                onClick={() => handlePull("merge")}
+              >
+                {busy === "pull-merge" ? (
+                  <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                ) : (
+                  <GitMerge size={14} aria-hidden="true" />
+                )}
+                <span>
+                  {busy === "pull-merge"
+                    ? isZh
+                      ? "合并中…"
+                      : "Merging…"
+                    : isZh
+                      ? "合并拉取"
+                      : "Merge"}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="wa-settings-button"
+                aria-busy={busy === "pull-replace"}
+                disabled={busy !== undefined || !sync?.found}
+                onClick={() => handlePull("replace")}
+              >
+                {busy === "pull-replace" ? (
+                  <Loader2 size={14} className="wa-spin" aria-hidden="true" />
+                ) : (
+                  <CloudDownload size={14} aria-hidden="true" />
+                )}
+                <span>
+                  {busy === "pull-replace"
+                    ? isZh
+                      ? "还原中…"
+                      : "Restoring…"
+                    : isZh
+                      ? "拉取覆盖"
+                      : "Pull & Replace"}
+                </span>
+              </button>
+            </div>
+            {sync?.found && sync.history.length > 0 ? (
+              <button
+                type="button"
+                className={historyOpen ? "wa-settings-button is-active" : "wa-settings-button"}
+                aria-expanded={historyOpen}
                 disabled={busy !== undefined}
                 onClick={() => setHistoryOpen((prev) => !prev)}
               >
@@ -725,44 +834,28 @@ export const GitHubSyncView = memo(function GitHubSyncView({
                 </span>
               </button>
             ) : null}
-            <button
-              type="button"
-              className="wa-settings-button"
-              aria-label={isZh ? "刷新 GitHub 同步状态" : "Refresh GitHub sync status"}
-              disabled={busy !== undefined}
-              onClick={() => void refreshStatus(false)}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              <span>{isZh ? "刷新" : "Refresh"}</span>
-            </button>
-            <button
-              type="button"
-              className="wa-settings-button"
-              disabled={busy !== undefined}
-              onClick={handleDisconnect}
-            >
-              <Unplug size={14} aria-hidden="true" />
-              <span>{isZh ? "断开连接" : "Disconnect"}</span>
-            </button>
           </div>
 
           {historyOpen && sync?.found ? (
             <div className="wa-github-history-panel" data-github-sync-history>
               <div className="wa-github-history-head">
-                <strong>{isZh ? "GitHub 私有 Gist 修订历史" : "Private Gist Revisions"}</strong>
+                <span className="wa-github-history-title">
+                  <History size={14} aria-hidden="true" />
+                  <span>{isZh ? "GitHub 私有 Gist 修订历史" : "Private Gist Revisions"}</span>
+                </span>
                 <div className="wa-github-history-head-actions">
                   <button
                     type="button"
-                    className="wa-cloud-sync-ghost-btn is-danger"
+                    className="wa-github-ghost-btn is-danger"
                     disabled={busy !== undefined}
                     onClick={handleDeleteBackup}
                   >
                     <Trash2 size={13} aria-hidden="true" />
-                    <span>{isZh ? "删除云端备份" : "Delete cloud backup"}</span>
+                    <span>{isZh ? "删除云端备份" : "Delete backup"}</span>
                   </button>
                   <button
                     type="button"
-                    className="wa-cloud-sync-ghost-icon"
+                    className="wa-github-icon-btn"
                     aria-label={isZh ? "关闭历史版本列表" : "Close history"}
                     onClick={() => setHistoryOpen(false)}
                   >
@@ -770,36 +863,30 @@ export const GitHubSyncView = memo(function GitHubSyncView({
                   </button>
                 </div>
               </div>
-              <ul className="wa-cloud-sync-snapshot-list">
+              <ul className="wa-github-history-list">
                 {sync.history.map((item, idx) => {
                   const version = item.id ?? String(item.updatedAt);
                   return (
-                    <li key={version} className="wa-cloud-sync-snapshot-item">
-                      <div className="wa-cloud-sync-snapshot-info">
-                        <div className="wa-cloud-sync-snapshot-head">
-                          <span className="wa-cloud-sync-snapshot-time">
-                            {formatTimestamp(item.updatedAt)}
+                    <li key={version} className="wa-github-history-item">
+                      <div className="wa-github-history-meta">
+                        <span className="wa-github-history-time">
+                          {formatTimestamp(item.updatedAt)}
+                        </span>
+                        <code className="wa-github-history-hash">#{version.slice(0, 7)}</code>
+                        {idx === 0 ? (
+                          <span className="wa-github-history-latest">
+                            {isZh ? "最新" : "Latest"}
                           </span>
-                          <code className="wa-cloud-sync-snapshot-hash">
-                            #{version.slice(0, 7)}
-                          </code>
-                          {idx === 0 ? (
-                            <span className="wa-cloud-sync-snapshot-badge">
-                              {isZh ? "最新" : "Latest"}
-                            </span>
-                          ) : null}
-                        </div>
+                        ) : null}
                       </div>
-                      <div className="wa-cloud-sync-snapshot-actions">
-                        <button
-                          type="button"
-                          className="wa-cloud-sync-ghost-btn"
-                          disabled={busy !== undefined}
-                          onClick={() => handlePull("replace", item.id)}
-                        >
-                          {isZh ? "还原此版" : "Restore"}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        className="wa-settings-button wa-github-compact-btn"
+                        disabled={busy !== undefined}
+                        onClick={() => handlePull("replace", item.id)}
+                      >
+                        {isZh ? "还原此版" : "Restore"}
+                      </button>
                     </li>
                   );
                 })}
@@ -810,9 +897,10 @@ export const GitHubSyncView = memo(function GitHubSyncView({
       )}
 
       {notice ? (
-        <p className="wa-hint" role="status">
-          {notice}
-        </p>
+        <div className="wa-github-feedback" role="status">
+          <CheckCircle2 size={14} aria-hidden="true" />
+          <span>{notice}</span>
+        </div>
       ) : null}
       {error ? (
         <p className="wa-agent-error" role="alert">
