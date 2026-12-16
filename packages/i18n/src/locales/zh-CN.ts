@@ -1079,6 +1079,13 @@ export const zhCN = {
   "settings.permissions.pointerPaceHelp": "慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。",
   "settings.permissions.pointerPaceNormal": "标准",
   "settings.permissions.pointerPaceDemo": "慢速演示",
+  "settings.permissions.visionStreamMode": "视觉流感知插件",
+  "settings.permissions.visionStreamModeHelp": "默认关闭（纯 DOM 原生模式）；混合模式按需附带脱敏瞬态视口帧，实时模式支持持续视频流。",
+  "settings.permissions.visionStreamOff": "关闭（原生 DOM）",
+  "settings.permissions.visionStreamHybrid": "混合视觉流（按需附图 · OpenDive）",
+  "settings.permissions.visionStreamLive": "实时视频流（Gemini Live · 实验）",
+  "settings.permissions.visionStreamInstant": "零模型快车道",
+  "settings.permissions.visionStreamInstantDesc": "对明确的单步页面点击/滚动指令先走快车道，仍强制经过既有权限审批与审计。",
   "settings.permissions.scopeTitle": "适用范围",
   "settings.permissions.scopePages": "可执行页面",
   "settings.permissions.scopePagesDesc":

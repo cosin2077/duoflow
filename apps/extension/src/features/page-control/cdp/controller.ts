@@ -36,6 +36,9 @@ export type ApprovedCdpMethod =
   | "Page.getResourceTree"
   | "Page.getLayoutMetrics"
   | "Page.handleJavaScriptDialog"
+  | "Page.screencastFrameAck"
+  | "Page.startScreencast"
+  | "Page.stopScreencast"
   | "Performance.getMetrics"
   | "Target.setAutoAttach";
 
@@ -64,6 +67,9 @@ const approvedMethods = new Set<ApprovedCdpMethod>([
   "Page.getResourceTree",
   "Page.getLayoutMetrics",
   "Page.handleJavaScriptDialog",
+  "Page.screencastFrameAck",
+  "Page.startScreencast",
+  "Page.stopScreencast",
   "Performance.getMetrics",
   "Target.setAutoAttach",
 ]);

@@ -405,6 +405,59 @@ export function PermissionsView({
                 }
               />
             </SettingsField>
+            <div data-settings-level="advanced">
+              <SettingsField
+                label={t("settings.permissions.visionStreamMode")}
+                id="wa-permissionsview-vision-stream"
+                optionsTag="div"
+                optionsClassName="wa-field wa-capability-mode"
+                help={t("settings.permissions.visionStreamModeHelp")}
+              >
+                <Select
+                  id="wa-permissionsview-vision-stream"
+                  aria-label={t("settings.permissions.visionStreamMode")}
+                  value={capabilities.visionStream?.mode ?? "off"}
+                  options={[
+                    { value: "off", label: t("settings.permissions.visionStreamOff") },
+                    { value: "hybrid", label: t("settings.permissions.visionStreamHybrid") },
+                    { value: "live", label: t("settings.permissions.visionStreamLive") },
+                  ]}
+                  onChange={(value) =>
+                    onCapabilitiesChange({
+                      ...capabilities,
+                      visionStream: {
+                        provider: capabilities.visionStream?.provider ?? "opendive",
+                        instantActionEnabled: capabilities.visionStream?.instantActionEnabled ?? false,
+                        jpegQuality: capabilities.visionStream?.jpegQuality ?? 65,
+                        maxFps: capabilities.visionStream?.maxFps ?? 5,
+                        mode: value as NonNullable<CapabilitySettings["visionStream"]>["mode"],
+                      },
+                    })
+                  }
+                />
+              </SettingsField>
+              {(capabilities.visionStream?.mode ?? "off") !== "off" ? (
+                <CapabilityRow
+                  id="wa-vision-stream-instant"
+                  label={t("settings.permissions.visionStreamInstant")}
+                  description={t("settings.permissions.visionStreamInstantDesc")}
+                  checked={capabilities.visionStream?.instantActionEnabled ?? false}
+                  advanced
+                  onChange={(instantActionEnabled) =>
+                    onCapabilitiesChange({
+                      ...capabilities,
+                      visionStream: {
+                        mode: capabilities.visionStream?.mode ?? "hybrid",
+                        provider: capabilities.visionStream?.provider ?? "opendive",
+                        jpegQuality: capabilities.visionStream?.jpegQuality ?? 65,
+                        maxFps: capabilities.visionStream?.maxFps ?? 5,
+                        instantActionEnabled,
+                      },
+                    })
+                  }
+                />
+              ) : null}
+            </div>
           </div>
         </section>
         <section

@@ -1136,6 +1136,13 @@ export const en = {
     "Slow demo extends pointer movement and pauses — ideal for recording or live demos.",
   "settings.permissions.pointerPaceNormal": "Normal",
   "settings.permissions.pointerPaceDemo": "Slow demo",
+  "settings.permissions.visionStreamMode": "Vision stream plugin",
+  "settings.permissions.visionStreamModeHelp": "Off by default (native DOM). Hybrid attaches masked ephemeral frames on demand; Live streams continuous video.",
+  "settings.permissions.visionStreamOff": "Off (Native DOM)",
+  "settings.permissions.visionStreamHybrid": "Hybrid stream (On-demand · OpenDive)",
+  "settings.permissions.visionStreamLive": "Live video stream (Gemini Live · Experimental)",
+  "settings.permissions.visionStreamInstant": "Zero-LLM fast lane",
+  "settings.permissions.visionStreamInstantDesc": "Execute unambiguous single-step clicks/scrolls via fast lane while still enforcing all DuoFlow approvals.",
   "settings.permissions.scopeTitle": "Scope & boundaries",
   "settings.permissions.scopePages": "Eligible pages",
   "settings.permissions.scopePagesDesc":
