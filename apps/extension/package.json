@@ -22,7 +22,7 @@
     "@duoflow/brand": "workspace:*",
     "@duoflow/contracts": "workspace:*",
     "@duoflow/i18n": "workspace:*",
-    "@opendive/stream": "workspace:*",
+    "@opendive/stream": "0.3.0",
     "@wxt-dev/module-react": "1.2.2",
     "acorn": "8.18.0",
     "dexie": "4.4.5",

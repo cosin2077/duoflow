@@ -10,7 +10,7 @@ All notable changes to DuoFlow are documented here. Release assets and checksums
 - **Unified Cloud Backup & Sync Modals** (`v0.99.18`–`v0.99.19`): Unified multi-device sync guards, cloud snapshot management modals, and global settings toast feedback.
 - **Composer toolbar state tint** (`v0.99.16`): Added subtle active/override tinting on Side Panel composer dropdowns when menus are open or permissions/models are overridden.
 - **GitHub Encrypted Config Sync** (`v0.99.11`–`v0.99.17`): Client-side AES-256-GCM encrypted config sync over GitHub OAuth Device Flow / PAT (`gist` scope) with single-Gist multi-snapshot management.
-- **Vision Stream (`@opendive/stream`)** (`v0.99.5`–`v0.99.10`): Pluggable 4-port visual stream architecture (`packages/opendive-stream`), fail-closed sensitive pixel masking, offscreen diffing, hybrid observation routing, zero-LLM instant action lane, and Gemini Live WebSocket runner.
+- **Vision Stream (`@opendive/stream`)** (`v0.99.5`–`v0.99.10`): Pluggable 4-port visual stream architecture backed by the standalone `@opendive/stream` npm package, with fail-closed sensitive pixel masking, offscreen diffing, hybrid observation routing, zero-LLM instant action lane, and Gemini Live WebSocket runner.
 
 ### Changed & Fixed
 - **Permission minimization**: Removed unused `bookmarks` and `history` optional permissions from the extension manifest and Settings controller.

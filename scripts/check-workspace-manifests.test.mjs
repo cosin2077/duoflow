@@ -15,7 +15,6 @@ const WORKSPACE_MANIFESTS = [
   "packages/brand/package.json",
   "packages/contracts/package.json",
   "packages/i18n/package.json",
-  "packages/opendive-stream/package.json",
 ];
 
 function parseCatalogKeys(workspaceYaml) {
@@ -76,7 +75,7 @@ test("workspace package.json manifests share consistent metadata, engines, and d
 
     for (const section of ["dependencies", "devDependencies"]) {
       for (const [dep, spec] of Object.entries(pkg[section] ?? {})) {
-        if (dep.startsWith("@duoflow/") || dep.startsWith("@opendive/")) {
+        if (dep.startsWith("@duoflow/")) {
           assert.strictEqual(
             spec,
             "workspace:*",

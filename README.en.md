@@ -94,7 +94,7 @@ See [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), and [docs/security.md]
 All core features run completely standalone inside the Chrome extension with **no backend server required**. Optional add-ons:
 
 - **GitHub Encrypted Config Sync**: opt-in `gist`-scoped sync (OAuth Device Flow or PAT) encrypting settings client-side with AES-256-GCM into a private Gist.
-- **Vision Stream (`packages/opendive-stream`)**: disabled by default (`visionStream.mode="off"`). Optional hybrid/live visual perception and instant-action lane with fail-closed sensitive pixel masking.
+- **Vision Stream (`@opendive/stream`)**: disabled by default (`visionStream.mode="off"`). Optional hybrid/live visual perception and instant-action lane with fail-closed sensitive pixel masking.
 - **Self-hosted Server & stdio MCP Server (`apps/server`)**: remote tools, archive storage, Remote Control WebSocket multiplexing, and zero-dependency `duoflow-mcp` ([apps/server/README.md](apps/server/README.md)).
 - **Docker Browser Node (`deploy/browser-node`)**: persistent Chrome Stable + noVNC human takeover + Server + MCP stack ([deploy/browser-node/README.md](deploy/browser-node/README.md)).
 - **Native Companion (`apps/companion`)**: explicitly scoped local filesystem and tool access (macOS installer; [apps/companion/README.md](apps/companion/README.md)).
@@ -114,7 +114,6 @@ packages/
   contracts/       # Shared Zod schemas & RPC contracts
   i18n/            # English & Simplified Chinese message catalogs
   brand/           # Single source of truth for user-facing brand strings
-  opendive-stream/ # Pluggable visual stream kernel (@opendive/stream)
 deploy/
   browser-node/    # Persistent Chrome + noVNC + Server Docker Compose setup
 ```

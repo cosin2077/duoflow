@@ -96,7 +96,7 @@ pnpm --filter @duoflow/extension build
 上述全部核心能力均在 Chrome 扩展内独立运行，**无需部署任何服务端**。如需进阶能力可按需启用：
 
 - **GitHub 端到端加密配置同步**：仅申请 `gist` 最小权限（OAuth Device Flow / PAT），客户端 AES-256-GCM 加密后同步配置快照至你的私有 Gist。
-- **视觉流混合感知（`packages/opendive-stream`）**：默认关闭（`visionStream.mode="off"`），按需开启 `hybrid` / `live` 与零模型极速动作通道，敏感字段采集前自动像素遮罩（见 [视觉流架构 RFC](docs/architecture/opendive-visual-stream-rfc.md)）。
+- **视觉流混合感知（`@opendive/stream`）**：默认关闭（`visionStream.mode="off"`），按需开启 `hybrid` / `live` 与零模型极速动作通道，敏感字段采集前自动像素遮罩（见 [视觉流架构 RFC](docs/architecture/opendive-visual-stream-rfc.md)）。
 - **自托管 Server 与内置 MCP Server（`apps/server`）**：提供可选的远程工具、归档存储、Remote Control WebSocket 复用通道以及零依赖的 `duoflow-mcp` stdio MCP Server，详见 [apps/server/README.md](apps/server/README.md)。
 - **Docker Browser Node（`deploy/browser-node`）**：一键拉起常驻 Chrome + noVNC 人工接管 + Server + MCP 节点，详见 [deploy/browser-node/README.md](deploy/browser-node/README.md)。
 - **Native Companion（`apps/companion`）**：经显式授权后连接本机指定目录与本地工具（当前安装脚本支持 macOS），详见 [apps/companion/README.md](apps/companion/README.md)。
@@ -116,7 +116,6 @@ packages/
   contracts/       # 共享 Zod Schema 与通信协议
   i18n/            # 中英双语词条
   brand/           # 品牌单一真值源
-  opendive-stream/ # 可插拔视觉流内核（@opendive/stream）
 deploy/
   browser-node/    # 常驻 Chrome + noVNC + Server Docker Compose 方案
 ```

@@ -229,7 +229,7 @@ The following runtime libraries bundled into DuoFlow extension, server, or compa
 - **Parse5** (`parse5`) — MIT License — Copyright (c) Ivan Nikulin and contributors
 - **Fastify & API ecosystem** (`fastify`, `@fastify/*`, `fastify-type-provider-zod`, `@scalar/fastify-api-reference`, `openapi-types`) — MIT License — Copyright (c) Fastify Contributors and respective authors
 - **ws** (`ws`) — MIT License — Copyright (c) Einar Otto Stangvik and contributors
-- **@opendive/stream** (`packages/opendive-stream`) — MIT License — Copyright (c) 2026 cosin2077
+- **@opendive/stream** (`@opendive/stream`) — MIT License — Copyright (c) 2026 cosin2077
 
 ### Standard MIT License Notice
 
