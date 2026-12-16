@@ -82,24 +82,25 @@ it("does not use a media play triangle for the autonomous mode", async () => {
 });
 
 it.each([
-  ["read_only", "只读", ".lucide-eye"],
-  ["guarded", "按需确认", ".lucide-shield"],
-  ["autonomous", "自动执行", ".lucide-zap"],
+  ["read_only", "只读"],
+  ["guarded", "按需确认"],
+  ["autonomous", "自动执行"],
 ] as const)(
-  "visually reflects the inherited %s mode while keeping follow-global accessible semantics",
-  async (effectiveMode, expectedLabel, expectedIconSelector) => {
+  "keeps the trigger aligned with follow-global while surfacing the inherited %s mode in tooltip and menu",
+  async (effectiveMode, expectedLabel) => {
     render(
       <ConversationPermission effectiveMode={effectiveMode} onChange={async () => undefined} />,
     );
     const trigger = screen.getByRole("button", { name: "会话运行权限：跟随全局设置" });
-    expect(trigger).toHaveTextContent(expectedLabel);
-    expect(trigger.querySelector(expectedIconSelector)).not.toBeNull();
+    expect(trigger).toHaveTextContent("跟随全局");
+    expect(trigger.querySelector(".lucide-settings")).not.toBeNull();
     expect(trigger).toHaveAttribute("aria-description", expect.stringContaining("当前生效："));
     expect(trigger).toHaveAttribute("data-tip", expect.stringContaining("当前："));
     expect(trigger).not.toHaveAttribute("title");
     await userEvent.setup().click(trigger);
     const followGlobal = screen.getByRole("menuitemradio", { name: "跟随全局设置" });
     expect(followGlobal).toHaveAttribute("aria-checked", "true");
+    expect(followGlobal.querySelector(".lucide-settings")).not.toBeNull();
     expect(followGlobal).toHaveTextContent(expectedLabel);
   },
 );
