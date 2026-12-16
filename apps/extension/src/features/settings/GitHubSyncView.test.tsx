@@ -150,6 +150,15 @@ describe("GitHubSyncView", () => {
 
     await user.click(screen.getByRole("button", { name: "一键上传" }));
     await waitFor(() => expect(source.push).toHaveBeenCalledOnce());
-    expect(await screen.findByText(/已加密上传到私有 Gist/)).toBeVisible();
+    expect(await screen.findByText(/已加密上传至私有 Gist/)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "更换口令" }));
+    expect(screen.getByLabelText("GitHub 同步口令")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "取消修改" }));
+    expect(screen.getByText(/已记住本机同步口令/)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: /历史版本/ }));
+    expect(screen.getByText("GitHub 私有 Gist 修订历史")).toBeVisible();
+    expect(screen.getByRole("button", { name: "还原此版" })).toBeVisible();
   });
 });
