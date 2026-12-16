@@ -47,6 +47,63 @@ function isProcessedFrame(value: unknown): value is OffscreenVisionProcessedFram
   );
 }
 
+export function createTabImageCapturerWithCdpFallback(deps: {
+  getTab(
+    tabId: number,
+  ): Promise<
+    | {
+        active?: boolean | undefined;
+        windowId?: number | undefined;
+        width?: number | undefined;
+        height?: number | undefined;
+      }
+    | undefined
+  >;
+  captureVisibleTab(windowId: number, jpegQuality: number): Promise<string>;
+  cdp?: Pick<CdpPageController, "acquire"> | undefined;
+}): HostVisionFrameGuardDeps["captureTabImage"] {
+  return async (tabId, jpegQuality) => {
+    const tab = await deps.getTab(tabId).catch(() => undefined);
+    // Only use captureVisibleTab when the target tab is genuinely active in its window;
+    // otherwise captureVisibleTab would capture a completely different active tab.
+    if (tab?.active === true && tab.windowId !== undefined) {
+      try {
+        const dataUrl = await deps.captureVisibleTab(tab.windowId, jpegQuality);
+        if (dataUrl) {
+          return {
+            dataUrl,
+            ...(tab.width ? { viewportWidth: tab.width } : {}),
+            ...(tab.height ? { viewportHeight: tab.height } : {}),
+          };
+        }
+      } catch {
+        // Fall through to CDP Page.captureScreenshot (e.g. headless or Side Panel focus).
+      }
+    }
+    if (!deps.cdp) return null;
+    let lease: Awaited<ReturnType<Pick<CdpPageController, "acquire">["acquire"]>> | undefined;
+    try {
+      lease = await deps.cdp.acquire(tabId);
+      const result = (await lease.send("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: jpegQuality,
+      })) as { data?: unknown } | undefined;
+      if (typeof result?.data === "string" && result.data.length > 0) {
+        return {
+          dataUrl: `data:image/jpeg;base64,${result.data}`,
+          ...(tab?.width ? { viewportWidth: tab.width } : {}),
+          ...(tab?.height ? { viewportHeight: tab.height } : {}),
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      lease?.release();
+    }
+  };
+}
+
 /**
  * Host-enforced security guard implementing `VisionFrameSource`.
  *

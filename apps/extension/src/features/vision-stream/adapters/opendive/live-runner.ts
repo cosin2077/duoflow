@@ -16,6 +16,7 @@ import {
   toolDefinitionDigest,
   type VisionStreamSettings,
 } from "@duoflow/contracts";
+import { buildGeminiLiveConfig } from "@opendive/stream/gemini";
 
 import { LIVE_VISION_PROMPT_SECTION } from "./advisor";
 
@@ -78,12 +79,18 @@ function buildGeminiLiveSetupPayload(
     description: tool.description,
     parameters: sanitizeToolSchema(tool.parameters),
   }));
+  const liveConfig = buildGeminiLiveConfig({
+    mediaResolution: "MEDIA_RESOLUTION_LOW",
+    contextCompression: true,
+    sessionResumption: true,
+    ...(resumptionHandle ? { resumptionHandle } : {}),
+  });
   return {
     setup: {
       model: modelName,
       generationConfig: {
         responseModalities: ["TEXT"],
-        mediaResolution: "MEDIA_RESOLUTION_LOW",
+        mediaResolution: liveConfig.mediaResolution,
       },
       systemInstruction: {
         parts: [{ text: `${systemPrompt}\n\n${LIVE_VISION_PROMPT_SECTION}`.trim() }],
@@ -91,10 +98,10 @@ function buildGeminiLiveSetupPayload(
       ...(functionDeclarations.length > 0
         ? { tools: [{ functionDeclarations }] }
         : {}),
-      contextWindowCompression: {
-        slidingWindow: {},
-      },
-      sessionResumption: resumptionHandle ? { handle: resumptionHandle } : {},
+      ...(liveConfig.contextWindowCompression
+        ? { contextWindowCompression: liveConfig.contextWindowCompression }
+        : {}),
+      ...(liveConfig.sessionResumption ? { sessionResumption: liveConfig.sessionResumption } : {}),
     },
   };
 }
@@ -176,6 +183,10 @@ export function createOpenDiveGeminiLiveRunner(deps: {
 
       let frameSub: Awaited<ReturnType<NonNullable<typeof input.frameSource.openStream>>> | undefined;
       let framePumpPromise: Promise<void> | undefined;
+      // Self-action cooldown (matches OpenDive Orchestrator): suppress self-induced pointer/ripple
+      // pixel jitter immediately after dispatching a tool action so we don't spam stale frames.
+      let selfActionCooldownUntil = 0;
+      const SELF_ACTION_COOLDOWN_MS = 1_000;
 
       const startFramePump = async () => {
         if (!input.frameSource.openStream || !input.target.documentId) return;
@@ -190,12 +201,18 @@ export function createOpenDiveGeminiLiveRunner(deps: {
         });
         framePumpPromise = (async () => {
           let lastSentAt = 0;
+          let activeEpoch = 0;
           try {
             for await (const frame of frameSub) {
               if (closed || frameStreamController.signal.aborted) break;
-              const elapsed = Date.now() - lastSentAt;
+              if (activeEpoch === 0) activeEpoch = frame.epoch;
+              if (frame.epoch < activeEpoch) continue;
+              activeEpoch = frame.epoch;
+              const now = Date.now();
+              if (now < selfActionCooldownUntil && !frame.salient) continue;
+              const elapsed = now - lastSentAt;
               if (elapsed < 900) continue;
-              lastSentAt = Date.now();
+              lastSentAt = now;
               sendJson({
                 realtimeInput: {
                   video: {
@@ -328,7 +345,9 @@ export function createOpenDiveGeminiLiveRunner(deps: {
                   }
                   await input.checkpoint({ type: "tool-planned", call });
                   const toolStart = Date.now();
+                  selfActionCooldownUntil = toolStart + SELF_ACTION_COOLDOWN_MS;
                   const result = await input.dispatcher.dispatch(call);
+                  selfActionCooldownUntil = Date.now() + SELF_ACTION_COOLDOWN_MS;
                   toolCallsCount += 1;
                   const doneAt = Date.now();
                   const def = toolMap.get(call.name);

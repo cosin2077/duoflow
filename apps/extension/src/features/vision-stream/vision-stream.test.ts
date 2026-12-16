@@ -13,19 +13,20 @@ import {
 } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
+import type { LiveWebSocketLike } from "./adapters/opendive/live-runner";
 import {
   createHostVisionFrameSource,
   createOpenDiveFastLanePlanner,
   createOpenDiveObservationAdvisor,
   createOpenDiveVisionPlugin,
+  createTabImageCapturerWithCdpFallback,
   createVisionPluginRegistry,
   createVisionStreamRunSession,
   decideOpenDiveObservation,
   HYBRID_VISION_PROMPT_SECTION,
   openDiveVisionPlugin,
 } from "./index";
-import type { LiveWebSocketLike } from "./adapters/opendive/live-runner";
-import { applyPixelMasks, computeChromaticGridDiff } from "./offscreen-hub";
+import { applyPixelMasks, createOpenDiveDiffEvaluator } from "./offscreen-hub";
 
 const SAMPLE_TARGET = {
   tabId: 10,
@@ -59,14 +60,18 @@ const SAMPLE_TOOLS: ToolDefinition[] = [
     },
   },
   {
-    name: "scroll_page",
+    name: "scroll",
     description: "Scroll the page",
     parameters: {
       type: "object",
-      properties: { direction: { type: "string", enum: ["up", "down"] } },
+      properties: {
+        direction: { type: "string", enum: ["up", "down", "top", "bottom"] },
+        y: { type: "number" },
+      },
+      required: ["direction"],
     },
     capability: {
-      effect: "read",
+      effect: "reversible-write",
       executor: "content",
       scope: "page",
       risk: "low",
@@ -107,7 +112,7 @@ function createStubFrameSource(overrides?: Partial<VisionFrameSource>): VisionFr
   };
 }
 
-describe("Vision Stream Plugin & OpenDive Adapter", () => {
+describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
   it("resolves undefined when visionStream.mode is off (zero-cost default)", async () => {
     const registry = createVisionPluginRegistry();
     registry.register(openDiveVisionPlugin);
@@ -130,39 +135,101 @@ describe("Vision Stream Plugin & OpenDive Adapter", () => {
     const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
     applyPixelMasks(rgba, width, height, 100, 100, [{ x: 20, y: 20, width: 30, height: 30 }]);
 
-    // Inside masked box (x=3, y=3) must be pure black opaque (0,0,0,255)
     const maskedOff = (3 * width + 3) * 4;
     expect([rgba[maskedOff], rgba[maskedOff + 1], rgba[maskedOff + 2], rgba[maskedOff + 3]]).toEqual(
       [0, 0, 0, 255],
     );
-    // Outside masked box (x=0, y=0) stays untouched white
     expect([rgba[0], rgba[1], rgba[2], rgba[3]]).toEqual([255, 255, 255, 255]);
   });
 
-  it("suppresses identical frames and detects real visual changes via chromatic grid diff", () => {
-    const state = { frameId: 0, width: 0, height: 0, gridCols: 16, gridRows: 16, prevGrid: null };
-    const frameA = new Uint8ClampedArray(32 * 32 * 4).fill(200);
-    const first = computeChromaticGridDiff(frameA, 32, 32, state);
-    expect(first.changedAreaRatio).toBe(1);
-    expect(first.salient).toBe(true);
+  it("uses real @opendive/stream createStream diff with identical suppression and white-modal dual-channel salience", async () => {
+    const evaluator = createOpenDiveDiffEvaluator("white-modal-test");
+    try {
+      const width = 256;
+      const height = 144;
+      const base = new Uint8ClampedArray(width * height * 4).fill(250);
 
-    const same = computeChromaticGridDiff(new Uint8ClampedArray(frameA), 32, 32, state);
-    expect(same.changedAreaRatio).toBe(0);
-    expect(same.salient).toBe(false);
+      // Frame 1: initial structural keyframe
+      const first = await evaluator.push(new Uint8ClampedArray(base), width, height);
+      expect(first.changedAreaRatio).toBe(1);
+      expect(first.salient).toBe(true);
 
-    // Paint a large region (> 6 grid cells) with a different color
-    const frameB = new Uint8ClampedArray(frameA);
-    for (let y = 0; y < 16; y += 1) {
-      for (let x = 0; x < 16; x += 1) {
-        const off = (y * 32 + x) * 4;
-        frameB[off] = 20;
-        frameB[off + 1] = 20;
-        frameB[off + 2] = 20;
+      // Frame 2: identical -> suppressed (0 changedAreaRatio)
+      const same = await evaluator.push(new Uint8ClampedArray(base), width, height);
+      expect(same.changedAreaRatio).toBe(0);
+      expect(same.salient).toBe(false);
+
+      // Frame 3: white-on-white modal outline spanning 40% of screen (boxRatio ~0.40 >= 0.08)
+      // with thin 2px dark border (changedAreaRatio ~0.025 < 0.05 but >= 0.015) -> must be salient!
+      const modal = new Uint8ClampedArray(base);
+      const x0 = 40;
+      const x1 = 210;
+      const y0 = 20;
+      const y1 = 110;
+      const paint = (x: number, y: number) => {
+        const off = (y * width + x) * 4;
+        modal[off] = 40;
+        modal[off + 1] = 40;
+        modal[off + 2] = 40;
+      };
+      for (let x = x0; x <= x1; x += 1) {
+        for (let t = 0; t < 2; t += 1) {
+          paint(x, y0 + t);
+          paint(x, y1 - t);
+        }
       }
+      for (let y = y0; y <= y1; y += 1) {
+        for (let t = 0; t < 2; t += 1) {
+          paint(x0 + t, y);
+          paint(x1 - t, y);
+        }
+      }
+      const modalDiff = await evaluator.push(modal, width, height);
+      expect(modalDiff.changedAreaRatio).toBeGreaterThanOrEqual(0.015);
+      expect(modalDiff.changedAreaRatio).toBeLessThan(0.05);
+      expect(modalDiff.salient).toBe(true);
+    } finally {
+      evaluator.close();
     }
-    const diff = computeChromaticGridDiff(frameB, 32, 32, state);
-    expect(diff.changedAreaRatio).toBeGreaterThan(0.2);
-    expect(diff.salient).toBe(true);
+  });
+
+  it("checks tab.active before captureVisibleTab and falls back cleanly to CDP Page.captureScreenshot", async () => {
+    const captureVisibleTab = vi.fn(async () => "data:image/jpeg;base64,VISIBLE");
+    const release = vi.fn();
+    const send = vi.fn(async () => ({ data: "CDP_SHOT" }));
+    const cdp = {
+      acquire: vi.fn(async () => ({ send, release })),
+    };
+
+    // 1. Active tab -> uses captureVisibleTab without acquiring CDP
+    const activeCapturer = createTabImageCapturerWithCdpFallback({
+      getTab: async () => ({ active: true, windowId: 1, width: 1280, height: 720 }),
+      captureVisibleTab,
+      cdp: cdp as unknown as Parameters<typeof createTabImageCapturerWithCdpFallback>[0]["cdp"],
+    });
+    const r1 = await activeCapturer(10, 65);
+    expect(r1?.dataUrl).toBe("data:image/jpeg;base64,VISIBLE");
+    expect(cdp.acquire).not.toHaveBeenCalled();
+
+    // 2. Inactive tab -> skips captureVisibleTab (prevents wrong-tab capture) and uses CDP
+    captureVisibleTab.mockClear();
+    const inactiveCapturer = createTabImageCapturerWithCdpFallback({
+      getTab: async () => ({ active: false, windowId: 1, width: 1280, height: 720 }),
+      captureVisibleTab,
+      cdp: cdp as unknown as Parameters<typeof createTabImageCapturerWithCdpFallback>[0]["cdp"],
+    });
+    const r2 = await inactiveCapturer(10, 65);
+    expect(captureVisibleTab).not.toHaveBeenCalled();
+    expect(cdp.acquire).toHaveBeenCalledWith(10);
+    expect(send).toHaveBeenCalledWith("Page.captureScreenshot", { format: "jpeg", quality: 65 });
+    expect(r2?.dataUrl).toBe("data:image/jpeg;base64,CDP_SHOT");
+    expect(release).toHaveBeenCalledTimes(1);
+
+    // 3. Active tab where captureVisibleTab throws -> falls back to CDP
+    captureVisibleTab.mockRejectedValueOnce(new Error("window unfocused"));
+    const r3 = await activeCapturer(10, 65);
+    expect(r3?.dataUrl).toBe("data:image/jpeg;base64,CDP_SHOT");
+    expect(release).toHaveBeenCalledTimes(2);
   });
 
   it("fails closed in host frame guard when sensitive masks cannot be queried or document drifts", async () => {
@@ -179,11 +246,14 @@ describe("Vision Stream Plugin & OpenDive Adapter", () => {
     }));
     const release = vi.fn(async () => undefined);
     let docCurrent = true;
-    const querySensitiveMasks = vi.fn(async () => null as null | {
-      viewportWidth: number;
-      viewportHeight: number;
-      masks: [];
-    });
+    const querySensitiveMasks = vi.fn(
+      async () =>
+        null as null | {
+          viewportWidth: number;
+          viewportHeight: number;
+          masks: [];
+        },
+    );
 
     const source = createHostVisionFrameSource("stream_fail_closed", {
       offscreenCoordinator: { acquire: async () => release },
@@ -194,21 +264,26 @@ describe("Vision Stream Plugin & OpenDive Adapter", () => {
     });
 
     const ac = new AbortController();
-    // 1. Mask query fails -> returns null without ever sending raw pixels to offscreen
     expect(
       await source.captureOnce({ tabId: 10, documentId: "doc_1", signal: ac.signal }),
     ).toBeNull();
     expect(sendOffscreenMessage).not.toHaveBeenCalled();
 
-    // 2. Mask query succeeds -> frame is masked & processed and offscreen lease released
-    querySensitiveMasks.mockResolvedValueOnce({ viewportWidth: 1280, viewportHeight: 720, masks: [] });
+    querySensitiveMasks.mockResolvedValueOnce({
+      viewportWidth: 1280,
+      viewportHeight: 720,
+      masks: [],
+    });
     const frame = await source.captureOnce({ tabId: 10, documentId: "doc_1", signal: ac.signal });
     expect(frame?.dataBase64).toBe("MASKED");
     expect(release).toHaveBeenCalledTimes(1);
 
-    // 3. Document drifted -> returns null immediately
     docCurrent = false;
-    querySensitiveMasks.mockResolvedValueOnce({ viewportWidth: 1280, viewportHeight: 720, masks: [] });
+    querySensitiveMasks.mockResolvedValueOnce({
+      viewportWidth: 1280,
+      viewportHeight: 720,
+      masks: [],
+    });
     expect(
       await source.captureOnce({ tabId: 10, documentId: "doc_1", signal: ac.signal }),
     ).toBeNull();
@@ -245,7 +320,6 @@ describe("Vision Stream Plugin & OpenDive Adapter", () => {
     const baseMessages: ModelMessage[] = [{ role: "user", content: "Click Save button" }];
     const ac = new AbortController();
 
-    // Turn 1: structured DOM -> 0 captureOnce calls, messages untouched
     advisor.observeToolResult?.({
       toolName: "page_snapshot",
       ok: true,
@@ -261,7 +335,6 @@ describe("Vision Stream Plugin & OpenDive Adapter", () => {
     expect(out1).toBe(baseMessages);
     expect(frameSource.captureOnce).not.toHaveBeenCalled();
 
-    // Turn 2: repeated identical DOM signature triggers stall escalation -> attaches 1 ephemeral frame
     advisor.observeToolResult?.({
       toolName: "page_snapshot",
       ok: true,
@@ -281,11 +354,32 @@ describe("Vision Stream Plugin & OpenDive Adapter", () => {
     expect(advisor.getSummary?.().framesAttached).toBe(1);
   });
 
-  it("routes Lane-0 fast-lane actions strictly through host Dispatcher and rejects multi-step prompts", async () => {
+  it("uses real OpenDive matchInstantAction + createSafetyGate (correct scroll name, ordinal match, visual & risky rejection)", async () => {
     const frameSource = createStubFrameSource();
     const planner = createOpenDiveFastLanePlanner({ frameSource });
 
-    // Multi-step prompt must return null (fall back to full LLM runAgent)
+    // Bug 1 fix: scroll emits DuoFlow's real tool name `"scroll"` (NOT `"scroll_page"`)
+    const scrollEn = await planner.tryPlan({
+      userText: "scroll down 2",
+      target: SAMPLE_TARGET,
+      elements: [],
+      viewportWidth: 1280,
+      viewportHeight: 720,
+    });
+    expect(scrollEn?.toolName).toBe("scroll");
+    expect(scrollEn?.arguments).toEqual({ direction: "down", y: 240 });
+
+    const scrollZh = await planner.tryPlan({
+      userText: "向上滚动",
+      target: SAMPLE_TARGET,
+      elements: [],
+      viewportWidth: 1280,
+      viewportHeight: 720,
+    });
+    expect(scrollZh?.toolName).toBe("scroll");
+    expect(scrollZh?.arguments).toEqual({ direction: "up", y: 360 });
+
+    // Multi-step rejection
     expect(
       await planner.tryPlan({
         userText: "Click Settings and then enable Dark Mode",
@@ -296,19 +390,53 @@ describe("Vision Stream Plugin & OpenDive Adapter", () => {
       }),
     ).toBeNull();
 
-    // Single unambiguous target matches cleanly and emits standard click_element args
-    const plan = await planner.tryPlan({
-      userText: "Click 24-Hour checkbox",
+    // Strict visual-word negative rejection ("green button" must NOT falsely match unlabeled/other buttons)
+    expect(
+      await planner.tryPlan({
+        userText: "Click the green button",
+        target: SAMPLE_TARGET,
+        elements: [
+          { idx: 1, role: "button", label: "Cancel", enabled: true },
+          { idx: 2, role: "button", label: "Continue", enabled: true },
+        ],
+        viewportWidth: 1280,
+        viewportHeight: 720,
+      }),
+    ).toBeNull();
+
+    // Multilingual risky-label safety gate floor (Delete / 提交订单 must escalate to full LLM + approval)
+    expect(
+      await planner.tryPlan({
+        userText: "Click Delete account",
+        target: SAMPLE_TARGET,
+        elements: [{ idx: 5, role: "button", label: "Delete account", enabled: true }],
+        viewportWidth: 1280,
+        viewportHeight: 720,
+      }),
+    ).toBeNull();
+    expect(
+      await planner.tryPlan({
+        userText: "点击提交订单",
+        target: SAMPLE_TARGET,
+        elements: [{ idx: 6, role: "button", label: "提交订单", enabled: true }],
+        viewportWidth: 1280,
+        viewportHeight: 720,
+      }),
+    ).toBeNull();
+
+    // Ordinal disambiguation ("Click the 2nd Edit button")
+    const ordinalPlan = await planner.tryPlan({
+      userText: "Click the 2nd Edit button",
       target: SAMPLE_TARGET,
       elements: [
-        { idx: 1, role: "button", label: "Cancel", enabled: true },
-        { idx: 7, role: "checkbox", label: "24-Hour", enabled: true },
+        { idx: 11, role: "button", label: "Edit", y: 100, enabled: true },
+        { idx: 12, role: "button", label: "Edit", y: 200, enabled: true },
       ],
       viewportWidth: 1280,
       viewportHeight: 720,
     });
-    expect(plan?.toolName).toBe("click_element");
-    expect(plan?.arguments).toEqual({ idx: 7 });
+    expect(ordinalPlan?.toolName).toBe("click_element");
+    expect(ordinalPlan?.arguments).toEqual({ idx: 12 });
 
     // End-to-end through run-bridge: verifies Dispatcher & Checkpoint are called (0 LLM calls)
     const registry = createVisionPluginRegistry();
@@ -377,7 +505,7 @@ describe("Vision Stream Plugin & OpenDive Adapter", () => {
                 ws.onmessage?.({
                   data: JSON.stringify({
                     toolCall: {
-                      functionCalls: [{ id: "call_live_1", name: "scroll_page", args: { direction: "down" } }],
+                      functionCalls: [{ id: "call_live_1", name: "scroll", args: { direction: "down" } }],
                     },
                     serverContent: { turnComplete: true },
                   }),
@@ -391,7 +519,11 @@ describe("Vision Stream Plugin & OpenDive Adapter", () => {
                       modelTurn: { parts: [{ text: "已滚动并确认页面更新。" }] },
                       turnComplete: true,
                     },
-                    usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 18, totalTokenCount: 138 },
+                    usageMetadata: {
+                      promptTokenCount: 120,
+                      candidatesTokenCount: 18,
+                      totalTokenCount: 138,
+                    },
                   }),
                 }),
               );

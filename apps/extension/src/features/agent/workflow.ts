@@ -6035,7 +6035,7 @@ export class AgentWorkflow {
           );
         }
         const hasPageTarget = Boolean(run.target?.documentId);
-        const preparedContext = buildRuntimeModelContext(
+        let preparedContext = buildRuntimeModelContext(
           conversation,
           messages,
           researchMode,
@@ -6063,6 +6063,7 @@ export class AgentWorkflow {
         };
         let visionHandledResult: RunAgentResult | null = null;
         if (visionSession && run.target && mode === "start" && !researchMode) {
+          const messageCountBeforeFastLane = messages.length;
           visionHandledResult = await visionSession.tryFastLane({
             runId: initial.run.id,
             conversationId,
@@ -6073,6 +6074,20 @@ export class AgentWorkflow {
             checkpoint: handleCheckpoint,
             signal: active.controller.signal,
           });
+          // If Lane 0 wrote checkpoints for a failed attempt before falling back, rebuild
+          // preparedContext from the updated `messages` so IndexedDB and runAgent stay in sync.
+          if (visionHandledResult === null && messages.length !== messageCountBeforeFastLane) {
+            preparedContext = buildRuntimeModelContext(
+              conversation,
+              messages,
+              researchMode,
+              this.options.tools,
+              mergeVisionPrompt(runtime, hasPageTarget),
+              this.now(),
+              hasPageTarget,
+              run.target?.url,
+            );
+          }
         }
         if (visionHandledResult === null && visionSession && run.target && !researchMode) {
           const systemMsg = preparedContext.messages.find((m) => m.role === "system")?.content ?? "";

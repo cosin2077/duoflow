@@ -1,0 +1,23 @@
+{
+  "name": "@opendive/stream",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "description": "Bounded, interruptible visual input kernel for host agents (self-contained workspace mirror of OpenDive v2)",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts",
+    "./session": "./src/session.ts",
+    "./gemini": "./src/gemini.ts",
+    "./realtime": "./src/realtime.ts",
+    "./hybrid": "./src/hybrid.ts",
+    "./orchestrator": "./src/orchestrator.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT"
+}
