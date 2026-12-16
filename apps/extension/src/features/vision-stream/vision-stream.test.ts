@@ -1,8 +1,11 @@
+import "fake-indexeddb/auto";
+
 import type {
   AgentCheckpoint,
   AgentToolDispatcher,
   MaskedVisionFrame,
   ModelMessage,
+  ModelProvider,
   VisionFrameSource,
 } from "@duoflow/agent-core";
 import {
@@ -15,6 +18,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createDomSnapshot } from "../../content/dom-snapshot";
 import { ContentPageExecutor } from "../../content/executor";
+import { DuoFlowDatabase } from "../../platform/storage/database";
+import { AgentWorkflow } from "../agent/workflow";
+import { AgentSupervisor } from "../supervisor/supervisor";
 import type { LiveWebSocketLike } from "./adapters/opendive/live-runner";
 import {
   createHostVisionFrameSource,
@@ -1062,5 +1068,94 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     });
     expect(out5.length).toBe(baseMessages.length + 1);
     expect(advisor.getSummary?.().framesAttached).toBe(2);
+  });
+
+  it("completes Lane 0 end-to-end through real AgentWorkflow + AgentSupervisor without RunTransitionError (0 LLM calls)", async () => {
+    const database = new DuoFlowDatabase(`vision-lane0-e2e-${crypto.randomUUID()}`);
+    const supervisor = await AgentSupervisor.open(database);
+    const providerStream = vi.fn();
+    const profile = ProviderProfileSchema.parse({
+      id: "prof_lane0_e2e",
+      name: "Test Gemini",
+      kind: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-3.8-flash",
+      apiKey: "test-key",
+    });
+    const fakeProvider: ModelProvider = {
+      profile,
+      stream: providerStream as unknown as ModelProvider["stream"],
+    };
+
+    const registry = createVisionPluginRegistry();
+    registry.register(openDiveVisionPlugin);
+    const frameSource = createStubFrameSource();
+    const dispatchTool = vi.fn(async () => ({
+      ok: true as const,
+      observation: '{"clicked":true}',
+      outputTrust: "page" as const,
+    }));
+
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => fakeProvider,
+      tools: SAMPLE_TOOLS,
+      dispatchTool,
+      requiresToolApproval: async () => false,
+      visionStreamBridge: {
+        registry,
+        loadSettings: async () => ({
+          mode: "hybrid",
+          provider: "opendive",
+          instantActionEnabled: true,
+        }),
+        createFrameSource: () => frameSource,
+        loadSnapshotElements: async () => ({
+          elements: [
+            { idx: 1, role: "button", label: "Cancel", enabled: true },
+            { idx: 7, role: "checkbox", label: "24-Hour", enabled: true },
+          ],
+          viewportWidth: 1280,
+          viewportHeight: 840,
+        }),
+      },
+    });
+
+    try {
+      const started = await workflow.start({
+        prompt: "Click the 24-Hour checkbox",
+        target: {
+          tabId: SAMPLE_TARGET.tabId,
+          frameId: 0,
+          documentId: SAMPLE_TARGET.documentId,
+          url: SAMPLE_TARGET.url,
+        },
+      });
+      await workflow.waitForIdle(started.run.id);
+
+      const snapshot = await workflow.getSnapshot(started.run.id);
+      expect(snapshot?.run.status).toBe("completed");
+      expect(snapshot?.run.taskError).toBeUndefined();
+      expect(providerStream).not.toHaveBeenCalled();
+      expect(dispatchTool).toHaveBeenCalledTimes(1);
+      expect(dispatchTool).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "click_element",
+          arguments: { idx: 7 },
+        }),
+        expect.anything(),
+      );
+      expect(snapshot?.messages.map((m) => m.role)).toEqual([
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+      ]);
+      expect(snapshot?.messages.at(-1)?.content).toContain("24-Hour");
+    } finally {
+      await database.delete();
+    }
   });
 });

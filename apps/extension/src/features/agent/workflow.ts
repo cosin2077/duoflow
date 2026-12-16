@@ -7388,7 +7388,7 @@ export class AgentWorkflow {
           messageId: checkpoint.message.id,
         });
         return;
-      case "assistant":
+      case "assistant": {
         await saveMessage(
           CanonicalMessageSchema.parse({
             ...checkpoint.message,
@@ -7400,6 +7400,14 @@ export class AgentWorkflow {
           latencyMs: checkpoint.durationMs,
           ...(checkpointUsage === undefined ? {} : { usage: checkpointUsage }),
         });
+        // Lane 0 (zero-LLM fast-lane) and Lane 2 (Live WebSocket) bypass `wrappedProvider`, so
+        // the run may still be in `running` rather than `waiting_model`. Emit `model_requested`
+        // first so the run-machine transition `running -> waiting_model -> running` stays valid.
+        if ((await this.options.supervisor.getRun(runId))?.status === "running") {
+          await this.options.supervisor.transition(runId, "model_requested", {
+            source: "vision-stream",
+          });
+        }
         await this.options.supervisor.transitionWith(
           runId,
           "model_completed",
@@ -7420,7 +7428,8 @@ export class AgentWorkflow {
             }),
         );
         return;
-      case "empty-response":
+      }
+      case "empty-response": {
         await saveMessage(
           emptyResponseNotice((await this.requireSnapshot(runId)).conversation.id, this.now()),
         );
@@ -7429,6 +7438,11 @@ export class AgentWorkflow {
           latencyMs: checkpoint.durationMs,
           ...(checkpointUsage === undefined ? {} : { usage: checkpointUsage }),
         });
+        if ((await this.options.supervisor.getRun(runId))?.status === "running") {
+          await this.options.supervisor.transition(runId, "model_requested", {
+            source: "vision-stream",
+          });
+        }
         await this.options.supervisor.transitionWith(
           runId,
           "model_completed",
@@ -7450,6 +7464,7 @@ export class AgentWorkflow {
             }),
         );
         return;
+      }
       case "notice":
         await saveMessage(checkpoint.message);
         return;
