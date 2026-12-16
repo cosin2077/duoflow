@@ -77,7 +77,10 @@ export function ConversationPermission({
         })
       : t(selected.descKey);
   return (
-    <div className="wa-permission-control">
+    <div
+      className={`wa-permission-control${mode !== undefined ? " is-override" : ""}`}
+      data-permission-mode={mode}
+    >
       <ActionMenu
         align="start"
         label={t("permission.menuLabel", { label: selectedLabel })}

@@ -851,9 +851,24 @@
   border-color: transparent;
   background: transparent;
 }
-.wa-chat-shell.is-sidepanel .wa-composer-card .wa-model-trigger:hover:not(:disabled) {
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-model-trigger:hover:not(:disabled),
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-model-trigger[aria-expanded="true"]:not(:disabled) {
   border-color: transparent;
   background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-model-trigger.is-customized {
+  border-color: transparent;
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-strong);
+}
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-model-trigger.is-customized:hover:not(:disabled),
+.wa-chat-shell.is-sidepanel
+  .wa-composer-card
+  .wa-model-trigger.is-customized[aria-expanded="true"]:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--wa-accent-soft) 80%, var(--wa-accent) 12%);
+  color: var(--wa-accent-strong);
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-composer-teach-btn:not(.is-recording) {
   border-color: transparent;
@@ -883,9 +898,51 @@
 .wa-chat-shell.is-sidepanel
   .wa-composer-card
   .wa-permission-control
-  .wa-more-button:hover:not(:disabled) {
+  .wa-more-button:hover:not(:disabled),
+.wa-chat-shell.is-sidepanel
+  .wa-composer-card
+  .wa-permission-control
+  .wa-more-button[aria-expanded="true"]:not(:disabled) {
   border-color: transparent;
   background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+/* State-based light pill tint when a conversation overrides the global permission mode. */
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-permission-control.is-override .wa-more-button {
+  border-color: transparent;
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-strong);
+}
+.wa-chat-shell.is-sidepanel
+  .wa-composer-card
+  .wa-permission-control.is-override
+  .wa-more-button:hover:not(:disabled),
+.wa-chat-shell.is-sidepanel
+  .wa-composer-card
+  .wa-permission-control.is-override
+  .wa-more-button[aria-expanded="true"]:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--wa-accent-soft) 80%, var(--wa-accent) 12%);
+  color: var(--wa-accent-strong);
+}
+.wa-chat-shell.is-sidepanel
+  .wa-composer-card
+  .wa-permission-control.is-override[data-permission-mode="read_only"]
+  .wa-more-button {
+  border-color: transparent;
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel
+  .wa-composer-card
+  .wa-permission-control.is-override[data-permission-mode="read_only"]
+  .wa-more-button:hover:not(:disabled),
+.wa-chat-shell.is-sidepanel
+  .wa-composer-card
+  .wa-permission-control.is-override[data-permission-mode="read_only"]
+  .wa-more-button[aria-expanded="true"]:not(:disabled) {
+  border-color: transparent;
+  background: var(--wa-fill-strong);
   color: var(--wa-ink);
 }
 /* Keep the permission trigger in the toolbar flow while a run is active. Flipping the wrapper to
