@@ -46,6 +46,14 @@ import {
 
 export type ManualLiveStatus = "idle" | "connecting" | "active" | "stopping" | "error";
 
+export type ManualLiveTurnPhase = "idle" | "listening" | "responding" | "tool";
+
+export interface ManualLiveCaptionRow {
+  id: string;
+  source: "user" | "model";
+  text: string;
+}
+
 export type ManualLiveStopReason =
   | "user_stopped"
   | "tab_switched"
@@ -63,17 +71,30 @@ export interface ManualLiveStateSnapshot {
   tabId?: number | undefined;
   documentId?: string | undefined;
   pageUrl?: string | undefined;
+  pageTitle?: string | undefined;
   model?: string | undefined;
+  isDuplex?: boolean | undefined;
+  supportsTextInput?: boolean | undefined;
+  turnPhase?: ManualLiveTurnPhase | undefined;
   startedAt?: number | undefined;
   framesSent: number;
   turnsCompleted: number;
   toolCallsExecuted: number;
   duplicateToolCallsSkipped: number;
-  /** Manual Live never auto-enables the microphone. */
-  microphoneEnabled: false;
+  /** Manual Live NEVER auto-enables the microphone; only becomes true after explicit user mic toggle. */
+  microphoneEnabled: boolean;
+  streamingText?: string | undefined;
+  liveUserTranscript?: string | undefined;
+  captions?: ManualLiveCaptionRow[] | undefined;
   awaitingApproval?: boolean | undefined;
   error?: string | undefined;
   stopReason?: ManualLiveStopReason | undefined;
+}
+
+export interface ManualLiveAudioOutChunk {
+  dataBase64: string;
+  sampleRate: 24000;
+  streamId?: string | undefined;
 }
 
 export interface ManualLiveToolOutcome {
@@ -103,10 +124,15 @@ export interface ManualLiveSessionDeps {
     signal: AbortSignal,
   ): Promise<ManualLiveToolOutcome>;
   checkpoint(cp: AgentCheckpoint): Promise<void>;
+  onUserSpeechTranscript?: ((text: string) => Promise<void>) | undefined;
   onStateChange?: ((state: ManualLiveStateSnapshot) => void) | undefined;
+  onAudioChunk?: ((chunk: ManualLiveAudioOutChunk) => void) | undefined;
+  onAudioInterrupt?: (() => void) | undefined;
+  onFramePreview?: ((dataUrl: string) => void) | undefined;
   onTurnActivity?:
     | ((phase: "requesting" | "idle", detail?: string) => Promise<void> | void)
     | undefined;
+  pageTitle?: string | undefined;
   createWebSocket?: LiveWebSocketFactory | undefined;
   fetch?: typeof fetch | undefined;
   frameIntervalMs?: number | undefined;
@@ -114,9 +140,10 @@ export interface ManualLiveSessionDeps {
   setupTimeoutMs?: number | undefined;
 }
 
-export const MANUAL_LIVE_SYSTEM_PROMPT_ADDENDUM = `## Manual Live Visual Session (Gemini Live 1)
-- You are actively receiving a continuous masked visual stream (~1 FPS) of the user's current browser tab alongside multi-turn text instructions.
-- Microphone audio is NOT enabled; communicate concisely in text and use the host-authorized tools declared in this session.
+export const MANUAL_LIVE_SYSTEM_PROMPT_ADDENDUM = `## Manual Live Visual Session (Gemini Live)
+- You are actively receiving a continuous masked visual stream (~1 FPS) of the user's current browser tab alongside real-time text or voice instructions.
+- Respond concisely and naturally in the user's language, and use the host-authorized tools declared in this session whenever the user asks you to inspect or act on the page.
+- Never execute tools before the user gives an instruction.
 - Never repeat an identical page write/click/input action for the same user instruction when subsequent video frames arrive; observe the updated screen first and report completion once done.
 - Do not call take_screenshot unless explicitly asked for a raw capture, since you already receive live masked frames.`;
 
@@ -265,12 +292,15 @@ export class ManualLiveSessionController {
   private readonly captions = createRollingCaptions({ maxRows: 3, silenceSplitMs: 900 });
 
   private status: ManualLiveStatus = "idle";
+  private turnPhase: ManualLiveTurnPhase = "idle";
   private sessionEpoch = 1;
   private turnSeq = 0;
   private closed = false;
   private stoppingPromise: Promise<ManualLiveStateSnapshot> | undefined;
   private startedAt: number | undefined;
   private model: string = GEMINI_LIVE_1_MODEL;
+  private isDuplex = false;
+  private microphoneEnabled = false;
   private secrets: Array<string | undefined> = [];
   private framesSent = 0;
   private turnsCompleted = 0;
@@ -281,8 +311,12 @@ export class ManualLiveSessionController {
   private stopReason: ManualLiveStopReason | undefined;
 
   private assistantText = "";
+  private liveUserTranscript = "";
   private emittedToolInTurn = false;
   private lastTurnStartedAt = 0;
+  private lastDeltaEmitAt = 0;
+  private deltaEmitTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastPreviewEmitAt = 0;
   private totalInputTokens: number | null = null;
   private totalOutputTokens: number | null = null;
   private totalTokens: number | null = null;
@@ -306,6 +340,13 @@ export class ManualLiveSessionController {
   }
 
   getSnapshot(): ManualLiveStateSnapshot {
+    const captionRows: ManualLiveCaptionRow[] = this.captions.rows
+      .filter((row) => row.text.trim().length > 0)
+      .map((row, idx) => ({
+        id: `${idx}:${row.source}`,
+        source: row.source === "user" ? "user" : "model",
+        text: row.text.trim(),
+      }));
     return {
       status: this.status,
       sessionId: this.sessionId,
@@ -314,13 +355,20 @@ export class ManualLiveSessionController {
       tabId: this.target.tabId,
       documentId: this.target.documentId,
       pageUrl: this.target.url,
+      ...(this.deps.pageTitle ? { pageTitle: this.deps.pageTitle } : {}),
       model: this.model,
+      isDuplex: this.isDuplex,
+      supportsTextInput: !this.isDuplex,
+      turnPhase: this.turnPhase,
       startedAt: this.startedAt,
       framesSent: this.framesSent,
       turnsCompleted: this.turnsCompleted,
       toolCallsExecuted: this.toolCallsExecuted,
       duplicateToolCallsSkipped: this.duplicateToolCallsSkipped,
-      microphoneEnabled: false,
+      microphoneEnabled: this.microphoneEnabled,
+      ...(this.assistantText ? { streamingText: this.assistantText } : {}),
+      ...(this.liveUserTranscript ? { liveUserTranscript: this.liveUserTranscript } : {}),
+      ...(captionRows.length > 0 ? { captions: captionRows } : {}),
       ...(this.awaitingApproval ? { awaitingApproval: true } : {}),
       ...(this.errorMessage ? { error: this.errorMessage } : {}),
       ...(this.stopReason ? { stopReason: this.stopReason } : {}),
@@ -332,7 +380,92 @@ export class ManualLiveSessionController {
   }
 
   private emitState(): void {
+    if (this.deltaEmitTimer !== undefined) {
+      clearTimeout(this.deltaEmitTimer);
+      this.deltaEmitTimer = undefined;
+    }
+    this.lastDeltaEmitAt = Date.now();
     this.deps.onStateChange?.(this.getSnapshot());
+  }
+
+  private scheduleDeltaEmit(): void {
+    const elapsed = Date.now() - this.lastDeltaEmitAt;
+    if (elapsed >= 70) {
+      this.emitState();
+      return;
+    }
+    if (this.deltaEmitTimer !== undefined) return;
+    this.deltaEmitTimer = setTimeout(() => {
+      this.deltaEmitTimer = undefined;
+      if (!this.closed) this.emitState();
+    }, 70 - elapsed);
+  }
+
+  private emitFramePreviewIfDue(frame: MaskedVisionFrame): void {
+    if (!this.deps.onFramePreview || !frame.dataBase64) return;
+    const now = Date.now();
+    if (this.lastPreviewEmitAt > 0 && now - this.lastPreviewEmitAt < 1_500) return;
+    this.lastPreviewEmitAt = now;
+    this.deps.onFramePreview(`data:${frame.mediaType || "image/jpeg"};base64,${frame.dataBase64}`);
+  }
+
+  setMicrophoneEnabled(enabled: boolean): ManualLiveStateSnapshot {
+    if (this.closed || this.status !== "active") {
+      this.microphoneEnabled = false;
+      return this.getSnapshot();
+    }
+    const prev = this.microphoneEnabled;
+    this.microphoneEnabled = Boolean(enabled);
+    if (this.microphoneEnabled && !prev) {
+      this.turnSeq += 1;
+      this.seenWriteSignaturesInTurn.clear();
+      this.emittedToolInTurn = false;
+      this.lastTurnStartedAt = Date.now();
+    } else if (!this.microphoneEnabled && prev) {
+      this.endAudio();
+    }
+    this.emitState();
+    return this.getSnapshot();
+  }
+
+  sendAudioPcm16(base64Pcm16: string): boolean {
+    if (
+      this.closed ||
+      this.status !== "active" ||
+      !this.liveSession ||
+      !this.microphoneEnabled ||
+      !base64Pcm16
+    ) {
+      return false;
+    }
+    try {
+      const bytes = base64ToUint8Array(base64Pcm16);
+      const sampleCount = Math.floor(bytes.byteLength / 2);
+      if (sampleCount <= 0) return false;
+      const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, sampleCount);
+      if (this.turnSeq === 0) {
+        this.turnSeq = 1;
+        this.seenWriteSignaturesInTurn.clear();
+      }
+      return Boolean(
+        this.liveSession.audio?.({
+          samples: pcm,
+          sampleRate: 16000,
+          capturedAt: Date.now(),
+        }),
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  endAudio(): void {
+    if (this.closed || !this.liveSession) return;
+    try {
+      this.liveSession.endAudio?.();
+    } catch {
+      // Best-effort endAudio signal.
+    }
   }
 
   async start(): Promise<ManualLiveStateSnapshot> {
@@ -372,17 +505,15 @@ export class ManualLiveSessionController {
     if (!isLiveInteractionsModel(normalizedModel)) {
       throw domainError(
         "INVALID_CONFIGURATION",
-        `模型「${normalizedModel}」不支持 Gemini Live Interactions API，请改用 ${GEMINI_LIVE_1_MODEL}。`,
-      );
-    }
-    if (isLiveDuplexModel(normalizedModel)) {
-      throw domainError(
-        "INVALID_CONFIGURATION",
-        `${GEMINI_LIVE_DUPLEX_1_MODEL} 仅支持全双工语音流且按分钟计费；手动 Live 连续看屏+文字多轮协作请使用 ${GEMINI_LIVE_1_MODEL}。`,
+        `模型「${normalizedModel}」不支持 Gemini Live Interactions API，请改用 ${GEMINI_LIVE_1_MODEL} 或 ${GEMINI_LIVE_DUPLEX_1_MODEL}。`,
       );
     }
 
     this.model = normalizedModel;
+    this.isDuplex = isLiveDuplexModel(normalizedModel);
+    // Manual Live NEVER auto-enables the microphone; user explicitly clicks the Mic button.
+    this.microphoneEnabled = false;
+    this.turnPhase = "idle";
     this.startedAt = Date.now();
     this.lastTurnStartedAt = this.startedAt;
     this.status = "connecting";
@@ -430,6 +561,7 @@ export class ManualLiveSessionController {
         throw domainError("ABORTED", "Live 会话已取消");
       }
 
+      const activeEpoch = this.sessionEpoch;
       const frameIntervalMs = Math.max(50, this.deps.frameIntervalMs ?? DEFAULT_FRAME_INTERVAL_MS);
       const provider = geminiLiveInteractions({
         interactionId: created.interactionId,
@@ -444,6 +576,17 @@ export class ManualLiveSessionController {
           : {}),
         encode: encodePreEncodedFrame,
         minFrameIntervalMs: frameIntervalMs,
+        onAudioChunk: (dataBase64: string, streamId?: string) => {
+          if (this.closed || activeEpoch !== this.sessionEpoch) return;
+          if (this.turnPhase !== "tool") {
+            this.turnPhase = "responding";
+          }
+          this.deps.onAudioChunk?.({
+            dataBase64,
+            sampleRate: 24000,
+            ...(streamId ? { streamId } : {}),
+          });
+        },
         onRawEvent: (event: LiveInteractionEvent) => {
           this.captions.handleEvent(event);
           const usage = extractInteractionsUsage(event.usage);
@@ -455,7 +598,6 @@ export class ManualLiveSessionController {
         },
       });
 
-      const activeEpoch = this.sessionEpoch;
       this.liveSession = await provider.connect((event) => {
         this.eventChain = this.eventChain
           .then(() => this.handleProviderEvent(event, activeEpoch))
@@ -478,6 +620,7 @@ export class ManualLiveSessionController {
       }
 
       this.status = "active";
+      this.turnPhase = "listening";
       this.emitState();
       await this.startContinuousFramePump(activeEpoch, frameIntervalMs);
       return this.getSnapshot();
@@ -504,6 +647,12 @@ export class ManualLiveSessionController {
     if (this.closed || this.status !== "active" || !this.liveSession) {
       throw domainError("INVALID_CONFIGURATION", "当前未处于激活的 Live 会话中");
     }
+    if (this.isDuplex) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        `${GEMINI_LIVE_DUPLEX_1_MODEL} 为全双工语音+看屏模型，不支持中途发送纯文字；请点击下方麦克风直接语音对话，或在设置中切换为 ${GEMINI_LIVE_1_MODEL}。`,
+      );
+    }
     if (
       this.deps.isDocumentCurrent &&
       this.target.documentId &&
@@ -519,7 +668,10 @@ export class ManualLiveSessionController {
     this.seenWriteSignaturesInTurn.clear();
     this.emittedToolInTurn = false;
     this.assistantText = "";
+    this.liveUserTranscript = "";
+    this.turnPhase = "responding";
     this.lastTurnStartedAt = Date.now();
+    this.emitState();
 
     let sentPaired = false;
     if (this.liveSession.pairedInput && this.target.documentId) {
@@ -538,6 +690,7 @@ export class ManualLiveSessionController {
           this.framesSent += 1;
           this.lastFrameSentAt = Date.now();
           sentPaired = true;
+          this.emitFramePreviewIfDue(frame);
           this.emitState();
         }
       } catch {
@@ -571,12 +724,21 @@ export class ManualLiveSessionController {
   ): Promise<ManualLiveStateSnapshot> {
     this.sessionEpoch += 1;
     this.closed = true;
+    this.microphoneEnabled = false;
     this.awaitingApproval = false;
+    this.turnPhase = "idle";
+    this.assistantText = "";
+    this.liveUserTranscript = "";
+    if (this.deltaEmitTimer !== undefined) {
+      clearTimeout(this.deltaEmitTimer);
+      this.deltaEmitTimer = undefined;
+    }
     this.status = "stopping";
     this.stopReason = reason;
     if (errorMessage) {
       this.errorMessage = redactSecrets(errorMessage, this.secrets);
     }
+    this.deps.onAudioInterrupt?.();
     this.emitState();
 
     await this.cleanupResources();
@@ -663,6 +825,7 @@ export class ManualLiveSessionController {
           if (this.closed || activeEpoch !== this.sessionEpoch) break;
           this.framesSent += 1;
           this.lastFrameSentAt = Date.now();
+          this.emitFramePreviewIfDue(frame);
           this.emitState();
         }
       } catch (err) {
@@ -705,7 +868,10 @@ export class ManualLiveSessionController {
 
     if (event.type === "interrupted") {
       this.assistantText = "";
+      this.turnPhase = "listening";
+      this.deps.onAudioInterrupt?.();
       await this.deps.onTurnActivity?.("idle");
+      this.emitState();
       return;
     }
 
@@ -714,18 +880,51 @@ export class ManualLiveSessionController {
       return;
     }
 
+    if (event.type === "transcript") {
+      if (this.turnSeq === 0) {
+        this.turnSeq = 1;
+        this.seenWriteSignaturesInTurn.clear();
+      }
+      this.liveUserTranscript += event.text;
+      this.scheduleDeltaEmit();
+      return;
+    }
+
     if (event.type === "text") {
+      if (this.liveUserTranscript.trim()) {
+        const spoken = this.liveUserTranscript.trim();
+        this.liveUserTranscript = "";
+        await this.deps.onUserSpeechTranscript?.(spoken).catch(() => undefined);
+      }
+      this.turnPhase = "responding";
       this.assistantText += event.text;
+      this.scheduleDeltaEmit();
       return;
     }
 
     if (event.type === "toolCall") {
+      if (this.liveUserTranscript.trim()) {
+        const spoken = this.liveUserTranscript.trim();
+        this.liveUserTranscript = "";
+        await this.deps.onUserSpeechTranscript?.(spoken).catch(() => undefined);
+      }
+      this.turnPhase = "tool";
+      this.emitState();
       await this.handleToolCall(event.call, activeEpoch);
+      if (!this.closed && activeEpoch === this.sessionEpoch) {
+        this.turnPhase = "responding";
+        this.emitState();
+      }
       return;
     }
 
     if (event.type === "turnComplete") {
       if (this.closed || activeEpoch !== this.sessionEpoch) return;
+      if (this.liveUserTranscript.trim()) {
+        const spoken = this.liveUserTranscript.trim();
+        this.liveUserTranscript = "";
+        await this.deps.onUserSpeechTranscript?.(spoken).catch(() => undefined);
+      }
       this.turnsCompleted += 1;
       const fallbackCaption = this.captions.rows
         .filter((row) => row.source === "model")
@@ -735,6 +934,7 @@ export class ManualLiveSessionController {
       const content = this.assistantText.trim() || (this.emittedToolInTurn ? "" : fallbackCaption);
       this.assistantText = "";
       this.emittedToolInTurn = false;
+      this.turnPhase = "listening";
 
       if (content) {
         const doneAt = Date.now();

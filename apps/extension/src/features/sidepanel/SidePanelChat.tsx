@@ -29,6 +29,7 @@ import { shouldPreferConversationRun } from "../agent/canonical-run";
 import {
   type AgentSource,
   createChromeAgentSource,
+  MANUAL_LIVE_PORT,
   MANUAL_LIVE_STATE_BROADCAST_TYPE,
 } from "../agent/source";
 import { downloadArtifactFile } from "../artifacts/preview";
@@ -41,6 +42,7 @@ import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
 import { projectHistoryForDisplay } from "../chat/history-display";
 import { useInlineNotice } from "../chat/InlineNotice";
+import { LiveComposerDock, LiveStageCard, LiveTurnStreamFooter } from "../chat/LiveModeSurface";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
 import { isOlderSnapshot } from "../chat/session-snapshots";
 import { projectSessionUsage } from "../chat/session-usage";
@@ -49,6 +51,7 @@ import type { Toast } from "../notifications/page-toasts";
 import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
+import { LiveAudioPlayer, LiveMicrophoneCapture } from "../vision-stream/live-audio-io";
 import type { ManualLiveStateSnapshot } from "../vision-stream/manual-live-session";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
 import {
@@ -349,6 +352,16 @@ export function SidePanelChat({
   });
   const liveStateRef = useRef<ManualLiveStateSnapshot>(liveState);
   liveStateRef.current = liveState;
+  const [liveFramePreview, setLiveFramePreview] = useState<string | undefined>();
+  const [liveMicEnabled, setLiveMicEnabled] = useState(false);
+  const [liveMicBusy, setLiveMicBusy] = useState(false);
+  const [liveMicLevel, setLiveMicLevel] = useState(0);
+  const [liveMicError, setLiveMicError] = useState<string | undefined>();
+  const [liveSpeakerMuted, setLiveSpeakerMuted] = useState(false);
+  const [liveSendingText, setLiveSendingText] = useState(false);
+  const livePortRef = useRef<chrome.runtime.Port | undefined>(undefined);
+  const liveAudioPlayerRef = useRef<LiveAudioPlayer | undefined>(undefined);
+  const liveMicCaptureRef = useRef<LiveMicrophoneCapture | undefined>(undefined);
   const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(
     undefined,
   );
@@ -2141,29 +2154,31 @@ export function SidePanelChat({
   const applySessionReceiptRef = useRef(applySessionReceipt);
   applySessionReceiptRef.current = applySessionReceipt;
 
-  useEffect(() => {
-    const querySource = historySource ?? source;
-    if (querySource?.getLiveState) {
-      void querySource
-        .getLiveState()
-        .then((initialLive) => {
-          if (initialLive) setLiveState(initialLive);
-        })
-        .catch(() => undefined);
-    }
-    if (!hasChrome || !chrome.runtime?.onMessage) return;
-    const listener = (message: unknown) => {
-      if (
-        !message ||
-        typeof message !== "object" ||
-        (message as { type?: unknown }).type !== MANUAL_LIVE_STATE_BROADCAST_TYPE
-      ) {
-        return;
+  const stopLocalLiveAudio = useCallback((notifyBackground = false) => {
+    liveMicCaptureRef.current?.stop();
+    liveMicCaptureRef.current = undefined;
+    setLiveMicEnabled(false);
+    setLiveMicBusy(false);
+    setLiveMicLevel(0);
+    liveAudioPlayerRef.current?.interrupt();
+    if (notifyBackground) {
+      try {
+        livePortRef.current?.postMessage({ type: "live.mic.state", enabled: false });
+      } catch {
+        // Ignore disconnected port during teardown.
       }
-      const next = (message as { state?: ManualLiveStateSnapshot }).state;
-      if (!next) return;
+    }
+  }, []);
+
+  const applyIncomingLiveState = useCallback(
+    (next: ManualLiveStateSnapshot) => {
       const prevStatus = liveStateRef.current.status;
       setLiveState(next);
+      if (next.status === "idle" || next.status === "error") {
+        stopLocalLiveAudio(false);
+        setLiveFramePreview(undefined);
+        setLiveMicError(undefined);
+      }
       if (
         (prevStatus === "active" || prevStatus === "connecting" || prevStatus === "stopping") &&
         (next.status === "idle" || next.status === "error")
@@ -2182,12 +2197,193 @@ export function SidePanelChat({
             .catch(() => undefined);
         }
       }
+    },
+    [activeSource, historySource, source, stopLocalLiveAudio],
+  );
+  const applyIncomingLiveStateRef = useRef(applyIncomingLiveState);
+  applyIncomingLiveStateRef.current = applyIncomingLiveState;
+
+  useEffect(() => {
+    const querySource = historySource ?? source;
+    if (querySource?.getLiveState) {
+      void querySource
+        .getLiveState()
+        .then((initialLive) => {
+          if (initialLive) setLiveState(initialLive);
+        })
+        .catch(() => undefined);
+    }
+    if (!hasChrome || !chrome.runtime) return;
+
+    // Persistent Live Port for low-latency streaming deltas, 24 kHz PCM voice out, 16 kHz mic in, and previews.
+    let port: chrome.runtime.Port | undefined;
+    if (typeof chrome.runtime.connect === "function") {
+      try {
+        port = chrome.runtime.connect({ name: MANUAL_LIVE_PORT });
+        livePortRef.current = port;
+        port.onMessage.addListener((raw: unknown) => {
+          if (!raw || typeof raw !== "object") return;
+          const msg = raw as {
+            type?: unknown;
+            state?: ManualLiveStateSnapshot;
+            dataBase64?: unknown;
+            sampleRate?: unknown;
+            dataUrl?: unknown;
+          };
+          if (msg.type === "live.state" && msg.state) {
+            applyIncomingLiveStateRef.current(msg.state);
+          } else if (msg.type === "live.audio.out" && typeof msg.dataBase64 === "string") {
+            if (!liveAudioPlayerRef.current) {
+              liveAudioPlayerRef.current = new LiveAudioPlayer();
+            }
+            liveAudioPlayerRef.current.enqueuePcm16(
+              msg.dataBase64,
+              typeof msg.sampleRate === "number" ? msg.sampleRate : 24000,
+            );
+          } else if (msg.type === "live.audio.interrupt") {
+            liveAudioPlayerRef.current?.interrupt();
+          } else if (msg.type === "live.frame.preview" && typeof msg.dataUrl === "string") {
+            setLiveFramePreview(msg.dataUrl);
+          }
+        });
+        port.onDisconnect.addListener(() => {
+          if (livePortRef.current === port) {
+            livePortRef.current = undefined;
+          }
+        });
+      } catch {
+        // Fallback cleanly to runtime.onMessage when port connect is unavailable (e.g. unit tests).
+      }
+    }
+
+    const listener = (message: unknown) => {
+      if (
+        !message ||
+        typeof message !== "object" ||
+        (message as { type?: unknown }).type !== MANUAL_LIVE_STATE_BROADCAST_TYPE
+      ) {
+        return;
+      }
+      const next = (message as { state?: ManualLiveStateSnapshot }).state;
+      if (!next) return;
+      applyIncomingLiveStateRef.current(next);
     };
-    chrome.runtime.onMessage.addListener(listener);
+    chrome.runtime.onMessage?.addListener(listener);
     return () => {
-      chrome.runtime.onMessage.removeListener(listener);
+      chrome.runtime.onMessage?.removeListener(listener);
+      if (port) {
+        if (livePortRef.current === port) livePortRef.current = undefined;
+        try {
+          port.disconnect();
+        } catch {
+          // Ignore already-disconnected port.
+        }
+      }
+      liveMicCaptureRef.current?.stop();
+      liveMicCaptureRef.current = undefined;
+      liveAudioPlayerRef.current?.dispose();
+      liveAudioPlayerRef.current = undefined;
     };
-  }, [activeSource, hasChrome, historySource, source]);
+  }, [hasChrome, historySource, source]);
+
+  const handleLiveSendText = useCallback(
+    async (text: string): Promise<boolean> => {
+      const trimmed = text.trim();
+      if (!trimmed || liveStateRef.current.status !== "active") return false;
+      const liveSource = activeSource ?? source ?? historySource;
+      if (!liveSource?.sendLive) return false;
+      setError(undefined);
+      setLiveSendingText(true);
+      try {
+        const result = await liveSource.sendLive({
+          text: trimmed,
+          conversationId: liveStateRef.current.conversationId,
+          runId: liveStateRef.current.runId,
+        });
+        setLiveState(result.live);
+        sessionRef.current = result.snapshot;
+        setSession(result.snapshot);
+        rememberRun(
+          result.snapshot.run.id,
+          result.snapshot.run.target?.tabId,
+          result.snapshot.conversation.id,
+        );
+        replaceHistoryEntry(result.snapshot);
+        return true;
+      } catch (cause) {
+        setError(errorText(cause, t("chat.error.draftTaskCreate"), t));
+        if (liveSource.getLiveState) {
+          void liveSource
+            .getLiveState()
+            .then((freshLive) => {
+              if (freshLive) setLiveState(freshLive);
+            })
+            .catch(() => undefined);
+        }
+        return false;
+      } finally {
+        setLiveSendingText(false);
+      }
+    },
+    [activeSource, historySource, rememberRun, replaceHistoryEntry, source, t],
+  );
+
+  const handleToggleLiveMic = useCallback(() => {
+    void (async () => {
+      if (liveStateRef.current.status !== "active") return;
+      if (liveMicCaptureRef.current?.isActive()) {
+        stopLocalLiveAudio(true);
+        return;
+      }
+      setLiveMicError(undefined);
+      setLiveMicBusy(true);
+      try {
+        const capture = new LiveMicrophoneCapture({
+          onChunk: (dataBase64) => {
+            try {
+              livePortRef.current?.postMessage({ type: "live.audio.in", dataBase64 });
+            } catch {
+              // Ignore if port disconnected.
+            }
+          },
+          onLevel: (level) => {
+            setLiveMicLevel(level);
+          },
+        });
+        await capture.start();
+        if (liveStateRef.current.status !== "active") {
+          capture.stop();
+          return;
+        }
+        liveMicCaptureRef.current = capture;
+        setLiveMicEnabled(true);
+        try {
+          livePortRef.current?.postMessage({ type: "live.mic.state", enabled: true });
+        } catch {
+          // Ignore if port disconnected.
+        }
+      } catch (cause) {
+        const raw = cause instanceof Error ? cause.message : String(cause);
+        setLiveMicError(
+          /permission|denied|notallowed/iu.test(raw) ? t("live.micPermissionDenied") : raw,
+        );
+        stopLocalLiveAudio(true);
+      } finally {
+        setLiveMicBusy(false);
+      }
+    })();
+  }, [stopLocalLiveAudio, t]);
+
+  const handleToggleLiveSpeaker = useCallback(() => {
+    setLiveSpeakerMuted((prev) => {
+      const next = !prev;
+      if (!liveAudioPlayerRef.current) {
+        liveAudioPlayerRef.current = new LiveAudioPlayer();
+      }
+      liveAudioPlayerRef.current.setMuted(next);
+      return next;
+    });
+  }, []);
 
   const handleToggleLive = useCallback(() => {
     void (async () => {
@@ -2195,6 +2391,9 @@ export function SidePanelChat({
       if (currentLive.status === "active" || currentLive.status === "connecting") {
         const stopSource = activeSource ?? historySource ?? source;
         if (!stopSource?.stopLive) return;
+        stopLocalLiveAudio(true);
+        setLiveFramePreview(undefined);
+        setLiveMicError(undefined);
         setLiveState((prev) => ({ ...prev, status: "stopping" }));
         try {
           const stopped = await stopSource.stopLive("user_stopped");
@@ -2280,34 +2479,58 @@ export function SidePanelChat({
     resolveLiveBrowsedTab,
     setPageNotice,
     source,
+    stopLocalLiveAudio,
     t,
     tabSource,
   ]);
 
+  const isManualLiveEngaged =
+    liveState.status === "connecting" ||
+    liveState.status === "active" ||
+    liveState.status === "stopping";
+  const hasManualLiveStreamFooter =
+    isManualLiveEngaged &&
+    Boolean(
+      liveState.liveUserTranscript?.trim() ||
+        liveState.streamingText?.trim() ||
+        liveState.turnPhase === "responding" ||
+        liveState.turnPhase === "tool",
+    );
+
   return (
     <section className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
       <ChatShell
-        beforeComposer={
-          liveState.status === "connecting" || liveState.status === "active" ? (
-            <div className="wa-live-session-bar" role="status" data-live-status={liveState.status}>
-              <span className="wa-live-session-dot" aria-hidden="true" />
-              <span className="wa-live-session-text">
-                {liveState.status === "connecting"
-                  ? t("live.barConnecting")
-                  : t("live.barTitle", { model: liveState.model || "gemini-live-1" })}
-              </span>
-              <span className="wa-live-session-mic-off">{t("live.barMicOff")}</span>
-              <button type="button" className="wa-live-session-stop" onClick={handleToggleLive}>
-                {t("live.barStop")}
-              </button>
-            </div>
-          ) : null
+        liveStage={
+          isManualLiveEngaged ? (
+            <LiveStageCard
+              liveState={liveState}
+              framePreviewUrl={liveFramePreview}
+              micEnabled={liveMicEnabled}
+            />
+          ) : undefined
         }
-        onToggleLive={
-          liveVideoEnabled || liveState.status === "active" || liveState.status === "connecting"
-            ? handleToggleLive
-            : undefined
+        liveFooter={
+          hasManualLiveStreamFooter ? <LiveTurnStreamFooter liveState={liveState} /> : undefined
         }
+        liveDock={
+          isManualLiveEngaged ? (
+            <LiveComposerDock
+              liveState={liveState}
+              micEnabled={liveMicEnabled}
+              micBusy={liveMicBusy}
+              micLevel={liveMicLevel}
+              micError={liveMicError}
+              speakerMuted={liveSpeakerMuted}
+              sendingText={liveSendingText}
+              onSendText={handleLiveSendText}
+              onToggleMic={handleToggleLiveMic}
+              onToggleSpeaker={handleToggleLiveSpeaker}
+              onStopLive={handleToggleLive}
+              onDismissMicError={() => setLiveMicError(undefined)}
+            />
+          ) : undefined
+        }
+        onToggleLive={liveVideoEnabled || isManualLiveEngaged ? handleToggleLive : undefined}
         liveStatus={liveState.status}
         onTestRunSkill={handleTestRunSkill}
         onPublishSkill={handlePublishSkill}

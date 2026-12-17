@@ -31,6 +31,7 @@ import type {
 import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-outcome";
 
 export const MANUAL_LIVE_STATE_BROADCAST_TYPE = "duoflow.live.state" as const;
+export const MANUAL_LIVE_PORT = "duoflow.live.port" as const;
 
 export type { AgentStatusSummary };
 export type HistorySearchHit = AgentHistorySearchHit;

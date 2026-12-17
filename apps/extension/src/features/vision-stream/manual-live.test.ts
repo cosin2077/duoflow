@@ -916,4 +916,120 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
       code: "INVALID_CONFIGURATION",
     });
   });
+
+  it("supports gemini-live-duplex-1 (mic off by default, streams audio only after explicit user mic toggle, relays 24kHz audio & barge-in interrupt, and streams text deltas on gemini-live-1)", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const audioOutChunks: string[] = [];
+    let interruptCount = 0;
+
+    const duplexHarness = await createTestWorkflow({
+      visionSettings: VisionStreamSettingsSchema.parse({
+        mode: "off",
+        instantActionEnabled: false,
+        duplexModel: {
+          enabled: true,
+          source: "standalone",
+          apiKey: "AIzaSyDuplexTestKey",
+          baseUrl: "",
+          model: "gemini-live-duplex-1",
+        },
+      }),
+      sockets,
+      createdBodies,
+      currentDocumentIdRef: { current: "doc_duplex_1" },
+    });
+
+    const target = {
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_duplex_1",
+      url: "https://example.test/duplex",
+    };
+
+    const started = await duplexHarness.workflow.startManualLive({ target });
+    expect(started.live.status).toBe("active");
+    expect(started.live.model).toBe("gemini-live-duplex-1");
+    expect(started.live.isDuplex).toBe(true);
+    expect(started.live.supportsTextInput).toBe(false);
+    // CRITICAL: microphone MUST start OFF even in Duplex mode (never auto-enabled)
+    expect(started.live.microphoneEnabled).toBe(false);
+
+    // Mid-session discrete text is rejected gracefully on Duplex 1
+    await expect(
+      duplexHarness.workflow.sendManualLiveMessage({
+        text: "text on duplex",
+        conversationId: started.snapshot.conversation.id,
+        runId: started.snapshot.run.id,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
+
+    // Audio is rejected while mic is OFF
+    const sampleBytes = new Uint8Array(new Int16Array([0, 1200, -1200, 0]).buffer);
+    const sampleB64 = btoa(String.fromCharCode(...sampleBytes));
+    expect(duplexHarness.workflow.sendManualLiveAudio(sampleB64)).toBe(false);
+
+    // Explicitly toggle mic ON -> audio frames flow to Live Interactions WS
+    const micOnState = duplexHarness.workflow.setManualLiveMicrophone(true);
+    expect(micOnState.microphoneEnabled).toBe(true);
+    expect(duplexHarness.workflow.sendManualLiveAudio(sampleB64)).toBe(true);
+    expect(sockets[0]?.sent.some((m) => m.event_type === "input.audio.append")).toBe(true);
+
+    // Toggle mic OFF cleanly
+    const micOffState = duplexHarness.workflow.setManualLiveMicrophone(false);
+    expect(micOffState.microphoneEnabled).toBe(false);
+
+    // Direct controller check for onAudioChunk + onAudioInterrupt + streamingText
+    const { frameSource } = createControllableFrameSource();
+    const directSockets: FakeLiveSocket[] = [];
+    const seenStreaming: string[] = [];
+    const controller = new ManualLiveSessionController({
+      config: VisionStreamSettingsSchema.parse({
+        mode: "off",
+        duplexModel: {
+          enabled: true,
+          source: "standalone",
+          apiKey: "AIzaSyStreamKey",
+          baseUrl: "",
+          model: "gemini-live-1",
+        },
+      }),
+      target,
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      systemPrompt: "Live stream test",
+      tools: [CLICK_TOOL],
+      frameSource,
+      dispatchToolCall: vi.fn(async () => ({ ok: true, observation: "ok" })),
+      checkpoint: vi.fn(async () => undefined),
+      onAudioChunk: (chunk) => audioOutChunks.push(chunk.dataBase64),
+      onAudioInterrupt: () => {
+        interruptCount += 1;
+      },
+      onStateChange: (state) => {
+        if (state.streamingText) seenStreaming.push(state.streamingText);
+      },
+      createWebSocket: () => {
+        const ws = new FakeLiveSocket();
+        directSockets.push(ws);
+        queueMicrotask(() => ws.open());
+        return ws;
+      },
+      fetch: createFakeInteractionsFetch(),
+      frameIntervalMs: 50,
+    });
+
+    await controller.start();
+    const ws = directSockets[0]!;
+    ws.emitServer({ event_type: "output.audio.append", data: sampleB64, stream_id: "s1" });
+    ws.emitServer({ event_type: "output.transcript.start", transcript_id: "t1", source: "model" });
+    ws.emitServer({ event_type: "output.transcript.delta", transcript_id: "t1", text: "正在回复" });
+    await waitFor(() => seenStreaming.some((s) => s.includes("正在回复")));
+    expect(audioOutChunks).toContain(sampleB64);
+
+    ws.emitServer({ event_type: "output.interrupted" });
+    await waitFor(() => interruptCount >= 1);
+    await controller.stop("user_stopped");
+    await duplexHarness.workflow.stopManualLive("user_stopped");
+  });
 });

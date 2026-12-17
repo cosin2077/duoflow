@@ -114,7 +114,7 @@ import {
 import { denyServerShellApproval, loadServerTools } from "../src/features/agent/server-tools";
 import { SharedStoreService } from "../src/features/agent/shared-store";
 import { registerSharedStoreManagerRoutes } from "../src/features/agent/shared-store-routes";
-import { MANUAL_LIVE_STATE_BROADCAST_TYPE } from "../src/features/agent/source";
+import { MANUAL_LIVE_PORT, MANUAL_LIVE_STATE_BROADCAST_TYPE } from "../src/features/agent/source";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
 import { TaskOutcomeService } from "../src/features/agent/task-outcome";
@@ -3151,6 +3151,17 @@ export default defineBackground(() => {
     dispatch: (call, context) => toolDispatcher.dispatch(call, context),
     save: (call) => database.toolCalls.put(call),
   });
+  const manualLivePorts = new Set<chrome.runtime.Port>();
+  let latestManualLivePreview: string | undefined;
+  const broadcastManualLivePort = (payload: Record<string, unknown>) => {
+    for (const port of [...manualLivePorts]) {
+      try {
+        port.postMessage(payload);
+      } catch {
+        manualLivePorts.delete(port);
+      }
+    }
+  };
   workflow = Promise.all([supervisor, trajectoryRecorder]).then(
     ([ready, recorder]) =>
       new AgentWorkflow({
@@ -3171,9 +3182,23 @@ export default defineBackground(() => {
         resolveDiscoveredTool: (input, context) => toolDiscovery.resolve(input, context),
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
         onManualLiveStateChange: (state) => {
+          if (state.status === "idle" || state.status === "error") {
+            latestManualLivePreview = undefined;
+          }
+          broadcastManualLivePort({ type: "live.state", state });
           void chrome.runtime
             .sendMessage({ type: MANUAL_LIVE_STATE_BROADCAST_TYPE, state })
             .catch(() => undefined);
+        },
+        onManualLiveAudioChunk: (chunk) => {
+          broadcastManualLivePort({ type: "live.audio.out", ...chunk });
+        },
+        onManualLiveAudioInterrupt: () => {
+          broadcastManualLivePort({ type: "live.audio.interrupt" });
+        },
+        onManualLiveFramePreview: (dataUrl) => {
+          latestManualLivePreview = dataUrl;
+          broadcastManualLivePort({ type: "live.frame.preview", dataUrl });
         },
         visionStreamBridge: {
           registry: visionPluginRegistry,
@@ -5860,6 +5885,54 @@ export default defineBackground(() => {
     tabCloseListeners.delete(tabId);
   });
   chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === MANUAL_LIVE_PORT) {
+      if (port.sender?.id !== chrome.runtime.id || (port.sender.frameId ?? 0) !== 0) {
+        port.disconnect();
+        return;
+      }
+      manualLivePorts.add(port);
+      void workflow
+        .then((wf) => {
+          if (!manualLivePorts.has(port)) return;
+          try {
+            port.postMessage({ type: "live.state", state: wf.getManualLiveState() });
+            if (latestManualLivePreview) {
+              port.postMessage({ type: "live.frame.preview", dataUrl: latestManualLivePreview });
+            }
+          } catch {
+            manualLivePorts.delete(port);
+          }
+        })
+        .catch(() => undefined);
+      port.onMessage.addListener((message: unknown) => {
+        if (!message || typeof message !== "object") return;
+        const msg = message as { type?: unknown; enabled?: unknown; dataBase64?: unknown };
+        void workflow
+          .then((wf) => {
+            if (msg.type === "live.mic.state") {
+              wf.setManualLiveMicrophone(Boolean(msg.enabled));
+            } else if (msg.type === "live.audio.in" && typeof msg.dataBase64 === "string") {
+              wf.sendManualLiveAudio(msg.dataBase64);
+            } else if (msg.type === "live.audio.end") {
+              wf.endManualLiveAudio();
+            }
+          })
+          .catch(() => undefined);
+      });
+      port.onDisconnect.addListener(() => {
+        manualLivePorts.delete(port);
+        if (manualLivePorts.size === 0) {
+          void workflow
+            .then((wf) => {
+              if (wf.getManualLiveState().microphoneEnabled) {
+                wf.setManualLiveMicrophone(false);
+              }
+            })
+            .catch(() => undefined);
+        }
+      });
+      return;
+    }
     if (port.name === SIDE_PANEL_NOTIFICATION_PORT) {
       sidePanelNotifications.connect(port);
       return;

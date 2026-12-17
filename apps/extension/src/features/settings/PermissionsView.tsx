@@ -123,7 +123,7 @@ function DuplexVideoStreamModelPanel({
     },
   };
   const { validation } = validateDuoFlowDuplexVision(previewConfig, providerProfiles, {
-    requiresTextQueries: true,
+    requiresTextQueries: false,
   });
 
   const modelOptions = [

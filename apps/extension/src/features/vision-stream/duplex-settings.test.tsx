@@ -110,7 +110,9 @@ describe("PermissionsView & SidePanelQuickSettings — Manual-only Live configur
         </ConfirmDialogProvider>
       </I18nProvider>,
     );
-    expect(screen.getByText("需调整")).toBeInTheDocument();
+    // Selecting gemini-live-duplex-1 with a valid key is Ready and surfaces full-duplex voice guidance
+    expect(screen.getByText("已就绪")).toBeInTheDocument();
+    expect(screen.getByText(/已选择全双工模式/)).toBeInTheDocument();
 
     // English locale with Gemini profile reuse
     unmount();

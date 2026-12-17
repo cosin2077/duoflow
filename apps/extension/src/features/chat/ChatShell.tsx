@@ -196,6 +196,9 @@ export interface ChatShellProps {
   /** Page-owned notifications are shown below the header. */
   notificationSlot?: ReactNode;
   beforeComposer?: ReactNode;
+  liveStage?: ReactNode;
+  liveFooter?: ReactNode;
+  liveDock?: ReactNode;
   onToggleLive?: (() => void) | undefined;
   liveStatus?: ComposerProps["liveStatus"];
   onTestRunSkill?:
@@ -371,6 +374,9 @@ export function ChatShell({
   onToastReady,
   notificationSlot,
   beforeComposer,
+  liveStage,
+  liveFooter,
+  liveDock,
   onToggleLive,
   liveStatus,
   onTestRunSkill,
@@ -564,7 +570,9 @@ export function ChatShell({
       if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
     },
   });
-  const isLiveRunning = active.includes(status) && !recoveryPending;
+  const isManualLiveMode =
+    liveStatus === "connecting" || liveStatus === "active" || liveStatus === "stopping";
+  const isLiveRunning = !isManualLiveMode && active.includes(status) && !recoveryPending;
   const awaitingApproval =
     pendingApproval !== undefined ||
     (status === "paused" && !recoveryPending && activity?.phase === "approval");
@@ -1153,7 +1161,7 @@ export function ChatShell({
         <div className="wa-r9-header-actions">
           {sidepanel ? (
             <span
-              className={`wa-r9-run-state${active.includes(status) ? " is-running" : ""}${awaitingApproval ? " is-approval" : ""}${recoveryPending ? " is-recovery" : ""}${extensionPaused ? " is-paused" : ""}${providerNotConfigured ? " is-unconfigured" : ""}`}
+              className={`wa-r9-run-state${isManualLiveMode ? " is-live-session" : active.includes(status) ? " is-running" : ""}${awaitingApproval ? " is-approval" : ""}${recoveryPending ? " is-recovery" : ""}${extensionPaused ? " is-paused" : ""}${providerNotConfigured ? " is-unconfigured" : ""}`}
             >
               <i aria-hidden="true" />
               {extensionPaused
@@ -1164,9 +1172,11 @@ export function ChatShell({
                     ? t("chat.waitingApproval")
                     : recoveryPending
                       ? t("chat.recoveryPending")
-                      : active.includes(status)
-                        ? t("chat.running")
-                        : t("chat.ready")}
+                      : isManualLiveMode
+                        ? t("live.headerBadge")
+                        : active.includes(status)
+                          ? t("chat.running")
+                          : t("chat.ready")}
               {extensionPaused && onResumeExtension ? (
                 <SidePanelButton
                   type="button"
@@ -1218,26 +1228,36 @@ export function ChatShell({
         onTestRunSkill={onTestRunSkill}
         onPublishSkill={onPublishSkill}
         onRepairSkill={onRepairSkill}
-        footer={
-          sidepanel && pendingApproval && onResolveApproval ? (
-            <ApprovalPrompt
-              call={pendingApproval}
-              allowConversation={allowConversationApproval}
-              messages={messages}
-              error={approvalError}
-              onResolve={onResolveApproval}
-              compact
-            />
-          ) : !sidepanel && pendingApproval && onResolveApproval ? (
-            <ApprovalPrompt
-              call={pendingApproval}
-              allowConversation={allowConversationApproval}
-              messages={messages}
-              error={approvalError}
-              onResolve={onResolveApproval}
-            />
-          ) : undefined
-        }
+        emptyOverride={isManualLiveMode ? liveStage : undefined}
+        footer={(() => {
+          const approvalNode =
+            sidepanel && pendingApproval && onResolveApproval ? (
+              <ApprovalPrompt
+                call={pendingApproval}
+                allowConversation={allowConversationApproval}
+                messages={messages}
+                error={approvalError}
+                onResolve={onResolveApproval}
+                compact
+              />
+            ) : !sidepanel && pendingApproval && onResolveApproval ? (
+              <ApprovalPrompt
+                call={pendingApproval}
+                allowConversation={allowConversationApproval}
+                messages={messages}
+                error={approvalError}
+                onResolve={onResolveApproval}
+              />
+            ) : null;
+          const liveNode = isManualLiveMode ? liveFooter : null;
+          if (!approvalNode && !liveNode) return undefined;
+          return (
+            <>
+              {approvalNode}
+              {liveNode}
+            </>
+          );
+        })()}
         onUserInputChange={onUserInputChange}
         conversationKey={conversationId}
         messages={messages}
@@ -1261,7 +1281,7 @@ export function ChatShell({
         streaming={isLiveRunning}
         stopping={stopping}
         {...(editorDisabled && isLiveRunning && onStop ? { onStop: handleStopClick } : {})}
-        activity={recoveryPending ? undefined : effectiveActivity}
+        activity={recoveryPending || isManualLiveMode ? undefined : effectiveActivity}
         onOpenSettings={onOpenSettings}
         onConnectModel={onConnectModel}
         onManageStarterTemplates={onManageStarterTemplates}
@@ -1302,7 +1322,7 @@ export function ChatShell({
       ) : null}
 
       {usage && usageLimits ? <UsageSummaryBar usage={usage} usageLimits={usageLimits} /> : null}
-      {hasConversationProgress || recoveryPending ? null : (
+      {hasConversationProgress || recoveryPending || isManualLiveMode ? null : (
         <ActivityBar
           {...(activity === undefined ? {} : { activity })}
           status={status}
@@ -1423,133 +1443,139 @@ export function ChatShell({
               })}
             </div>
           ) : null}
-          {beforeComposer && !(editorDisabled && !editorTransferring) ? (
-            <div className="wa-chat-before-composer" inert={editorTransferring}>
-              {beforeComposer}
-            </div>
-          ) : null}
-          {draftReady && !providerNotConfigured && sidepanel && targetChip ? (
-            <div className="wa-r9-page-context">
-              {targetChip}
-              {sidebarChip}
-            </div>
-          ) : null}
-          <div hidden={editorDisabled}>
-            <MessageQueue
-              stopped={status === "failed" || status === "aborted"}
-              onRunNext={
-                activeRunId && onRunQueuedConversation
-                  ? () => onRunQueuedConversation(activeRunId)
-                  : undefined
-              }
-              items={queuedInstructions}
-              onSteer={onSteerQueued}
-              onUpdate={onUpdateQueued}
-              onRemove={onRemoveQueued}
-              onReorder={onReorderQueue}
-            />
-            {pendingSteers.length > 0 && active.includes(status) ? (
-              <div
-                className="wa-pending-steer-tray"
-                role="status"
-                aria-label={t("chat.pendingSteerLabel")}
-              >
-                <div className="wa-pending-steer-head">
-                  <span className="wa-pending-steer-title">
-                    <Zap aria-hidden="true" size={12} />
-                    <span>{t("chat.pendingSteerHeading")}</span>
-                  </span>
-                  {onInterruptSteer && (status === "waiting_model" || status === "running") ? (
-                    <button
-                      type="button"
-                      className="wa-pending-steer-interrupt"
-                      onClick={onInterruptSteer}
-                    >
-                      {t("chat.pendingSteerInterrupt")}
-                    </button>
-                  ) : null}
+          {isManualLiveMode && liveDock ? (
+            <div className="wa-chat-live-dock-slot">{liveDock}</div>
+          ) : (
+            <>
+              {beforeComposer && !(editorDisabled && !editorTransferring) ? (
+                <div className="wa-chat-before-composer" inert={editorTransferring}>
+                  {beforeComposer}
                 </div>
-                <ul className="wa-pending-steer-list">
-                  {pendingSteers.map((item) => (
-                    <li key={item.id}>{item.text}</li>
-                  ))}
-                </ul>
+              ) : null}
+              {draftReady && !providerNotConfigured && sidepanel && targetChip ? (
+                <div className="wa-r9-page-context">
+                  {targetChip}
+                  {sidebarChip}
+                </div>
+              ) : null}
+              <div hidden={editorDisabled}>
+                <MessageQueue
+                  stopped={status === "failed" || status === "aborted"}
+                  onRunNext={
+                    activeRunId && onRunQueuedConversation
+                      ? () => onRunQueuedConversation(activeRunId)
+                      : undefined
+                  }
+                  items={queuedInstructions}
+                  onSteer={onSteerQueued}
+                  onUpdate={onUpdateQueued}
+                  onRemove={onRemoveQueued}
+                  onReorder={onReorderQueue}
+                />
+                {pendingSteers.length > 0 && active.includes(status) ? (
+                  <div
+                    className="wa-pending-steer-tray"
+                    role="status"
+                    aria-label={t("chat.pendingSteerLabel")}
+                  >
+                    <div className="wa-pending-steer-head">
+                      <span className="wa-pending-steer-title">
+                        <Zap aria-hidden="true" size={12} />
+                        <span>{t("chat.pendingSteerHeading")}</span>
+                      </span>
+                      {onInterruptSteer && (status === "waiting_model" || status === "running") ? (
+                        <button
+                          type="button"
+                          className="wa-pending-steer-interrupt"
+                          onClick={onInterruptSteer}
+                        >
+                          {t("chat.pendingSteerInterrupt")}
+                        </button>
+                      ) : null}
+                    </div>
+                    <ul className="wa-pending-steer-list">
+                      {pendingSteers.map((item) => (
+                        <li key={item.id}>{item.text}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </div>
-          {editorTransferring ? (
-            <div
-              className="wa-editor-transfer-status"
-              role="status"
-              aria-label={t("chat.transferringLabel")}
-            >
-              <LoaderCircle size={14} aria-hidden="true" />
-              <span>{t("chat.transferringNotice")}</span>
-            </div>
-          ) : null}
-          <div
-            className="wa-chat-composer-content"
-            hidden={editorDisabled && !editorTransferring}
-            inert={editorTransferring}
-          >
-            <DraftComposerSlot
-              providerNotConfigured={providerNotConfigured}
-              onDraftReadyChange={setDraftReady}
-              focusRequest={(composerFocusRequest ?? 0) + localFocusRequest}
-              contextReferences={contextReferences}
-              onRemoveContextReference={onRemoveContextReference}
-              onPreviewAttachment={onPreviewArtifact}
-              disabled={Boolean(editorDisabled)}
-              variant={sidepanel ? "sidepanel" : "page"}
-              onToggleLive={onToggleLive}
-              liveStatus={liveStatus}
-              onLoadArtifact={onLoadArtifact}
-              permission={permission}
-              modelControl={modelControl}
-              running={isLiveRunning}
-              stopping={stopping}
-              starting={starting}
-              activityPhase={recoveryPending ? undefined : effectiveActivity?.phase}
-              conversationId={conversationId}
-              draftController={draftController}
-              onSend={handleSend}
-              onListContextTabs={onListContextTabs}
-              onReadContextTab={onReadContextTab}
-              onQueue={onQueue}
-              runningSendMode={runningSendMode}
-              onSteer={onSteer}
-              {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
-              {...(onModel === undefined ? {} : { onModel })}
-              onNewConversation={onNewConversation}
-              onCompact={handleCompact}
-              onStop={editorTransferring ? undefined : onStop}
-              stopRequest={stopRequest}
-              compacting={compacting}
-              historyMessageCount={messages.length}
-              onCommandHelp={handleCommandHelp}
-              onExport={(format) => {
-                const base = exportFileBase(title ?? PRODUCT_NAME);
-                const markdown = conversationMarkdown(title ?? PRODUCT_NAME, messages);
-                if (format === "json") {
-                  void exportConversationPayload();
-                  return;
-                } else if (format === "markdown")
-                  downloadText(`${base}.md`, markdown, "text/markdown;charset=utf-8");
-                else {
-                  const escaped = markdown
-                    .replace(/&/gu, "&amp;")
-                    .replace(/</gu, "&lt;")
-                    .replace(/>/gu, "&gt;");
-                  downloadText(
-                    `${base}.html`,
-                    `<!doctype html><meta charset="utf-8"><title>${base}</title><pre>${escaped}</pre>`,
-                    "text/html;charset=utf-8",
-                  );
-                }
-                pushChatToast({ kind: "success", title: t("chat.exportSuccess", { format }) });
-              }}
-            />
-          </div>
+              {editorTransferring ? (
+                <div
+                  className="wa-editor-transfer-status"
+                  role="status"
+                  aria-label={t("chat.transferringLabel")}
+                >
+                  <LoaderCircle size={14} aria-hidden="true" />
+                  <span>{t("chat.transferringNotice")}</span>
+                </div>
+              ) : null}
+              <div
+                className="wa-chat-composer-content"
+                hidden={editorDisabled && !editorTransferring}
+                inert={editorTransferring}
+              >
+                <DraftComposerSlot
+                  providerNotConfigured={providerNotConfigured}
+                  onDraftReadyChange={setDraftReady}
+                  focusRequest={(composerFocusRequest ?? 0) + localFocusRequest}
+                  contextReferences={contextReferences}
+                  onRemoveContextReference={onRemoveContextReference}
+                  onPreviewAttachment={onPreviewArtifact}
+                  disabled={Boolean(editorDisabled)}
+                  variant={sidepanel ? "sidepanel" : "page"}
+                  onToggleLive={onToggleLive}
+                  liveStatus={liveStatus}
+                  onLoadArtifact={onLoadArtifact}
+                  permission={permission}
+                  modelControl={modelControl}
+                  running={isLiveRunning}
+                  stopping={stopping}
+                  starting={starting}
+                  activityPhase={recoveryPending ? undefined : effectiveActivity?.phase}
+                  conversationId={conversationId}
+                  draftController={draftController}
+                  onSend={handleSend}
+                  onListContextTabs={onListContextTabs}
+                  onReadContextTab={onReadContextTab}
+                  onQueue={onQueue}
+                  runningSendMode={runningSendMode}
+                  onSteer={onSteer}
+                  {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
+                  {...(onModel === undefined ? {} : { onModel })}
+                  onNewConversation={onNewConversation}
+                  onCompact={handleCompact}
+                  onStop={editorTransferring ? undefined : onStop}
+                  stopRequest={stopRequest}
+                  compacting={compacting}
+                  historyMessageCount={messages.length}
+                  onCommandHelp={handleCommandHelp}
+                  onExport={(format) => {
+                    const base = exportFileBase(title ?? PRODUCT_NAME);
+                    const markdown = conversationMarkdown(title ?? PRODUCT_NAME, messages);
+                    if (format === "json") {
+                      void exportConversationPayload();
+                      return;
+                    } else if (format === "markdown")
+                      downloadText(`${base}.md`, markdown, "text/markdown;charset=utf-8");
+                    else {
+                      const escaped = markdown
+                        .replace(/&/gu, "&amp;")
+                        .replace(/</gu, "&lt;")
+                        .replace(/>/gu, "&gt;");
+                      downloadText(
+                        `${base}.html`,
+                        `<!doctype html><meta charset="utf-8"><title>${base}</title><pre>${escaped}</pre>`,
+                        "text/html;charset=utf-8",
+                      );
+                    }
+                    pushChatToast({ kind: "success", title: t("chat.exportSuccess", { format }) });
+                  }}
+                />
+              </div>
+            </>
+          )}
         </div>
         {/* A follower sees the handoff card. The current editor keeps its disabled draft visible
             until ownership moves; recovery and connection loss still use the actionable card. */}

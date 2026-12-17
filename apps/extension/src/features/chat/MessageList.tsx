@@ -130,6 +130,7 @@ export interface MessageListProps {
   onLocateReference?: ((reference: AgentContextReference) => void) | undefined;
   runStatus?: RunStatus | undefined;
   pageUnavailable?: boolean | undefined;
+  emptyOverride?: ReactNode;
 }
 
 export const MessageList = memo(function MessageList({
@@ -171,6 +172,7 @@ export const MessageList = memo(function MessageList({
   onLocateReference,
   runStatus,
   pageUnavailable = false,
+  emptyOverride,
 }: MessageListProps) {
   const [editingId, setEditingId] = useState<string>();
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -674,17 +676,21 @@ export const MessageList = memo(function MessageList({
           schedulePersistScrollStates();
         }}
       >
-        {messages.length === 0 && !showConversationProgress ? (
-          <ConversationEmptyState
-            providerNotConfigured={providerNotConfigured}
-            editStarterTemplatesInSettings={editStarterTemplatesInSettings}
-            pageUnavailable={pageUnavailable}
-            starterTemplates={starterTemplates}
-            onConnectModel={onConnectModel}
-            onManageStarterTemplates={onManageStarterTemplates}
-            onSaveStarterTemplates={onSaveStarterTemplates}
-            onEmptyPrompt={onEmptyPrompt}
-          />
+        {messages.length === 0 && !showConversationProgress && !footer ? (
+          emptyOverride ? (
+            <>{emptyOverride}</>
+          ) : (
+            <ConversationEmptyState
+              providerNotConfigured={providerNotConfigured}
+              editStarterTemplatesInSettings={editStarterTemplatesInSettings}
+              pageUnavailable={pageUnavailable}
+              starterTemplates={starterTemplates}
+              onConnectModel={onConnectModel}
+              onManageStarterTemplates={onManageStarterTemplates}
+              onSaveStarterTemplates={onSaveStarterTemplates}
+              onEmptyPrompt={onEmptyPrompt}
+            />
+          )
         ) : (
           <>
             {visibleStart > 0 ? (

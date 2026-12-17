@@ -74,7 +74,7 @@ export function SidePanelQuickSettings({
   const { resolved: duplexResolved, validation: duplexValidation } = validateDuoFlowDuplexVision(
     normalizedVisionStream,
     settings.providers.profiles,
-    { requiresTextQueries: true },
+    { requiresTextQueries: false },
   );
   const quickDuplexVisionDesc = !liveVideoEnabled
     ? t("settings.quick.liveDisabled")

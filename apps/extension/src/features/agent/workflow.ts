@@ -111,6 +111,7 @@ import {
 } from "../tools/dispatcher";
 import { projectExtensionCallArguments } from "../tools/extension-call-protection";
 import {
+  type ManualLiveAudioOutChunk,
   ManualLiveSessionController,
   type ManualLiveStateSnapshot,
   type ManualLiveStopReason,
@@ -781,6 +782,12 @@ export interface AgentWorkflowOptions {
   visionStreamBridge?: VisionStreamRunBridgeOptions;
   /** Broadcast callback whenever the manual Live session state changes. */
   onManualLiveStateChange?(state: ManualLiveStateSnapshot): void;
+  /** Real-time 24 kHz PCM16 audio chunk emitted by Gemini Live / Duplex. */
+  onManualLiveAudioChunk?(chunk: ManualLiveAudioOutChunk): void;
+  /** Interrupt signal (barge-in) instructing the Side Panel audio player to flush immediately. */
+  onManualLiveAudioInterrupt?(): void;
+  /** Throttled masked JPEG dataUrl preview for the Live watching stage (never persisted). */
+  onManualLiveFramePreview?(dataUrl: string): void;
   leaseOwner?: string;
   leaseTtlMs?: number;
   now?: () => number;
@@ -8679,12 +8686,14 @@ export class AgentWorkflow {
         };
       };
 
+      const tabInfo = await this.lookupTabInfo(target.tabId).catch(() => undefined);
       const frameSource = this.options.visionStreamBridge.createFrameSource(run.id);
       const controller = new ManualLiveSessionController({
         config: visionConfig,
         ...(providerProfiles ? { profiles: providerProfiles } : {}),
         ...(fallbackProfile ? { fallbackProfile } : {}),
         target,
+        ...(tabInfo?.title ? { pageTitle: tabInfo.title } : {}),
         runId: run.id,
         conversationId,
         systemPrompt,
@@ -8703,6 +8712,40 @@ export class AgentWorkflow {
             updateConversationUsage,
             updateAssistantToolCallStatus,
           );
+        },
+        onUserSpeechTranscript: async (spokenText) => {
+          const clean = spokenText.trim();
+          if (!clean) return;
+          const nowTs = this.now();
+          const latest = await this.conversations.get(conversationId);
+          if (!latest) return;
+          const msg = userMessage(conversationId, clean, nowTs);
+          const nextMessages = [...latest.messages, msg];
+          const nextConversation = ConversationSchema.parse({
+            ...latest.conversation,
+            ...(latest.conversation.title === "Live 实时会话"
+              ? { title: deriveConversationTitleFromUserText(clean) || latest.conversation.title }
+              : {}),
+            messageIds: nextMessages.map((item) => item.id),
+            updatedAt: nowTs,
+            revision: latest.conversation.revision + 1,
+          });
+          await this.conversations.save(nextConversation, nextMessages);
+          await this.options.supervisor
+            .transition(run.id, "transcript_updated", {
+              messageId: msg.id,
+              source: "manual-live-voice",
+            })
+            .catch(() => undefined);
+        },
+        onAudioChunk: (chunk) => {
+          this.options.onManualLiveAudioChunk?.(chunk);
+        },
+        onAudioInterrupt: () => {
+          this.options.onManualLiveAudioInterrupt?.();
+        },
+        onFramePreview: (dataUrl) => {
+          this.options.onManualLiveFramePreview?.(dataUrl);
         },
         onTurnActivity: async (phase, detail) => {
           await this.options.supervisor.setActivity(run.id, phase, detail).catch(() => undefined);
@@ -8812,6 +8855,22 @@ export class AgentWorkflow {
     const live = await controller.sendText(text);
     const snapshot = await this.requireSnapshot(controller.runId);
     return { live, snapshot };
+  }
+
+  setManualLiveMicrophone(enabled: boolean): ManualLiveStateSnapshot {
+    if (!this.liveController?.isActive()) {
+      return this.getManualLiveState();
+    }
+    return this.liveController.setMicrophoneEnabled(enabled);
+  }
+
+  sendManualLiveAudio(base64Pcm16: string): boolean {
+    if (!this.liveController?.isActive()) return false;
+    return this.liveController.sendAudioPcm16(base64Pcm16);
+  }
+
+  endManualLiveAudio(): void {
+    this.liveController?.endAudio();
   }
 
   async stopManualLive(

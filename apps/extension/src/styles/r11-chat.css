@@ -207,18 +207,26 @@
   font-weight: 600;
   line-height: 1.25;
 }
-@media (max-width: 390px) {
+@media (max-width: 420px) {
   .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
-    gap: var(--wa-xs);
+    gap: 4px;
   }
-  .wa-model-control {
+  .wa-chat-shell.is-sidepanel .wa-model-control {
     flex: 0 1 auto;
-    min-width: 72px;
-    max-width: 148px;
+    min-width: 0;
+    max-width: 112px;
   }
-  .wa-root .wa-model-trigger {
-    padding: 0 var(--wa-space-6) 0 var(--wa-space-8);
-    gap: var(--wa-space-2);
+  .wa-chat-shell.is-sidepanel .wa-model-trigger {
+    padding: 0 4px 0 6px;
+    gap: 2px;
+  }
+  .wa-chat-shell.is-sidepanel .wa-composer-live-btn {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .wa-chat-shell.is-sidepanel .wa-composer-permission .wa-more-button {
+    padding: 0 6px;
+    gap: 4px;
   }
 }
 .wa-root .wa-model-popover {
@@ -3401,8 +3409,431 @@
 .wa-live-session-stop:hover {
   background: color-mix(in srgb, var(--wa-danger, #dc2626) 14%, transparent);
 }
+/* Dedicated Real-Time Live Mode UI (Header pill, Stage Card, Streaming Captions, Bottom Dock). */
+.wa-r9-run-state.is-live-session {
+  color: var(--wa-danger, #dc2626);
+  font-weight: 600;
+}
+.wa-r9-run-state.is-live-session > i {
+  background: var(--wa-danger, #dc2626);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wa-danger, #dc2626) 24%, transparent);
+}
+
+.wa-live-stage {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 20px var(--wa-md);
+}
+.wa-live-stage-card {
+  width: 100%;
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--wa-radius-lg, 14px);
+  border: 1px solid color-mix(in srgb, var(--wa-danger, #dc2626) 22%, var(--wa-line));
+  background: color-mix(
+    in srgb,
+    var(--wa-danger, #dc2626) 4%,
+    var(--wa-surface-elevated, var(--wa-surface))
+  );
+}
+.wa-live-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wa-live-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--wa-font-xs);
+  font-weight: 600;
+  color: var(--wa-ink);
+}
+.wa-live-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--wa-danger, #dc2626);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wa-danger, #dc2626) 22%, transparent);
+  animation: wa-live-dot-pulse 1.8s ease-in-out infinite;
+}
+.wa-live-pulse-dot.is-connecting {
+  background: var(--wa-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wa-accent) 20%, transparent);
+}
+@keyframes wa-live-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(0.92);
+  }
+}
+.wa-live-model-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
+  font-family: var(--wa-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wa-live-model-badge.is-compact {
+  padding: 1px 7px;
+  font-size: 10.5px;
+}
+.wa-live-preview-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--wa-line);
+  background: var(--wa-fill);
+}
+.wa-live-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.wa-live-preview-overlay {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.wa-live-preview-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.74);
+  color: #f8fafc;
+  font-size: 10.5px;
+  font-weight: 500;
+  backdrop-filter: blur(4px);
+}
+.wa-live-preview-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--wa-paper-muted, var(--wa-fill));
+  border: 1px dashed var(--wa-line-strong, var(--wa-line));
+}
+.wa-live-orb {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--wa-danger, #dc2626) 12%, transparent);
+  color: var(--wa-danger, #dc2626);
+}
+.wa-live-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+}
+.wa-live-page-title {
+  color: var(--wa-ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-live-stage-hint {
+  margin: 0;
+  font-size: var(--wa-font-xs);
+  line-height: 1.5;
+  color: var(--wa-ink-soft);
+}
+
+/* Real-time streaming captions & assistant reply inside transcript */
+.wa-live-stream-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 0 4px;
+}
+.wa-live-stream-user {
+  align-self: flex-end;
+  max-width: 88%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--wa-user-bg) 82%, transparent);
+  color: var(--wa-user-fg);
+  font-size: var(--wa-font-sm);
+  line-height: 1.45;
+}
+.wa-live-stream-assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0;
+}
+.wa-live-stream-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--wa-ink-faint);
+}
+.wa-live-stream-text {
+  margin: 0;
+  font-size: var(--wa-font-md);
+  line-height: 1.55;
+  color: var(--wa-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wa-live-stream-thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+  padding: 4px 0;
+}
+
+/* Dedicated bottom Live Control Dock (replaces normal chat composer during Live) */
+.wa-chat-live-dock-slot {
+  padding: 0 var(--wa-md) var(--wa-sm);
+}
+.wa-live-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--wa-radius-lg, 14px);
+  border: 1px solid color-mix(in srgb, var(--wa-danger, #dc2626) 28%, var(--wa-line));
+  background: var(--wa-surface-elevated, var(--wa-surface));
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--wa-danger, #dc2626) 7%, transparent);
+}
+.wa-live-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.wa-live-dock-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.wa-live-dock-page {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--wa-font-xs);
+  font-weight: 550;
+  color: var(--wa-ink);
+}
+.wa-live-dock-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.wa-live-dock-frames {
+  font-size: 11px;
+  color: var(--wa-ink-faint);
+  white-space: nowrap;
+}
+.wa-live-mic-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--wa-danger, #dc2626) 10%, transparent);
+  color: var(--wa-danger, #dc2626);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.wa-live-mic-error-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+}
+.wa-live-dock-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.wa-live-dock-textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  max-height: 112px;
+  padding: 7px 2px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: var(--wa-font-md);
+  line-height: 1.45;
+}
+.wa-live-dock-textarea::placeholder {
+  color: var(--wa-ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-live-dock-send {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wa-accent);
+  color: #ffffff;
+  cursor: pointer;
+  transition:
+    opacity 140ms ease,
+    transform 120ms ease;
+}
+.wa-live-dock-send:disabled {
+  background: var(--wa-fill);
+  color: var(--wa-ink-faint);
+  cursor: not-allowed;
+}
+.wa-live-duplex-banner {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--wa-paper-muted, var(--wa-fill));
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-live-dock-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--wa-line-subtle, var(--wa-line));
+}
+.wa-live-dock-spacer {
+  flex: 1 1 auto;
+  min-width: 4px;
+}
+.wa-live-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--wa-line);
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.wa-live-ctrl-btn:hover:not(:disabled) {
+  background: var(--wa-fill-strong, var(--wa-fill));
+  color: var(--wa-ink);
+}
+.wa-live-ctrl-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wa-live-ctrl-btn.is-mic-on {
+  border-color: color-mix(in srgb, var(--wa-danger, #dc2626) 45%, transparent);
+  background: color-mix(in srgb, var(--wa-danger, #dc2626) 14%, transparent);
+  color: var(--wa-danger, #dc2626);
+  box-shadow: 0 0 0 calc(var(--wa-mic-level, 0.2) * 5px)
+    color-mix(in srgb, var(--wa-danger, #dc2626) 22%, transparent);
+}
+.wa-live-ctrl-btn.is-muted {
+  opacity: 0.72;
+}
+.wa-live-end-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--wa-danger, #dc2626) 36%, transparent);
+  background: color-mix(in srgb, var(--wa-danger, #dc2626) 10%, transparent);
+  color: var(--wa-danger, #dc2626);
+  font-size: var(--wa-font-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-live-end-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wa-danger, #dc2626) 18%, transparent);
+}
+.wa-live-end-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.wa-live-dock .wa-spin,
+.wa-live-stage .wa-spin,
+.wa-live-stream-thinking .wa-spin {
+  animation: wa-live-spin 900ms linear infinite;
+}
 @media (prefers-reduced-motion: reduce) {
-  .wa-composer-live-btn .wa-spin {
+  .wa-composer-live-btn .wa-spin,
+  .wa-live-dock .wa-spin,
+  .wa-live-stage .wa-spin,
+  .wa-live-stream-thinking .wa-spin,
+  .wa-live-pulse-dot {
     animation: none;
   }
 }
