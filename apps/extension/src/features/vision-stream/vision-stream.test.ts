@@ -499,11 +499,29 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     expect(checkpoints).toContain("tool-result");
   });
 
-  it("executes Lane-2 Gemini Live session over injected WebSocket with standard Dispatcher & Checkpoints", async () => {
+  it("executes Lane-2 Gemini Live Interactions session with standard Dispatcher & Checkpoints", async () => {
     const sentPayloads: Record<string, unknown>[] = [];
     let socketRef: LiveWebSocketLike | undefined;
 
+    const mockFetch = vi.fn(async (inputUrl: RequestInfo | URL) => {
+      const url = String(inputUrl);
+      if (url.endsWith("/interactions")) {
+        return new Response(
+          JSON.stringify({ id: "int_std_1", model: "gemini-live-1", status: "idle" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/interactions/int_std_1/auth_tokens")) {
+        return new Response(JSON.stringify({ auth_token: "auth_tokens/std_1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
     const fakePlugin = createOpenDiveVisionPlugin({
+      fetch: mockFetch,
       createWebSocket: () => {
         const ws: LiveWebSocketLike = {
           readyState: 1,
@@ -514,37 +532,48 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
           send(data: string) {
             const parsed = JSON.parse(data) as Record<string, unknown>;
             sentPayloads.push(parsed);
-            if ("setup" in parsed) {
-              queueMicrotask(() => ws.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) }));
-            } else if ("clientContent" in parsed) {
+            if (parsed.event_type === "interaction.connect") {
               queueMicrotask(() =>
                 ws.onmessage?.({
                   data: JSON.stringify({
-                    toolCall: {
-                      functionCalls: [
-                        { id: "call_live_1", name: "scroll", args: { direction: "down" } },
-                      ],
-                    },
-                    serverContent: { turnComplete: true },
+                    event_type: "interaction.connected",
+                    interaction_id: "int_std_1",
                   }),
                 }),
               );
-            } else if ("toolResponse" in parsed) {
-              queueMicrotask(() =>
+            } else if (parsed.event_type === "input") {
+              queueMicrotask(() => {
                 ws.onmessage?.({
                   data: JSON.stringify({
-                    serverContent: {
-                      modelTurn: { parts: [{ text: "已滚动并确认页面更新。" }] },
-                      turnComplete: true,
-                    },
-                    usageMetadata: {
-                      promptTokenCount: 120,
-                      candidatesTokenCount: 18,
-                      totalTokenCount: 138,
-                    },
+                    event_type: "function_call",
+                    call_id: "call_live_1",
+                    name: "scroll",
+                    arguments: { direction: "down" },
                   }),
-                }),
-              );
+                });
+                ws.onmessage?.({
+                  data: JSON.stringify({ event_type: "interaction.status_update", status: "idle" }),
+                });
+              });
+            } else if (parsed.event_type === "function_result") {
+              queueMicrotask(() => {
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "output.transcript.delta",
+                    transcript_id: "tr_std_1",
+                    source: "model",
+                    transcription_type: "final",
+                    text: "已滚动并确认页面更新。",
+                  }),
+                });
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "interaction.status_update",
+                    status: "idle",
+                    usage: { total_input_tokens: 120, total_output_tokens: 18, total_tokens: 138 },
+                  }),
+                });
+              });
             }
           },
           close() {
@@ -565,10 +594,16 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       name: "Gemini Live",
       kind: "gemini",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-      model: "gemini-2.5-flash",
+      model: "gemini-live-1",
       apiKey: "test-key",
     });
     expect(runner.supports(geminiProfile)).toBe(true);
+    expect(
+      runner.supports({
+        ...geminiProfile,
+        model: "gemini-2.5-flash",
+      }),
+    ).toBe(false);
 
     const frameSource = createStubFrameSource();
     const checkpoints: AgentCheckpoint[] = [];
@@ -600,7 +635,7 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     expect(result.status).toBe("completed");
     expect(result.toolCalls).toBe(1);
     expect(dispatcher.dispatch).toHaveBeenCalledTimes(1);
-    // Bug 2 invariant: parent assistant(toolCalls) must precede tool-planned and tool-result
+    // Parent assistant(toolCalls) must precede tool-planned and tool-result
     const checkpointOrder = checkpoints.map((c) => c.type);
     expect(checkpointOrder.indexOf("assistant")).toBeLessThan(
       checkpointOrder.indexOf("tool-planned"),
@@ -609,13 +644,31 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       checkpointOrder.indexOf("tool-result"),
     );
     expect(result.messages.map((m) => m.role)).toEqual(["assistant", "tool", "assistant"]);
-    expect(sentPayloads.some((p) => "setup" in p)).toBe(true);
-    expect(sentPayloads.some((p) => "toolResponse" in p)).toBe(true);
+    expect(sentPayloads.some((p) => p.event_type === "interaction.connect")).toBe(true);
+    expect(sentPayloads.some((p) => p.event_type === "function_result")).toBe(true);
   });
 
   it("decodes Chrome Blob frames, replies unknown_tool, keeps parent assistant before approval pause, and falls back to Hybrid on setup failure", async () => {
-    const sentPayloads: Record<string, unknown>[] = [];
+    const createOkFetch = (id: string) =>
+      vi.fn(async (inputUrl: RequestInfo | URL) => {
+        const url = String(inputUrl);
+        if (url.endsWith("/interactions")) {
+          return new Response(JSON.stringify({ id, model: "gemini-live-1", status: "idle" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.endsWith(`/interactions/${id}/auth_tokens`)) {
+          return new Response(JSON.stringify({ auth_token: `auth_tokens/${id}` }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response("not found", { status: 404 });
+      }) as unknown as typeof fetch;
+
     const fakeBlobPlugin = createOpenDiveVisionPlugin({
+      fetch: createOkFetch("int_blob_1"),
       createWebSocket: () => {
         const ws: LiveWebSocketLike = {
           readyState: 1,
@@ -626,26 +679,24 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
           onclose: null,
           send(data: string) {
             const parsed = JSON.parse(data) as Record<string, unknown>;
-            sentPayloads.push(parsed);
-            const emitBlob = (payload: unknown) =>
-              queueMicrotask(() =>
-                ws.onmessage?.({
-                  data: new Blob([JSON.stringify(payload)], { type: "application/json" }),
-                }),
-              );
-            if ("setup" in parsed) {
-              emitBlob({ setupComplete: {} });
-            } else if ("clientContent" in parsed) {
-              // Mix an unknown hallucinated tool with a real tool requiring approval pause
+            const emitBlob = (payload: unknown) => {
+              const serialized = JSON.stringify(payload);
+              const blob = new Blob([serialized], { type: "application/json" });
+              if (typeof blob.text !== "function") {
+                Object.defineProperty(blob, "text", { value: async () => serialized });
+              }
+              queueMicrotask(() => ws.onmessage?.({ data: blob }));
+            };
+            if (parsed.event_type === "interaction.connect") {
+              emitBlob({ event_type: "interaction.connected", interaction_id: "int_blob_1" });
+            } else if (parsed.event_type === "input") {
               emitBlob({
-                toolCall: {
-                  functionCalls: [
-                    { id: "unk_1", name: "nonexistent_tool", args: {} },
-                    { id: "real_1", name: "click_element", args: { idx: 5 } },
-                  ],
-                },
-                serverContent: { turnComplete: true },
+                event_type: "function_call",
+                call_id: "real_1",
+                name: "click_element",
+                arguments: { idx: 5 },
               });
+              emitBlob({ event_type: "interaction.status_update", status: "idle" });
             }
           },
           close() {
@@ -662,7 +713,7 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       name: "Gemini Live",
       kind: "gemini",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-      model: "gemini-2.5-flash",
+      model: "gemini-live-1",
       apiKey: "test-key",
     });
 
@@ -697,9 +748,10 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     expect(pausedRes.messages.map((m) => m.role)).toEqual(["assistant", "tool"]);
     expect(checkpoints.map((c) => c.type)).toEqual(["assistant", "tool-planned", "tool-result"]);
 
-    // 2. Verify unknown-only toolCall still sends explicit unknown_tool functionResponse so server never hangs
+    // 2. Verify unknown-only toolCall still sends explicit unknown_tool function_result so server never hangs
     const unknownSent: Record<string, unknown>[] = [];
     const unknownOnlyPlugin = createOpenDiveVisionPlugin({
+      fetch: createOkFetch("int_unk_1"),
       createWebSocket: () => {
         const ws: LiveWebSocketLike = {
           readyState: 1,
@@ -710,30 +762,41 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
           send(data: string) {
             const parsed = JSON.parse(data) as Record<string, unknown>;
             unknownSent.push(parsed);
-            if ("setup" in parsed) {
-              queueMicrotask(() => ws.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) }));
-            } else if ("clientContent" in parsed) {
+            if (parsed.event_type === "interaction.connect") {
               queueMicrotask(() =>
                 ws.onmessage?.({
                   data: JSON.stringify({
-                    toolCall: {
-                      functionCalls: [{ id: "unk_only_1", name: "ghost_tool", args: {} }],
-                    },
-                    serverContent: { turnComplete: true },
+                    event_type: "interaction.connected",
+                    interaction_id: "int_unk_1",
                   }),
                 }),
               );
-            } else if ("toolResponse" in parsed) {
-              queueMicrotask(() =>
+            } else if (parsed.event_type === "input") {
+              queueMicrotask(() => {
                 ws.onmessage?.({
                   data: JSON.stringify({
-                    serverContent: {
-                      modelTurn: { parts: [{ text: "Recovered after unknown tool." }] },
-                      turnComplete: true,
-                    },
+                    event_type: "function_call",
+                    call_id: "unk_only_1",
+                    name: "ghost_tool",
+                    arguments: {},
                   }),
-                }),
-              );
+                });
+              });
+            } else if (parsed.event_type === "function_result") {
+              queueMicrotask(() => {
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "output.transcript.delta",
+                    transcript_id: "tr_unk_1",
+                    source: "model",
+                    transcription_type: "final",
+                    text: "Recovered after unknown tool.",
+                  }),
+                });
+                ws.onmessage?.({
+                  data: JSON.stringify({ event_type: "interaction.status_update", status: "idle" }),
+                });
+              });
             }
           },
           close() {
@@ -763,15 +826,16 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     });
     expect(unkRes.status).toBe("completed");
     expect(unknownSent).toContainEqual({
-      toolResponse: {
-        functionResponses: [
-          { id: "unk_only_1", name: "ghost_tool", response: { error: "unknown_tool" } },
-        ],
-      },
+      event_type: "function_result",
+      call_id: "unk_only_1",
+      name: "ghost_tool",
+      is_error: true,
+      result: { error: "unknown_tool" },
     });
 
     // 3. Verify zero-side-effect setup failure in Live mode falls back cleanly to Lane 1 Hybrid-REST
     const failingLivePlugin = createOpenDiveVisionPlugin({
+      fetch: createOkFetch("int_fail_1"),
       createWebSocket: () => {
         const ws: LiveWebSocketLike = {
           readyState: 1,
@@ -781,7 +845,7 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
           onclose: null,
           send() {
             queueMicrotask(() =>
-              ws.onclose?.({ code: 1008, reason: "models/gemini-3.8-flash is not found for bidi" }),
+              ws.onclose?.({ code: 1008, reason: "live interaction unavailable" }),
             );
           },
           close() {

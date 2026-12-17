@@ -1187,17 +1187,19 @@ export const en = {
   "settings.permissions.pointerPaceDemo": "Slow demo",
   "settings.permissions.visionStreamMode": "Vision stream plugin",
   "settings.permissions.visionStreamModeHelp":
-    "Off by default (native DOM). Once enabled, configure the independent Duplex Video Stream Model below to attach OpenDive's sidecar perception without changing your primary chat model.",
-  "settings.permissions.visionStreamOff": "Off (Native DOM)",
-  "settings.permissions.visionStreamHybrid": "Hybrid stream (On-demand · OpenDive)",
-  "settings.permissions.visionStreamLive": "Live video stream (Gemini Live · Experimental)",
+    "Off by default (DOM only). Hybrid is recommended: zero extra frames on regular pages, masked frames on demand for canvas/charts; with Duplex Video Stream Model configured below, any primary chat model also gains visual Q&A and coordinate grounding.",
+  "settings.permissions.visionStreamOff": "Off (DOM only, default)",
+  "settings.permissions.visionStreamHybrid": "Hybrid stream (On-demand · Recommended)",
+  "settings.permissions.visionStreamLive": "Live video stream (Continuous · Experimental)",
   "settings.permissions.visionStreamInstant": "Zero-LLM fast lane",
   "settings.permissions.visionStreamInstantDesc":
-    "Execute unambiguous single-step clicks/scrolls via fast lane while still enforcing all DuoFlow approvals.",
+    "Execute unambiguous single-step clicks or scrolls locally without a model round-trip while enforcing all approvals and audit logs.",
   "settings.permissions.duplexModelTitle": "Duplex Video Stream Model",
   "settings.permissions.duplexModelNotice":
-    "Duplex Video Stream Model currently supports Google Gemini API keys only (Gemini Live Interactions API). Your primary chat model stays completely independent and can keep using Claude, OpenAI, DeepSeek, Qwen, or local models.",
+    "Duplex Video Stream Model currently supports Google Gemini API keys only. Your primary chat model stays untouched and can keep using Claude, OpenAI, DeepSeek, Qwen, or local models. Return to the Side Panel to use it automatically.",
   "settings.permissions.duplexModelReady": "Ready",
+  "settings.permissions.duplexModelReadyHint":
+    "Ready: chat normally in the Side Panel — your main model will automatically call visual inspection and coordinate grounding when needed.",
   "settings.permissions.duplexModelUnconfigured": "Not configured",
   "settings.permissions.duplexModelNeedsAttention": "Needs attention",
   "settings.permissions.duplexModelSource": "Credential source",
@@ -1213,10 +1215,8 @@ export const en = {
   "settings.permissions.duplexModelBaseUrlPlaceholder":
     "https://generativelanguage.googleapis.com/v1beta",
   "settings.permissions.duplexModelName": "Duplex video stream model",
-  "settings.permissions.duplexModelLive1": "gemini-live-1 (GA · Recommended for sidecar)",
-  "settings.permissions.duplexModelDuplex1":
-    "gemini-live-duplex-1 (Full-duplex audio/video · Per-minute)",
-  "settings.permissions.duplexModelLegacy": "gemini-2.5-flash-native-audio-preview (Legacy Bidi)",
+  "settings.permissions.duplexModelLive1": "gemini-live-1 (Recommended · Vision & locate)",
+  "settings.permissions.duplexModelDuplex1": "gemini-live-duplex-1 (Voice & video only · No text)",
   "settings.permissions.scopeTitle": "Scope & boundaries",
   "settings.permissions.scopePages": "Eligible pages",
   "settings.permissions.scopePagesDesc":

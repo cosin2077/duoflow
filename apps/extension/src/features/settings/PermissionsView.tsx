@@ -127,14 +127,7 @@ function DuplexVideoStreamModelPanel({
   const modelOptions = [
     { value: "gemini-live-1", label: t("settings.permissions.duplexModelLive1") },
     { value: "gemini-live-duplex-1", label: t("settings.permissions.duplexModelDuplex1") },
-    {
-      value: "gemini-2.5-flash-native-audio-preview",
-      label: t("settings.permissions.duplexModelLegacy"),
-    },
-    ...(duplex.model &&
-    !["gemini-live-1", "gemini-live-duplex-1", "gemini-2.5-flash-native-audio-preview"].includes(
-      duplex.model,
-    )
+    ...(duplex.model && !["gemini-live-1", "gemini-live-duplex-1"].includes(duplex.model)
       ? [{ value: duplex.model, label: duplex.model }]
       : []),
   ];
@@ -268,7 +261,11 @@ function DuplexVideoStreamModelPanel({
         className={`wa-duplex-vision-status${validation.valid ? " is-valid" : " is-warn"}`}
         role="status"
       >
-        {isZh ? validation.messageZh : validation.messageEn}
+        {validation.valid
+          ? t("settings.permissions.duplexModelReadyHint")
+          : isZh
+            ? validation.messageZh
+            : validation.messageEn}
       </p>
     </div>
   );

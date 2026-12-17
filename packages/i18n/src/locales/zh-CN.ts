@@ -1126,17 +1126,19 @@ export const zhCN = {
   "settings.permissions.pointerPaceDemo": "慢速演示",
   "settings.permissions.visionStreamMode": "视觉流感知插件",
   "settings.permissions.visionStreamModeHelp":
-    "默认关闭（原生 DOM）。开启后可通过下方「双工视频流模型配置」独立接入 OpenDive 侧车感知与坐标定位，不影响你的主对话模型继续使用 Claude、OpenAI、DeepSeek 等任意厂商模型。",
-  "settings.permissions.visionStreamOff": "关闭（原生 DOM）",
-  "settings.permissions.visionStreamHybrid": "混合视觉流（按需附图 · OpenDive）",
-  "settings.permissions.visionStreamLive": "实时视频流（Gemini Live · 实验）",
+    "默认关闭（仅读取网页 DOM）。推荐选「混合视觉流」：普通页面零额外截帧，遇到画布、图表或视觉操作时按需附带脱敏画面；若下方配好「双工视频流模型配置」，主模型还会自动获得看屏问答与精准坐标定位能力。",
+  "settings.permissions.visionStreamOff": "关闭（仅 DOM，默认）",
+  "settings.permissions.visionStreamHybrid": "混合视觉流（按需看图 · 推荐）",
+  "settings.permissions.visionStreamLive": "实时视频流（持续看屏 · 实验）",
   "settings.permissions.visionStreamInstant": "零模型快车道",
   "settings.permissions.visionStreamInstantDesc":
-    "对明确的单步页面点击/滚动指令先走快车道，仍强制经过既有权限审批与审计。",
+    "对明确的单步点击或滚动指令直接本地执行，跳过模型往返；仍强制经过既有权限审批与审计。",
   "settings.permissions.duplexModelTitle": "双工视频流模型配置",
   "settings.permissions.duplexModelNotice":
-    "双工视频流模型配置目前仅支持 Google Gemini API Key（基于 Gemini Live Interactions API），不会影响主对话模型继续使用 Claude / OpenAI / DeepSeek / Qwen 或本地模型。",
+    "双工视频流模型配置目前仅支持 Google Gemini API Key，不会影响你的主对话模型继续使用 Claude / OpenAI / DeepSeek / Qwen 或本地模型。配置就绪后回到侧栏正常对话即可自动生效。",
   "settings.permissions.duplexModelReady": "已就绪",
+  "settings.permissions.duplexModelReadyHint":
+    "已就绪：回到侧栏直接对话即可，遇到画布、图表或需要精准点击位置时主模型会自动调用视觉问答与坐标定位。",
   "settings.permissions.duplexModelUnconfigured": "未配置",
   "settings.permissions.duplexModelNeedsAttention": "需调整",
   "settings.permissions.duplexModelSource": "凭据来源",
@@ -1151,9 +1153,8 @@ export const zhCN = {
   "settings.permissions.duplexModelBaseUrlPlaceholder":
     "https://generativelanguage.googleapis.com/v1beta",
   "settings.permissions.duplexModelName": "双工视频流模型",
-  "settings.permissions.duplexModelLive1": "gemini-live-1（GA 推荐 · 侧车视觉与定位）",
-  "settings.permissions.duplexModelDuplex1": "gemini-live-duplex-1（全双工音视频 · 按分钟计费）",
-  "settings.permissions.duplexModelLegacy": "gemini-2.5-flash-native-audio-preview（旧版 Bidi）",
+  "settings.permissions.duplexModelLive1": "gemini-live-1（推荐 · 视觉问答与定位）",
+  "settings.permissions.duplexModelDuplex1": "gemini-live-duplex-1（仅语音视频 · 暂不支持文字）",
   "settings.permissions.scopeTitle": "适用范围",
   "settings.permissions.scopePages": "可执行页面",
   "settings.permissions.scopePagesDesc":

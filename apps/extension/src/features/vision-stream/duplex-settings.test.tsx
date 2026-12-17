@@ -48,11 +48,12 @@ describe("PermissionsView — 双工视频流模型配置 (Duplex Video Stream M
       </I18nProvider>,
     );
 
-    // Exact Chinese naming requirement & friendly Gemini-only disclaimer
+    // Exact Chinese naming requirement & friendly Gemini-only disclaimer, no legacy Bidi
     expect(screen.getByText("双工视频流模型配置")).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("视觉眼模型");
+    expect(document.body.textContent).not.toContain("旧版 Bidi");
     expect(
-      screen.getByText(/仅支持 Google Gemini API Key.*不会影响主对话模型/),
+      screen.getByText(/仅支持 Google Gemini API Key.*不会影响你的主对话模型/),
     ).toBeInTheDocument();
     expect(screen.getByText("未配置")).toBeInTheDocument();
 
