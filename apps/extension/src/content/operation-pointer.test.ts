@@ -68,9 +68,10 @@ describe("Agent operation pointer", () => {
     const pointer = createAgentOperationPointer({ document, window, onHideCommit: hide });
     try {
       pointer.setAgentActivity({
-        phase: "streaming",
+        phase: "tool",
         active: true,
       });
+      pointer.moveTo(220, 220, { activate: true, action: "点击" });
       const shadow = pointer.root.shadowRoot!;
       expect(shadow.querySelector(".wa-agent-operation-pointer__status")).toBeNull();
       expect(shadow.querySelectorAll("button")).toHaveLength(1);
@@ -200,8 +201,10 @@ describe("Agent operation pointer", () => {
       phase: "tool",
       active: true,
     });
-    expect(pointer.moveTo(120, 80)).toBe(true);
+    expect(pointer.root.classList.contains("is-visible")).toBe(false);
+    expect(pointer.moveTo(120, 80, { activate: true })).toBe(true);
     expect(pointer.root.classList.contains("is-visible")).toBe(true);
+    expect(pointer.root.classList.contains("is-engaged")).toBe(true);
     expect(pointer.root.shadowRoot?.querySelector("svg")).not.toBeNull();
     expect(
       pointer.root.shadowRoot
@@ -319,6 +322,9 @@ describe("Agent operation pointer", () => {
       active: true,
     });
     pointer.setEnabled(true);
+    // Re-enabling stays hidden until a real page action engages the page.
+    expect(pointer.root.classList.contains("is-visible")).toBe(false);
+    expect(pointer.moveTo(180, 90, { activate: true })).toBe(true);
     expect(pointer.root.classList.contains("is-visible")).toBe(true);
     expect(window.sessionStorage.getItem("wa_agent_operation_pointer_position_v1")).toContain(
       '"x":180',
@@ -326,7 +332,7 @@ describe("Agent operation pointer", () => {
     pointer.dispose();
   });
 
-  it("stays hidden while idle or stopped, and only lingers after a run that was already on screen", () => {
+  it("stays hidden while idle, stopped, or chat-only, and lingers briefly only after an engaged page action", () => {
     vi.useFakeTimers();
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     try {
@@ -340,20 +346,38 @@ describe("Agent operation pointer", () => {
       expect(pointer.moveTo(24, 24)).toBe(true);
       expect(pointer.root.classList.contains("is-visible")).toBe(false);
 
+      // Chat-only active phases never reveal the pointer or viewport glow.
+      pointer.setAgentActivity({
+        phase: "requesting",
+        active: true,
+      });
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(false);
+      pointer.setAgentActivity({
+        phase: "streaming",
+        active: true,
+      });
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+
+      // Engaging via a real page action reveals it and lingers briefly on run end.
       pointer.setAgentActivity({
         phase: "tool",
         active: true,
       });
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      expect(pointer.moveTo(200, 200, { activate: true, action: "点击" })).toBe(true);
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(true);
       pointer.setAgentActivity({
         phase: "aborted",
         active: false,
       });
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
-      vi.advanceTimersByTime(2_999);
+      vi.advanceTimersByTime(1_199);
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
       vi.advanceTimersByTime(1);
       expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(false);
     } finally {
       pointer.dispose();
       vi.useRealTimers();
@@ -478,17 +502,17 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     try {
       pointer.initialize();
-      pointer.moveTo(300, 720);
       pointer.setAgentActivity({
-        phase: "streaming",
+        phase: "tool",
         active: true,
       });
+      pointer.moveTo(300, 720, { activate: true });
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
       pointer.setAgentActivity({
         phase: "completed",
         active: false,
       });
-      // Overlapping the HUD shortens the idle linger from 4s to 300ms.
+      // Overlapping the HUD shortens the idle linger from 1.2s to 300ms.
       vi.advanceTimersByTime(300);
       expect(pointer.root.classList.contains("is-visible")).toBe(false);
     } finally {
@@ -567,7 +591,8 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
     }
   });
 
-  it("keeps the viewport active ambient glow visible during passive operating phases and scales ripple duration in demo pace", () => {
+  it("gates the viewport ambient glow behind page engagement, auto-hides after idle/streaming, and scales ripple duration in demo pace", () => {
+    vi.useFakeTimers();
     const pointer = createAgentOperationPointer({
       document,
       window,
@@ -578,20 +603,26 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       const styleText =
         pointer.root.shadowRoot?.querySelector("#webassist-agent-pointer-style")?.textContent ?? "";
       expect(styleText).toContain(
-        ':host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.82!important}',
+        ':host(.is-engaged.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.52!important}',
       );
       expect(styleText).not.toContain(
-        ':host([data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:0!important}',
+        ':host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient',
       );
+      // Chat-only requesting phase stays completely unengaged & hidden.
       pointer.setAgentActivity({
+        runId: "run_1" as never,
         phase: "requesting",
         active: true,
       });
       expect(pointer.root.classList.contains("is-operating")).toBe(true);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(false);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
       expect(pointer.root.dataset.mode).toBe("passive");
 
-      // Interactive moveTo promotes mode, draws trail, and updates action status without relocating away.
+      // Interactive moveTo engages the page, reveals glow + cursor, draws trail, and updates action.
       expect(pointer.moveTo(40, 40, { action: "点击", activate: true })).toBe(true);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(true);
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
       expect(pointer.root.dataset.mode).toBe("interactive");
       expect(pointer.root.dataset.action).toBe("点击");
 
@@ -601,8 +632,64 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       );
       expect(pointer.root.classList.contains("is-clicking")).toBe(true);
       expect(ring?.style.getPropertyValue("--wa-pointer-ripple-duration")).toBe("1890ms");
+
+      // Approval phase keeps the engaged pointer & amber glow visible without auto-hiding.
+      pointer.setAgentActivity({
+        runId: "run_1" as never,
+        phase: "approval",
+        active: true,
+      });
+      vi.advanceTimersByTime(15_000);
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(true);
+
+      // Streaming final reply after page actions auto-hides once idle window elapses.
+      pointer.setAgentActivity({
+        runId: "run_1" as never,
+        phase: "streaming",
+        active: true,
+      });
+      vi.advanceTimersByTime(4_000);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(false);
+
+      // Starting a brand-new run immediately clears any engaged state from the previous run.
+      expect(pointer.moveTo(120, 120, { action: "点击", activate: true })).toBe(true);
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      pointer.setAgentActivity({
+        runId: "run_2" as never,
+        phase: "requesting",
+        active: true,
+      });
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(false);
     } finally {
       pointer.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps cursor and ambient glow hidden during scan-only sweeps and auto-hides once the sweep finishes", () => {
+    vi.useFakeTimers();
+    const pointer = createAgentOperationPointer({
+      document,
+      window,
+      reducedMotion: false,
+    });
+    try {
+      pointer.setAgentActivity({ phase: "tool", active: true });
+      pointer.triggerScanSweep("扫描页面数据");
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      expect(pointer.root.classList.contains("is-scanning")).toBe(true);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(false);
+      expect(pointer.root.dataset.scanOnly).toBe("true");
+      vi.advanceTimersByTime(900);
+      expect(pointer.root.classList.contains("is-scanning")).toBe(false);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      expect(pointer.root.dataset.scanOnly).toBeUndefined();
+    } finally {
+      pointer.dispose();
+      vi.useRealTimers();
     }
   });
 

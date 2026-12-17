@@ -1077,7 +1077,7 @@ export const zhCN = {
     "展示本次任务轮次、当前上下文、本次用量和上轮耗时；上下文前的 ~ 表示估算。",
   "settings.permissions.operationPointer": "显示 Agent 操作指针",
   "settings.permissions.operationPointerDesc":
-    "显示 Agent 点击、输入、拖拽等页面操作的鼠标路径；关闭后不影响页面操作，仅隐藏视觉反馈",
+    "仅在 Agent 点击、输入、滚动、拖拽等操作页面时显示鼠标路径与页面光晕；纯对话问答时自动隐藏",
   "settings.permissions.pointerPace": "操作演示节奏",
   "settings.permissions.pointerPaceHelp": "慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。",
   "settings.permissions.pointerPaceNormal": "标准",

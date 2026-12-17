@@ -795,9 +795,6 @@ export function installContentExecutor(
         );
       const pace = snapshot.capabilities?.agentOperationPointerPace;
       if (pace === "normal" || pace === "demo") executor.setOperationPointerPace(pace);
-      if (topDocument && enabled !== false) {
-        executor.initializeOperationPointer();
-      }
     })
     .catch((error: unknown) => {
       console.warn("[duoflow] 指针设置加载失败", error);

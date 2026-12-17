@@ -56,7 +56,9 @@ const POINTER_ROOT_ID = "webassist-agent-pointer";
 const POINTER_HIDDEN_TOAST_ID = "webassist-agent-pointer-toast";
 const POINTER_HIDDEN_TOAST_DURATION_MS = 3_600;
 const POINTER_POSITION_KEY = "wa_agent_operation_pointer_position_v1";
-const TERMINAL_HIDE_DELAY_MS = 3_000;
+const TERMINAL_HIDE_DELAY_MS = 1_200;
+const ENGAGED_IDLE_HIDE_MS = 5_000;
+const ENGAGED_STREAMING_HIDE_MS = 2_200;
 const POINTER_EDGE = 8;
 const POINTER_CURSOR_WIDTH = 54;
 const POINTER_CURSOR_HEIGHT = 59;
@@ -277,15 +279,16 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__ambient-beam{position:absolute!important;left:0!important;width:42%!important;height:3px!important;border-radius:999px!important;pointer-events:none!important;opacity:0;will-change:transform,opacity!important;background:linear-gradient(90deg,transparent 0%,rgba(var(--wa-glow-accent-rgb),.95) 35%,rgba(255,255,255,.95) 50%,rgba(var(--wa-glow-tail-rgb),.95) 65%,transparent 100%)!important}
 :host .wa-agent-operation-pointer__ambient-beam[data-edge="top"]{top:0!important;transform:translate3d(-110%,0,0)}
 :host .wa-agent-operation-pointer__ambient-beam[data-edge="bottom"]{bottom:0!important;transform:translate3d(250%,0,0)}
-:host(.is-operating) .wa-agent-operation-pointer__ambient{opacity:1!important}
-:host(.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.82!important}
-:host(.is-visible.is-operating) .wa-agent-operation-pointer__ambient-edge{animation:wa-agent-operation-pointer-edge-glow 2.4s ease-in-out infinite alternate!important}
-:host(.is-visible.is-operating) .wa-agent-operation-pointer__ambient-beam[data-edge="top"]{animation:wa-agent-operation-pointer-beam-ltr 3.2s cubic-bezier(.4,0,.2,1) infinite!important}
-:host(.is-visible.is-operating) .wa-agent-operation-pointer__ambient-beam[data-edge="bottom"]{animation:wa-agent-operation-pointer-beam-rtl 3.2s cubic-bezier(.4,0,.2,1) infinite!important}
-:host(.is-visible.is-operating.is-clicking) .wa-agent-operation-pointer__ambient::before{animation:wa-agent-operation-pointer-ambient-pulse 380ms cubic-bezier(.16,1,.3,1)!important}
-:host(.is-operating[data-effect="script"]) .wa-agent-operation-pointer__ambient,
-:host(.is-operating[data-effect="scan"]) .wa-agent-operation-pointer__ambient{--wa-glow-rgb:16,185,129;--wa-glow-accent-rgb:56,189,248;--wa-glow-tail-rgb:99,102,241}
-:host(.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient{--wa-glow-rgb:245,158,11;--wa-glow-accent-rgb:251,191,36;--wa-glow-tail-rgb:249,115,22}
+:host(.is-engaged.is-operating) .wa-agent-operation-pointer__ambient{opacity:1!important}
+:host(.is-engaged.is-operating[data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:.52!important}
+:host(.is-visible.is-engaged.is-operating) .wa-agent-operation-pointer__ambient-edge{animation:wa-agent-operation-pointer-edge-glow 2.4s ease-in-out infinite alternate!important}
+:host(.is-visible.is-engaged.is-operating) .wa-agent-operation-pointer__ambient-beam[data-edge="top"]{animation:wa-agent-operation-pointer-beam-ltr 3.2s cubic-bezier(.4,0,.2,1) infinite!important}
+:host(.is-visible.is-engaged.is-operating) .wa-agent-operation-pointer__ambient-beam[data-edge="bottom"]{animation:wa-agent-operation-pointer-beam-rtl 3.2s cubic-bezier(.4,0,.2,1) infinite!important}
+:host(.is-visible.is-engaged.is-operating.is-clicking) .wa-agent-operation-pointer__ambient::before{animation:wa-agent-operation-pointer-ambient-pulse 380ms cubic-bezier(.16,1,.3,1)!important}
+:host(.is-engaged.is-operating[data-effect="script"]) .wa-agent-operation-pointer__ambient,
+:host(.is-engaged.is-operating[data-effect="scan"]) .wa-agent-operation-pointer__ambient{--wa-glow-rgb:16,185,129;--wa-glow-accent-rgb:56,189,248;--wa-glow-tail-rgb:99,102,241}
+:host(.is-engaged.is-operating[data-agent-phase="approval"]) .wa-agent-operation-pointer__ambient{--wa-glow-rgb:245,158,11;--wa-glow-accent-rgb:251,191,36;--wa-glow-tail-rgb:249,115,22}
+:host([data-scan-only="true"]) .wa-agent-operation-pointer__cursor,:host([data-scan-only="true"]) .wa-agent-operation-pointer__ambient,:host([data-scan-only="true"]) .wa-agent-operation-pointer__thinking-halo,:host([data-scan-only="true"]) .wa-agent-operation-pointer__close{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
 /* Restrained scan sweep beam for pure-read run_js / page inspection (no !important on animated properties so @keyframes can drive them) */
 :host .wa-agent-operation-pointer__scan{position:absolute!important;left:0!important;right:0!important;top:0!important;height:56px!important;pointer-events:none!important;opacity:0;transform:translate3d(0,-56px,0);border-bottom:1.5px solid rgba(56,189,248,.46)!important;box-shadow:0 2px 10px rgba(56,189,248,.2)!important;background:linear-gradient(180deg,rgba(56,189,248,0) 0%,rgba(56,189,248,.05) 55%,rgba(99,102,241,.12) 92%,rgba(56,189,248,.22) 100%)!important;will-change:transform,opacity!important}
 :host(.is-scanning) .wa-agent-operation-pointer__scan{animation:wa-agent-operation-pointer-scan var(--wa-pointer-scan-duration,840ms) cubic-bezier(.22,1,.36,1) forwards!important}
@@ -294,7 +297,7 @@ function styleText(): string {
 :host .wa-agent-operation-pointer__trail-dot{fill:rgba(129,140,248,.85)!important;stroke:#ffffff!important;stroke-width:1.2px!important;animation:wa-agent-operation-pointer-dot-fade var(--wa-pointer-trail-duration,2200ms) cubic-bezier(.16,1,.3,1) forwards!important}
 :host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:54px!important;height:59px!important;transform-origin:8px 6px!important;will-change:transform!important}
 :host .wa-agent-operation-pointer__thinking-halo{position:absolute!important;left:-10px!important;top:-10px!important;width:36px!important;height:36px!important;border-radius:999px!important;background:radial-gradient(circle,rgba(99,102,241,.32) 0%,rgba(56,189,248,.1) 60%,transparent 75%)!important;pointer-events:none!important;opacity:0!important;transform:scale(.9)!important;transition:opacity 220ms ease!important}
-:host(.is-visible.is-operating[data-mode="passive"]:not(.is-hud-overlap)) .wa-agent-operation-pointer__thinking-halo{opacity:.85!important}
+:host(.is-visible.is-engaged.is-operating[data-mode="passive"]:not(.is-hud-overlap)) .wa-agent-operation-pointer__thinking-halo{opacity:.85!important}
 /* Passive mode keeps the enlarged cursor visible statically (avoiding continuous 60fps drop-shadow
    re-rasterization while waiting for the model); target rings and highlights stay suppressed. */
 :host([data-mode="passive"]) .wa-agent-operation-pointer__ring{opacity:0!important;visibility:hidden!important}
@@ -681,6 +684,7 @@ export function createAgentOperationPointer(
   let enabled = options.enabled !== false;
   let disposed = false;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  let engageIdleTimer: ReturnType<typeof setTimeout> | undefined;
   let pulseTimer: ReturnType<typeof setTimeout> | undefined;
   let burstTimer: ReturnType<typeof setTimeout> | undefined;
   let passthroughTimer: ReturnType<typeof setTimeout> | undefined;
@@ -891,7 +895,7 @@ export function createAgentOperationPointer(
       removeHighlight(true);
       activeTargetRect = undefined;
     }
-    if (fromHistory && activity.active && enabled && !hiding && !disposed) {
+    if (fromHistory && pageEngaged && activity.active && enabled && !hiding && !disposed) {
       showActionBadge("hover", "← 返回上一页", position.x, position.y);
     }
   };
@@ -1117,8 +1121,20 @@ export function createAgentOperationPointer(
     if (disposed || !enabled || hiding) return;
     clearBadge();
     root.dataset.effect = "scan";
-    if (activity.active) reveal();
-    if (reducedMotion) return;
+    if (!pageEngaged) {
+      root.dataset.scanOnly = "true";
+      reveal();
+    } else {
+      scheduleEngageIdleHide();
+      reveal();
+    }
+    if (reducedMotion) {
+      if (!pageEngaged) {
+        delete root.dataset.scanOnly;
+        hideNow();
+      }
+      return;
+    }
     const duration = Math.round(840 * paceFactor());
     scan.style.setProperty("--wa-pointer-scan-duration", `${duration}ms`);
     root.classList.remove("is-scanning");
@@ -1129,6 +1145,9 @@ export function createAgentOperationPointer(
       scanTimer = undefined;
       root.classList.remove("is-scanning");
       if (root.dataset.effect === "scan") delete root.dataset.effect;
+      if (root.dataset.scanOnly === "true" && !pageEngaged) {
+        hideNow();
+      }
     }, duration + 40);
   };
   const placeCursor = (x: number, y: number) => {
@@ -1180,10 +1199,53 @@ export function createAgentOperationPointer(
     root.style.setProperty("opacity", activity.active ? "1" : ".55", "important");
     root.style.setProperty("visibility", "visible", "important");
   };
+  let pageEngaged = false;
+  root.dataset.pageEngaged = "false";
+  const setPageEngaged = (engaged: boolean) => {
+    pageEngaged = engaged;
+    root.classList.toggle("is-engaged", engaged);
+    root.dataset.pageEngaged = String(engaged);
+    if (engaged) delete root.dataset.scanOnly;
+  };
+  const scheduleEngageIdleHide = () => {
+    if (engageIdleTimer !== undefined) {
+      clearTimeout(engageIdleTimer);
+      engageIdleTimer = undefined;
+    }
+    if (disposed || !pageEngaged || !activity.active) return;
+    // Keep the pointer & amber frame visible while waiting for user approval on an engaged page.
+    if (activity.phase === "approval") return;
+    const baseDelay =
+      activity.phase === "streaming" ? ENGAGED_STREAMING_HIDE_MS : ENGAGED_IDLE_HIDE_MS;
+    engageIdleTimer = setTimeout(
+      () => {
+        engageIdleTimer = undefined;
+        if (disposed || !pageEngaged) return;
+        // Don't vanish out from under the user while they are hovering the close control.
+        if (anchor) {
+          scheduleEngageIdleHide();
+          return;
+        }
+        hideNow();
+      },
+      Math.round(baseDelay * paceFactor()),
+    );
+  };
+  const engagePageOperation = () => {
+    if (disposed || !enabled || hiding) return;
+    setPageEngaged(true);
+    clearTimer(hideTimer);
+    hideTimer = undefined;
+    if (activity.active) {
+      scheduleEngageIdleHide();
+    } else {
+      hideTimer = setTimeout(hideNow, TERMINAL_HIDE_DELAY_MS);
+    }
+  };
   /**
-   * `passive` while the run only thinks/reads; `interactive` once something is actually being
-   * pointed at on the page. In passive mode the enlarged cursor stays visible with a calm thinking
-   * halo so the user always knows where the cursor starts.
+   * `passive` between concrete page actions; `interactive` while actively targeting an element
+   * or coordinate. The cursor and ambient frame stay completely hidden until a real page action
+   * engages the page (`pageEngaged = true`), so chat-only questions never intrude on the viewport.
    */
   let pointerMode: "passive" | "interactive" = "passive";
   root.dataset.mode = pointerMode;
@@ -1225,6 +1287,7 @@ export function createAgentOperationPointer(
     enabled &&
     !disposed &&
     !hiding &&
+    pageEngaged &&
     root.classList.contains("is-visible") &&
     !root.classList.contains("is-hud-overlap");
   const overArrow = (x: number, y: number) => {
@@ -1288,6 +1351,7 @@ export function createAgentOperationPointer(
     if (!event.isTrusted || !anchor || !canHover() || root.dataset.passthrough) return;
     event.stopPropagation();
     const generation = ++closeGeneration;
+    const wasEngaged = pageEngaged;
     hiding = true;
     hideNow();
     let saved = false;
@@ -1299,8 +1363,15 @@ export function createAgentOperationPointer(
     if (saved) showPointerHiddenToast(document, reducedMotion);
     if (disposed || generation !== closeGeneration) return;
     hiding = false;
-    if (saved) enabled = false;
-    else if (enabled) initialize();
+    if (saved) {
+      enabled = false;
+    } else if (enabled) {
+      renderActivity();
+      if (wasEngaged && activity.active) {
+        engagePageOperation();
+        reveal();
+      }
+    }
   });
   placeCursor(position.x, position.y);
   renderActivity();
@@ -1332,6 +1403,7 @@ export function createAgentOperationPointer(
     if (disposed) return;
     dismissClose();
     clearTimer(hideTimer);
+    clearTimer(engageIdleTimer);
     clearTimer(pulseTimer);
     clearTimer(burstTimer);
     clearTimer(passthroughTimer);
@@ -1342,11 +1414,14 @@ export function createAgentOperationPointer(
     removeHighlight(true);
     activeTargetRect = undefined;
     hideTimer = undefined;
+    engageIdleTimer = undefined;
     pulseTimer = undefined;
     burstTimer = undefined;
     passthroughTimer = undefined;
     doubleClickTimer = undefined;
     scanTimer = undefined;
+    setPageEngaged(false);
+    delete root.dataset.scanOnly;
     burst.classList.remove("is-bursting");
     root.classList.remove("is-visible", "is-clicking", "is-scanning");
     delete root.dataset.effect;
@@ -1377,6 +1452,7 @@ export function createAgentOperationPointer(
       syncRouteChange(false);
       relocating = false;
       setPointerMode("interactive");
+      engagePageOperation();
     }
     const clamped = clampPosition(x, y, window);
     position = clamped;
@@ -1411,15 +1487,22 @@ export function createAgentOperationPointer(
     // final point so a later placeCursor cannot put the arrow back on the heading.
     x = position.x;
     y = position.y;
-    clearTimer(hideTimer);
-    hideTimer = undefined;
-    // Idle, stopped, or finished runs have nothing to point at during initialize(), so keep the
-    // overlay hidden. Explicit interactive actions (click_at / showForElement / showForRect) still
-    // reveal briefly even if activity sync lags behind, then auto-hide after TERMINAL_HIDE_DELAY_MS.
+    // Keep the overlay hidden until an interactive page action engages the page. Explicit
+    // interactive actions (click / input / scroll / click_at / showForElement / showForRect)
+    // engage and reveal immediately, auto-hiding once idle or when the run ends.
+    if (!activate && !pageEngaged) {
+      if (action !== undefined) root.dataset.action = action;
+      placeCursor(x, y);
+      if (persist) savePosition(x, y, window);
+      return true;
+    }
     if (!activity.active) {
-      if (activate || root.classList.contains("is-visible"))
-        hideTimer = setTimeout(hideNow, TERMINAL_HIDE_DELAY_MS);
-      else hideNow();
+      clearTimer(hideTimer);
+      hideTimer = setTimeout(hideNow, TERMINAL_HIDE_DELAY_MS);
+    } else if (pageEngaged) {
+      clearTimer(hideTimer);
+      hideTimer = undefined;
+      scheduleEngageIdleHide();
     }
     if (action !== undefined) root.dataset.action = action;
     if (activate) {
@@ -1427,7 +1510,6 @@ export function createAgentOperationPointer(
     }
     placeCursor(x, y);
     if (persist) savePosition(x, y, window);
-    if (!activate && !activity.active && !root.classList.contains("is-visible")) return true;
     reveal();
     try {
       options.onActivity?.({ kind: "move", x, y });
@@ -1543,12 +1625,19 @@ export function createAgentOperationPointer(
     initialize,
     setAgentActivity(value) {
       const wasActive = activity.active;
-      const wasVisible = root.classList.contains("is-visible");
+      const previousRunId = activity.runId;
+      const runChanged =
+        value.runId !== undefined && previousRunId !== undefined && value.runId !== previousRunId;
       activity = { ...value };
       if (disposed || hiding) return;
-      if (activity.active && !wasActive && !wasVisible && !hasExplicitMove && enabled) {
-        // First appearance for a new run with no prior mouse movement: start cleanly at
-        // near the bottom of the viewport.
+      // Starting a brand-new run clears any leftover engaged state from the previous run so
+      // a chat-only follow-up never inherits the pointer or viewport glow.
+      if (runChanged || (activity.active && !wasActive && root.classList.contains("is-visible"))) {
+        hideNow();
+      }
+      if (activity.active && !wasActive && !pageEngaged && !hasExplicitMove && enabled) {
+        // Prepare a clean starting coordinate off to the safe zone in case this run later
+        // performs a page action, without revealing anything yet.
         relocating = true;
         const fresh = defaultPosition(window);
         const panelRect = openPanelRect(document);
@@ -1564,17 +1653,20 @@ export function createAgentOperationPointer(
       }
       renderActivity();
       if (!enabled) return;
-      // A run that is only thinking, streaming or reading has nothing on the page to point at;
-      // drop back to the passive cursor until a tool actually targets something.
+      // Drop back to passive cursor between tool actions, while keeping any engaged glow subtle
+      // until the idle timer fades it out.
       if (!ACTIVE_TARGET_PHASES.has(activity.phase)) setPointerMode("passive");
-      // Only stay on the page while the Agent is working; once the run ends
-      // (idle/completed/failed) show the final state briefly, then get out of the way.
+      // Never show the pointer or viewport glow for chat-only / non-interactive turns.
       if (activity.active) {
+        if (!pageEngaged) return;
         clearTimer(hideTimer);
         hideTimer = undefined;
+        scheduleEngageIdleHide();
         reveal();
         return;
       }
+      clearTimer(engageIdleTimer);
+      engageIdleTimer = undefined;
       if (!root.classList.contains("is-visible")) return;
       clearTimer(hideTimer);
       // Explicit idle clear (e.g. after closing an Inline Agent card) should dismiss immediately
@@ -1608,17 +1700,20 @@ export function createAgentOperationPointer(
     },
     setAction(action, actionOptions) {
       if (disposed || !enabled || hiding) return;
-      setPointerMode("interactive");
       root.dataset.action = action;
+      if (actionOptions?.effect === "scan") {
+        triggerScanSweep();
+        return;
+      }
+      engagePageOperation();
+      setPointerMode("interactive");
       if (actionOptions?.effect) root.dataset.effect = actionOptions.effect;
       else delete root.dataset.effect;
       removeHighlight(true);
-      if (actionOptions?.effect === "scan") {
-        triggerScanSweep();
-      } else if (actionOptions?.effect) {
+      if (actionOptions?.effect) {
         showActionBadge(actionOptions.effect, actionOptions.detail, position.x, position.y);
       }
-      if (activity.active) reveal();
+      reveal();
     },
     moveTo: (x, y, moveOptions) => {
       hasExplicitMove = true;
@@ -1666,6 +1761,7 @@ export function createAgentOperationPointer(
     highlightElement,
     pulse(effect, detail) {
       if (disposed || !enabled || hiding) return;
+      engagePageOperation();
       setPointerMode("interactive");
       if (effect) root.dataset.effect = effect;
       // Briefly make the close control click-through while the paired CDP trusted click dispatches so the
@@ -1677,10 +1773,6 @@ export function createAgentOperationPointer(
         delete root.dataset.passthrough;
       }, 450);
       reveal();
-      if (!activity.active) {
-        clearTimer(hideTimer);
-        hideTimer = setTimeout(hideNow, TERMINAL_HIDE_DELAY_MS);
-      }
       if (effect) showActionBadge(effect, detail, position.x, position.y);
       const fireRing = () => {
         if (disposed || !enabled || hiding) return;
@@ -1736,6 +1828,7 @@ export function createAgentOperationPointer(
       panelObservers.length = 0;
       panelListeners.length = 0;
       clearTimer(hideTimer);
+      clearTimer(engageIdleTimer);
       clearTimer(pulseTimer);
       clearTimer(burstTimer);
       clearTimer(passthroughTimer);

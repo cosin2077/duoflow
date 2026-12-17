@@ -1133,7 +1133,7 @@ export const en = {
     "Show task turns, context size, token usage, and last turn latency (~ indicates estimate).",
   "settings.permissions.operationPointer": "Show Agent action pointer",
   "settings.permissions.operationPointerDesc":
-    "Show cursor path for Agent clicks, typing, and drags; disabling hides visuals only",
+    "Show cursor path and page glow only when the Agent interacts with the page (clicks, typing, scrolling, drags); stays hidden during chat-only replies",
   "settings.permissions.pointerPace": "Action demo pace",
   "settings.permissions.pointerPaceHelp":
     "Slow demo extends pointer movement and pauses — ideal for recording or live demos.",

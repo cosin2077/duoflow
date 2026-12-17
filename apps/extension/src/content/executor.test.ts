@@ -139,7 +139,7 @@ describe("ContentPageExecutor", () => {
     expect(snapshot.nodes.every(({ index }) => Number.isInteger(index) && index > 0)).toBe(true);
   });
 
-  it("disposes pointer DOM and observers when disabled, then creates a fresh pointer on re-enable", () => {
+  it("stays unmounted during chat-only streaming, disposes pointer DOM on disable, and creates a fresh pointer on next page action", async () => {
     const panelHost = document.createElement("div");
     panelHost.setAttribute("data-duoflow-root", "");
     const panel = document.createElement("div");
@@ -150,10 +150,22 @@ describe("ContentPageExecutor", () => {
     const removeListener = vi.spyOn(window, "removeEventListener");
     const executor = new ContentPageExecutor(document, "pointer-toggle-doc");
     try {
+      // Chat-only streaming never mounts or reveals the operation pointer.
       executor.operationPointerSource.update({ phase: "streaming", active: true }, {});
+      expect(document.querySelector("#webassist-agent-pointer")).toBeNull();
+
+      // A real page action mounts and reveals the pointer.
+      await executor.execute({
+        type: "pointerCue",
+        x: 140,
+        y: 180,
+        action: "点击",
+        effect: "click",
+      });
       const firstRoot = document.querySelector<HTMLElement>("#webassist-agent-pointer");
       const firstShadow = firstRoot?.shadowRoot;
       expect(firstRoot).not.toBeNull();
+      expect(firstRoot?.classList.contains("is-visible")).toBe(true);
       expect(firstShadow?.querySelector("#webassist-agent-pointer-style")).not.toBeNull();
 
       executor.setOperationPointerEnabled(false);
@@ -163,7 +175,17 @@ describe("ContentPageExecutor", () => {
       expect(removeListener).toHaveBeenCalledWith("resize", expect.any(Function));
       expect(disconnect).toHaveBeenCalled();
 
+      // Re-enabling stays quiet until the next real page action.
       executor.setOperationPointerEnabled(true);
+      expect(document.querySelector("#webassist-agent-pointer")).toBeNull();
+
+      await executor.execute({
+        type: "pointerCue",
+        x: 200,
+        y: 220,
+        action: "点击",
+        effect: "click",
+      });
       const restoredRoot = document.querySelector<HTMLElement>("#webassist-agent-pointer");
       expect(restoredRoot).not.toBeNull();
       expect(restoredRoot).not.toBe(firstRoot);
@@ -2834,6 +2856,8 @@ describe("ContentPageExecutor", () => {
       expect(result.text).toContain("Visible item");
       expect(onScroll).not.toHaveBeenCalled();
       expect(feed.scrollTop).toBe(42);
+      // Pure page text reading must never show the Agent cursor or ambient viewport glow.
+      expect(document.querySelector("#webassist-agent-pointer")).toBeNull();
     } finally {
       executor.dispose();
     }

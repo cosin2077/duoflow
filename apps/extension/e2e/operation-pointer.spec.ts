@@ -21,11 +21,51 @@ async function startRun(extension: ExtensionHarness, prompt: string) {
   const input = panel.locator("textarea[role=combobox]").first();
   await input.fill(prompt);
   await input.press("Enter");
-  await expect(extension.page.locator("#webassist-agent-pointer")).toHaveAttribute(
-    "data-agent-phase",
-    "streaming",
-  );
+  await expect.poll(() => extension.runStatuses()).toContain("waiting_model");
   return panel;
+}
+
+async function sendPageCommandToActive(
+  extension: ExtensionHarness,
+  command: Record<string, unknown>,
+) {
+  const pageUrl = extension.page.url();
+  const worker = await extension.worker();
+  const tabId = await worker.evaluate(
+    async ({ url }) => (await chrome.tabs.query({})).find((tab) => tab.url === url)?.id,
+    { url: pageUrl },
+  );
+  if (tabId === undefined) throw new Error(`Missing tab for ${pageUrl}`);
+  const identityRes = (await worker.evaluate(
+    async ({ targetTabId }) =>
+      chrome.tabs.sendMessage(
+        targetTabId,
+        {
+          version: 1,
+          id: `request_${crypto.randomUUID()}`,
+          method: "document.identity",
+          params: {},
+        },
+        { frameId: 0 },
+      ),
+    { targetTabId: tabId },
+  )) as { ok?: boolean; value?: { documentId?: string } };
+  const documentId = identityRes?.value?.documentId;
+  if (!documentId) throw new Error(`Missing documentId: ${JSON.stringify(identityRes)}`);
+  return worker.evaluate(
+    async ({ targetTabId, docId, cmd }) =>
+      chrome.tabs.sendMessage(
+        targetTabId,
+        {
+          version: 1,
+          id: `request_${crypto.randomUUID()}`,
+          method: "page.execute",
+          params: { documentId: docId, command: cmd },
+        },
+        { frameId: 0 },
+      ),
+    { targetTabId: tabId, docId: documentId, cmd: command },
+  );
 }
 
 async function stopInChat(panel: ExtensionHarness["page"]) {
@@ -45,25 +85,37 @@ async function hoverArrow(page: ExtensionHarness["page"]) {
   return close;
 }
 
-test("keeps the web page interactive and stops only from chat", async ({
+test("stays hidden during chat-only turns, reveals on page action, and stops only from chat", async ({
   extension,
   providerServer,
 }) => {
   const page = extension.page;
   const panel = await startRun(extension, "POINTER_MAIN");
   const pointer = page.locator("#webassist-agent-pointer");
+  // Pure chat/streaming must not show the cursor or viewport glow.
+  await expect(pointer).toHaveCount(0);
+  // Once a real page action occurs, the pointer and glow appear cleanly.
+  await sendPageCommandToActive(extension, {
+    type: "pointerCue",
+    x: 260,
+    y: 260,
+    action: "点击",
+    effect: "click",
+  });
+  await expect(pointer).toHaveClass(/is-visible/);
+  await expect(pointer).toHaveClass(/is-engaged/);
   await expect(
     pointer.locator(
-      ".wa-agent-operation-pointer__status, .wa-agent-operation-pointer__pause, .wa-agent-operation-pointer__undo, .wa-agent-operation-pointer__badge.is-shown",
+      ".wa-agent-operation-pointer__status, .wa-agent-operation-pointer__pause, .wa-agent-operation-pointer__undo",
     ),
   ).toHaveCount(0);
   await expect(pointer.locator("button")).toHaveCount(1);
   await expect(pointer.locator("button")).toBeHidden();
   if (process.env.POINTER_SCREENSHOT_DIR)
-    await page.screenshot({ path: process.env.POINTER_SCREENSHOT_DIR + "/1-passive-working.png" });
+    await page.screenshot({ path: `${process.env.POINTER_SCREENSHOT_DIR}/1-passive-working.png` });
   const close = await hoverArrow(page);
   if (process.env.POINTER_SCREENSHOT_DIR)
-    await page.screenshot({ path: process.env.POINTER_SCREENSHOT_DIR + "/close.png" });
+    await page.screenshot({ path: `${process.env.POINTER_SCREENSHOT_DIR}/close.png` });
   await close.evaluate((el: HTMLButtonElement) => el.click());
   await expect(close).toBeVisible();
   await page.keyboard.press("Escape");
@@ -89,14 +141,21 @@ test("hiding the pointer persists without cancelling the active conversation or 
     {},
   );
   expect(initial.capabilities.agentOperationPointerEnabled).toBe(true);
+  await sendPageCommandToActive(extension, {
+    type: "pointerCue",
+    x: 320,
+    y: 300,
+    action: "点击",
+    effect: "click",
+  });
+  await expect(pointer).toHaveClass(/is-visible/);
   const icon = await pointer.locator(".wa-agent-operation-pointer__icon").boundingBox();
   if (!icon) throw Error("missing arrow");
   // A host control directly under both the glyph and its close button.
   await page.evaluate(({ x, y }) => {
     const target = document.createElement("button");
     target.id = "under-pointer";
-    target.style.cssText =
-      "position:fixed;left:" + x + "px;top:" + (y - 12) + "px;width:80px;height:80px;z-index:100";
+    target.style.cssText = `position:fixed;left:${x}px;top:${y - 12}px;width:80px;height:80px;z-index:100`;
     target.textContent = "0";
     target.onclick = () => {
       target.textContent = String(Number(target.textContent) + 1);
@@ -108,7 +167,7 @@ test("hiding the pointer persists without cancelling the active conversation or 
   await expect(page.locator("#under-pointer")).toHaveText("1");
   await close.hover();
   if (process.env.POINTER_SCREENSHOT_DIR)
-    await page.screenshot({ path: process.env.POINTER_SCREENSHOT_DIR + "/hover.png" });
+    await page.screenshot({ path: `${process.env.POINTER_SCREENSHOT_DIR}/hover.png` });
   await close.click();
   await expect
     .poll(
@@ -122,12 +181,20 @@ test("hiding the pointer persists without cancelling the active conversation or 
   expect(providerServer.streamCloses.get("POINTER_HIDE") ?? 0).toBe(0);
   expect(await extension.runStatuses()).not.toContain("aborted");
   if (process.env.POINTER_SCREENSHOT_DIR)
-    await page.screenshot({ path: process.env.POINTER_SCREENSHOT_DIR + "/hidden.png" });
+    await page.screenshot({ path: `${process.env.POINTER_SCREENSHOT_DIR}/hidden.png` });
   await extension.rpc("settings.capabilities.save", {
     settings: { ...initial.capabilities, agentOperationPointerEnabled: true },
   });
+  // Re-enabling stays quiet until another real page action occurs.
+  await expect(pointer).toHaveCount(0);
+  await sendPageCommandToActive(extension, {
+    type: "pointerCue",
+    x: 320,
+    y: 300,
+    action: "点击",
+    effect: "click",
+  });
   await expect(pointer).toHaveClass(/is-visible/);
-  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   await stopInChat(panel);
   await expect.poll(() => providerServer.streamCloses.get("POINTER_HIDE")).toBe(1);
 });

@@ -887,7 +887,7 @@ export class ContentPageExecutor {
         this.operationPointerActivity = { ...activity };
         this.operationPointerActions = actions;
         if (activity.active) this.clearFrameOperationPointerTimer();
-        this.getOperationPointer()?.setAgentActivity(this.operationPointerActivity);
+        this.operationPointer?.setAgentActivity(this.operationPointerActivity);
         if (activity.active) {
           this.getHumanTakeoverGuard()?.setActive(true);
         } else {
@@ -1030,7 +1030,6 @@ export class ContentPageExecutor {
   }
 
   setOperationPointerEnabled(enabled: boolean): void {
-    const wasEnabled = this.operationPointerEnabled;
     this.operationPointerEnabled = enabled;
     if (!enabled) {
       this.clearFrameOperationPointerTimer();
@@ -1038,12 +1037,8 @@ export class ContentPageExecutor {
       this.operationPointer = undefined;
       return;
     }
-    const pointer = this.getOperationPointer();
-    pointer?.setEnabled(true);
-    pointer?.setAgentActivity(this.operationPointerActivity);
-    if (pointer !== undefined && (!wasEnabled || !pointer.root.classList.contains("is-visible"))) {
-      pointer.initialize();
-    }
+    this.operationPointer?.setEnabled(true);
+    this.operationPointer?.setAgentActivity(this.operationPointerActivity);
   }
 
   setOperationPointerPace(pace: "normal" | "demo"): void {
@@ -1166,9 +1161,7 @@ export class ContentPageExecutor {
   private startScriptPointerObserver(action: string): void {
     this.stopScriptObserver?.();
     this.stopScriptObserver = undefined;
-    const pointer = this.getOperationPointer();
-    if (!pointer) return;
-    pointer.setAction(action, { effect: "script" });
+    if (!this.operationPointerEnabled || this.lifetime.signal.aborted) return;
 
     const doc = this.document;
     const view = doc.defaultView;
@@ -1209,6 +1202,8 @@ export class ContentPageExecutor {
       if (!(target instanceof Element) || !isVisiblePageTarget(target)) return;
       observedInteraction = true;
       if (!canEmit()) return;
+      const pointer = this.getOperationPointer();
+      if (!pointer) return;
       if (event.type === "contextmenu") {
         pointer.showForElement(target, "脚本右键", { effect: "right-click", detail: "JS 右键" });
         pointer.pulse("right-click", "JS 右键");
@@ -1228,6 +1223,8 @@ export class ContentPageExecutor {
     const onScroll = (event: Event) => {
       observedInteraction = true;
       if (!canEmit()) return;
+      const pointer = this.getOperationPointer();
+      if (!pointer) return;
       const currentY = view?.scrollY ?? 0;
       const effect: PointerEffect = currentY < lastScrollY ? "scroll-up" : "scroll-down";
       lastScrollY = currentY;
@@ -1298,6 +1295,8 @@ export class ContentPageExecutor {
       observer?.disconnect();
 
       if (!observedInteraction) {
+        const pointer = this.getOperationPointer();
+        if (!pointer) return;
         if (lastMutatedElement && isVisiblePageTarget(lastMutatedElement)) {
           pointer.showForElement(lastMutatedElement, action, {
             effect: "script",
@@ -2410,10 +2409,6 @@ export class ContentPageExecutor {
         return active ? formatClickDiff(await active.collect(command.settleMs)) : { added: [] };
       }
       case "getPageText": {
-        this.getOperationPointer()?.setAction("正在阅读页面…", {
-          effect: "hover",
-          detail: "阅读页面",
-        });
         if (
           typeof input === "object" &&
           input !== null &&

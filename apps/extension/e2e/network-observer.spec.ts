@@ -944,8 +944,46 @@ test("excludes real editable contents and owned pointer controls while retaining
     await submit("NETWORK_EDITABLE_PRIVACY_CLEAR");
     await expect.poll(() => extension.runStatuses(), { timeout: 25000 }).toContain("completed");
     await submit("POINTER_PRIVACY");
+    await expect.poll(() => extension.runStatuses()).toContain("waiting_model");
+    const pointerWorker = await extension.worker();
+    const pointerTabId = await pointerWorker.evaluate(
+      async ({ url }) => (await chrome.tabs.query({})).find((tab) => tab.url === url)?.id,
+      { url: extension.page.url() },
+    );
+    if (pointerTabId === undefined) throw Error("Missing tab for pointer privacy check");
+    const pointerDoc = (await pointerWorker.evaluate(
+      async ({ targetTabId }) =>
+        chrome.tabs.sendMessage(
+          targetTabId,
+          {
+            version: 1,
+            id: `request_${crypto.randomUUID()}`,
+            method: "document.identity",
+            params: {},
+          },
+          { frameId: 0 },
+        ),
+      { targetTabId: pointerTabId },
+    )) as { value?: { documentId?: string } };
+    await pointerWorker.evaluate(
+      async ({ targetTabId, documentId }) =>
+        chrome.tabs.sendMessage(
+          targetTabId,
+          {
+            version: 1,
+            id: `request_${crypto.randomUUID()}`,
+            method: "page.execute",
+            params: {
+              documentId,
+              command: { type: "pointerCue", x: 300, y: 260, action: "点击", effect: "click" },
+            },
+          },
+          { frameId: 0 },
+        ),
+      { targetTabId: pointerTabId, documentId: pointerDoc.value?.documentId },
+    );
     const pointer = extension.page.locator("#webassist-agent-pointer");
-    await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
+    await expect(pointer).toHaveClass(/is-visible/);
     await extension.page.evaluate(() => {
       const article = document.createElement("article");
       article.setAttribute("aria-label", "Public card label");
