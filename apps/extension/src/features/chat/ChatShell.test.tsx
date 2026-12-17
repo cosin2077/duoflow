@@ -3761,7 +3761,9 @@ describe("ChatShell", () => {
       />,
     );
     const stopLiveBtn = screen.getByRole("button", { name: /停止当前 Live/ });
-    expect(stopLiveBtn).toHaveTextContent("停止 Live");
+    // Keep the toolbar Live button compact ("Live") when active so the model selector is never squeezed
+    // and there is no duplicate "停止 Live" label next to the Live status bar.
+    expect(stopLiveBtn).toHaveTextContent("Live");
     expect(stopLiveBtn).toHaveAttribute("aria-pressed", "true");
     expect(stopLiveBtn).not.toBeDisabled();
 

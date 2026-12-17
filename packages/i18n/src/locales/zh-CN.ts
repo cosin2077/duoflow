@@ -684,6 +684,7 @@ export const zhCN = {
   "settings.quick.auxModels": "视觉与翻译模型",
   "settings.quick.duplexVision": "实时视频流模型（Live）",
   "settings.quick.liveReady": "已就绪 · {model}（仅在输入框手动点击 Live 开启）",
+  "settings.quick.liveDisabled": "已关闭 · 侧栏隐藏 Live 入口（已保存密钥保留，不影响普通模式）",
   "settings.quick.liveUnconfigured": "未配置 · 点击前往填写 Gemini API Key（普通模式不受影响）",
   "settings.quick.contextAndOutput": "上下文与输出上限",
   "settings.quick.contextOutputWithMax": "{context} 上下文 · {maxOutput} 最大输出",
@@ -1127,9 +1128,15 @@ export const zhCN = {
   "settings.permissions.pointerPaceHelp": "慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。",
   "settings.permissions.pointerPaceNormal": "标准",
   "settings.permissions.pointerPaceDemo": "慢速演示",
+  "settings.permissions.duplexModelEnable": "启用实时视频流模型（手动 Live）",
+  "settings.permissions.duplexModelEnableDesc":
+    "关闭后将隐藏侧栏输入框的 Live 按钮并禁止开启 Live 会话，已填 API Key 会保留，完全不影响普通 Browser Use 模式。",
+  "settings.permissions.duplexModelDisabled": "已关闭",
+  "settings.permissions.duplexModelDisabledHint":
+    "实时视频流模型已关闭：侧栏已隐藏 Live 入口，普通对话与页面操作完全不受影响；随时可重新开启。",
   "settings.permissions.duplexModelTitle": "实时视频流模型配置（手动 Live）",
   "settings.permissions.duplexModelNotice":
-    "手动 Live 模式仅支持 Google Gemini API Key（Gemini Live Interactions API · gemini-live-1），独立于主对话模型。普通模式完全按原生 Browser Use 运行，绝不自动进入 Live，也不会自动开启麦克风。",
+    "手动 Live 模式仅支持 Google Gemini API Key（Gemini Live Interactions API），独立于主对话模型。普通模式完全按原生 Browser Use 运行，绝不自动进入 Live，也不会自动开启麦克风。",
   "settings.permissions.duplexModelReady": "已就绪",
   "settings.permissions.duplexModelReadyHint":
     "已就绪：普通对话不受影响；需要持续看屏与多轮实时协作时，在侧栏输入框点击「Live」按钮手动开启即可。",
@@ -1148,6 +1155,10 @@ export const zhCN = {
     "https://generativelanguage.googleapis.com/v1beta",
   "settings.permissions.duplexModelName": "实时视频流模型",
   "settings.permissions.duplexModelLive1": "gemini-live-1（推荐 · 手动持续看屏与文字多轮）",
+  "settings.permissions.duplexModelDuplex1":
+    "gemini-live-duplex-1（全双工音视频 · 按分钟计费 · 仅语音交互）",
+  "settings.permissions.duplexModelDuplex1Hint":
+    "提示：gemini-live-duplex-1 为按分钟计费的全双工音视频模型，Google API 不支持纯文字回合。当前手动 Live（不自动开麦）看屏+文字多轮协作请选择 gemini-live-1。",
   "live.button": "Live",
   "live.buttonConnecting": "连接中…",
   "live.buttonStop": "停止 Live",

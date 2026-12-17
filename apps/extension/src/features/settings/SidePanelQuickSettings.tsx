@@ -62,6 +62,7 @@ export function SidePanelQuickSettings({
   const quickExecutionModeId = useId();
   const [quickTestState, setQuickTestState] = useState<QuickTestState>({ kind: "idle" });
   const visionStream = settings.capabilities.visionStream;
+  const liveVideoEnabled = visionStream?.duplexModel?.enabled !== false;
   const normalizedVisionStream: VisionStreamSettings = {
     mode: "off",
     provider: visionStream?.provider ?? "opendive",
@@ -75,9 +76,31 @@ export function SidePanelQuickSettings({
     settings.providers.profiles,
     { requiresTextQueries: true },
   );
-  const quickDuplexVisionDesc = duplexValidation.valid
-    ? t("settings.quick.liveReady", { model: duplexResolved.model })
-    : t("settings.quick.liveUnconfigured");
+  const quickDuplexVisionDesc = !liveVideoEnabled
+    ? t("settings.quick.liveDisabled")
+    : duplexValidation.valid
+      ? t("settings.quick.liveReady", { model: duplexResolved.model })
+      : t("settings.quick.liveUnconfigured");
+
+  const toggleLiveVideoEnabled = (enabled: boolean) => {
+    const currentDuplex = visionStream?.duplexModel ?? {
+      source: "standalone" as const,
+      apiKey: "",
+      baseUrl: "",
+      model: "gemini-live-1",
+    };
+    onSaveCapabilityFlag({
+      visionStream: {
+        ...normalizedVisionStream,
+        mode: "off",
+        instantActionEnabled: false,
+        duplexModel: {
+          ...currentDuplex,
+          enabled,
+        },
+      },
+    });
+  };
 
   const providerProtocolLabel = profile
     ? formatProtocolLabel(profile.kind, t)
@@ -238,9 +261,17 @@ export function SidePanelQuickSettings({
             description={quickAuxModelsSummary}
             onClick={openSettingsAt("model")}
           />
-          <SettingsRow
-            title={t("settings.quick.duplexVision")}
+          <SettingsSwitchRow
+            id="wa-quick-live-video-enabled"
+            label={t("settings.quick.duplexVision")}
             description={quickDuplexVisionDesc}
+            checked={liveVideoEnabled}
+            disabled={!settingsLoaded}
+            onChange={toggleLiveVideoEnabled}
+          />
+          <SettingsRow
+            title={t("settings.permissions.duplexModelTitle")}
+            description={t("settings.permissions.duplexModelName") + " · " + duplexResolved.model}
             onClick={openSettingsAt("agent")}
           />
           {profile ? (

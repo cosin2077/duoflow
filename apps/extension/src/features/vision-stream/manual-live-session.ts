@@ -104,6 +104,9 @@ export interface ManualLiveSessionDeps {
   ): Promise<ManualLiveToolOutcome>;
   checkpoint(cp: AgentCheckpoint): Promise<void>;
   onStateChange?: ((state: ManualLiveStateSnapshot) => void) | undefined;
+  onTurnActivity?:
+    | ((phase: "requesting" | "idle", detail?: string) => Promise<void> | void)
+    | undefined;
   createWebSocket?: LiveWebSocketFactory | undefined;
   fetch?: typeof fetch | undefined;
   frameIntervalMs?: number | undefined;
@@ -338,6 +341,13 @@ export class ManualLiveSessionController {
     }
     if (this.status === "connecting" || this.status === "active") {
       return this.getSnapshot();
+    }
+
+    if (this.deps.config.duplexModel?.enabled === false) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        "实时视频流模型已关闭，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」或快捷设置中启用后再开启 Live。",
+      );
     }
 
     const resolved = resolveDuplexVisionCredentials(
@@ -695,6 +705,7 @@ export class ManualLiveSessionController {
 
     if (event.type === "interrupted") {
       this.assistantText = "";
+      await this.deps.onTurnActivity?.("idle");
       return;
     }
 
@@ -752,6 +763,7 @@ export class ManualLiveSessionController {
           durationMs: Math.max(0, doneAt - this.lastTurnStartedAt),
         });
       }
+      await this.deps.onTurnActivity?.("idle");
       this.emitState();
     }
   }

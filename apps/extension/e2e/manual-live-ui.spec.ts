@@ -19,7 +19,14 @@ test("isolated real-browser UI verification: manual Live button replaces Teach M
 
   await expect(options.getByLabel("视觉流感知插件")).toHaveCount(0);
   await expect(options.getByRole("switch", { name: "零模型快车道" })).toHaveCount(0);
+  await expect(options.getByRole("switch", { name: /启用实时视频流模型/ })).toBeVisible();
   await expect(options.getByText("实时视频流模型配置（手动 Live）")).toBeVisible();
+
+  // Verify model selector exposes both gemini-live-1 and gemini-live-duplex-1
+  await options.getByRole("combobox", { name: "实时视频流模型" }).click();
+  await expect(options.getByRole("option", { name: /gemini-live-1/ })).toBeVisible();
+  await expect(options.getByRole("option", { name: /gemini-live-duplex-1/ })).toBeVisible();
+  await options.getByRole("option", { name: /gemini-live-1/ }).click();
 
   const apiKeyInput = options.getByLabel("Google Gemini API Key");
   const baseUrlInput = options.getByLabel("API Base URL（可选）");
@@ -106,14 +113,30 @@ test("isolated real-browser UI verification: manual Live button replaces Teach M
   // Composer remains completely usable for normal Browser Use after failed Live start
   await expect(composer).toBeEnabled();
 
-  // 5. Open Quick Settings via Side Panel menu -> verify no conflicting hybrid/duplex toggle switch
+  // 5. Open Quick Settings via Side Panel menu -> verify explicit Live video stream ON/OFF toggle
+  await sidepanel.bringToFront();
   await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
   await sidepanel.getByRole("menuitem", { name: "设置" }).click();
-  await expect(sidepanel.getByRole("switch", { name: /视频流/ })).toHaveCount(0);
-  await expect(sidepanel.getByText("实时视频流模型（Live）")).toBeVisible();
+  const quickLiveToggle = sidepanel.getByRole("switch", { name: /实时视频流模型/ });
+  await expect(quickLiveToggle).toBeVisible();
+  await expect(quickLiveToggle).toBeChecked();
   await expect(
     sidepanel.getByText("已就绪 · gemini-live-1（仅在输入框手动点击 Live 开启）"),
   ).toBeVisible();
+  // Toggling OFF disables Live cleanly (hides Composer Live button) while keeping API key
+  await quickLiveToggle.click();
+  await expect(quickLiveToggle).not.toBeChecked();
+  await expect(sidepanel.getByText(/已关闭 · 侧栏隐藏 Live 入口/)).toBeVisible();
+  await sidepanel.getByRole("button", { name: "返回工作台" }).click();
+  await sidepanel.getByRole("button", { name: "确认关闭" }).click();
+  await expect(sidepanel.locator(".wa-composer-live-btn")).toHaveCount(0);
+  // Toggling back ON restores the Composer Live button
+  await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
+  await sidepanel.getByRole("menuitem", { name: "设置" }).click();
+  await sidepanel.getByRole("switch", { name: /实时视频流模型/ }).click();
+  await sidepanel.getByRole("button", { name: "返回工作台" }).click();
+  await sidepanel.getByRole("button", { name: "确认关闭" }).click();
+  await expect(sidepanel.locator(".wa-composer-live-btn")).toBeVisible();
   await sidepanel.close();
 
   // 6. Welcome page: verify Teach Me starter card is hidden

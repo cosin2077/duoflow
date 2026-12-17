@@ -3906,6 +3906,8 @@ export default defineBackground(() => {
                 extensionEnabled: snapshot.agent.extensionEnabled,
                 holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
                 showUsageStats: snapshot.capabilities.showUsageStats,
+                liveVideoEnabled:
+                  snapshot.capabilities.visionStream?.duplexModel?.enabled !== false,
                 maxTurns: activeProfile?.maxTurns ?? 2_000,
                 contextWindow: activeProfile?.contextWindow ?? 1_000_000,
                 compactTimeoutSec: snapshot.agent.compactTimeoutSec,
@@ -5083,6 +5085,7 @@ export default defineBackground(() => {
         holdToExplainEnabled:
           siteOverride?.holdToExplainEnabled ?? snapshot.agent.holdToExplainEnabled,
         showUsageStats: snapshot.capabilities.showUsageStats,
+        liveVideoEnabled: snapshot.capabilities.visionStream?.duplexModel?.enabled !== false,
         agentOperationPointerPace: snapshot.capabilities.agentOperationPointerPace,
         maxTurns: activeProfile?.maxTurns ?? 2_000,
         contextWindow: activeProfile?.contextWindow ?? 1_000_000,

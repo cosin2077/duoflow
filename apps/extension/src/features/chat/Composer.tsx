@@ -439,11 +439,11 @@ function ComposerSession({
   const stopVisible =
     onStop !== undefined &&
     !intentVisible &&
-    !(liveActive && hasText) &&
+    !liveActive &&
     (running || autoSteering || taskState === "approval" || stopping || startingRun);
   // Attachments travel with the accepted message, so a running send is actionable with files only.
   const sendButtonVisible =
-    !locked && !intentVisible && (!active || hasText || attachments.length > 0);
+    !locked && !intentVisible && (liveActive || !active || hasText || attachments.length > 0);
   // The sidepanel toolbar keeps its width where the run state used to show a control that is
   // now not deliverable: approval locks the slot, and Auto Steering always offered a send.
   const reserveSidepanelSendButton =
@@ -1079,13 +1079,7 @@ function ComposerSession({
               ) : (
                 <Radio size={14} aria-hidden="true" />
               )}
-              <span>
-                {liveConnecting
-                  ? t("live.buttonConnecting")
-                  : liveActive
-                    ? t("live.buttonStop")
-                    : t("live.button")}
-              </span>
+              <span>{liveConnecting ? t("live.buttonConnecting") : t("live.button")}</span>
             </button>
           ) : null}
           <div className={`wa-composer-permission${active || liveEngaged ? " is-running" : ""}`}>

@@ -125,6 +125,7 @@ export interface SidePanelChatProps {
       historyDisplayMode?: "context" | "full";
       attachActivePageByDefault?: boolean;
       showUsageStats?: boolean;
+      liveVideoEnabled?: boolean | undefined;
       maxTurns?: number;
       contextWindow?: number;
       compactTimeoutSec?: number;
@@ -222,6 +223,7 @@ export function SidePanelChat({
     attachCurrentPage,
     inheritedExecutionMode,
     showUsageStats,
+    liveVideoEnabled,
     usageLimits,
     providerConfigured,
     defaultModel,
@@ -1456,7 +1458,7 @@ export function SidePanelChat({
       setClosedTabRecovery(undefined);
       setPageNotice();
       if (liveStateRef.current.status === "active") {
-        const liveSource = source ?? historySource;
+        const liveSource = activeSource ?? source ?? historySource;
         if (!liveSource?.sendLive) return false;
         setError(undefined);
         try {
@@ -1474,9 +1476,23 @@ export function SidePanelChat({
             result.snapshot.conversation.id,
           );
           replaceHistoryEntry(result.snapshot);
+          await draftController
+            .consume(draft.conversationId, draft.revision, {
+              text: draft.text,
+              artifactIds: draft.artifactIds,
+            })
+            .catch(() => draftController.load(draft.conversationId).catch(() => undefined));
           return true;
         } catch (cause) {
           setError(errorText(cause, t("chat.error.draftTaskCreate"), t));
+          if (liveSource.getLiveState) {
+            void liveSource
+              .getLiveState()
+              .then((freshLive) => {
+                if (freshLive) setLiveState(freshLive);
+              })
+              .catch(() => undefined);
+          }
           return false;
         }
       }
@@ -1516,10 +1532,12 @@ export function SidePanelChat({
     },
     [
       activeLiveSelection,
+      activeSource,
       attachCurrentPage,
       browsedTab,
       contextReferences,
       dismissLiveSelection,
+      draftController,
       hasChrome,
       historySource,
       liveSelectionReference,
@@ -2147,7 +2165,7 @@ export function SidePanelChat({
       const prevStatus = liveStateRef.current.status;
       setLiveState(next);
       if (
-        (prevStatus === "active" || prevStatus === "connecting") &&
+        (prevStatus === "active" || prevStatus === "connecting" || prevStatus === "stopping") &&
         (next.status === "idle" || next.status === "error")
       ) {
         if (next.error) {
@@ -2285,7 +2303,11 @@ export function SidePanelChat({
             </div>
           ) : null
         }
-        onToggleLive={handleToggleLive}
+        onToggleLive={
+          liveVideoEnabled || liveState.status === "active" || liveState.status === "connecting"
+            ? handleToggleLive
+            : undefined
+        }
         liveStatus={liveState.status}
         onTestRunSkill={handleTestRunSkill}
         onPublishSkill={handlePublishSkill}

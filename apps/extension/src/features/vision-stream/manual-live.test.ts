@@ -230,6 +230,7 @@ async function waitFor(
 
 async function createTestWorkflow(options?: {
   legacyVisionMode?: "off" | "hybrid" | "live";
+  visionSettings?: import("@duoflow/contracts").VisionStreamSettings;
   primaryKind?: "openai-responses" | "gemini";
   geminiKey?: string;
   sockets?: FakeLiveSocket[];
@@ -319,6 +320,7 @@ async function createTestWorkflow(options?: {
     visionStreamBridge: {
       registry,
       loadSettings: async () =>
+        options?.visionSettings ??
         VisionStreamSettingsSchema.parse({
           mode: options?.legacyVisionMode ?? "off",
           provider: "opendive",
@@ -862,5 +864,56 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     expect(stopped.status).toBe("idle");
     expect(controllerSockets[0]?.closed).toBe(true);
     expect(isDisposed()).toBe(true);
+  });
+
+  it("never flags an active manual Live run as recoveryPending, guards against sending on an aborted run, and honors duplexModel.enabled === false", async () => {
+    const target = {
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_live_guard_1",
+      url: "https://example.test/app",
+    };
+
+    // 1. Active manual Live run MUST NOT trigger interrupted-task recoveryPending or recoverRun
+    const harness = await createTestWorkflow({
+      currentDocumentIdRef: { current: "doc_live_guard_1" },
+    });
+    const started = await harness.workflow.startManualLive({ target });
+    const runId = started.snapshot.run.id;
+
+    expect(await harness.workflow.recoveryPending(runId)).toBe(false);
+    await harness.workflow.recoverRun(runId);
+    expect(harness.workflow.getManualLiveState().status).toBe("active");
+    expect((await harness.supervisor.getRun(runId))?.status).toBe("running");
+
+    // 2. If the persisted run is externally aborted, sendManualLiveMessage MUST auto-stop Live
+    //    cleanly rather than throwing raw "Cannot apply transcript_updated while run is aborted"
+    await harness.supervisor.transition(runId, "aborted", { source: "external-test-abort" });
+    await expect(
+      harness.workflow.sendManualLiveMessage({
+        text: "还能发吗？",
+        conversationId: started.snapshot.conversation.id,
+        runId,
+      }),
+    ).rejects.toMatchObject({ code: "ABORTED" });
+    expect(harness.workflow.getManualLiveState().status).not.toBe("active");
+
+    // 3. When duplexModel.enabled === false, startManualLive MUST reject while preserving saved key
+    const disabledHarness = await createTestWorkflow({
+      visionSettings: VisionStreamSettingsSchema.parse({
+        mode: "off",
+        instantActionEnabled: false,
+        duplexModel: {
+          enabled: false,
+          source: "standalone",
+          apiKey: "AIzaSyPreservedKey",
+          baseUrl: "",
+          model: "gemini-live-1",
+        },
+      }),
+    });
+    await expect(disabledHarness.workflow.startManualLive({ target })).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+    });
   });
 });

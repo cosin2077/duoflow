@@ -174,6 +174,7 @@ describe("PermissionsView & SidePanelQuickSettings — Manual-only Live configur
       },
     });
 
+    const onSaveCapabilityFlag = vi.fn();
     render(
       <I18nProvider preference="zh-CN">
         <ConfirmDialogProvider>
@@ -187,21 +188,36 @@ describe("PermissionsView & SidePanelQuickSettings — Manual-only Live configur
             onTestProvider={vi.fn(async () => ({ latencyMs: 120 }))}
             onSwitchProfile={vi.fn()}
             onSaveChatPreference={vi.fn()}
-            onSaveCapabilityFlag={vi.fn()}
+            onSaveCapabilityFlag={onSaveCapabilityFlag}
             openSettingsAt={(focus) => (focus === "agent" ? openAgentSettings : vi.fn())}
           />
         </ConfirmDialogProvider>
       </I18nProvider>,
     );
 
-    // No conflicting switch for hybrid/duplex mode
-    expect(screen.queryByRole("switch", { name: /视频流/ })).not.toBeInTheDocument();
-    const row = screen.getByText("实时视频流模型（Live）");
-    expect(row).toBeInTheDocument();
+    // Explicit enable/disable switch controls manual Live availability without touching normal Browser Use
+    const liveSwitch = screen.getByRole("switch", { name: /实时视频流模型/ });
+    expect(liveSwitch).toBeChecked();
     expect(
       screen.getByText(/已就绪 · gemini-live-1（仅在输入框手动点击 Live 开启）/),
     ).toBeInTheDocument();
-    fireEvent.click(row);
+    fireEvent.click(liveSwitch);
+    expect(onSaveCapabilityFlag).toHaveBeenCalledWith(
+      expect.objectContaining({
+        visionStream: expect.objectContaining({
+          mode: "off",
+          instantActionEnabled: false,
+          duplexModel: expect.objectContaining({
+            enabled: false,
+            apiKey: "AIzaSyPreservedKey",
+          }),
+        }),
+      }),
+    );
+
+    const configRow = screen.getByText("实时视频流模型配置（手动 Live）");
+    expect(configRow).toBeInTheDocument();
+    fireEvent.click(configRow);
     expect(openAgentSettings).toHaveBeenCalledOnce();
   });
 });

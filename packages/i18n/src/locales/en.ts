@@ -721,6 +721,8 @@ export const en = {
   "settings.quick.auxModels": "Vision & translation models",
   "settings.quick.duplexVision": "Live Video Stream Model",
   "settings.quick.liveReady": "Ready · {model} (manual Live button in composer only)",
+  "settings.quick.liveDisabled":
+    "Disabled · Live button hidden in side panel (API key preserved; normal mode unaffected)",
   "settings.quick.liveUnconfigured":
     "Not configured · Click to add a Gemini API key (normal mode unaffected)",
   "settings.quick.contextAndOutput": "Context & output limits",
@@ -1189,9 +1191,15 @@ export const en = {
     "Slow demo extends pointer movement and pauses — ideal for recording or live demos.",
   "settings.permissions.pointerPaceNormal": "Normal",
   "settings.permissions.pointerPaceDemo": "Slow demo",
+  "settings.permissions.duplexModelEnable": "Enable Live Video Stream Model (Manual Live)",
+  "settings.permissions.duplexModelEnableDesc":
+    "Turning this off hides the Live button in the side panel composer and prevents Live sessions while preserving your API key. Normal Browser Use mode is unaffected.",
+  "settings.permissions.duplexModelDisabled": "Disabled",
+  "settings.permissions.duplexModelDisabledHint":
+    "Live video stream model is disabled: the Live button is hidden and normal chat/page automation is unaffected. Re-enable anytime.",
   "settings.permissions.duplexModelTitle": "Live Video Stream Model (Manual Live)",
   "settings.permissions.duplexModelNotice":
-    "Manual Live mode uses a Google Gemini API key (Gemini Live Interactions API · gemini-live-1), completely independent of your primary chat model. Normal mode runs pure Browser Use and never auto-enters Live or auto-enables the microphone.",
+    "Manual Live mode uses a Google Gemini API key (Gemini Live Interactions API), completely independent of your primary chat model. Normal mode runs pure Browser Use and never auto-enters Live or auto-enables the microphone.",
   "settings.permissions.duplexModelReady": "Ready",
   "settings.permissions.duplexModelReadyHint":
     "Ready: normal chat is unaffected. Click Live in the composer whenever you want a manual continuous-frame + text Live session.",
@@ -1212,6 +1220,10 @@ export const en = {
   "settings.permissions.duplexModelName": "Live video stream model",
   "settings.permissions.duplexModelLive1":
     "gemini-live-1 (Recommended · Manual live vision + text)",
+  "settings.permissions.duplexModelDuplex1":
+    "gemini-live-duplex-1 (Full-duplex audio/video · Per-minute billing · Voice only)",
+  "settings.permissions.duplexModelDuplex1Hint":
+    "Note: gemini-live-duplex-1 is a per-minute full-duplex audio/video model whose API does not accept mid-session text-only turns. Select gemini-live-1 for manual Live screen+text sessions (mic stays off).",
   "live.button": "Live",
   "live.buttonConnecting": "Connecting…",
   "live.buttonStop": "Stop Live",

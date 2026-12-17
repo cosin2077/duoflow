@@ -112,6 +112,8 @@ function DuplexVideoStreamModelPanel({
     }, 350);
   };
 
+  const isEnabled = duplex.enabled !== false;
+  const isDuplexModel = duplex.model === "gemini-live-duplex-1";
   const previewConfig: VisionStreamSettings = {
     ...visionStream,
     duplexModel: {
@@ -126,24 +128,33 @@ function DuplexVideoStreamModelPanel({
 
   const modelOptions = [
     { value: "gemini-live-1", label: t("settings.permissions.duplexModelLive1") },
-    ...(duplex.model && duplex.model !== "gemini-live-1"
+    { value: "gemini-live-duplex-1", label: t("settings.permissions.duplexModelDuplex1") },
+    ...(duplex.model && duplex.model !== "gemini-live-1" && duplex.model !== "gemini-live-duplex-1"
       ? [{ value: duplex.model, label: duplex.model }]
       : []),
   ];
 
-  const statusBadgeText = validation.valid
-    ? t("settings.permissions.duplexModelReady")
-    : validation.code === "missing_api_key"
-      ? t("settings.permissions.duplexModelUnconfigured")
-      : t("settings.permissions.duplexModelNeedsAttention");
+  const statusBadgeText = !isEnabled
+    ? t("settings.permissions.duplexModelDisabled")
+    : validation.valid
+      ? t("settings.permissions.duplexModelReady")
+      : validation.code === "missing_api_key"
+        ? t("settings.permissions.duplexModelUnconfigured")
+        : t("settings.permissions.duplexModelNeedsAttention");
 
   return (
     <div className="wa-duplex-vision-card" data-settings-level="advanced">
       <div className="wa-duplex-vision-head">
         <strong>{t("settings.permissions.duplexModelTitle")}</strong>
         <span
-          className={`wa-status-pill${validation.valid ? " is-ready" : ""}`}
-          data-duplex-status={validation.valid ? "ready" : (validation.code ?? "unconfigured")}
+          className={`wa-status-pill${isEnabled && validation.valid ? " is-ready" : ""}`}
+          data-duplex-status={
+            !isEnabled
+              ? "disabled"
+              : validation.valid
+                ? "ready"
+                : (validation.code ?? "unconfigured")
+          }
         >
           {statusBadgeText}
         </span>
@@ -257,14 +268,18 @@ function DuplexVideoStreamModelPanel({
         )}
       </div>
       <p
-        className={`wa-duplex-vision-status${validation.valid ? " is-valid" : " is-warn"}`}
+        className={`wa-duplex-vision-status${isEnabled && validation.valid ? " is-valid" : " is-warn"}`}
         role="status"
       >
-        {validation.valid
-          ? t("settings.permissions.duplexModelReadyHint")
-          : isZh
-            ? validation.messageZh
-            : validation.messageEn}
+        {!isEnabled
+          ? t("settings.permissions.duplexModelDisabledHint")
+          : isDuplexModel
+            ? t("settings.permissions.duplexModelDuplex1Hint")
+            : validation.valid
+              ? t("settings.permissions.duplexModelReadyHint")
+              : isZh
+                ? validation.messageZh
+                : validation.messageEn}
       </p>
     </div>
   );
@@ -739,6 +754,25 @@ export function PermissionsView({
                 }
               />
             </SettingsField>
+            <CapabilityRow
+              id="wa-duplex-vision-enabled"
+              label={t("settings.permissions.duplexModelEnable")}
+              description={t("settings.permissions.duplexModelEnableDesc")}
+              checked={capabilities.visionStream?.duplexModel?.enabled !== false}
+              advanced
+              onChange={(enabled) => {
+                const currentDuplex =
+                  capabilities.visionStream?.duplexModel ?? DEFAULT_DUPLEX_MODEL;
+                onCapabilitiesChange({
+                  ...capabilities,
+                  visionStream: buildNextVisionStream(capabilities.visionStream, {
+                    mode: "off",
+                    instantActionEnabled: false,
+                    duplexModel: { ...currentDuplex, enabled },
+                  }),
+                });
+              }}
+            />
             <DuplexVideoStreamModelPanel
               visionStream={buildNextVisionStream(capabilities.visionStream, {})}
               providerProfiles={providerProfiles}

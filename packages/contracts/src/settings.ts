@@ -49,6 +49,7 @@ export type DuplexVideoStreamModelSource = z.infer<typeof DuplexVideoStreamModel
 
 export const DuplexVideoStreamModelSchema = z
   .object({
+    enabled: z.boolean().optional(),
     source: DuplexVideoStreamModelSourceSchema.default("standalone"),
     profileId: z.string().trim().max(128).optional(),
     apiKey: z.string().max(512).default(""),

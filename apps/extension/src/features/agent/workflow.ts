@@ -4657,9 +4657,12 @@ export class AgentWorkflow {
   }
 
   async recoveryPending(runId: AgentRun["id"]): Promise<boolean> {
-    if (this.active.has(runId) || this.recovering.has(runId)) return false;
+    if (this.active.has(runId) || this.recovering.has(runId) || this.isManualLiveRun(runId)) {
+      return false;
+    }
     const snapshot = await this.getSnapshot(runId);
     if (!snapshot || terminalStatuses.has(snapshot.run.status)) return false;
+    if (snapshot.run.providerProfileId === "gemini-live-manual") return false;
     if (await this.automation.isFrozen(snapshot.conversation.id)) return false;
     if (snapshot.run.status === "paused") {
       return (await this.getPendingApproval(runId)) === undefined;
@@ -4672,6 +4675,12 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     decision: "resume" | "discard",
   ): Promise<AgentSessionSnapshot> {
+    if (this.isManualLiveRun(runId)) {
+      if (decision === "discard") {
+        await this.stopManualLive("user_stopped");
+      }
+      return this.requireSnapshot(runId);
+    }
     if (!(await this.recoveryPending(runId))) {
       // Idempotent handling: if the run already resumed (e.g. startup auto-recovery or
       // double-click raced the stale UI banner), returning the live snapshot is the right UX.
@@ -4718,9 +4727,21 @@ export class AgentWorkflow {
   }
 
   private async recoverRunLocked(runId: AgentRun["id"]): Promise<void> {
-    if (this.active.has(runId)) return;
+    if (this.active.has(runId) || this.isManualLiveRun(runId)) return;
     const snapshot = await this.getSnapshot(runId);
     if (!snapshot || terminalStatuses.has(snapshot.run.status)) return;
+    if (snapshot.run.providerProfileId === "gemini-live-manual") {
+      // Manual Live sessions are ephemeral WebSocket streams; after a service worker restart
+      // without an active liveController, finalize the orphaned Live run cleanly instead of
+      // launching a normal REST agent run or leaving it stuck.
+      await this.options.supervisor
+        .transition(snapshot.run.id, "aborted", {
+          source: "manual-live-sw-restarted",
+        })
+        .catch(() => undefined);
+      await this.notifyRunTerminal(snapshot.run.id).catch(() => undefined);
+      return;
+    }
     if (await this.automation.isFrozen(snapshot.conversation.id)) return;
     const lastMessage = snapshot.messages.at(-1);
     if (snapshot.run.status === "created" && lastMessage?.role !== "user") return;
@@ -4868,7 +4889,7 @@ export class AgentWorkflow {
   }
 
   async stop(runId: AgentRun["id"], requestInput: AgentStopRequest): Promise<void> {
-    if (this.liveController?.isActive() && this.liveController.runId === runId) {
+    if (this.liveController && this.liveController.runId === runId) {
       await this.stopManualLive("user_stopped");
       return;
     }
@@ -8129,6 +8150,10 @@ export class AgentWorkflow {
     throw domainError("CONVERSATION_BUSY", detail);
   }
 
+  private isManualLiveRun(runId: AgentRun["id"]): boolean {
+    return Boolean(this.liveController?.isActive() && this.liveController.runId === runId);
+  }
+
   getManualLiveState(): ManualLiveStateSnapshot {
     return this.liveController
       ? this.liveController.getSnapshot()
@@ -8238,10 +8263,24 @@ export class AgentWorkflow {
 
     try {
       const persistedRuns = await this.options.supervisor.listRuns();
+      const staleManualLiveRuns = persistedRuns.filter(
+        (candidate) =>
+          !terminalStatuses.has(candidate.status) &&
+          candidate.providerProfileId === "gemini-live-manual" &&
+          !this.isManualLiveRun(candidate.id),
+      );
+      for (const stale of staleManualLiveRuns) {
+        await this.options.supervisor
+          .transition(stale.id, "aborted", { source: "manual-live-orphaned-cleanup" })
+          .catch(() => undefined);
+        await this.durableConversationLease.release(stale.conversationId).catch(() => false);
+        await this.notifyRunTerminal(stale.id).catch(() => undefined);
+      }
       const busyNormalRun = persistedRuns.find(
         (candidate) =>
           !terminalStatuses.has(candidate.status) &&
           candidate.status !== "created" &&
+          candidate.providerProfileId !== "gemini-live-manual" &&
           ((input.conversationId !== undefined &&
             candidate.conversationId === input.conversationId) ||
             candidate.target?.tabId === target.tabId),
@@ -8260,6 +8299,12 @@ export class AgentWorkflow {
           this.options.loadAgentSettings?.().catch(() => undefined),
         ]);
       const visionConfig = normalizeVisionStreamSettings(rawVisionSettings);
+      if (visionConfig.duplexModel?.enabled === false) {
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "实时视频流模型已关闭，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」或快捷设置中启用后再开启 Live。",
+        );
+      }
       const agentSettings = AgentBehaviorSettingsSchema.parse({
         ...defaultAgentSettings,
         ...rawAgentSettings,
@@ -8659,6 +8704,9 @@ export class AgentWorkflow {
             updateAssistantToolCallStatus,
           );
         },
+        onTurnActivity: async (phase, detail) => {
+          await this.options.supervisor.setActivity(run.id, phase, detail).catch(() => undefined);
+        },
         onStateChange: (state) => {
           this.lastManualLiveState = state;
           this.options.onManualLiveStateChange?.(state);
@@ -8727,6 +8775,15 @@ export class AgentWorkflow {
       throw domainError("INVALID_MESSAGE", "消息内容不能为空");
     }
 
+    const currentRun = await this.options.supervisor.getRun(controller.runId);
+    if (!currentRun || terminalStatuses.has(currentRun.status)) {
+      await this.stopManualLive(
+        "disconnected",
+        "Live 会话状态已结束，请重新点击 Live 开启。",
+      ).catch(() => undefined);
+      throw domainError("ABORTED", "Live 会话已结束，请重新点击 Live 开启");
+    }
+
     const now = this.now();
     const aggregate = await this.conversations.get(controller.conversationId);
     if (!aggregate) {
@@ -8748,6 +8805,9 @@ export class AgentWorkflow {
       messageId: msg.id,
       source: "manual-live",
     });
+    await this.options.supervisor
+      .setActivity(controller.runId, "requesting", "Live 正在观察画面并回复…")
+      .catch(() => undefined);
 
     const live = await controller.sendText(text);
     const snapshot = await this.requireSnapshot(controller.runId);

@@ -23,6 +23,7 @@ export const chromePanelReadiness = {
       historyDisplayMode: readiness.historyDisplayMode,
       attachActivePageByDefault: readiness.attachActivePageByDefault,
       showUsageStats: readiness.showUsageStats,
+      liveVideoEnabled: readiness.liveVideoEnabled,
       maxTurns: readiness.maxTurns,
       contextWindow: readiness.contextWindow,
       compactTimeoutSec: readiness.compactTimeoutSec,

@@ -30,6 +30,7 @@ const ReadinessSchema = z
     extensionEnabled: z.boolean().optional(),
     holdToExplainEnabled: z.boolean().optional(),
     showUsageStats: z.boolean(),
+    liveVideoEnabled: z.boolean().optional(),
     agentOperationPointerPace: z.enum(["normal", "demo"]).optional(),
     maxTurns: z.number().int().positive(),
     contextWindow: z.number().int().nonnegative(),
