@@ -22,7 +22,6 @@ import {
   buildGeminiLiveConfig,
   createLiveInteraction,
   createRollingCaptions,
-  DEFAULT_LIVE_INTERACTIONS_WS_URL,
   GEMINI_LIVE_DUPLEX_1_MODEL,
   geminiLiveInteractions,
   type LiveInteractionEvent,
@@ -30,8 +29,10 @@ import {
   type LiveInteractionTool,
 } from "@opendive/stream/gemini";
 import type { ProviderEvent } from "@opendive/stream/session";
+import { resolveLiveInteractionsUrls } from "@opendive/stream/sidecar";
 
 import { LIVE_VISION_PROMPT_SECTION } from "./advisor";
+import { resolveDuplexVisionCredentials } from "./duplex-config";
 
 interface GeminiLiveWireMessage {
   setupComplete?: Record<string, unknown>;
@@ -92,7 +93,6 @@ export function isLiveSetupFallbackError(error: unknown): error is LiveSetupFall
 const WS_OPEN = 1;
 const LIVE_SETUP_TIMEOUT_MS = 15_000;
 const SELF_ACTION_COOLDOWN_MS = 1_000;
-const DEFAULT_GEMINI_INTERACTIONS_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 
 export function normalizeGeminiModelId(model: string): string {
   return model.trim().replace(/^models\//iu, "");
@@ -135,41 +135,6 @@ function buildGeminiLiveWsUrl(profile: ProviderProfile): string {
   const scheme = parsed?.protocol === "http:" ? "ws" : "wss";
   const host = parsed ? parsed.host : "generativelanguage.googleapis.com";
   return `${scheme}://${host}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${apiKey}`;
-}
-
-function resolveLiveInteractionsEndpoints(profile: ProviderProfile): {
-  baseUrl: string;
-  wsUrl: string;
-} {
-  const raw = profile.baseUrl?.trim();
-  if (!raw) {
-    return {
-      baseUrl: DEFAULT_GEMINI_INTERACTIONS_BASE_URL,
-      wsUrl: DEFAULT_LIVE_INTERACTIONS_WS_URL,
-    };
-  }
-  if (raw.startsWith("wss://") || raw.startsWith("ws://")) {
-    return {
-      baseUrl: DEFAULT_GEMINI_INTERACTIONS_BASE_URL,
-      wsUrl: raw,
-    };
-  }
-  try {
-    const parsed = new URL(raw);
-    const trimmedPath = parsed.pathname.replace(/\/+$/u, "");
-    const versionedPath = /\/v1(?:beta|alpha)?$/iu.test(trimmedPath)
-      ? trimmedPath
-      : `${trimmedPath}/v1beta`;
-    const baseUrl = `${parsed.origin}${versionedPath}`;
-    const wsScheme = parsed.protocol === "http:" ? "ws:" : "wss:";
-    const wsUrl = `${wsScheme}//${parsed.host}${versionedPath}/interactions/live`;
-    return { baseUrl, wsUrl };
-  } catch {
-    return {
-      baseUrl: DEFAULT_GEMINI_INTERACTIONS_BASE_URL,
-      wsUrl: DEFAULT_LIVE_INTERACTIONS_WS_URL,
-    };
-  }
 }
 
 function buildGeminiLiveSetupPayload(
@@ -323,7 +288,7 @@ async function encodePreEncodedFrame(frame: Frame): Promise<Blob> {
  * Wrap a `LiveWebSocketLike` (which uses DOM level-0 `on*` handlers, e.g. unit test mocks)
  * into `@opendive/stream/gemini`'s `LiveInteractionSocket` (`addEventListener` contract).
  */
-function wrapLiveWebSocketForInteractions(ws: LiveWebSocketLike): LiveInteractionSocket {
+export function wrapLiveWebSocketForInteractions(ws: LiveWebSocketLike): LiveInteractionSocket {
   try {
     ws.binaryType = "arraybuffer";
   } catch {
@@ -409,7 +374,7 @@ async function runLiveInteractions(
   }
 
   const startedAt = Date.now();
-  const { baseUrl, wsUrl } = resolveLiveInteractionsEndpoints(input.profile);
+  const { baseUrl, wsUrl } = resolveLiveInteractionsUrls(input.profile.baseUrl);
   const fetchImpl = deps.fetch ?? fetch;
   const interactionTools: LiveInteractionTool[] = input.tools.map((tool) => {
     const sanitized = sanitizeToolSchema(tool.parameters);
@@ -1261,8 +1226,33 @@ async function runLegacyBidiLive(
  * - Legacy Live models (`gemini-2.5-flash-native-audio-preview`, `gemini-2.0-flash-live-001`, ...)
  *   → backward-compatible `BidiGenerateContent` WebSocket transport
  */
+function resolveEffectiveLiveProfile(
+  activeProfile: ProviderProfile,
+  config: VisionStreamSettings,
+  profiles?: readonly ProviderProfile[],
+): ProviderProfile | null {
+  const resolved = resolveDuplexVisionCredentials(config, profiles, activeProfile);
+  const normalizedProvider = resolved.provider.trim().toLowerCase();
+  if (
+    !resolved.apiKey ||
+    (normalizedProvider !== "gemini" &&
+      normalizedProvider !== "google" &&
+      normalizedProvider !== "google-gemini")
+  ) {
+    return null;
+  }
+  return {
+    ...activeProfile,
+    kind: "gemini",
+    apiKey: resolved.apiKey,
+    baseUrl: resolved.baseUrl,
+    model: resolved.model,
+  };
+}
+
 export function createOpenDiveGeminiLiveRunner(deps: {
   config: VisionStreamSettings;
+  profiles?: readonly ProviderProfile[];
   createWebSocket?: LiveWebSocketFactory;
   fetch?: typeof fetch;
 }): LiveAgentRunner {
@@ -1273,18 +1263,30 @@ export function createOpenDiveGeminiLiveRunner(deps: {
     id: "opendive-gemini-live",
 
     supports(profile: ProviderProfile): boolean {
-      return profile.kind === "gemini" && Boolean(profile.apiKey?.trim());
+      return resolveEffectiveLiveProfile(profile, deps.config, deps.profiles) !== null;
     },
 
     async run(input: LiveAgentRunInput): Promise<RunAgentResult> {
-      if (isLiveInteractionsModel(input.profile.model)) {
-        return runLiveInteractions(input, {
+      const effectiveProfile = resolveEffectiveLiveProfile(
+        input.profile,
+        deps.config,
+        deps.profiles,
+      );
+      if (!effectiveProfile) {
+        throw new LiveSetupFallbackError(
+          "No valid Google Gemini credentials available for Gemini Live; falling back to Hybrid stream.",
+        );
+      }
+      const effectiveInput: LiveAgentRunInput =
+        effectiveProfile === input.profile ? input : { ...input, profile: effectiveProfile };
+      if (isLiveInteractionsModel(effectiveInput.profile.model)) {
+        return runLiveInteractions(effectiveInput, {
           config: deps.config,
           ...(deps.createWebSocket ? { createWebSocket: deps.createWebSocket } : {}),
           ...(deps.fetch ? { fetch: deps.fetch } : {}),
         });
       }
-      return runLegacyBidiLive(input, {
+      return runLegacyBidiLive(effectiveInput, {
         config: deps.config,
         createWebSocket: createWs,
       });

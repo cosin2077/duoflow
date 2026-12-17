@@ -1,14 +1,18 @@
 import type {
   AgentBehaviorSettings,
   CapabilitySettings,
+  DuplexVideoStreamModelSettings,
   PermissionDomain,
   PermissionSettings,
+  ProviderProfile,
+  VisionStreamSettings,
 } from "@duoflow/contracts";
 import { CheckCircle2, ExternalLink, Puzzle, RefreshCw, Sparkles } from "lucide-react";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
+import { validateDuoFlowDuplexVision } from "../vision-stream/adapters/opendive/duplex-config";
 import {
   missingRecommendedPermissions,
   openExtensionDetailsPage,
@@ -17,6 +21,258 @@ import {
 } from "./permission-state";
 import { SettingsField, SettingsSection } from "./SettingsDesign";
 import safetyStyles from "./settings-safety-reference.css?inline";
+
+const DEFAULT_DUPLEX_MODEL: DuplexVideoStreamModelSettings = {
+  source: "standalone",
+  apiKey: "",
+  baseUrl: "",
+  model: "gemini-live-1",
+};
+
+function buildNextVisionStream(
+  current: VisionStreamSettings | undefined,
+  patch: Partial<VisionStreamSettings>,
+): VisionStreamSettings {
+  const next: VisionStreamSettings = {
+    mode: patch.mode ?? current?.mode ?? "off",
+    provider: patch.provider ?? current?.provider ?? "opendive",
+    instantActionEnabled: patch.instantActionEnabled ?? current?.instantActionEnabled ?? false,
+    jpegQuality: patch.jpegQuality ?? current?.jpegQuality ?? 65,
+    maxFps: patch.maxFps ?? current?.maxFps ?? 5,
+    ...("duplexModel" in patch
+      ? patch.duplexModel
+        ? { duplexModel: patch.duplexModel }
+        : {}
+      : current?.duplexModel
+        ? { duplexModel: current.duplexModel }
+        : {}),
+  };
+  return next;
+}
+
+function DuplexVideoStreamModelPanel({
+  visionStream,
+  providerProfiles,
+  onChange,
+}: {
+  visionStream: VisionStreamSettings;
+  providerProfiles: readonly ProviderProfile[];
+  onChange(duplexModel: DuplexVideoStreamModelSettings): void;
+}) {
+  const { locale, t } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
+  const duplex = visionStream.duplexModel ?? DEFAULT_DUPLEX_MODEL;
+  const [apiKeyDraft, setApiKeyDraft] = useState(duplex.apiKey);
+  const [baseUrlDraft, setBaseUrlDraft] = useState(duplex.baseUrl);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const duplexRef = useRef(duplex);
+  duplexRef.current = duplex;
+
+  useEffect(() => {
+    setApiKeyDraft(duplex.apiKey);
+    setBaseUrlDraft(duplex.baseUrl);
+  }, [duplex.apiKey, duplex.baseUrl]);
+
+  useEffect(
+    () => () => {
+      if (debounceTimerRef.current !== undefined) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const geminiProfiles = providerProfiles.filter((profile) => profile.kind === "gemini");
+  const commitDuplex = (patch: Partial<DuplexVideoStreamModelSettings>) => {
+    if (debounceTimerRef.current !== undefined) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = undefined;
+    }
+    const merged: DuplexVideoStreamModelSettings = {
+      ...duplexRef.current,
+      ...patch,
+    };
+    if (merged.source !== "profile") {
+      delete merged.profileId;
+    }
+    onChange(merged);
+  };
+
+  const scheduleTextCommit = (nextApiKey: string, nextBaseUrl: string) => {
+    if (debounceTimerRef.current !== undefined) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = undefined;
+      onChange({
+        ...duplexRef.current,
+        apiKey: nextApiKey,
+        baseUrl: nextBaseUrl.trim(),
+      });
+    }, 350);
+  };
+
+  const previewConfig: VisionStreamSettings = {
+    ...visionStream,
+    duplexModel: {
+      ...duplex,
+      apiKey: apiKeyDraft,
+      baseUrl: baseUrlDraft.trim(),
+    },
+  };
+  const { validation } = validateDuoFlowDuplexVision(previewConfig, providerProfiles, {
+    requiresTextQueries: true,
+  });
+
+  const modelOptions = [
+    { value: "gemini-live-1", label: t("settings.permissions.duplexModelLive1") },
+    { value: "gemini-live-duplex-1", label: t("settings.permissions.duplexModelDuplex1") },
+    {
+      value: "gemini-2.5-flash-native-audio-preview",
+      label: t("settings.permissions.duplexModelLegacy"),
+    },
+    ...(duplex.model &&
+    !["gemini-live-1", "gemini-live-duplex-1", "gemini-2.5-flash-native-audio-preview"].includes(
+      duplex.model,
+    )
+      ? [{ value: duplex.model, label: duplex.model }]
+      : []),
+  ];
+
+  const statusBadgeText = validation.valid
+    ? t("settings.permissions.duplexModelReady")
+    : validation.code === "missing_api_key"
+      ? t("settings.permissions.duplexModelUnconfigured")
+      : t("settings.permissions.duplexModelNeedsAttention");
+
+  return (
+    <div className="wa-duplex-vision-card" data-settings-level="advanced">
+      <div className="wa-duplex-vision-head">
+        <strong>{t("settings.permissions.duplexModelTitle")}</strong>
+        <span
+          className={`wa-status-pill${validation.valid ? " is-ready" : ""}`}
+          data-duplex-status={validation.valid ? "ready" : (validation.code ?? "unconfigured")}
+        >
+          {statusBadgeText}
+        </span>
+      </div>
+      <p className="wa-duplex-vision-notice">{t("settings.permissions.duplexModelNotice")}</p>
+      <div className="wa-duplex-vision-grid">
+        <div className="wa-duplex-vision-field">
+          <label htmlFor="wa-duplex-model-source">
+            {t("settings.permissions.duplexModelSource")}
+          </label>
+          <Select
+            id="wa-duplex-model-source"
+            aria-label={t("settings.permissions.duplexModelSource")}
+            value={duplex.source}
+            options={[
+              {
+                value: "standalone",
+                label: t("settings.permissions.duplexModelSourceStandalone"),
+              },
+              {
+                value: "profile",
+                label: t("settings.permissions.duplexModelSourceProfile"),
+              },
+            ]}
+            onChange={(value) => {
+              const nextSource = value as DuplexVideoStreamModelSettings["source"];
+              const defaultGeminiProfile =
+                geminiProfiles.find((p) => Boolean(p.apiKey?.trim())) ?? geminiProfiles[0];
+              commitDuplex({
+                source: nextSource,
+                ...(nextSource === "profile" && defaultGeminiProfile
+                  ? { profileId: duplex.profileId ?? defaultGeminiProfile.id }
+                  : {}),
+              });
+            }}
+          />
+        </div>
+        <div className="wa-duplex-vision-field">
+          <label htmlFor="wa-duplex-model-name">{t("settings.permissions.duplexModelName")}</label>
+          <Select
+            id="wa-duplex-model-name"
+            aria-label={t("settings.permissions.duplexModelName")}
+            value={duplex.model || "gemini-live-1"}
+            options={modelOptions}
+            onChange={(value) => commitDuplex({ model: value })}
+          />
+        </div>
+        {duplex.source === "standalone" ? (
+          <>
+            <div className="wa-duplex-vision-field">
+              <label htmlFor="wa-duplex-model-api-key">
+                {t("settings.permissions.duplexModelApiKey")}
+              </label>
+              <input
+                id="wa-duplex-model-api-key"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t("settings.permissions.duplexModelApiKeyPlaceholder")}
+                value={apiKeyDraft}
+                onChange={(event) => {
+                  const nextKey = event.currentTarget.value;
+                  setApiKeyDraft(nextKey);
+                  scheduleTextCommit(nextKey, baseUrlDraft);
+                }}
+                onBlur={() => commitDuplex({ apiKey: apiKeyDraft, baseUrl: baseUrlDraft.trim() })}
+              />
+            </div>
+            <div className="wa-duplex-vision-field">
+              <label htmlFor="wa-duplex-model-base-url">
+                {t("settings.permissions.duplexModelBaseUrl")}
+              </label>
+              <input
+                id="wa-duplex-model-base-url"
+                type="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t("settings.permissions.duplexModelBaseUrlPlaceholder")}
+                value={baseUrlDraft}
+                onChange={(event) => {
+                  const nextUrl = event.currentTarget.value;
+                  setBaseUrlDraft(nextUrl);
+                  scheduleTextCommit(apiKeyDraft, nextUrl);
+                }}
+                onBlur={() => commitDuplex({ apiKey: apiKeyDraft, baseUrl: baseUrlDraft.trim() })}
+              />
+            </div>
+          </>
+        ) : geminiProfiles.length > 0 ? (
+          <div className="wa-duplex-vision-field wa-duplex-vision-span-full">
+            <label htmlFor="wa-duplex-model-profile">
+              {t("settings.permissions.duplexModelProfile")}
+            </label>
+            <Select
+              id="wa-duplex-model-profile"
+              aria-label={t("settings.permissions.duplexModelProfile")}
+              value={duplex.profileId ?? geminiProfiles[0]?.id ?? ""}
+              options={geminiProfiles.map((profile) => ({
+                value: profile.id,
+                label: profile.apiKey?.trim()
+                  ? `${profile.name} (${profile.model})`
+                  : `${profile.name} (${t("settings.permissions.duplexModelUnconfigured")})`,
+              }))}
+              onChange={(value) => commitDuplex({ source: "profile", profileId: value })}
+            />
+          </div>
+        ) : (
+          <p className="wa-duplex-vision-empty wa-duplex-vision-span-full">
+            {t("settings.permissions.duplexModelNoProfile")}
+          </p>
+        )}
+      </div>
+      <p
+        className={`wa-duplex-vision-status${validation.valid ? " is-valid" : " is-warn"}`}
+        role="status"
+      >
+        {isZh ? validation.messageZh : validation.messageEn}
+      </p>
+    </div>
+  );
+}
 
 /** 矩阵卡内的次级小节标题（纯视觉分组，无 ARIA 语义负担）。 */
 function SafetySubgroupTitle({ children }: { children: string }) {
@@ -160,6 +416,7 @@ export function PermissionsView({
   capabilities,
   permissions,
   agent,
+  providerProfiles = [],
   enhancedControlAvailability = { available: true },
   onCapabilitiesChange,
   onPermissionChange,
@@ -170,6 +427,7 @@ export function PermissionsView({
   capabilities: CapabilitySettings;
   permissions: PermissionSettings;
   agent: AgentBehaviorSettings;
+  providerProfiles?: readonly ProviderProfile[];
   enhancedControlAvailability?: PermissionAvailability["enhancedControl"];
   onCapabilitiesChange(settings: CapabilitySettings): void;
   onPermissionChange(name: PermissionName, enabled: boolean): void;
@@ -505,38 +763,43 @@ export function PermissionsView({
                 onChange={(value) =>
                   onCapabilitiesChange({
                     ...capabilities,
-                    visionStream: {
-                      provider: capabilities.visionStream?.provider ?? "opendive",
-                      instantActionEnabled:
-                        capabilities.visionStream?.instantActionEnabled ?? false,
-                      jpegQuality: capabilities.visionStream?.jpegQuality ?? 65,
-                      maxFps: capabilities.visionStream?.maxFps ?? 5,
+                    visionStream: buildNextVisionStream(capabilities.visionStream, {
                       mode: value as NonNullable<CapabilitySettings["visionStream"]>["mode"],
-                    },
+                    }),
                   })
                 }
               />
             </SettingsField>
             {(capabilities.visionStream?.mode ?? "off") !== "off" ? (
-              <CapabilityRow
-                id="wa-vision-stream-instant"
-                label={t("settings.permissions.visionStreamInstant")}
-                description={t("settings.permissions.visionStreamInstantDesc")}
-                checked={capabilities.visionStream?.instantActionEnabled ?? false}
-                advanced
-                onChange={(instantActionEnabled) =>
-                  onCapabilitiesChange({
-                    ...capabilities,
-                    visionStream: {
-                      mode: capabilities.visionStream?.mode ?? "hybrid",
-                      provider: capabilities.visionStream?.provider ?? "opendive",
-                      jpegQuality: capabilities.visionStream?.jpegQuality ?? 65,
-                      maxFps: capabilities.visionStream?.maxFps ?? 5,
-                      instantActionEnabled,
-                    },
-                  })
-                }
-              />
+              <>
+                <CapabilityRow
+                  id="wa-vision-stream-instant"
+                  label={t("settings.permissions.visionStreamInstant")}
+                  description={t("settings.permissions.visionStreamInstantDesc")}
+                  checked={capabilities.visionStream?.instantActionEnabled ?? false}
+                  advanced
+                  onChange={(instantActionEnabled) =>
+                    onCapabilitiesChange({
+                      ...capabilities,
+                      visionStream: buildNextVisionStream(capabilities.visionStream, {
+                        instantActionEnabled,
+                      }),
+                    })
+                  }
+                />
+                <DuplexVideoStreamModelPanel
+                  visionStream={buildNextVisionStream(capabilities.visionStream, {})}
+                  providerProfiles={providerProfiles}
+                  onChange={(duplexModel) =>
+                    onCapabilitiesChange({
+                      ...capabilities,
+                      visionStream: buildNextVisionStream(capabilities.visionStream, {
+                        duplexModel,
+                      }),
+                    })
+                  }
+                />
+              </>
             ) : null}
           </div>
         </section>

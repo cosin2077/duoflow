@@ -92,6 +92,9 @@ function collectSecrets(settings: SettingsSnapshot): string[] {
     ...Object.values(settings.services.search.apiKeys ?? {}).filter((value): value is string =>
       Boolean(value),
     ),
+    ...(settings.capabilities.visionStream?.duplexModel?.apiKey
+      ? [settings.capabilities.visionStream.duplexModel.apiKey]
+      : []),
     ...(server.username ? [server.username] : []),
     ...(server.password ? [server.password] : []),
     ...(server.token ? [server.token] : []),
@@ -124,6 +127,20 @@ function diagnosticSettings(settings: SettingsSnapshot): DiagnosticSettings {
   );
   const permission = ({ enabled }: { enabled: boolean }) => ({ enabled });
   const { shortcuts, extensions, services } = settings;
+  const sanitizedCapabilities: SettingsSnapshot["capabilities"] = settings.capabilities.visionStream
+    ?.duplexModel
+    ? {
+        ...settings.capabilities,
+        visionStream: {
+          ...settings.capabilities.visionStream,
+          duplexModel: {
+            ...settings.capabilities.visionStream.duplexModel,
+            apiKey: settings.capabilities.visionStream.duplexModel.apiKey ? REDACTED : "",
+            baseUrl: settings.capabilities.visionStream.duplexModel.baseUrl ? REDACTED : "",
+          },
+        },
+      }
+    : settings.capabilities;
   return {
     providers: {
       profiles,
@@ -139,7 +156,7 @@ function diagnosticSettings(settings: SettingsSnapshot): DiagnosticSettings {
       pageExtensions: permission(settings.permissions.pageExtensions),
       companion: permission(settings.permissions.companion),
     },
-    capabilities: settings.capabilities,
+    capabilities: sanitizedCapabilities,
     shortcuts: {
       panel: shortcuts.panel,
       translate: shortcuts.translate,

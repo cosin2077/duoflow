@@ -148,6 +148,7 @@
     .wa-execution-presets,
     .wa-capability-mode,
     .wa-capability-row,
+    .wa-duplex-vision-card,
     .wa-safety-subgroup-title,
     .wa-safety-scope-list,
     .wa-safety-scope-note
@@ -234,6 +235,113 @@
   font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
+}
+
+/* 双工视频流模型配置（非侵入式 OpenDive 侧车面板） */
+.wa-duplex-vision-card {
+  display: grid;
+  gap: 10px;
+  padding-block: 14px 16px;
+  padding-inline: 14px;
+  border-top: 1px solid var(--wa-line-subtle);
+  background: color-mix(in srgb, var(--wa-surface-2) 55%, var(--wa-settings-surface));
+}
+
+.wa-duplex-vision-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wa-duplex-vision-head > strong {
+  color: var(--wa-settings-text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.wa-duplex-vision-notice {
+  margin: 0;
+  color: var(--wa-settings-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.wa-duplex-vision-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.wa-duplex-vision-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.wa-duplex-vision-field > label {
+  color: var(--wa-settings-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.wa-duplex-vision-field > input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 9px;
+  background: var(--wa-settings-surface);
+  color: var(--wa-settings-text);
+  font-family: var(--wa-font-body);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.wa-duplex-vision-field > input:focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 1px;
+}
+
+.wa-duplex-vision-span-full {
+  grid-column: 1 / -1;
+}
+
+.wa-duplex-vision-empty {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--wa-settings-line);
+  border-radius: 8px;
+  color: var(--wa-settings-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.wa-duplex-vision-status {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.wa-duplex-vision-status.is-valid {
+  color: light-dark(#15803d, #4ade80);
+}
+
+.wa-duplex-vision-status.is-warn {
+  color: light-dark(#b45309, #fbbf24);
+}
+
+@media (max-width: 560px) {
+  .wa-duplex-vision-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 400px) {

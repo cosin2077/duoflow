@@ -5823,7 +5823,15 @@ export class AgentWorkflow {
       let result: DispatchResult;
       const startedAt = this.now();
       try {
-        result = await this.options.dispatchTool(call, context);
+        const sidecarHandled =
+          visionSession?.hasSidecarTool(call.name) && run.target
+            ? await visionSession.executeSidecarTool(
+                call,
+                run.target,
+                context.signal ?? active.controller.signal,
+              )
+            : null;
+        result = sidecarHandled ?? (await this.options.dispatchTool(call, context));
       } catch (error) {
         const durationMs = Math.max(0, this.now() - startedAt);
         try {
@@ -6014,12 +6022,20 @@ export class AgentWorkflow {
           pageBound: boolean,
         ): typeof runtime => {
           const visionPrompt = visionSession?.getPromptSection(pageBound);
-          if (!visionPrompt) return baseRuntime;
+          const sidecarTools = pageBound ? (visionSession?.getSidecarTools() ?? []) : [];
+          if (!visionPrompt && sidecarTools.length === 0) return baseRuntime;
           return {
             ...baseRuntime,
-            systemPrompt: baseRuntime?.systemPrompt
-              ? `${baseRuntime.systemPrompt}\n\n${visionPrompt}`
-              : visionPrompt,
+            ...(visionPrompt
+              ? {
+                  systemPrompt: baseRuntime?.systemPrompt
+                    ? `${baseRuntime.systemPrompt}\n\n${visionPrompt}`
+                    : visionPrompt,
+                }
+              : {}),
+            ...(sidecarTools.length > 0
+              ? { tools: [...(baseRuntime?.tools ?? []), ...sidecarTools] }
+              : {}),
           };
         };
         // Recovery may enter here after tool results committed but before the round callback.

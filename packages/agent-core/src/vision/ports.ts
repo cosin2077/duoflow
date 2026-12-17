@@ -1,4 +1,5 @@
 import type {
+  DomainError,
   PageTarget,
   ProviderProfile,
   ToolDefinition,
@@ -175,6 +176,45 @@ export interface LiveAgentRunner {
   run(input: LiveAgentRunInput): Promise<RunAgentResult>;
 }
 
+export interface VisionSidecarToolExecutionContext {
+  target: PageTarget;
+  signal: AbortSignal;
+}
+
+/**
+ * Decoupled visual perception sidecar tool provider.
+ * Exposes read-only visual inspection / coordinate grounding tools to ANY primary chat LLM
+ * (Claude / OpenAI / DeepSeek / Qwen / local) without replacing the host's main model.
+ */
+export type VisionSidecarToolResult =
+  | {
+      ok: true;
+      observation: string;
+      outputTrust: ToolDefinition["runtime"]["outputTrust"];
+      durationMs?: number;
+      artifactIds?: string[];
+      modelArtifactIds?: string[];
+    }
+  | {
+      ok: false;
+      error: DomainError;
+      durationMs?: number;
+      observation?: string;
+    };
+
+export interface VisionSidecarToolProvider {
+  readonly id: string;
+  readonly model: string;
+  getTools(): ToolDefinition[];
+  getPromptHint?(): string | undefined;
+  executeTool(
+    name: string,
+    args: Record<string, unknown>,
+    ctx: VisionSidecarToolExecutionContext,
+  ): Promise<VisionSidecarToolResult | null>;
+  dispose(): Promise<void>;
+}
+
 /**
  * Pluggable vision-stream adapter contract.
  * Core DuoFlow modules depend only on these interfaces — never directly on `@opendive/stream`.
@@ -190,5 +230,13 @@ export interface VisionStreamPlugin {
     frameSource: VisionFrameSource;
     config: VisionStreamSettings;
   }): FastLanePlanner;
-  createLiveRunner?(deps: { config: VisionStreamSettings }): LiveAgentRunner;
+  createLiveRunner?(deps: {
+    config: VisionStreamSettings;
+    profiles?: readonly ProviderProfile[];
+  }): LiveAgentRunner;
+  createSidecar?(deps: {
+    frameSource: VisionFrameSource;
+    config: VisionStreamSettings;
+    profiles?: readonly ProviderProfile[];
+  }): VisionSidecarToolProvider | undefined;
 }

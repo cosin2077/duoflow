@@ -1410,4 +1410,387 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       );
     });
   });
+
+  it("mounts decoupled Duplex Video Stream Sidecar tools for non-Gemini primary models without hijacking main LLM", async () => {
+    const httpCalls: { url: string; apiKey: string | null }[] = [];
+    const mockFetch = vi.fn(async (inputUrl: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(inputUrl);
+      const headers = new Headers(init?.headers);
+      httpCalls.push({ url, apiKey: headers.get("x-goog-api-key") });
+      if (url.endsWith("/interactions")) {
+        return new Response(
+          JSON.stringify({ id: "int_sidecar_001", model: "gemini-live-1", status: "idle" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/interactions/int_sidecar_001/auth_tokens")) {
+        return new Response(JSON.stringify({ auth_token: "auth_tokens/sidecar_ephem_777" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const sentInputs: Record<string, unknown>[] = [];
+    const createMockSocket: LiveWebSocketFactory = () => {
+      const ws: LiveWebSocketLike = {
+        readyState: 1,
+        onopen: null,
+        onmessage: null,
+        onerror: null,
+        onclose: null,
+        send(data: string) {
+          const parsed = JSON.parse(data) as Record<string, unknown>;
+          sentInputs.push(parsed);
+          if (parsed.event_type === "interaction.connect") {
+            queueMicrotask(() =>
+              ws.onmessage?.({
+                data: JSON.stringify({
+                  event_type: "interaction.connected",
+                  interaction_id: "int_sidecar_001",
+                }),
+              }),
+            );
+          } else if (parsed.event_type === "input") {
+            const content = (parsed.content ?? []) as Array<{ type: string; text?: string }>;
+            const promptText = content.find((c) => c.type === "text")?.text ?? "";
+            const isLocate = promptText.includes("0..1000 coordinate grid");
+            const replyText = isLocate
+              ? '{"found": true, "x": 500, "y": 500, "confidence": 0.94, "reason": "Center Play button"}'
+              : "A blue canvas chart shows Q4 revenue at $4.2M.";
+            queueMicrotask(() => {
+              ws.onmessage?.({
+                data: JSON.stringify({
+                  event_type: "output.transcript.delta",
+                  transcript_id: "tr_sc",
+                  source: "model",
+                  transcription_type: "final",
+                  text: replyText,
+                }),
+              });
+              ws.onmessage?.({
+                data: JSON.stringify({
+                  event_type: "interaction.status_update",
+                  status: "idle",
+                  usage: { total_tokens: 88 },
+                }),
+              });
+            });
+          }
+        },
+        close() {
+          // noop
+        },
+      };
+      queueMicrotask(() => ws.onopen?.({}));
+      return ws;
+    };
+
+    const fakeEncode = async () => {
+      const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+      const blob = new Blob([bytes], { type: "image/jpeg" });
+      if (typeof blob.arrayBuffer !== "function") {
+        Object.defineProperty(blob, "arrayBuffer", { value: async () => bytes.buffer });
+      }
+      return blob;
+    };
+    const fakeDecode = async (frame: MaskedVisionFrame) => ({
+      width: frame.viewportWidth,
+      height: frame.viewportHeight,
+      rgba: new Uint8ClampedArray(frame.viewportWidth * frame.viewportHeight * 4),
+    });
+
+    const plugin = createOpenDiveVisionPlugin({
+      fetch: mockFetch,
+      createWebSocket: createMockSocket,
+      encode: fakeEncode,
+      decodeFrameToPixels: fakeDecode,
+    });
+    const registry = createVisionPluginRegistry();
+    registry.register(plugin);
+
+    // Primary chat model is Anthropic Claude, NOT Gemini!
+    const claudeProfile = ProviderProfileSchema.parse({
+      id: "prof_claude_main",
+      name: "Claude Main",
+      kind: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      model: "claude-sonnet-4-5",
+      apiKey: "sk-ant-primary",
+    });
+
+    const session = await createVisionStreamRunSession("run_sidecar_1", {
+      registry,
+      loadSettings: async () => ({
+        mode: "live",
+        provider: "opendive",
+        duplexModel: {
+          source: "standalone",
+          apiKey: "gem-standalone-sidecar-key",
+          baseUrl: "",
+          model: "gemini-live-1",
+        },
+      }),
+      createFrameSource: () => createStubFrameSource(),
+    });
+    expect(session).toBeDefined();
+    expect(session!.getSidecarTools().map((t) => t.name)).toEqual([
+      "opendive_observe_screen",
+      "opendive_locate_visual_target",
+    ]);
+    expect(session!.getPromptSection(true)).toContain("双工视频流视觉侧车已就绪");
+
+    // Non-invasive guarantee: Claude primary model is NEVER hijacked by Lane-2 Gemini Live!
+    const liveResult = await session!.tryLiveRun({
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      sessionId: createId("conversation"),
+      systemPrompt: "You are DuoFlow.",
+      userText: "Inspect the chart",
+      tools: SAMPLE_TOOLS,
+      profile: claudeProfile,
+      target: SAMPLE_TARGET,
+      dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
+      checkpoint: async () => undefined,
+      signal: new AbortController().signal,
+    });
+    expect(liveResult).toBeNull();
+    // Sidecar is lazy: zero network calls until a sidecar tool is actually invoked.
+    expect(httpCalls).toHaveLength(0);
+
+    // Execute opendive_observe_screen via sidecar
+    const obsCall = {
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "opendive_observe_screen",
+      arguments: { question: "What is Q4 revenue on the chart?" },
+      capability: session!.getSidecarTools()[0]!.capability,
+      definitionDigest: "digest_obs",
+      status: "planned" as const,
+      idempotencyKey: "idem_obs",
+      artifactIds: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const obsRes = await session!.executeSidecarTool(
+      obsCall,
+      SAMPLE_TARGET,
+      new AbortController().signal,
+    );
+    expect(obsRes?.ok).toBe(true);
+    expect(obsRes?.ok && JSON.parse(obsRes.observation ?? "{}")).toMatchObject({
+      text: "A blue canvas chart shows Q4 revenue at $4.2M.",
+      frameAttached: true,
+      model: "gemini-live-1",
+    });
+    expect(httpCalls[0]?.apiKey).toBe("gem-standalone-sidecar-key");
+
+    // Execute opendive_locate_visual_target via sidecar (returns mapped viewport coordinates)
+    const locCall = {
+      ...obsCall,
+      id: createId("tool"),
+      name: "opendive_locate_visual_target",
+      arguments: { target: "Center Play button" },
+      idempotencyKey: "idem_loc",
+    };
+    const locRes = await session!.executeSidecarTool(
+      locCall,
+      SAMPLE_TARGET,
+      new AbortController().signal,
+    );
+    expect(locRes?.ok).toBe(true);
+    expect(locRes?.ok && JSON.parse(locRes.observation ?? "{}")).toMatchObject({
+      found: true,
+      point: { x: 640, y: 360, nx: 0.5, ny: 0.5 },
+      confidence: 0.94,
+    });
+
+    await session!.dispose();
+  });
+
+  it("prefers Duplex Video Stream Model profile credentials in live-runner and supports AgentWorkflow sidecar execution", async () => {
+    const usedKeys: (string | null)[] = [];
+    const mockFetch = vi.fn(async (inputUrl: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(inputUrl);
+      const headers = new Headers(init?.headers);
+      usedKeys.push(headers.get("x-goog-api-key"));
+      if (url.endsWith("/interactions")) {
+        return new Response(
+          JSON.stringify({ id: "int_prof_001", model: "gemini-live-1", status: "idle" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/interactions/int_prof_001/auth_tokens")) {
+        return new Response(JSON.stringify({ auth_token: "auth_tokens/prof_ephem_1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const createMockSocket: LiveWebSocketFactory = () => {
+      const ws: LiveWebSocketLike = {
+        readyState: 1,
+        onopen: null,
+        onmessage: null,
+        onerror: null,
+        onclose: null,
+        send(data: string) {
+          const parsed = JSON.parse(data) as Record<string, unknown>;
+          if (parsed.event_type === "interaction.connect") {
+            queueMicrotask(() =>
+              ws.onmessage?.({
+                data: JSON.stringify({
+                  event_type: "interaction.connected",
+                  interaction_id: "int_prof_001",
+                }),
+              }),
+            );
+          } else if (parsed.event_type === "input") {
+            queueMicrotask(() => {
+              ws.onmessage?.({
+                data: JSON.stringify({
+                  event_type: "output.transcript.delta",
+                  transcript_id: "tr_p",
+                  source: "model",
+                  transcription_type: "final",
+                  text: "Sidecar observed a green banner.",
+                }),
+              });
+              ws.onmessage?.({
+                data: JSON.stringify({ event_type: "interaction.status_update", status: "idle" }),
+              });
+            });
+          }
+        },
+        close() {
+          // noop
+        },
+      };
+      queueMicrotask(() => ws.onopen?.({}));
+      return ws;
+    };
+
+    const geminiSavedProfile = ProviderProfileSchema.parse({
+      id: "prof_saved_gemini",
+      name: "My Gemini",
+      kind: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-2.5-flash",
+      apiKey: "gem-reused-profile-key",
+    });
+
+    const openaiMainProfile = ProviderProfileSchema.parse({
+      id: "prof_openai_main",
+      name: "GPT Main",
+      kind: "openai-compatible",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5",
+      apiKey: "sk-openai-main",
+    });
+
+    const fakeEncode = async () => {
+      const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+      const blob = new Blob([bytes], { type: "image/jpeg" });
+      if (typeof blob.arrayBuffer !== "function") {
+        Object.defineProperty(blob, "arrayBuffer", { value: async () => bytes.buffer });
+      }
+      return blob;
+    };
+    const fakeDecode = async (frame: MaskedVisionFrame) => ({
+      width: frame.viewportWidth,
+      height: frame.viewportHeight,
+      rgba: new Uint8ClampedArray(frame.viewportWidth * frame.viewportHeight * 4),
+    });
+
+    const plugin = createOpenDiveVisionPlugin({
+      fetch: mockFetch,
+      createWebSocket: createMockSocket,
+      encode: fakeEncode,
+      decodeFrameToPixels: fakeDecode,
+    });
+    const registry = createVisionPluginRegistry();
+    registry.register(plugin);
+
+    // Run end-to-end AgentWorkflow with OpenAI primary model invoking opendive_observe_screen
+    const dbName = `duoflow-sidecar-e2e-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const database = new DuoFlowDatabase(dbName);
+    await database.open();
+    const supervisor = await AgentSupervisor.open(database);
+    let streamTurn = 0;
+    let seenToolNames: string[] = [];
+    const fakeProvider: ModelProvider = {
+      profile: openaiMainProfile,
+      stream: async function* (req) {
+        streamTurn += 1;
+        seenToolNames = req.tools.map((t) => t.name);
+        if (streamTurn === 1) {
+          yield {
+            type: "tool-call" as const,
+            id: "tc_sidecar_1",
+            name: "opendive_observe_screen",
+            arguments: { question: "What color is the banner?" },
+          };
+          yield { type: "finish" as const, reason: "tool_calls", toolCallsPresent: true };
+          return;
+        }
+        yield { type: "text" as const, delta: "The banner is green." };
+        yield { type: "finish" as const, reason: "stop" };
+      } as ModelProvider["stream"],
+    };
+
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => openaiMainProfile,
+      createProvider: () => fakeProvider,
+      tools: SAMPLE_TOOLS,
+      dispatchTool: vi.fn(async () => ({
+        ok: true as const,
+        observation: "host",
+        outputTrust: "page" as const,
+      })),
+      requiresToolApproval: async () => false,
+      visionStreamBridge: {
+        registry,
+        loadSettings: async () => ({
+          mode: "hybrid",
+          provider: "opendive",
+          duplexModel: {
+            source: "profile",
+            profileId: "prof_saved_gemini",
+            apiKey: "",
+            baseUrl: "",
+            model: "gemini-live-1",
+          },
+        }),
+        loadProviderProfiles: async () => [openaiMainProfile, geminiSavedProfile],
+        createFrameSource: () => createStubFrameSource(),
+      },
+    });
+
+    try {
+      const started = await workflow.start({
+        prompt: "What color is the banner on screen?",
+        target: {
+          tabId: SAMPLE_TARGET.tabId,
+          frameId: 0,
+          documentId: SAMPLE_TARGET.documentId,
+          url: SAMPLE_TARGET.url,
+        },
+      });
+      await workflow.waitForIdle(started.run.id);
+
+      const snapshot = await workflow.getSnapshot(started.run.id);
+      expect(snapshot?.run.status).toBe("completed");
+      expect(seenToolNames).toContain("opendive_observe_screen");
+      expect(seenToolNames).toContain("opendive_locate_visual_target");
+      expect(usedKeys).toContain("gem-reused-profile-key");
+      expect(snapshot?.messages.at(-1)?.content).toBe("The banner is green.");
+    } finally {
+      await database.delete();
+    }
+  });
 });

@@ -1187,13 +1187,36 @@ export const en = {
   "settings.permissions.pointerPaceDemo": "Slow demo",
   "settings.permissions.visionStreamMode": "Vision stream plugin",
   "settings.permissions.visionStreamModeHelp":
-    "Off by default (native DOM). Hybrid reuses your current multimodal model to attach masked ephemeral frames on demand; Live reuses your Google Gemini provider from Model settings — gemini-live-1 (GA, Live Interactions API, token-billed) is recommended, with legacy Live models still supported. Note: gemini-live-duplex-1 is billed per minute for full-duplex audio/video and safely falls back to Hybrid on discrete text turns.",
+    "Off by default (native DOM). Once enabled, configure the independent Duplex Video Stream Model below to attach OpenDive's sidecar perception without changing your primary chat model.",
   "settings.permissions.visionStreamOff": "Off (Native DOM)",
   "settings.permissions.visionStreamHybrid": "Hybrid stream (On-demand · OpenDive)",
   "settings.permissions.visionStreamLive": "Live video stream (Gemini Live · Experimental)",
   "settings.permissions.visionStreamInstant": "Zero-LLM fast lane",
   "settings.permissions.visionStreamInstantDesc":
     "Execute unambiguous single-step clicks/scrolls via fast lane while still enforcing all DuoFlow approvals.",
+  "settings.permissions.duplexModelTitle": "Duplex Video Stream Model",
+  "settings.permissions.duplexModelNotice":
+    "Duplex Video Stream Model currently supports Google Gemini API keys only (Gemini Live Interactions API). Your primary chat model stays completely independent and can keep using Claude, OpenAI, DeepSeek, Qwen, or local models.",
+  "settings.permissions.duplexModelReady": "Ready",
+  "settings.permissions.duplexModelUnconfigured": "Not configured",
+  "settings.permissions.duplexModelNeedsAttention": "Needs attention",
+  "settings.permissions.duplexModelSource": "Credential source",
+  "settings.permissions.duplexModelSourceStandalone": "Standalone Google Gemini API Key",
+  "settings.permissions.duplexModelSourceProfile": "Reuse existing Gemini provider profile",
+  "settings.permissions.duplexModelProfile": "Gemini profile to reuse",
+  "settings.permissions.duplexModelNoProfile":
+    "No Google Gemini profile exists in Model settings yet. Switch to Standalone Google Gemini API Key, or add a Gemini profile first.",
+  "settings.permissions.duplexModelApiKey": "Google Gemini API Key",
+  "settings.permissions.duplexModelApiKeyPlaceholder":
+    "Enter a dedicated Gemini API key (e.g. AIza...)",
+  "settings.permissions.duplexModelBaseUrl": "API Base URL (optional)",
+  "settings.permissions.duplexModelBaseUrlPlaceholder":
+    "https://generativelanguage.googleapis.com/v1beta",
+  "settings.permissions.duplexModelName": "Duplex video stream model",
+  "settings.permissions.duplexModelLive1": "gemini-live-1 (GA · Recommended for sidecar)",
+  "settings.permissions.duplexModelDuplex1":
+    "gemini-live-duplex-1 (Full-duplex audio/video · Per-minute)",
+  "settings.permissions.duplexModelLegacy": "gemini-2.5-flash-native-audio-preview (Legacy Bidi)",
   "settings.permissions.scopeTitle": "Scope & boundaries",
   "settings.permissions.scopePages": "Eligible pages",
   "settings.permissions.scopePagesDesc":

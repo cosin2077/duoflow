@@ -26,6 +26,18 @@ describe("createDiagnosticExport", () => {
       services: {
         search: { provider: "anysearch", apiKey: "search-diagnostic-secret", endpoint: "" },
       },
+      capabilities: {
+        visionStream: {
+          mode: "hybrid",
+          provider: "opendive",
+          duplexModel: {
+            source: "standalone",
+            apiKey: "duplex-gemini-secret-key",
+            baseUrl: "https://private-gemini-proxy.example/v1beta",
+            model: "gemini-live-1",
+          },
+        },
+      },
     });
 
     const report = createDiagnosticExport({
@@ -34,7 +46,7 @@ describe("createDiagnosticExport", () => {
       platform: "mac",
       runtime: {
         lastError: {
-          message: "request failed with secret-value",
+          message: "request failed with secret-value and duplex-gemini-secret-key",
           siteMessage: "site request failed with site-diagnostic-secret",
           authorization: "Bearer secret-value",
           stack: "sensitive local stack",
@@ -46,9 +58,12 @@ describe("createDiagnosticExport", () => {
     expect(serialized).not.toContain("secret-value");
     expect(serialized).not.toContain("search-diagnostic-secret");
     expect(serialized).not.toContain("site-diagnostic-secret");
+    expect(serialized).not.toContain("duplex-gemini-secret-key");
+    expect(serialized).not.toContain("private-gemini-proxy.example");
     expect(serialized).not.toContain("sensitive local stack");
     expect(serialized).toContain("[REDACTED]");
     expect(report.settings.providers.profiles[0]).not.toHaveProperty("apiKey");
+    expect(report.settings.capabilities.visionStream?.duplexModel?.apiKey).toBe("[REDACTED]");
   });
 
   it("truncates large diagnostic strings", () => {

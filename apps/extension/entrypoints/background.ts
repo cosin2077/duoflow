@@ -3170,6 +3170,7 @@ export default defineBackground(() => {
         visionStreamBridge: {
           registry: visionPluginRegistry,
           loadSettings: async () => (await settings.getSnapshot()).capabilities.visionStream,
+          loadProviderProfiles: async () => (await settings.getSnapshot()).providers.profiles,
           createFrameSource: (runId) =>
             createHostVisionFrameSource(`vision:${runId}`, {
               offscreenCoordinator,

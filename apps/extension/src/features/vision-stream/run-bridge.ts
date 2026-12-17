@@ -9,6 +9,8 @@ import type {
   RunAgentResult,
   SnapshotElementLite,
   VisionFrameSource,
+  VisionSidecarToolProvider,
+  VisionSidecarToolResult,
   VisionStreamPlugin,
 } from "@duoflow/agent-core";
 import {
@@ -30,6 +32,7 @@ import { normalizeVisionStreamSettings, type VisionPluginRegistry } from "./regi
 export interface VisionStreamRunBridgeOptions {
   registry: VisionPluginRegistry;
   loadSettings(): Promise<Partial<VisionStreamSettings> | undefined>;
+  loadProviderProfiles?: () => Promise<readonly ProviderProfile[]>;
   createFrameSource(runId: string): VisionFrameSource;
   /** Optional lightweight DOM element reader for Lane-0 zero-LLM fast-lane matching. */
   loadSnapshotElements?: (
@@ -49,8 +52,16 @@ export interface VisionStreamRunSession {
   readonly advisor?: ObservationAdvisor;
   readonly fastLane?: FastLanePlanner;
   readonly liveRunner?: LiveAgentRunner;
+  readonly sidecar?: VisionSidecarToolProvider;
   readonly frameSource: VisionFrameSource;
   getPromptSection(hasPageTarget: boolean): string | undefined;
+  getSidecarTools(): ToolDefinition[];
+  hasSidecarTool(name: string): boolean;
+  executeSidecarTool(
+    call: ToolCall,
+    target: PageTarget,
+    signal: AbortSignal,
+  ): Promise<VisionSidecarToolResult | null>;
   observeToolResult(toolName: string, ok: boolean, observation?: string): void;
   enrichMessages(
     messages: ModelMessage[],
@@ -147,11 +158,22 @@ export async function createVisionStreamRunSession(
   if (!plugin) return undefined;
 
   const frameSource = options.createFrameSource(runId);
+  const profiles = await options.loadProviderProfiles?.().catch(() => undefined);
   const advisor = plugin.createAdvisor?.({ frameSource, config });
   const fastLane = config.instantActionEnabled
     ? plugin.createFastLane?.({ frameSource, config })
     : undefined;
-  const liveRunner = config.mode === "live" ? plugin.createLiveRunner?.({ config }) : undefined;
+  const liveRunner =
+    config.mode === "live"
+      ? plugin.createLiveRunner?.({ config, ...(profiles ? { profiles } : {}) })
+      : undefined;
+  const sidecar = plugin.createSidecar?.({
+    frameSource,
+    config,
+    ...(profiles ? { profiles } : {}),
+  });
+  const sidecarTools = sidecar?.getTools() ?? [];
+  const sidecarToolNames = new Set(sidecarTools.map((tool) => tool.name));
   let liveFallenBackToHybrid = false;
 
   return {
@@ -161,14 +183,31 @@ export async function createVisionStreamRunSession(
     ...(advisor ? { advisor } : {}),
     ...(fastLane ? { fastLane } : {}),
     ...(liveRunner ? { liveRunner } : {}),
+    ...(sidecar ? { sidecar } : {}),
     frameSource,
 
     getPromptSection(hasPageTarget) {
       if (!hasPageTarget) return undefined;
-      return advisor?.getPromptSection?.({
+      const basePrompt = advisor?.getPromptSection?.({
         mode: config.mode === "live" && !liveFallenBackToHybrid ? "live" : "hybrid",
         hasPageTarget,
       });
+      const sidecarPrompt = sidecar?.getPromptHint?.();
+      if (basePrompt && sidecarPrompt) return `${basePrompt}\n\n${sidecarPrompt}`;
+      return basePrompt ?? sidecarPrompt;
+    },
+
+    getSidecarTools() {
+      return [...sidecarTools];
+    },
+
+    hasSidecarTool(name) {
+      return sidecarToolNames.has(name);
+    },
+
+    async executeSidecarTool(call, target, signal) {
+      if (!sidecar || !sidecarToolNames.has(call.name)) return null;
+      return sidecar.executeTool(call.name, call.arguments, { target, signal });
     },
 
     observeToolResult(toolName, ok, observation) {
@@ -337,6 +376,14 @@ export async function createVisionStreamRunSession(
       if (config.mode !== "live" || !liveRunner || !liveRunner.supports(input.profile)) {
         return null;
       }
+      // Non-invasive sidecar guarantee: when the user's primary chat model is NOT Gemini
+      // (e.g. Claude / OpenAI / DeepSeek / Qwen / local) and an independent Duplex Video
+      // Stream sidecar is mounted, keep the primary model completely in charge and let it
+      // call the sidecar tools instead of replacing the main model with Gemini Live.
+      if (sidecar && input.profile.kind !== "gemini") {
+        liveFallenBackToHybrid = true;
+        return null;
+      }
       try {
         return await liveRunner.run({
           runId: input.runId,
@@ -368,6 +415,7 @@ export async function createVisionStreamRunSession(
     },
 
     async dispose() {
+      await sidecar?.dispose().catch(() => undefined);
       await advisor?.dispose().catch(() => undefined);
       if (frameSource.dispose) {
         await frameSource.dispose().catch(() => undefined);

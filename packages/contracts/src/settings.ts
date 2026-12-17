@@ -44,6 +44,20 @@ export const PageLayoutSettingsSchema = z
 
 export const VisionStreamModeSchema = z.enum(["off", "hybrid", "live"]);
 
+export const DuplexVideoStreamModelSourceSchema = z.enum(["standalone", "profile"]);
+export type DuplexVideoStreamModelSource = z.infer<typeof DuplexVideoStreamModelSourceSchema>;
+
+export const DuplexVideoStreamModelSchema = z
+  .object({
+    source: DuplexVideoStreamModelSourceSchema.default("standalone"),
+    profileId: z.string().trim().max(128).optional(),
+    apiKey: z.string().max(512).default(""),
+    baseUrl: z.string().trim().max(512).default(""),
+    model: z.string().trim().min(1).max(128).default("gemini-live-1"),
+  })
+  .strict();
+export type DuplexVideoStreamModelSettings = z.infer<typeof DuplexVideoStreamModelSchema>;
+
 export const VisionStreamSettingsSchema = z
   .object({
     mode: VisionStreamModeSchema.default("off"),
@@ -51,6 +65,7 @@ export const VisionStreamSettingsSchema = z
     instantActionEnabled: z.boolean().default(false),
     jpegQuality: z.number().int().min(30).max(95).default(65),
     maxFps: z.number().int().min(1).max(10).default(5),
+    duplexModel: DuplexVideoStreamModelSchema.optional(),
   })
   .strict();
 

@@ -495,6 +495,7 @@ export function SettingsView({
           capabilities={settings.capabilities}
           permissions={settings.permissions}
           agent={settings.agent}
+          providerProfiles={settings.providers.profiles}
           enhancedControlAvailability={permissionAvailability.enhancedControl}
           onCapabilitiesChange={(capabilities) =>
             save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
