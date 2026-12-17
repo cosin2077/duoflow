@@ -4,12 +4,17 @@ import type {
   PermissionDomain,
   PermissionSettings,
 } from "@duoflow/contracts";
-import { Puzzle } from "lucide-react";
+import { CheckCircle2, ExternalLink, Puzzle, RefreshCw, Sparkles } from "lucide-react";
 import { useId, useRef } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
-import type { PermissionAvailability, PermissionName } from "./permission-state";
+import {
+  missingRecommendedPermissions,
+  openExtensionDetailsPage,
+  type PermissionAvailability,
+  type PermissionName,
+} from "./permission-state";
 import { SettingsField, SettingsSection } from "./SettingsDesign";
 import safetyStyles from "./settings-safety-reference.css?inline";
 
@@ -158,6 +163,8 @@ export function PermissionsView({
   enhancedControlAvailability = { available: true },
   onCapabilitiesChange,
   onPermissionChange,
+  onEnableRecommendedPermissions,
+  onRecheckPermissions,
   onAgentChange,
 }: {
   capabilities: CapabilitySettings;
@@ -166,6 +173,8 @@ export function PermissionsView({
   enhancedControlAvailability?: PermissionAvailability["enhancedControl"];
   onCapabilitiesChange(settings: CapabilitySettings): void;
   onPermissionChange(name: PermissionName, enabled: boolean): void;
+  onEnableRecommendedPermissions?: () => void;
+  onRecheckPermissions?: () => void;
   onAgentChange(settings: AgentBehaviorSettings): void;
 }) {
   const { t } = useI18n();
@@ -173,6 +182,9 @@ export function PermissionsView({
   const modeDescriptionId = useId();
   const agentRef = useRef(agent);
   agentRef.current = agent;
+  const userScriptsAvailable = enhancedControlAvailability.available;
+  const missingRecommended = missingRecommendedPermissions(permissions, userScriptsAvailable);
+  const allRecommendedReady = userScriptsAvailable && missingRecommended.length === 0;
   const changeExecutionMode = (executionMode: AgentBehaviorSettings["executionMode"]) => {
     void (async () => {
       if (
@@ -198,6 +210,75 @@ export function PermissionsView({
       }
     >
       <div className="wa-capability-list wa-safety-stack">
+        <section
+          className={`wa-readiness-banner${allRecommendedReady ? " is-ready" : !userScriptsAvailable ? " is-warning" : ""}`}
+          aria-label={t("settings.permissions.readinessTitle")}
+        >
+          <div className="wa-readiness-copy">
+            <div className="wa-readiness-head">
+              {allRecommendedReady ? (
+                <CheckCircle2 size={15} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
+              )}
+              <strong>{t("settings.permissions.readinessTitle")}</strong>
+            </div>
+            {allRecommendedReady ? (
+              <p>{t("settings.permissions.readinessAllReady")}</p>
+            ) : (
+              <>
+                {!userScriptsAvailable ? (
+                  <p>{t("settings.permissions.readinessUserScriptsMissing")}</p>
+                ) : null}
+                {missingRecommended.length > 0 ? (
+                  <p>
+                    {t("settings.permissions.readinessPermsMissing", {
+                      count: missingRecommended.length,
+                    })}
+                  </p>
+                ) : null}
+                <p className="wa-readiness-hint">
+                  {t("settings.permissions.readinessFileUrlsHint")}
+                </p>
+              </>
+            )}
+          </div>
+          {!allRecommendedReady ? (
+            <div className="wa-readiness-actions">
+              {!userScriptsAvailable ? (
+                <>
+                  <button
+                    type="button"
+                    className="wa-readiness-btn is-primary"
+                    onClick={() => void openExtensionDetailsPage()}
+                  >
+                    <ExternalLink size={13} strokeWidth={2} aria-hidden="true" />
+                    <span>{t("settings.permissions.readinessOpenDetails")}</span>
+                  </button>
+                  {onRecheckPermissions ? (
+                    <button
+                      type="button"
+                      className="wa-readiness-btn"
+                      onClick={onRecheckPermissions}
+                    >
+                      <RefreshCw size={13} strokeWidth={2} aria-hidden="true" />
+                      <span>{t("settings.permissions.readinessRecheck")}</span>
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+              {missingRecommended.length > 0 && onEnableRecommendedPermissions ? (
+                <button
+                  type="button"
+                  className={`wa-readiness-btn${userScriptsAvailable ? " is-primary" : ""}`}
+                  onClick={onEnableRecommendedPermissions}
+                >
+                  <span>{t("settings.permissions.readinessEnableRecommended")}</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
         <section
           className="wa-capability-subgroup"
           aria-label={t("settings.permissions.execAndPerms")}
@@ -312,7 +393,6 @@ export function PermissionsView({
               }
               riskLite
               riskTip={t("settings.permissions.runJsRiskTip")}
-              advanced
               onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
             />
             <SafetySubgroupTitle>{t("settings.permissions.groupAutoRun")}</SafetySubgroupTitle>

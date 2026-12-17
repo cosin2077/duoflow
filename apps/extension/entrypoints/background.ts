@@ -302,6 +302,7 @@ import {
 import { configureSidePanel } from "../src/platform/side-panel";
 import { chromeSidePanelIntentSource } from "../src/platform/side-panel-intent";
 import { DuoFlowDatabase } from "../src/platform/storage/database";
+import { applyRecommendedInstallPermissions } from "../src/platform/storage/install-defaults";
 import { applyManagedBootstrap } from "../src/platform/storage/managed-bootstrap";
 import {
   ConversationRepository,
@@ -1788,9 +1789,26 @@ export default defineBackground(() => {
   });
   void pruneDatabaseEventLogs(database).catch(() => undefined);
   chrome.runtime.onInstalled.addListener((details) => {
-    // WA-043：首次安装打开欢迎页；更新或浏览器级重装不弹页。
+    // WA-043：首次安装初始化推荐能力权限并打开欢迎页；更新或浏览器级重装不覆盖、不弹页。
     if (details.reason !== "install") return;
-    void chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }).catch(() => undefined);
+    void applyRecommendedInstallPermissions({
+      storage: chrome.storage.local,
+      settingsStore: settings,
+      checkUserScripts: async () => {
+        try {
+          await chrome.userScripts.getScripts();
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        void chrome.tabs
+          .create({ url: chrome.runtime.getURL("welcome.html") })
+          .catch(() => undefined);
+      });
   });
   const menuClickListeners = new Map<
     (

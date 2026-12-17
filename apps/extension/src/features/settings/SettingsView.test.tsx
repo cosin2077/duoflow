@@ -2410,13 +2410,13 @@ describe("SettingsView", () => {
     const capabilities = await screen.findByRole("region", { name: "能力开关" });
     for (const label of [
       "启用 DOM 编辑工具组",
-      "启用 run_js 工具",
       "允许跨 Tab Agent 自动运行",
       "正常完成也判断",
       "失败后自动总结经验",
     ]) {
       expect(within(capabilities).queryByRole("switch", { name: label })).toBeNull();
     }
+    expect(within(capabilities).getByRole("switch", { name: "启用 run_js 工具" })).toBeVisible();
     expect(
       within(capabilities).getByRole("switch", { name: "刷新/重开后自动继续上次任务" }),
     ).toBeVisible();
@@ -2425,12 +2425,40 @@ describe("SettingsView", () => {
 
     await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
     expect(within(capabilities).getByRole("switch", { name: "启用 DOM 编辑工具组" })).toBeVisible();
-    expect(within(capabilities).getByRole("switch", { name: "启用 run_js 工具" })).toBeVisible();
     expect(
       within(capabilities).getByRole("switch", { name: "允许跨 Tab Agent 自动运行" }),
     ).toBeVisible();
     expect(within(capabilities).getByRole("switch", { name: "正常完成也判断" })).toBeVisible();
     expect(within(capabilities).getByRole("switch", { name: "失败后自动总结经验" })).toBeVisible();
+  });
+
+  it("shows the full-power readiness banner with one-click enable and Chrome details shortcut", async () => {
+    const user = userEvent.setup();
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    source.loadPermissionAvailability = vi.fn(async () => ({
+      remoteControl: { available: true },
+      browserControl: { available: true },
+      pageSource: { available: true },
+      enhancedControl: { available: false, reason: "请在 Chrome 扩展详情开启允许用户脚本" },
+      pageExtensions: { available: false, reason: "请在 Chrome 扩展详情开启允许用户脚本" },
+      companion: { available: true },
+    }));
+    render(<OptionsApp settingsSource={source} />);
+    await user.click(screen.getByRole("button", { name: "Agent 安全护栏" }));
+
+    const readiness = await screen.findByRole("region", { name: "满血能力就绪检查" });
+    expect(within(readiness).getByRole("button", { name: "打开 Chrome 扩展详情页" })).toBeVisible();
+    const enableBtn = within(readiness).getByRole("button", { name: "一键开启推荐能力" });
+    await user.click(enableBtn);
+    await waitFor(() =>
+      expect(source.savePermissions).toHaveBeenCalledWith(
+        expect.objectContaining({
+          browserControl: expect.objectContaining({ enabled: true }),
+          pageSource: expect.objectContaining({ enabled: true }),
+        }),
+      ),
+    );
   });
 
   it("persists the advanced settings preference and restores it when Options reopens", async () => {

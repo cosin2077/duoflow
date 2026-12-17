@@ -3,6 +3,7 @@
 | 文档 | 说明 |
 | --- | --- |
 | [README](../README.md) | 项目介绍、快速安装与开发命令 |
+| [上手与满血配置指南](getting-started.md) | 浏览器关键开关（允许运行用户脚本等）、能力对照表与受限排查 |
 | [常见使用场景（Use Cases）](usecases.md) | 5 个常见使用场景、示范 Prompt 与上手指南 |
 | [系统架构](architecture.md) | 扩展、Agent 核心、存储与可选组件架构 |
 | [视觉流与混合感知 RFC](architecture/opendive-visual-stream-rfc.md) | 4-Port 视觉流适配器架构与 `@opendive/stream` 集成设计 |

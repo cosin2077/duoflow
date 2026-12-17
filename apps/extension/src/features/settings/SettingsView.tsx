@@ -167,6 +167,8 @@ export function SettingsView({
     rememberClosePreference,
     saveServices,
     savePermission,
+    enableRecommendedPermissions,
+    refreshPermissionAvailability,
     saveChatPreference,
     saveCapabilityFlag,
     updateAdvanced,
@@ -498,6 +500,8 @@ export function SettingsView({
             save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
           }
           onPermissionChange={savePermission}
+          onEnableRecommendedPermissions={enableRecommendedPermissions}
+          onRecheckPermissions={refreshPermissionAvailability}
           onAgentChange={(agent) => save({ ...settings, agent }, persistAgent(agent))}
         />
         <section data-settings-section="extension-state" className="wa-ref-general">

@@ -1,7 +1,13 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
-import { useEffect, useState } from "react";
+import type { SettingsSnapshot } from "@duoflow/contracts";
+import { useCallback, useEffect, useState } from "react";
 
 import { findActiveProvider } from "../../src/features/settings/model";
+import {
+  buildRecommendedPermissions,
+  missingRecommendedPermissions,
+  openExtensionDetailsPage,
+} from "../../src/features/settings/permission-state";
 import { chromeSettingsSource } from "../../src/features/settings/source";
 import { chromeExtensionSource } from "../../src/features/shell/source";
 import { useI18n } from "../../src/platform/i18n/I18nContext";
@@ -45,31 +51,94 @@ export function WelcomeApp() {
       prompt: t("welcome.task5Prompt"),
     },
   ];
+  const [settingsSnapshot, setSettingsSnapshot] = useState<SettingsSnapshot>();
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
+  const [userScriptsAvailable, setUserScriptsAvailable] = useState<boolean>();
+  const [enablingRecommended, setEnablingRecommended] = useState(false);
+  const [unlockError, setUnlockError] = useState<string>();
   const [copied, setCopied] = useState<number>();
   const [sidebarError, setSidebarError] = useState<string>();
   const [settingsError, setSettingsError] = useState(false);
 
+  const checkUserScriptsAvailability = useCallback(async () => {
+    if (!chromeSettingsSource.loadPermissionAvailability) {
+      setUserScriptsAvailable(undefined);
+      return;
+    }
+    try {
+      const availability = await chromeSettingsSource.loadPermissionAvailability();
+      setUserScriptsAvailable(availability.enhancedControl.available);
+    } catch {
+      setUserScriptsAvailable(false);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     let receivedUpdate = false;
+    const applySettings = (settings: SettingsSnapshot) => {
+      setSettingsSnapshot(settings);
+      setProviderConfigured(Boolean(findActiveProvider(settings)));
+    };
     const unsubscribe = chromeSettingsSource.subscribe?.((settings) => {
       receivedUpdate = true;
-      setProviderConfigured(Boolean(findActiveProvider(settings)));
+      applySettings(settings);
     });
     void chromeSettingsSource
       .load()
       .then((settings) => {
-        if (active && !receivedUpdate) setProviderConfigured(Boolean(findActiveProvider(settings)));
+        if (active && !receivedUpdate) applySettings(settings);
       })
       .catch(() => {
         if (active && !receivedUpdate) setProviderConfigured(false);
       });
+    void checkUserScriptsAvailability();
+    const onFocus = () => {
+      void checkUserScriptsAvailability();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void checkUserScriptsAvailability();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       unsubscribe?.();
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [checkUserScriptsAvailability]);
+
+  const missingRecommended = settingsSnapshot
+    ? missingRecommendedPermissions(settingsSnapshot.permissions, userScriptsAvailable === true)
+    : [];
+  const searchConfigured = Boolean(settingsSnapshot?.services?.search?.apiKey?.trim());
+
+  const handleOpenExtensionDetails = async () => {
+    setUnlockError(undefined);
+    const opened = await openExtensionDetailsPage();
+    if (!opened) {
+      setUnlockError(t("welcome.unlockOpenDetailsError"));
+    }
+  };
+
+  const handleEnableRecommended = async () => {
+    if (!settingsSnapshot || enablingRecommended) return;
+    setUnlockError(undefined);
+    setEnablingRecommended(true);
+    try {
+      const nextPermissions = buildRecommendedPermissions(
+        settingsSnapshot.permissions,
+        userScriptsAvailable === true,
+      );
+      const saved = await chromeSettingsSource.savePermissions(nextPermissions);
+      setSettingsSnapshot(saved);
+    } catch {
+      setUnlockError(t("welcome.unlockEnableError"));
+    } finally {
+      setEnablingRecommended(false);
+    }
+  };
 
   const runExample = async (index: number) => {
     const prompt = exampleTasks[index]?.prompt;
@@ -130,6 +199,122 @@ export function WelcomeApp() {
       </header>
 
       <ModelSetupCard providerConfigured={providerConfigured} />
+
+      <section className="wa-welcome-card wa-welcome-unlock" aria-labelledby="wa-welcome-unlock-h">
+        <h2 id="wa-welcome-unlock-h">{t("welcome.unlockTitle")}</h2>
+        <p>{t("welcome.unlockDesc")}</p>
+        <ul className="wa-welcome-checklist">
+          <li
+            className={`wa-welcome-check-item${userScriptsAvailable === false ? " is-action" : userScriptsAvailable === true ? " is-ready" : ""}`}
+          >
+            <div className="wa-welcome-check-copy">
+              <div className="wa-welcome-check-head">
+                <h3>{t("welcome.unlockUserScriptsTitle")}</h3>
+                <span
+                  className={`wa-welcome-status${userScriptsAvailable === true ? " is-ready" : userScriptsAvailable === false ? " is-pending" : ""}`}
+                >
+                  {userScriptsAvailable === true
+                    ? t("welcome.unlockStatusReady")
+                    : t("welcome.unlockStatusPending")}
+                </span>
+              </div>
+              <p>
+                {userScriptsAvailable === true
+                  ? t("welcome.unlockUserScriptsReady")
+                  : userScriptsAvailable === false
+                    ? t("welcome.unlockUserScriptsMissing")
+                    : t("welcome.unlockUserScriptsChecking")}
+              </p>
+            </div>
+            {userScriptsAvailable !== true ? (
+              <div className="wa-welcome-check-actions">
+                <button
+                  type="button"
+                  className="wa-welcome-primary"
+                  onClick={() => void handleOpenExtensionDetails()}
+                >
+                  {t("welcome.unlockOpenDetails")}
+                </button>
+                <button
+                  type="button"
+                  className="wa-welcome-quiet"
+                  onClick={() => void checkUserScriptsAvailability()}
+                >
+                  {t("welcome.unlockRecheck")}
+                </button>
+              </div>
+            ) : null}
+          </li>
+
+          <li
+            className={`wa-welcome-check-item${missingRecommended.length === 0 && settingsSnapshot ? " is-ready" : ""}`}
+          >
+            <div className="wa-welcome-check-copy">
+              <div className="wa-welcome-check-head">
+                <h3>{t("welcome.unlockPermsTitle")}</h3>
+                <span
+                  className={`wa-welcome-status${missingRecommended.length === 0 && settingsSnapshot ? " is-ready" : " is-pending"}`}
+                >
+                  {missingRecommended.length === 0 && settingsSnapshot
+                    ? t("welcome.unlockStatusReady")
+                    : t("welcome.unlockStatusPending")}
+                </span>
+              </div>
+              <p>
+                {missingRecommended.length === 0 && settingsSnapshot
+                  ? t("welcome.unlockPermsReady")
+                  : t("welcome.unlockPermsPartial")}
+              </p>
+            </div>
+            {missingRecommended.length > 0 ? (
+              <div className="wa-welcome-check-actions">
+                <button
+                  type="button"
+                  className="wa-welcome-primary"
+                  disabled={enablingRecommended}
+                  onClick={() => void handleEnableRecommended()}
+                >
+                  {enablingRecommended ? t("welcome.unlockEnabling") : t("welcome.unlockEnableAll")}
+                </button>
+              </div>
+            ) : null}
+          </li>
+
+          <li className={`wa-welcome-check-item${searchConfigured ? " is-ready" : ""}`}>
+            <div className="wa-welcome-check-copy">
+              <div className="wa-welcome-check-head">
+                <h3>{t("welcome.unlockSearchTitle")}</h3>
+                <span className={`wa-welcome-status${searchConfigured ? " is-ready" : ""}`}>
+                  {searchConfigured
+                    ? t("welcome.unlockStatusReady")
+                    : t("welcome.unlockStatusOptional")}
+                </span>
+              </div>
+              <p>
+                {searchConfigured
+                  ? t("welcome.unlockSearchReady")
+                  : t("welcome.unlockSearchMissing")}
+              </p>
+            </div>
+            {!searchConfigured ? (
+              <div className="wa-welcome-check-actions">
+                <button
+                  type="button"
+                  className="wa-welcome-quiet"
+                  onClick={() => {
+                    setSettingsError(false);
+                    void chromeExtensionSource.openSettings().catch(() => setSettingsError(true));
+                  }}
+                >
+                  {t("welcome.unlockConfigSearch")}
+                </button>
+              </div>
+            ) : null}
+          </li>
+        </ul>
+        <p className="wa-welcome-note">{t("welcome.unlockFileUrlsNote")}</p>
+        {unlockError ? <p role="alert">{unlockError}</p> : null}
+      </section>
 
       <section className="wa-welcome-card">
         <h2>{t("welcome.step2Title")}</h2>

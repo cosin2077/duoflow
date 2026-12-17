@@ -223,6 +223,36 @@ export const zhCN = {
   "welcome.step1Manage": "管理模型",
   "welcome.step1Connect": "连接模型",
   "welcome.step1Error": "无法打开模型设置，请重试。",
+  "welcome.unlockTitle": "解锁完整能力（强烈推荐）",
+  "welcome.unlockDesc":
+    "Chrome 默认会限制部分高级能力。花 30 秒开启以下开关，即可完整解锁实时 JS 改造网页、自定义工具、跨页协作与深度调研：",
+  "welcome.unlockUserScriptsTitle": "Chrome「允许运行用户脚本」（关键）",
+  "welcome.unlockUserScriptsReady":
+    "已开启。run_js、一句话 JS 改造网页、自定义工具与页面扩展脚本均可用。",
+  "welcome.unlockUserScriptsMissing":
+    "未开启时，Chrome 会拦截 run_js、实时 JS 改造网页、自定义 JS 工具与页面钩子。请点右侧按钮直达扩展详情并打开「允许运行用户脚本」。",
+  "welcome.unlockUserScriptsChecking": "正在检测 Chrome 用户脚本开关…",
+  "welcome.unlockOpenDetails": "前往扩展详情开启",
+  "welcome.unlockRecheck": "重新检测",
+  "welcome.unlockPermsTitle": "扩展推荐权限（页面源码 / 跨页控制 / 增强脚本）",
+  "welcome.unlockPermsReady": "当前可用推荐权限已全部开启（仍受默认的「按需确认」护栏保护）。",
+  "welcome.unlockPermsPartial":
+    "开启后即可顺畅使用前端源码排障、跨标签页对比看板与受控脚本执行（提交与脚本仍会先经你确认）。",
+  "welcome.unlockEnableAll": "一键开启推荐权限",
+  "welcome.unlockEnabling": "正在开启…",
+  "welcome.unlockSearchTitle": "联网搜索（推荐，用于 /research 深度调研）",
+  "welcome.unlockSearchReady": "已配置搜索服务，可直接使用 /research 多源证据链调研。",
+  "welcome.unlockSearchMissing":
+    "配置 Search API Key 后即可在 /research 中检索实时网页并附可溯源引用。",
+  "welcome.unlockConfigSearch": "去配置搜索",
+  "welcome.unlockStatusReady": "已就绪",
+  "welcome.unlockStatusPending": "待开启",
+  "welcome.unlockStatusOptional": "可选",
+  "welcome.unlockFileUrlsNote":
+    "提示：如需直接读取本地 HTML 文件，可在同一 Chrome 扩展详情页开启「允许访问文件网址」。",
+  "welcome.unlockOpenDetailsError":
+    "无法自动打开扩展详情页，请在地址栏输入 chrome://extensions，点开 DuoFlow「详情」并开启「允许运行用户脚本」。",
+  "welcome.unlockEnableError": "未能保存推荐权限，请稍后重试或前往完整设置手动开启。",
   "welcome.step2Title": "2 · 常见使用场景（Use Cases），点一下就能试",
   "welcome.task1Title": "教我做一遍",
   "welcome.task1Badge": "需页面权限",
@@ -1049,6 +1079,18 @@ export const zhCN = {
   "settings.permissions.runJsDesc": "允许 Agent 执行任意页面 JS，能力强，请谨慎开启",
   "settings.permissions.runJsRiskTip":
     "高风险能力：允许 Agent 在当前页面上下文中执行任意 JavaScript，仅建议在信任站点或受控环境下开启。",
+  "settings.permissions.readinessTitle": "满血能力就绪检查",
+  "settings.permissions.readinessAllReady":
+    "核心能力已就绪：Chrome「允许运行用户脚本」与扩展推荐权限均已开启。",
+  "settings.permissions.readinessUserScriptsMissing":
+    "Chrome「允许运行用户脚本」尚未开启，run_js、实时 JS 改造网页、自定义工具与页面持久脚本将被浏览器拦截。",
+  "settings.permissions.readinessPermsMissing":
+    "还有 {count} 项推荐能力未开启（页面源码 / 跨页控制 / 增强脚本），一键开启可显著提升复杂任务表现。",
+  "settings.permissions.readinessOpenDetails": "打开 Chrome 扩展详情页",
+  "settings.permissions.readinessRecheck": "重新检测",
+  "settings.permissions.readinessEnableRecommended": "一键开启推荐能力",
+  "settings.permissions.readinessFileUrlsHint":
+    "如需读取本地 file:// 页面，可在同一 Chrome 扩展详情页开启「允许访问文件网址」。",
   "settings.permissions.crossTabAutoRunRiskTip":
     "自动执行提示：开启后其他标签页的 Agent 可自动向本页派发并运行任务，无需手动切换确认。",
   "settings.permissions.autoSteerRiskTip":

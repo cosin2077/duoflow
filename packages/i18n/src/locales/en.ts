@@ -239,6 +239,40 @@ export const en = {
   "welcome.step1Manage": "Manage models",
   "welcome.step1Connect": "Connect model",
   "welcome.step1Error": "Unable to open model settings, please retry.",
+  "welcome.unlockTitle": "Unlock full capabilities (Recommended)",
+  "welcome.unlockDesc":
+    "Chrome keeps some high-capability APIs off by default. Spend 30 seconds on these toggles to unlock live JS page edits, custom tools, multi-tab workflows, and deep research:",
+  "welcome.unlockUserScriptsTitle": "Chrome “Allow User Scripts” (Essential)",
+  "welcome.unlockUserScriptsReady":
+    "Enabled. run_js, live JS page modifications, custom JS tools, and page extensions are ready.",
+  "welcome.unlockUserScriptsMissing":
+    "While off, Chrome blocks run_js, live JS page modifications, custom JS tools, and lifecycle hooks. Open extension details and turn on “Allow User Scripts”.",
+  "welcome.unlockUserScriptsChecking": "Checking Chrome Allow User Scripts toggle…",
+  "welcome.unlockOpenDetails": "Open extension details",
+  "welcome.unlockRecheck": "Re-check",
+  "welcome.unlockPermsTitle":
+    "Recommended extension capabilities (Page Source / Cross-tab / Scripts)",
+  "welcome.unlockPermsReady":
+    "All available recommended permissions are on (still protected by Ask as needed approvals).",
+  "welcome.unlockPermsPartial":
+    "Enables structured page-source debugging, multi-tab comparison boards, and controlled script runs while keeping submit/script approvals active.",
+  "welcome.unlockEnableAll": "Enable recommended permissions",
+  "welcome.unlockEnabling": "Enabling…",
+  "welcome.unlockSearchTitle": "Web Search (Recommended for /research)",
+  "welcome.unlockSearchReady":
+    "Search provider configured — /research can verify live web sources.",
+  "welcome.unlockSearchMissing":
+    "Add a Search API Key so /research can gather live external sources with citations.",
+  "welcome.unlockConfigSearch": "Configure search",
+  "welcome.unlockStatusReady": "Ready",
+  "welcome.unlockStatusPending": "Action needed",
+  "welcome.unlockStatusOptional": "Optional",
+  "welcome.unlockFileUrlsNote":
+    "Tip: to read local HTML files directly, also enable “Allow access to file URLs” on the same Chrome extension details page.",
+  "welcome.unlockOpenDetailsError":
+    "Could not open extension details automatically. Visit chrome://extensions, click DuoFlow Details, and enable “Allow User Scripts”.",
+  "welcome.unlockEnableError":
+    "Could not save recommended permissions. Please retry or enable them in Settings.",
   "welcome.step2Title": "2 · Common use cases to explore right away",
   "welcome.task1Title": "Teach me once",
   "welcome.task1Badge": "Page access",
@@ -1104,6 +1138,18 @@ export const en = {
     "Allow Agent to execute arbitrary page JavaScript; powerful — enable with care",
   "settings.permissions.runJsRiskTip":
     "High-risk capability: lets the Agent run arbitrary JavaScript in the page context. Enable only on trusted sites.",
+  "settings.permissions.readinessTitle": "Full-power readiness check",
+  "settings.permissions.readinessAllReady":
+    "Full capabilities ready: Chrome “Allow User Scripts” and recommended extension permissions are enabled.",
+  "settings.permissions.readinessUserScriptsMissing":
+    "Chrome “Allow User Scripts” is off — run_js, live JS page edits, custom tools, and persistent site scripts are blocked by Chrome.",
+  "settings.permissions.readinessPermsMissing":
+    "{count} recommended capability toggle(s) are still off (Page Source / Browser Control / Scripts). Enable them in one click for full workflows.",
+  "settings.permissions.readinessOpenDetails": "Open Chrome extension details",
+  "settings.permissions.readinessRecheck": "Re-check",
+  "settings.permissions.readinessEnableRecommended": "Enable recommended capabilities",
+  "settings.permissions.readinessFileUrlsHint":
+    "To read local file:// pages, also turn on “Allow access to file URLs” on the same Chrome extension details page.",
   "settings.permissions.crossTabAutoRunRiskTip":
     "Auto-run notice: allows agents from other tabs to dispatch and run tasks on this tab without manual confirmation.",
   "settings.permissions.autoSteerRiskTip":

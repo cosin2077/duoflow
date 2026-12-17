@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="https://duoflow.baserun.link/en/">Live Demo</a> · <a href="https://duoflow.baserun.link/en/install/">Download</a> · <a href="docs/usecases.md">Use Cases</a>
+  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="https://duoflow.baserun.link/en/">Live Demo</a> · <a href="https://duoflow.baserun.link/en/install/">Download &amp; Setup</a> · <a href="docs/getting-started.md">Full-Power Guide</a> · <a href="docs/usecases.md">Use Cases</a>
 </p>
 
 ---
@@ -64,7 +64,10 @@ These 5 starting use cases are built into the welcome page (with 4 high-frequenc
 1. Download the latest `DuoFlow-*.zip` from **[GitHub Releases](https://github.com/cosin2077/duoflow/releases)** or **[duoflow.baserun.link/en/install](https://duoflow.baserun.link/en/install/)** and extract it to a folder you keep.
 2. Open `chrome://extensions` in Chrome and enable **Developer mode**.
 3. Click **Load unpacked** and select the extracted folder.
-4. Click the DuoFlow icon to open the side panel → **Settings → Models**, enter your API Base, API Key, and model name (OpenAI-compatible, Anthropic, or Gemini), and start with any Quick Start card.
+4. **Strongly recommended (unlock full power)**: on `chrome://extensions`, open DuoFlow **Details** and turn on **Allow User Scripts** (and optionally **Allow access to file URLs** for local HTML pages). Without Allow User Scripts, live JS page modifications, `run_js`, custom JS tools, and lifecycle hooks are blocked by Chrome.
+5. Click the DuoFlow icon to open the side panel or Welcome page → **Settings → Models**, enter your API Base, API Key, and model name (OpenAI-compatible, Anthropic, or Gemini), and start with any Quick Start card.
+
+> **Maximizing capabilities:** Fresh installs automatically enable Page Source and Browser Control while keeping safe **Ask as needed** approvals. Use the readiness checklist on DuoFlow's Welcome page or **Settings → Permissions** to enable the remaining recommended toggles in one click (and configure web search for `/research`). See **[Full-Power Setup Guide](docs/getting-started.md)** or **[duoflow.baserun.link/en/install/#optional](https://duoflow.baserun.link/en/install/#optional)**.
 
 ### Option B: Build from Source
 
@@ -134,6 +137,6 @@ pnpm website:dev    # Run local website preview
 
 ## Documentation, Contributing & License
 
-- [Docs Index (ZH)](docs/README.md) · [Architecture (ZH)](docs/architecture.md) · [Security (ZH)](docs/security.md) · [Privacy Policy](PRIVACY.md) · [UI/UX Spec (ZH)](docs/design/README.md) · [Changelog](CHANGELOG.md)
+- [Docs Index (ZH)](docs/README.md) · [Full-Power Setup Guide (ZH)](docs/getting-started.md) · [Architecture (ZH)](docs/architecture.md) · [Security (ZH)](docs/security.md) · [Privacy Policy](PRIVACY.md) · [UI/UX Spec (ZH)](docs/design/README.md) · [Changelog](CHANGELOG.md)
 - Contributions are welcome via [GitHub Issues](https://github.com/cosin2077/duoflow/issues) and Pull Requests—please read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 - Licensed under the [MIT License](LICENSE) · [Third-Party Notices](THIRD_PARTY_NOTICES.md).

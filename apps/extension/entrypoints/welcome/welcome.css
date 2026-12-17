@@ -179,6 +179,79 @@ a {
   color: var(--wa-welcome-ink-soft);
   font-size: 12px;
 }
+.wa-welcome-checklist {
+  list-style: none;
+  margin: 12px 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.wa-welcome-check-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--wa-welcome-line);
+  border-radius: 10px;
+  background: var(--wa-welcome-bg);
+}
+.wa-welcome-check-item.is-action {
+  border-color: light-dark(rgba(217, 119, 6, 0.42), rgba(251, 191, 36, 0.36));
+  background: light-dark(rgba(254, 243, 199, 0.42), rgba(120, 53, 15, 0.22));
+}
+.wa-welcome-check-item.is-ready {
+  border-color: light-dark(rgba(22, 163, 74, 0.3), rgba(74, 222, 128, 0.26));
+  background: light-dark(rgba(220, 252, 231, 0.34), rgba(20, 83, 45, 0.18));
+}
+.wa-welcome-check-copy {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.wa-welcome-check-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.wa-welcome-check-head h3 {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--wa-welcome-ink);
+}
+.wa-welcome-check-copy p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--wa-welcome-ink-soft);
+}
+.wa-welcome-status {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--wa-welcome-line);
+  color: var(--wa-welcome-ink-soft);
+  background: var(--wa-welcome-surface);
+  white-space: nowrap;
+}
+.wa-welcome-status.is-ready {
+  color: light-dark(#15803d, #4ade80);
+  border-color: light-dark(rgba(22, 163, 74, 0.32), rgba(74, 222, 128, 0.34));
+}
+.wa-welcome-status.is-pending {
+  color: light-dark(#b45309, #fbbf24);
+  border-color: light-dark(rgba(217, 119, 6, 0.36), rgba(251, 191, 36, 0.34));
+}
+.wa-welcome-check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 @media (max-width: 680px) {
   .wa-welcome-tasks {
     grid-template-columns: 1fr;

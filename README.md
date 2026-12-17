@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="https://duoflow.baserun.link">官网与交互演示</a> · <a href="https://duoflow.baserun.link/install/">下载安装包</a> · <a href="docs/usecases.md">使用场景（Use Cases）</a>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="https://duoflow.baserun.link">官网与交互演示</a> · <a href="https://duoflow.baserun.link/install/">下载安装包</a> · <a href="docs/getting-started.md">满血配置指南</a> · <a href="docs/usecases.md">使用场景（Use Cases）</a>
 </p>
 
 ---
@@ -66,7 +66,10 @@
 1. 前往 **[GitHub Releases](https://github.com/cosin2077/duoflow/releases)** 或官网安装页 **[duoflow.baserun.link/install](https://duoflow.baserun.link/install/)** 下载最新 `DuoFlow-*.zip` 并解压到固定目录（请勿删除该文件夹）。
 2. 在 Chrome 地址栏打开 `chrome://extensions`，开启右上角 **开发者模式**。
 3. 点击 **加载已解压的扩展程序**，选择解压后的扩展目录。
-4. 点击扩展图标打开侧边栏 → **设置 → 模型**，填入你的 API Base、API Key 与模型名称（支持 OpenAI-compatible、Anthropic、Gemini），保存后即可开始。
+4. **强烈推荐（解锁完整能力）**：在 `chrome://extensions` 点击 DuoFlow 的 **详情**，开启 **「允许运行用户脚本（Allow User Scripts）」**（如需处理本地 HTML 文件，顺手开启 **「允许访问文件网址」**）。未开启用户脚本时，JS 实时改造网页、`run_js`、自定义 JS 工具与站点钩子将被 Chrome 拦截。
+5. 点击扩展图标打开侧边栏或欢迎页 → **设置 → 模型**，填入你的 API Base、API Key 与模型名称（支持 OpenAI-compatible、Anthropic、Gemini），保存后即可开始。
+
+> **如何最大化插件能力？** 全新安装默认已开启「页面源码」与「浏览器跨页控制」并保持安全的「按需确认」模式；在扩展欢迎页或「设置 → 权限与能力」的就绪清单中可一键开启其余推荐权限并配置联网搜索（解锁 `/research`）。完整能力对照表与受限排查见 **[上手与满血配置指南](docs/getting-started.md)**。
 
 ### 方式 B：从源码构建
 
@@ -136,6 +139,6 @@ pnpm website:dev    # 启动官网本地开发预览
 
 ## 文档与贡献
 
-- [文档索引](docs/README.md) · [使用场景（Use Cases）](docs/usecases.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [隐私政策](PRIVACY.md) · [UI/UX 规范](docs/design/README.md) · [更新日志](CHANGELOG.md)
+- [文档索引](docs/README.md) · [上手与满血配置指南](docs/getting-started.md) · [使用场景（Use Cases）](docs/usecases.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [隐私政策](PRIVACY.md) · [UI/UX 规范](docs/design/README.md) · [更新日志](CHANGELOG.md)
 - 欢迎通过 [GitHub Issues](https://github.com/cosin2077/duoflow/issues) 反馈问题或提交 PR，贡献前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请参阅 [SECURITY.md](SECURITY.md)。
 - License: [MIT](LICENSE) · [第三方开源许可声明](THIRD_PARTY_NOTICES.md)

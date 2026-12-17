@@ -1418,6 +1418,73 @@ details[open] > summary .details-icon::after {
   color: var(--ink);
   font-weight: 560;
 }
+.note-highlight {
+  border-color: rgba(49, 107, 250, 0.35);
+  background: rgba(49, 107, 250, 0.06);
+}
+.guide-matrix-wrap {
+  margin-top: 20px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.guide-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.65;
+  text-align: left;
+}
+.guide-matrix th {
+  padding: 12px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.guide-matrix td {
+  padding: 13px 14px;
+  color: var(--ink-secondary);
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.guide-matrix tbody tr:last-child td {
+  border-bottom: 0;
+}
+.guide-matrix td strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 560;
+}
+.guide-where {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.guide-tier {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  color: var(--ink-secondary);
+  background: transparent;
+}
+.guide-tier.is-required {
+  color: #fff;
+  background: var(--blue-bright);
+  border-color: var(--blue-bright);
+}
+.guide-tier.is-recommended {
+  color: var(--blue-bright);
+  border-color: rgba(49, 107, 250, 0.35);
+  background: rgba(49, 107, 250, 0.08);
+}
 .code-block {
   padding: 20px 22px;
   border: 1px solid var(--line-strong);

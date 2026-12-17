@@ -11,6 +11,20 @@ import { WelcomeApp } from "./App";
 vi.mock("../../src/features/settings/source", () => ({
   chromeSettingsSource: {
     load: vi.fn(async () => ({})),
+    loadPermissionAvailability: vi.fn(async () => ({
+      remoteControl: { available: true },
+      browserControl: { available: true },
+      pageSource: { available: true },
+      enhancedControl: { available: false },
+      pageExtensions: { available: false },
+      companion: { available: true },
+    })),
+    savePermissions: vi.fn(async (permissions) =>
+      SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        permissions,
+      }),
+    ),
     saveProvider: vi.fn(async () => ({})),
     testProvider: vi.fn(async () => ({ latencyMs: 21 })),
   },
@@ -36,7 +50,17 @@ const snapshotWithProvider = SettingsSnapshotSchema.parse({
 
 function installChrome(tabs?: Record<string, unknown>, sidePanelOpen?: () => Promise<void>) {
   (globalThis as { chrome?: unknown }).chrome = {
-    runtime: { getURL: (path: string) => `chrome-extension://test/${path}` },
+    runtime: {
+      id: "duoflow-test-ext-id",
+      getURL: (path: string) => `chrome-extension://test/${path}`,
+    },
+    storage: {
+      session: {
+        set: vi.fn(async () => undefined),
+        get: vi.fn(async () => ({})),
+        remove: vi.fn(async () => undefined),
+      },
+    },
     sidePanel: { open: sidePanelOpen ?? vi.fn(async () => undefined) },
     tabs,
   };
@@ -70,7 +94,7 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     for (const task of [
       "教我做一遍",
       "一句话改造当前页面",
-      "跨标签页生成对比看板",
+      "跨标签页对比看板",
       "自动翻页导出 CSV",
       "深度可溯源调研",
     ]) {
@@ -97,7 +121,7 @@ describe("WelcomeApp [WP7 WA-043]", () => {
 
     // 「已复制」状态只在 navigator.clipboard.writeText 成功解析后出现。
     await waitFor(() => expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 8 }));
-    expect(await screen.findByRole("button", { name: "已复制并打开侧栏" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "已填入并打开侧栏" })).toBeInTheDocument();
   });
 
   it("opens an example page when no normal tab is available", async () => {
@@ -144,7 +168,36 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     await user.click(taskButtons[0] as HTMLElement);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("没能打开侧栏");
-    expect(screen.queryByRole("button", { name: "已复制并打开侧栏" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "填入试一试" })).toHaveLength(5);
+    expect(screen.getByRole("button", { name: "已填入并打开侧栏" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "填入试一试" })).toHaveLength(4);
+  });
+
+  it("guides the user to Chrome Allow User Scripts details and enables recommended permissions in one click", async () => {
+    const tabsCreate = vi.fn(async () => ({ id: 42 }));
+    installChrome({ create: tabsCreate });
+    const user = userEvent.setup();
+    render(<WelcomeApp />);
+
+    // Open extension details directly to enable Allow User Scripts
+    const openDetailsBtn = await screen.findByRole("button", { name: "前往扩展详情开启" });
+    await user.click(openDetailsBtn);
+    await waitFor(() =>
+      expect(tabsCreate).toHaveBeenCalledWith({
+        url: "chrome://extensions/?id=duoflow-test-ext-id",
+        active: true,
+      }),
+    );
+
+    // One-click enable recommended permissions saves browserControl & pageSource
+    const enableBtn = await screen.findByRole("button", { name: "一键开启推荐权限" });
+    await user.click(enableBtn);
+    await waitFor(() =>
+      expect(source.savePermissions).toHaveBeenCalledWith(
+        expect.objectContaining({
+          browserControl: expect.objectContaining({ enabled: true }),
+          pageSource: expect.objectContaining({ enabled: true }),
+        }),
+      ),
+    );
   });
 });

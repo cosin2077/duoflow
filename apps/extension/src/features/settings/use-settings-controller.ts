@@ -14,6 +14,7 @@ import type { SettingsContext } from "./contracts";
 import { findActiveProvider, findProviderForSite, splitProviderForSite } from "./model";
 import {
   availablePermissions,
+  buildRecommendedPermissions,
   type PermissionAvailability,
   type PermissionName,
   permissionUpdate,
@@ -513,6 +514,25 @@ export function useSettingsController({
     return operation;
   };
 
+  const refreshPermissionAvailability = () => {
+    if (settingsSource.loadPermissionAvailability === undefined) return;
+    void settingsSource
+      .loadPermissionAvailability()
+      .then((availability) => {
+        setPermissionAvailability(availability);
+      })
+      .catch(() => undefined);
+  };
+
+  const enableRecommendedPermissions = () => {
+    const current = settingsRef.current;
+    const permissions = buildRecommendedPermissions(
+      current.permissions,
+      permissionAvailability.enhancedControl.available,
+    );
+    save({ ...current, permissions }, settingsSource.savePermissions(permissions));
+  };
+
   const savePermission = (name: PermissionName, enabled: boolean) => {
     const current = settingsRef.current;
     const permissions: PermissionSettings = {
@@ -680,6 +700,8 @@ export function useSettingsController({
     rememberClosePreference,
     saveServices,
     savePermission,
+    enableRecommendedPermissions,
+    refreshPermissionAvailability,
     saveChatPreference,
     saveCapabilityFlag,
     updateAdvanced,
