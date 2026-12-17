@@ -21,7 +21,7 @@ import { ContentPageExecutor } from "../../content/executor";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { AgentWorkflow } from "../agent/workflow";
 import { AgentSupervisor } from "../supervisor/supervisor";
-import type { LiveWebSocketLike } from "./adapters/opendive/live-runner";
+import type { LiveWebSocketFactory, LiveWebSocketLike } from "./adapters/opendive/live-runner";
 import {
   createHostVisionFrameSource,
   createOpenDiveFastLanePlanner,
@@ -1162,5 +1162,252 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     } finally {
       await database.delete();
     }
+  });
+
+  it("routes gemini-live-1 to v1beta Live Interactions API with paired initial frame, tool calls, and rolling captions", async () => {
+    const httpCalls: { url: string; body: Record<string, unknown> }[] = [];
+    const mockFetch = vi.fn(async (inputUrl: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(inputUrl);
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      httpCalls.push({ url, body });
+      if (url.endsWith("/interactions")) {
+        return new Response(
+          JSON.stringify({ id: "int_live_001", model: "gemini-live-1", status: "idle" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/interactions/int_live_001/auth_tokens")) {
+        return new Response(JSON.stringify({ auth_token: "auth_tokens/ephem_secret_123" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const sentPayloads: Record<string, unknown>[] = [];
+    let connectedWsUrl = "";
+    const plugin = createOpenDiveVisionPlugin({
+      fetch: mockFetch,
+      createWebSocket: (url) => {
+        connectedWsUrl = url;
+        const ws: LiveWebSocketLike = {
+          readyState: 1,
+          onopen: null,
+          onmessage: null,
+          onerror: null,
+          onclose: null,
+          send(data: string) {
+            const parsed = JSON.parse(data) as Record<string, unknown>;
+            sentPayloads.push(parsed);
+            if (parsed.event_type === "interaction.connect") {
+              queueMicrotask(() =>
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "interaction.connected",
+                    interaction_id: "int_live_001",
+                  }),
+                }),
+              );
+            } else if (parsed.event_type === "input") {
+              queueMicrotask(() => {
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "function_call",
+                    call_id: "call_live_1",
+                    name: "click_element",
+                    arguments: { idx: 7 },
+                  }),
+                });
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "interaction.status_update",
+                    status: "idle",
+                  }),
+                });
+              });
+            } else if (parsed.event_type === "function_result") {
+              queueMicrotask(() => {
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "output.transcript.start",
+                    transcript_id: "tr_1",
+                    source: "model",
+                  }),
+                });
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "output.transcript.delta",
+                    transcript_id: "tr_1",
+                    transcription_type: "interim",
+                    text: "draft ignored",
+                  }),
+                });
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "output.transcript.delta",
+                    transcript_id: "tr_1",
+                    transcription_type: "final",
+                    text: "Clicked the 24-Hour checkbox via Live Interactions.",
+                  }),
+                });
+                ws.onmessage?.({
+                  data: JSON.stringify({
+                    event_type: "interaction.status_update",
+                    status: "idle",
+                    usage: { total_input_tokens: 120, total_output_tokens: 24, total_tokens: 144 },
+                  }),
+                });
+              });
+            }
+          },
+          close() {
+            // noop
+          },
+        };
+        queueMicrotask(() => ws.onopen?.({}));
+        return ws;
+      },
+    });
+
+    const liveProfile = ProviderProfileSchema.parse({
+      id: "prof_gemini_live_1",
+      name: "Gemini Live 1",
+      kind: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-live-1",
+      apiKey: "secret-live-key",
+    });
+
+    const checkpoints: AgentCheckpoint[] = [];
+    const dispatch = vi.fn(async () => ({ ok: true as const, observation: '{"clicked":true}' }));
+    const runner = plugin.createLiveRunner!({
+      config: VisionStreamSettingsSchema.parse({ mode: "live" }),
+    });
+    const res = await runner.run({
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      sessionId: createId("conversation"),
+      systemPrompt: "You are DuoFlow.",
+      userText: "Click the 24-Hour checkbox",
+      tools: SAMPLE_TOOLS,
+      profile: liveProfile,
+      target: SAMPLE_TARGET,
+      dispatcher: { dispatch },
+      frameSource: createStubFrameSource(),
+      checkpoint: async (cp) => {
+        checkpoints.push(cp);
+      },
+      signal: new AbortController().signal,
+    });
+
+    expect(res.status).toBe("completed");
+    expect(res.toolCalls).toBe(1);
+    expect(httpCalls[0]?.url).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
+    expect(httpCalls[0]?.body.store).toBe(false);
+    expect(httpCalls[0]?.body.model).toBe("gemini-live-1");
+    expect(connectedWsUrl).toContain("auth_token=auth_tokens%2Fephem_secret_123");
+    expect(connectedWsUrl).not.toContain("secret-live-key");
+
+    const inputEvent = sentPayloads.find((p) => p.event_type === "input") as
+      | { content?: Array<{ type: string; text?: string; mime_type?: string }> }
+      | undefined;
+    expect(inputEvent?.content?.map((c) => c.type)).toEqual(["image", "text"]);
+    expect(inputEvent?.content?.[1]?.text).toBe("Click the 24-Hour checkbox");
+
+    expect(sentPayloads).toContainEqual({
+      event_type: "function_result",
+      call_id: "call_live_1",
+      name: "click_element",
+      is_error: false,
+      result: { output: '{"clicked":true}' },
+    });
+    expect(checkpoints.map((c) => c.type)).toEqual([
+      "assistant",
+      "tool-planned",
+      "tool-result",
+      "assistant",
+    ]);
+    const finalMsg = res.messages.at(-1);
+    expect(finalMsg?.role).toBe("assistant");
+    expect(finalMsg?.content).toBe("Clicked the 24-Hour checkbox via Live Interactions.");
+    expect(finalMsg?.content).not.toContain("draft ignored");
+  });
+
+  it("guards gemini-live-duplex-1 with zero-cost Hybrid fallback on text turns and redacts secrets on setup failure", async () => {
+    const mockFetch = vi.fn();
+    const mockWs = vi.fn();
+    const plugin = createOpenDiveVisionPlugin({
+      fetch: mockFetch as unknown as typeof fetch,
+      createWebSocket: mockWs as unknown as LiveWebSocketFactory,
+    });
+    const registry = createVisionPluginRegistry();
+    registry.register(plugin);
+
+    const session = await createVisionStreamRunSession("run_duplex_guard", {
+      registry,
+      loadSettings: async () => ({ mode: "live", provider: "opendive" }),
+      createFrameSource: () => createStubFrameSource(),
+    });
+    expect(session).toBeDefined();
+
+    const duplexProfile = ProviderProfileSchema.parse({
+      id: "prof_gemini_duplex",
+      name: "Gemini Live Duplex 1",
+      kind: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-live-duplex-1",
+      apiKey: "secret-duplex-key",
+    });
+
+    const liveRes = await session!.tryLiveRun({
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      sessionId: createId("conversation"),
+      systemPrompt: "You are DuoFlow.",
+      userText: "Summarize this page",
+      tools: SAMPLE_TOOLS,
+      profile: duplexProfile,
+      target: SAMPLE_TARGET,
+      dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
+      checkpoint: async () => undefined,
+      signal: new AbortController().signal,
+    });
+
+    expect(liveRes).toBeNull();
+    // Zero HTTP / WebSocket calls made -> zero per-minute billing exposure
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockWs).not.toHaveBeenCalled();
+    expect(session!.getPromptSection(true)).toBe(HYBRID_VISION_PROMPT_SECTION);
+
+    // Also verify HTTP createLiveInteraction failure falls back cleanly with redacted API key
+    const failingFetch = vi.fn(
+      async () => new Response("invalid key: secret-live-1-key", { status: 403 }),
+    ) as unknown as typeof fetch;
+    const live1Runner = createOpenDiveVisionPlugin({ fetch: failingFetch }).createLiveRunner!({
+      config: VisionStreamSettingsSchema.parse({ mode: "live" }),
+    });
+    await expect(
+      live1Runner.run({
+        runId: createId("run"),
+        conversationId: createId("conversation"),
+        sessionId: createId("conversation"),
+        systemPrompt: "You are DuoFlow.",
+        userText: "Hello",
+        tools: SAMPLE_TOOLS,
+        profile: { ...duplexProfile, model: "gemini-live-1", apiKey: "secret-live-1-key" },
+        target: SAMPLE_TARGET,
+        dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
+        frameSource: createStubFrameSource(),
+        checkpoint: async () => undefined,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      return (
+        err instanceof Error &&
+        "fallbackToRest" in err &&
+        !err.message.includes("secret-live-1-key")
+      );
+    });
   });
 });

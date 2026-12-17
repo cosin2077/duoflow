@@ -6,10 +6,11 @@ import { createOpenDiveGeminiLiveRunner, type LiveWebSocketFactory } from "./liv
 
 export function createOpenDiveVisionPlugin(options?: {
   createWebSocket?: LiveWebSocketFactory;
+  fetch?: typeof fetch;
 }): VisionStreamPlugin {
   return {
     id: "opendive",
-    version: "2.0.0",
+    version: "2.1.0",
     createAdvisor({ frameSource, config }) {
       return createOpenDiveObservationAdvisor({ frameSource, config });
     },
@@ -20,6 +21,7 @@ export function createOpenDiveVisionPlugin(options?: {
       return createOpenDiveGeminiLiveRunner({
         config,
         ...(options?.createWebSocket ? { createWebSocket: options.createWebSocket } : {}),
+        ...(options?.fetch ? { fetch: options.fetch } : {}),
       });
     },
   };
@@ -34,4 +36,9 @@ export {
   LIVE_VISION_PROMPT_SECTION,
 } from "./advisor";
 export { createOpenDiveFastLanePlanner } from "./fast-lane";
-export { createOpenDiveGeminiLiveRunner } from "./live-runner";
+export {
+  createOpenDiveGeminiLiveRunner,
+  isLiveDuplexModel,
+  isLiveInteractionsModel,
+  normalizeGeminiModelId,
+} from "./live-runner";
