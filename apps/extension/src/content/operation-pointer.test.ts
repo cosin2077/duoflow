@@ -986,4 +986,121 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
       vi.useRealTimers();
     }
   });
+
+  it("does not extend the idle auto-hide deadline on repeated activity heartbeats and tightens on streaming", () => {
+    vi.useFakeTimers();
+    const pointer = createAgentOperationPointer({
+      document,
+      window,
+      reducedMotion: false,
+      pace: "normal",
+    });
+    try {
+      pointer.setAgentActivity({ runId: "run_hb" as never, phase: "tool", active: true });
+      expect(pointer.moveTo(160, 180, { action: "点击", activate: true })).toBe(true);
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+
+      // Repeated non-interactive heartbeats every 1.5s must not keep extending the 5s idle window.
+      vi.advanceTimersByTime(1_500);
+      pointer.setAgentActivity({ runId: "run_hb" as never, phase: "requesting", active: true });
+      vi.advanceTimersByTime(1_500);
+      pointer.setAgentActivity({ runId: "run_hb" as never, phase: "waiting", active: true });
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+
+      vi.advanceTimersByTime(2_100);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      expect(pointer.root.classList.contains("is-engaged")).toBe(false);
+
+      // Transitioning from a fresh 5s tool idle window into streaming tightens the deadline to 2.2s.
+      pointer.setAgentActivity({ runId: "run_hb" as never, phase: "tool", active: true });
+      expect(pointer.moveTo(220, 200, { action: "点击", activate: true })).toBe(true);
+      vi.advanceTimersByTime(400);
+      pointer.setAgentActivity({ runId: "run_hb" as never, phase: "streaming", active: true });
+      vi.advanceTimersByTime(2_250);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+    } finally {
+      pointer.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("auto-dismisses a stale hover-close anchor and hides on pagehide or background tab switch", () => {
+    vi.useFakeTimers();
+    const mouse = vi.spyOn(window, "addEventListener");
+    const pointer = createAgentOperationPointer({
+      document,
+      window,
+      reducedMotion: false,
+      pace: "normal",
+    });
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    try {
+      pointer.setAgentActivity({ runId: "run_anchor" as never, phase: "tool", active: true });
+      const shadow = pointer.root.shadowRoot!;
+      const glyph = shadow.querySelector("path.wa-agent-operation-pointer__glyph");
+      const button = shadow.querySelector("button");
+      const move = mouse.mock.calls.find(([name]) => name === "pointermove")?.[1];
+      if (!button || !glyph || typeof move !== "function") throw Error("missing pointer controls");
+      vi.stubGlobal(
+        "DOMPoint",
+        class {
+          matrixTransform() {
+            return this;
+          }
+        },
+      );
+      Object.assign(glyph, {
+        getScreenCTM: () => ({ inverse: () => ({}) }),
+        isPointInFill: () => true,
+      });
+
+      pointer.moveTo(300, 300, { activate: true });
+      move.call(window, {
+        isTrusted: true,
+        pointerType: "mouse",
+        clientX: 309,
+        clientY: 312,
+      } as PointerEvent);
+      vi.advanceTimersByTime(120);
+      expect(button.classList.contains("is-shown")).toBe(true);
+
+      // Even without pointerout/blur (e.g. pointer moved directly into the browser Side Panel),
+      // the stale anchor auto-dismisses after 3s so the idle timer eventually hides the pointer.
+      vi.advanceTimersByTime(3_050);
+      expect(button.classList.contains("is-shown")).toBe(false);
+      vi.advanceTimersByTime(2_000);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+
+      // Backgrounding the tab hides a non-approval engaged pointer/glow immediately.
+      pointer.moveTo(240, 260, { activate: true });
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+
+      // Pagehide (e.g. entering BFCache) always clears the pointer immediately, even during approval.
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      });
+      pointer.setAgentActivity({ runId: "run_anchor" as never, phase: "approval", active: true });
+      pointer.moveTo(240, 260, { activate: true });
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      window.dispatchEvent(new Event("pagehide"));
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, "visibilityState", originalVisibility);
+      } else {
+        delete (document as { visibilityState?: unknown }).visibilityState;
+      }
+      mouse.mockRestore();
+      pointer.dispose();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 });

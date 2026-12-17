@@ -59,6 +59,7 @@ const POINTER_POSITION_KEY = "wa_agent_operation_pointer_position_v1";
 const TERMINAL_HIDE_DELAY_MS = 1_200;
 const ENGAGED_IDLE_HIDE_MS = 5_000;
 const ENGAGED_STREAMING_HIDE_MS = 2_200;
+const ANCHOR_IDLE_DISMISS_MS = 3_000;
 const POINTER_EDGE = 8;
 const POINTER_CURSOR_WIDTH = 54;
 const POINTER_CURSOR_HEIGHT = 59;
@@ -685,6 +686,7 @@ export function createAgentOperationPointer(
   let disposed = false;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let engageIdleTimer: ReturnType<typeof setTimeout> | undefined;
+  let engageIdleDeadline: number | undefined;
   let pulseTimer: ReturnType<typeof setTimeout> | undefined;
   let burstTimer: ReturnType<typeof setTimeout> | undefined;
   let passthroughTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1207,29 +1209,46 @@ export function createAgentOperationPointer(
     root.dataset.pageEngaged = String(engaged);
     if (engaged) delete root.dataset.scanOnly;
   };
-  const scheduleEngageIdleHide = () => {
+  const scheduleEngageIdleHide = (mode: "reset" | "tighten" = "reset") => {
+    if (disposed || !pageEngaged || !activity.active || activity.phase === "approval") {
+      if (engageIdleTimer !== undefined) {
+        clearTimeout(engageIdleTimer);
+        engageIdleTimer = undefined;
+      }
+      engageIdleDeadline = undefined;
+      return;
+    }
+    const baseDelay =
+      activity.phase === "streaming" ? ENGAGED_STREAMING_HIDE_MS : ENGAGED_IDLE_HIDE_MS;
+    const delayMs = Math.round(baseDelay * paceFactor());
+    const nextDeadline = Date.now() + delayMs;
+    // Non-interactive activity heartbeats (e.g. model streaming/status updates) may only tighten
+    // an existing countdown so the pointer/glow cannot be kept alive indefinitely without real
+    // page actions.
+    if (
+      mode === "tighten" &&
+      engageIdleTimer !== undefined &&
+      engageIdleDeadline !== undefined &&
+      engageIdleDeadline <= nextDeadline
+    ) {
+      return;
+    }
     if (engageIdleTimer !== undefined) {
       clearTimeout(engageIdleTimer);
       engageIdleTimer = undefined;
     }
-    if (disposed || !pageEngaged || !activity.active) return;
-    // Keep the pointer & amber frame visible while waiting for user approval on an engaged page.
-    if (activity.phase === "approval") return;
-    const baseDelay =
-      activity.phase === "streaming" ? ENGAGED_STREAMING_HIDE_MS : ENGAGED_IDLE_HIDE_MS;
-    engageIdleTimer = setTimeout(
-      () => {
-        engageIdleTimer = undefined;
-        if (disposed || !pageEngaged) return;
-        // Don't vanish out from under the user while they are hovering the close control.
-        if (anchor) {
-          scheduleEngageIdleHide();
-          return;
-        }
-        hideNow();
-      },
-      Math.round(baseDelay * paceFactor()),
-    );
+    engageIdleDeadline = nextDeadline;
+    engageIdleTimer = setTimeout(() => {
+      engageIdleTimer = undefined;
+      engageIdleDeadline = undefined;
+      if (disposed || !pageEngaged) return;
+      // Don't vanish out from under the user while they are actively hovering the close control.
+      if (anchor) {
+        scheduleEngageIdleHide("reset");
+        return;
+      }
+      hideNow();
+    }, delayMs);
   };
   const engagePageOperation = () => {
     if (disposed || !enabled || hiding) return;
@@ -1275,13 +1294,21 @@ export function createAgentOperationPointer(
   // Observe real mouse movement without making the SVG a hit target on the host page.
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+  let anchorIdleTimer: ReturnType<typeof setTimeout> | undefined;
   let anchor: DOMRect | undefined;
   const dismissClose = () => {
     clearTimeout(hoverTimer);
     clearTimeout(leaveTimer);
-    hoverTimer = leaveTimer = undefined;
+    clearTimeout(anchorIdleTimer);
+    hoverTimer = leaveTimer = anchorIdleTimer = undefined;
     anchor = undefined;
     closeButton.classList.remove("is-shown");
+  };
+  const refreshAnchorIdleTimer = () => {
+    clearTimeout(anchorIdleTimer);
+    // Guard against missed pointerout/blur events (e.g. moving directly into the browser Side
+    // Panel or a cross-origin iframe) so a stale anchor can never block idle auto-hide forever.
+    anchorIdleTimer = setTimeout(dismissClose, ANCHOR_IDLE_DISMISS_MS);
   };
   const canHover = () =>
     enabled &&
@@ -1311,6 +1338,7 @@ export function createAgentOperationPointer(
       ) {
         clearTimeout(leaveTimer);
         leaveTimer = undefined;
+        refreshAnchorIdleTimer();
       } else {
         leaveTimer ??= setTimeout(dismissClose, 200);
       }
@@ -1335,6 +1363,7 @@ export function createAgentOperationPointer(
       closeButton.style.left = Math.max(0, Math.min(window.innerWidth - 24, left)) + "px";
       closeButton.style.top = Math.max(0, Math.min(window.innerHeight - 24, anchor.top - 8)) + "px";
       closeButton.classList.add("is-shown");
+      refreshAnchorIdleTimer();
     }, 120);
   };
   const onEscape = (event: KeyboardEvent) => {
@@ -1343,10 +1372,22 @@ export function createAgentOperationPointer(
   const onPointerOut = (event: PointerEvent) => {
     if (event.relatedTarget === null) dismissClose();
   };
+  const onDocumentMouseLeave = () => dismissClose();
+  const onPageHide = () => hideNow();
+  const onVisibilityChange = () => {
+    if (document.visibilityState !== "hidden") return;
+    dismissClose();
+    if (pageEngaged && activity.phase !== "approval") {
+      hideNow();
+    }
+  };
   window.addEventListener("pointermove", onPointerMove, true);
   window.addEventListener("pointerout", onPointerOut, true);
   window.addEventListener("blur", dismissClose);
   window.addEventListener("keydown", onEscape, true);
+  window.addEventListener("pagehide", onPageHide);
+  document.documentElement?.addEventListener("mouseleave", onDocumentMouseLeave);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   closeButton.addEventListener("click", async (event) => {
     if (!event.isTrusted || !anchor || !canHover() || root.dataset.passthrough) return;
     event.stopPropagation();
@@ -1415,6 +1456,7 @@ export function createAgentOperationPointer(
     activeTargetRect = undefined;
     hideTimer = undefined;
     engageIdleTimer = undefined;
+    engageIdleDeadline = undefined;
     pulseTimer = undefined;
     burstTimer = undefined;
     passthroughTimer = undefined;
@@ -1661,13 +1703,17 @@ export function createAgentOperationPointer(
         if (!pageEngaged) return;
         clearTimer(hideTimer);
         hideTimer = undefined;
-        scheduleEngageIdleHide();
+        scheduleEngageIdleHide("tighten");
         reveal();
         return;
       }
       clearTimer(engageIdleTimer);
       engageIdleTimer = undefined;
-      if (!root.classList.contains("is-visible")) return;
+      engageIdleDeadline = undefined;
+      if (!root.classList.contains("is-visible")) {
+        if (pageEngaged) setPageEngaged(false);
+        return;
+      }
       clearTimer(hideTimer);
       // Explicit idle clear (e.g. after closing an Inline Agent card) should dismiss immediately
       // instead of lingering over the page.
@@ -1819,6 +1865,9 @@ export function createAgentOperationPointer(
       window.removeEventListener("pointerout", onPointerOut, true);
       window.removeEventListener("blur", dismissClose);
       window.removeEventListener("keydown", onEscape, true);
+      window.removeEventListener("pagehide", onPageHide);
+      document.documentElement?.removeEventListener("mouseleave", onDocumentMouseLeave);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("resize", onViewportResize);
       window.visualViewport?.removeEventListener("resize", onViewportResize);
       window.removeEventListener("popstate", onPopState);

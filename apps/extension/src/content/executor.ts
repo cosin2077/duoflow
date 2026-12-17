@@ -1059,6 +1059,7 @@ export class ContentPageExecutor {
     const pointer = this.getOperationPointer();
     if (!pointer) return false;
     const parentRunExists = this.operationPointerActivity.runId !== undefined;
+    const parentRunActive = parentRunExists && this.operationPointerActivity.active;
     pointer.setAgentActivity(
       parentRunExists
         ? this.operationPointerActivity
@@ -1069,7 +1070,7 @@ export class ContentPageExecutor {
           },
     );
     const shown = pointer.showForRect(rect, action, point);
-    if (!shown || parentRunExists) return shown;
+    if (!shown || parentRunActive) return shown;
     this.clearFrameOperationPointerTimer();
     this.frameOperationPointerTimer = setTimeout(() => {
       this.frameOperationPointerTimer = undefined;
@@ -1154,6 +1155,12 @@ export class ContentPageExecutor {
       return;
     }
     if (action) {
+      if (
+        this.operationPointerActivity.runId !== undefined &&
+        !this.operationPointerActivity.active
+      ) {
+        return;
+      }
       this.getOperationPointer()?.triggerScanSweep(action);
     }
   }
@@ -1221,6 +1228,9 @@ export class ContentPageExecutor {
     };
 
     const onScroll = (event: Event) => {
+      // Ignore scrolls driven by the user's own recent wheel/pointer/keyboard input so manual
+      // scrolling during run_js never wakes up the agent pointer or ambient glow.
+      if (this.humanTakeoverGuard?.hasRecentHumanActivity(500)) return;
       observedInteraction = true;
       if (!canEmit()) return;
       const pointer = this.getOperationPointer();
@@ -1295,6 +1305,12 @@ export class ContentPageExecutor {
       observer?.disconnect();
 
       if (!observedInteraction) {
+        if (
+          this.operationPointerActivity.runId !== undefined &&
+          !this.operationPointerActivity.active
+        ) {
+          return;
+        }
         const pointer = this.getOperationPointer();
         if (!pointer) return;
         if (lastMutatedElement && isVisiblePageTarget(lastMutatedElement)) {

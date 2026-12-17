@@ -155,13 +155,56 @@ export function useOverlayShellState({
   useEffect(() => {
     if (!agent) return;
     let cancelled = false;
+    let ownerRunId: AgentRun["id"] | undefined;
+    let ownerActive = false;
+    let reconciling = false;
+    let reconcileInterval: ReturnType<typeof setInterval> | undefined;
+    const stopReconcileInterval = () => {
+      if (reconcileInterval === undefined) return;
+      clearInterval(reconcileInterval);
+      reconcileInterval = undefined;
+    };
+    const clearOwnedPointer = () => {
+      ownerRunId = undefined;
+      ownerActive = false;
+      stopReconcileInterval();
+      operationPointerSource?.clear();
+    };
+    const ensureReconcileInterval = () => {
+      if (reconcileInterval !== undefined || !operationPointerSource) return;
+      reconcileInterval = setInterval(() => {
+        if (document.visibilityState === "visible") {
+          void reconcileOwnerRun();
+        }
+      }, 15_000);
+    };
     const syncPointerForRun = (run: AgentRun | undefined) => {
       if (!operationPointerSource || !run) return;
       const localDocumentId = operationPointerSource.documentId;
-      if (localDocumentId !== undefined && run.target?.documentId !== localDocumentId) {
+      const matchesLocalDocument =
+        localDocumentId === undefined || run.target?.documentId === localDocumentId;
+      if (!matchesLocalDocument) {
+        // The run owning this page's pointer switched tabs or rebound away: dismiss immediately
+        // instead of leaving an orphaned pointer/glow on the previous tab.
+        if (ownerRunId !== undefined && run.id === ownerRunId) {
+          clearOwnedPointer();
+        }
         return;
       }
       const activity = selectOperationPointerActivity({ main: run });
+      // Do not let a historical completed run replay (e.g. after SW reconnect) clobber an active
+      // run currently operating on this document.
+      if (ownerActive && ownerRunId !== undefined && run.id !== ownerRunId && !activity.active) {
+        return;
+      }
+      if (activity.active) {
+        ownerRunId = run.id;
+        ownerActive = true;
+        ensureReconcileInterval();
+      } else if (ownerRunId === undefined || run.id === ownerRunId) {
+        ownerActive = false;
+        stopReconcileInterval();
+      }
       operationPointerSource.update(activity, {
         hide: hideOperationPointer,
         cancel: async () => {
@@ -173,6 +216,47 @@ export function useOverlayShellState({
           }
         },
       });
+    };
+    const reconcileOwnerRun = async () => {
+      if (cancelled || reconciling || !operationPointerSource || !ownerActive || !ownerRunId) {
+        return;
+      }
+      const trackedRunId = ownerRunId;
+      reconciling = true;
+      try {
+        if (typeof agent.get === "function") {
+          const snapshot = await agent.get(trackedRunId);
+          if (cancelled || ownerRunId !== trackedRunId || !ownerActive) return;
+          if (!snapshot?.run) {
+            clearOwnedPointer();
+            return;
+          }
+          syncPointerForRun(snapshot.run);
+          return;
+        }
+        if (typeof agent.current === "function") {
+          const snapshot = await agent.current();
+          if (cancelled || ownerRunId !== trackedRunId || !ownerActive) return;
+          if (!snapshot?.run) {
+            clearOwnedPointer();
+            return;
+          }
+          if (snapshot.run.id === trackedRunId) {
+            syncPointerForRun(snapshot.run);
+          } else if (
+            operationPointerSource.documentId !== undefined &&
+            snapshot.run.target?.documentId !== operationPointerSource.documentId
+          ) {
+            clearOwnedPointer();
+          }
+        }
+      } catch {
+        if (!cancelled && ownerRunId === trackedRunId && ownerActive) {
+          clearOwnedPointer();
+        }
+      } finally {
+        reconciling = false;
+      }
     };
     refreshStatusSummary();
     if (operationPointerSource && agent.current) {
@@ -193,6 +277,17 @@ export function useOverlayShellState({
         if (!cancelled) refreshStatusSummary();
       }, 250);
     };
+    const onPageHide = () => {
+      if (ownerActive || ownerRunId !== undefined) clearOwnedPointer();
+    };
+    const onForegroundReconcile = () => {
+      if (document.visibilityState === "visible") {
+        void reconcileOwnerRun();
+      }
+    };
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("focus", onForegroundReconcile);
+    document.addEventListener("visibilitychange", onForegroundReconcile);
     const unsubscribe = agent.subscribe(
       (run, eventType) => {
         if (eventType === "transcript_updated") return;
@@ -203,8 +298,13 @@ export function useOverlayShellState({
     );
     return () => {
       cancelled = true;
+      stopReconcileInterval();
       if (summaryTimer !== undefined) clearTimeout(summaryTimer);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("focus", onForegroundReconcile);
+      document.removeEventListener("visibilitychange", onForegroundReconcile);
       unsubscribe();
+      if (ownerActive) operationPointerSource?.clear();
     };
   }, [agent, hideOperationPointer, operationPointerSource, refreshStatusSummary]);
 

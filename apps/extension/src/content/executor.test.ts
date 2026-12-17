@@ -198,7 +198,8 @@ describe("ContentPageExecutor", () => {
     }
   });
 
-  it("keeps a parent run status while showing an iframe operation", () => {
+  it("keeps a parent run status while showing an iframe operation and auto-hides when parent run is inactive", () => {
+    vi.useFakeTimers();
     const executor = new ContentPageExecutor(document, "frame-pointer-status-doc");
     try {
       executor.operationPointerSource.update(
@@ -217,7 +218,35 @@ describe("ContentPageExecutor", () => {
       ).toBe(true);
       const pointer = document.querySelector<HTMLElement>("#webassist-agent-pointer");
       expect(pointer?.getAttribute("data-agent-phase")).toBe("waiting");
+      expect(pointer?.classList.contains("is-visible")).toBe(true);
       expect(pointer?.shadowRoot?.querySelector(".wa-agent-operation-pointer__status")).toBeNull();
+
+      vi.advanceTimersByTime(4_100);
+      expect(pointer?.classList.contains("is-visible")).toBe(false);
+    } finally {
+      executor.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores late scriptPhase end pointerCue after a tracked run has already ended", async () => {
+    const executor = new ContentPageExecutor(document, "late-script-end-doc");
+    try {
+      executor.operationPointerSource.update(
+        {
+          runId: createId("run"),
+          phase: "completed",
+          active: false,
+        },
+        {},
+      );
+      await executor.execute({
+        type: "pointerCue",
+        action: "读取页面数据",
+        effect: "script",
+        scriptPhase: "end",
+      });
+      expect(document.querySelector("#webassist-agent-pointer")).toBeNull();
     } finally {
       executor.dispose();
     }

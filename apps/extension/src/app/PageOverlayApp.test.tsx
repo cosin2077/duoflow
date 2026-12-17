@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { PRODUCT_NAME } from "@duoflow/brand";
 import {
+  AgentRunSchema,
   AnnotationRecordSchema,
   createId,
   PageAnnotationRecordSchema,
@@ -787,5 +788,108 @@ describe("PageOverlayApp", () => {
 
     await user.click(screen.getByRole("button", { name: "取消解释" }));
     expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it("clears the operation pointer when its owning run switches tabs, is deleted, or the page hides", async () => {
+    let listener:
+      | ((run: ReturnType<typeof AgentRunSchema.parse>, eventType?: string) => void)
+      | undefined;
+    const getRun = vi.fn<AgentSource["get"]>(async () => undefined);
+    const agent = {
+      ...createAgentSource(),
+      get: getRun,
+      subscribe: vi.fn((cb) => {
+        listener = cb as typeof listener;
+        return () => {
+          listener = undefined;
+        };
+      }),
+    } as unknown as AgentSource;
+    const pointerSource = {
+      documentId: "doc-a",
+      update: vi.fn(),
+      clear: vi.fn(),
+    };
+
+    render(
+      <PageOverlayApp
+        agentSource={agent}
+        publicSettingsSource={createPublicSettingsSource()}
+        operationPointerSource={pointerSource}
+        openSidePanel={vi.fn()}
+      />,
+    );
+
+    const runId = createId("run");
+    const sessionId = createId("session");
+    const conversationId = createId("conversation");
+    const makeRun = (overrides: Record<string, unknown> = {}) =>
+      AgentRunSchema.parse({
+        id: runId,
+        sessionId,
+        conversationId,
+        mode: "guarded",
+        status: "paused",
+        revision: 2,
+        eventSequence: 2,
+        createdAt: 1,
+        updatedAt: 2,
+        target: { tabId: 1, frameId: 0, documentId: "doc-a", url: "https://a.example" },
+        activity: { phase: "approval", detail: "等待确认", startedAt: 1 },
+        ...overrides,
+      });
+
+    // Active approval run binds to doc-a.
+    act(() => {
+      listener?.(makeRun(), "paused");
+    });
+    expect(pointerSource.update).toHaveBeenCalledWith(
+      expect.objectContaining({ runId, phase: "approval", active: true }),
+      expect.any(Object),
+    );
+
+    // Historical completed run replay on the same document must NOT clobber the active owning run.
+    const oldRun = makeRun({
+      id: createId("run"),
+      conversationId: createId("conversation"),
+      status: "completed",
+      activity: undefined,
+    });
+    pointerSource.update.mockClear();
+    act(() => {
+      listener?.(oldRun, "completed");
+    });
+    expect(pointerSource.update).not.toHaveBeenCalled();
+
+    // Switching tabs (document_rebound to doc-b) clears doc-a's pointer immediately.
+    act(() => {
+      listener?.(
+        makeRun({
+          revision: 3,
+          target: { tabId: 2, frameId: 0, documentId: "doc-b", url: "https://b.example" },
+        }),
+        "document_rebound",
+      );
+    });
+    expect(pointerSource.clear).toHaveBeenCalledTimes(1);
+
+    // Re-bind to doc-a, then simulate run deletion while user returns focus to the page.
+    act(() => {
+      listener?.(makeRun({ revision: 4 }), "paused");
+    });
+    getRun.mockResolvedValueOnce(undefined);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(pointerSource.clear).toHaveBeenCalledTimes(2));
+
+    // Re-bind to doc-a, then pagehide clears it immediately.
+    act(() => {
+      listener?.(makeRun({ revision: 5 }), "paused");
+    });
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(pointerSource.clear).toHaveBeenCalledTimes(3);
   });
 });
