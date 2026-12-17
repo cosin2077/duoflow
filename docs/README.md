@@ -13,6 +13,8 @@
 | [UI/UX 设计规范](design/README.md) | 设计 Token、共享组件与界面表面约定 |
 | [Remote Control WS 架构](remote-control-ws-architecture.md) | Remote Control WebSocket 复用通道、SSE 与会话 RPC 设计 |
 | [验收与 Agent Eval](agent-evaluation.md) | 测试矩阵与专项评估说明 |
+| [Agent Evals 系统手册](evals/README.md) | Tier 1–4 量化评估金字塔、基线档案与 A/B 回归门禁 |
+| [公开基准评测报告（`v0.99.20`）](evals/reports/public-benchmarks-0.99.20.md) | WebArena-Verified Hard 30 与 Online-Mind2Web 100 题实测结果与跨版本对比 |
 | [官网说明](../apps/website/README.md) | 官网本地预览、构建与校验指南 |
 | [Server 说明](../apps/server/README.md) | 可选独立 Server 与 `duoflow-mcp` 开发与部署说明 |
 | [Docker Browser Node](../deploy/browser-node/README.md) | 常驻 Chrome + noVNC + Server Docker Compose 方案 |

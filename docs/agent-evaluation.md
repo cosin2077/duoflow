@@ -13,6 +13,7 @@
 | 内置 Agent 运行时回归（8 场景） | `pnpm eval:agent:runtime` | 改动工具、审批、目标绑定或恢复时 | 独立服务端外部状态判据（含未知写入与人工接管） |
 | **Tier 3：真实模型端到端 & 安全 Eval（6 场景）** | `pnpm eval:agent:live` + `pnpm eval:live:summarize` | 模型、提示、工具选择或大架构演进做前后对照 | 合并全部 Playwright 试次（含无附件崩溃/超时）、独立 3 项安全硬断言与 `/bench/exfil` 哨兵、真实 Provider `providerCacheHitRate` 与覆盖率 |
 | **Tier 4：真实生产轨迹回放 & 独立 Subagent 双盲评审** | `pnpm eval:trajectory:static` / `replay:offline` / `replay:live` / `judge` | 用真实生产导出的 DuoFlow JSON 轨迹验证功能增量的实际体感效果 | 固定 `user` 输入重生成 `assistant` 与工具链；Offline 走真实 `runAgent` + 严格 `UNRECORDED_PATH` + 前置脱敏；Judge 先过任务一致性与客观终态门禁，再看双盲换位 5 维评分（详见 [trajectory-evals.md](evals/trajectory-evals.md)） |
+| **外部公开基准：WebArena-Verified & Online-Mind2Web** | 独立评测套件（自托管确定性沙盒 + 实时公网 WebJudge） | 大版本能力验证、Agent 架构与感知/操控核心演进 | `v0.99.20` 实测：WebArena-Verified Hard 30 **63.3%**（19/30，0 WAF），Online-Mind2Web 100 题 **62.0%** 总计 / **77.5%** 可达（0 超时 / 0 崩溃），详见 [公开基准评测报告（`v0.99.20`）](evals/reports/public-benchmarks-0.99.20.md) |
 | **A/B 增量对比与回归门禁** | `pnpm eval:compare <base.json> <cand.json> --fail-on-regression` | 每次 Feature 集成前/后对比 | 校验 Schema、ID 唯一性、期望用例清单、模型可比性与 `build-info.json` 归属；空候选、缺失原 PASS、新增 FAIL、原 PASS 退化均非零退出 |
 
 ## 基线档案与增量对比流程

@@ -82,6 +82,17 @@ Load `apps/extension/.output/chrome-mv3` as an unpacked extension in Chrome.
 
 ---
 
+## Benchmarks (`v0.99.20`)
+
+Evaluated as a pure native Chrome MV3 extension with zero site-specific hacks and strict no-CAPTCHA-bypass boundaries (`seed=42` stratified samples; full methodology, version history, and baseline JSONs in [Public Benchmarks Report (ZH)](docs/evals/reports/public-benchmarks-0.99.20.md)):
+
+| Benchmark | Setup & Sample | DuoFlow `v0.99.20` | Highlights |
+| --- | --- | --- | --- |
+| **WebArena-Verified** (`v1.2.3`) | Self-hosted deterministic sandbox · Hard stratified 30 (0 WAF) | **63.3%** (19/30) | **+16.6 pp** over `v0.98.9` baseline (46.7%); **-22.7%** tokens (avg 532k / 29.4 turns); Reddit 75.0%, Navigate 66.7%, Mutate 58.8% |
+| **Online-Mind2Web** | Live web (136 sites) · Stratified 100 (official WebJudge) | **62.0%** overall (62/100)<br/>**77.5%** reachable (62/80) | **0 timeouts / 0 crashes**; Easy reachable **91.7%**, Medium reachable **81.1%**; ahead of published same-100 baselines Claude 3.7 CUA (59.0%) & Operator (55.0%) |
+
+---
+
 ## Privacy, Permissions & Safety
 
 - **Local-first & zero telemetry**: conversations, clips, skills, and workspace files stay in your browser by default; no ads, analytics, or tracking cookies.
@@ -137,6 +148,6 @@ pnpm website:dev    # Run local website preview
 
 ## Documentation, Contributing & License
 
-- [Docs Index (ZH)](docs/README.md) · [Full-Power Setup Guide (ZH)](docs/getting-started.md) · [Architecture (ZH)](docs/architecture.md) · [Security (ZH)](docs/security.md) · [Privacy Policy](PRIVACY.md) · [UI/UX Spec (ZH)](docs/design/README.md) · [Changelog](CHANGELOG.md)
+- [Docs Index (ZH)](docs/README.md) · [Full-Power Setup Guide (ZH)](docs/getting-started.md) · [Benchmarks (ZH)](docs/evals/reports/public-benchmarks-0.99.20.md) · [Architecture (ZH)](docs/architecture.md) · [Security (ZH)](docs/security.md) · [Privacy Policy](PRIVACY.md) · [UI/UX Spec (ZH)](docs/design/README.md) · [Changelog](CHANGELOG.md)
 - Contributions are welcome via [GitHub Issues](https://github.com/cosin2077/duoflow/issues) and Pull Requests—please read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 - Licensed under the [MIT License](LICENSE) · [Third-Party Notices](THIRD_PARTY_NOTICES.md).

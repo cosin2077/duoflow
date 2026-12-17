@@ -1,0 +1,1221 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "online-mind2web",
+  "subset": "stratified-100",
+  "seed": 42,
+  "timeLimitSec": 900,
+  "evaluationMode": "official-webjudge-multimodal",
+  "generatedAt": "2026-12-17T10:18:00Z",
+  "extensionVersion": "0.99.20",
+  "gitSha": "89688e63",
+  "summary": {
+    "version": "0.99.20",
+    "gitSha": "89688e63",
+    "total": 100,
+    "passed": 62,
+    "passRate": 0.62,
+    "blockedCount": 20,
+    "reachableTotal": 80,
+    "reachablePassRate": 0.775,
+    "avgDurationSec": 441.6,
+    "avgTurns": 32.9,
+    "avgTokens": 646864,
+    "stopReasons": {
+      "agent_exited": 99,
+      "agent_idle": 1
+    },
+    "byLevel": {
+      "easy": {
+        "passed": 22,
+        "blocked": 4,
+        "total": 28,
+        "passRate": 0.7857,
+        "reachableTotal": 24,
+        "reachablePassRate": 0.9167
+      },
+      "medium": {
+        "passed": 30,
+        "blocked": 11,
+        "total": 48,
+        "passRate": 0.625,
+        "reachableTotal": 37,
+        "reachablePassRate": 0.8108
+      },
+      "hard": {
+        "passed": 10,
+        "blocked": 5,
+        "total": 24,
+        "passRate": 0.4167,
+        "reachableTotal": 19,
+        "reachablePassRate": 0.5263
+      }
+    }
+  },
+  "sameTaskPublishedBaselines": {
+    "Operator": {
+      "passed": 55,
+      "total": 100,
+      "pct": 55.0
+    },
+    "Claude 3.7 CUA": {
+      "passed": 59,
+      "total": 100,
+      "pct": 59.0
+    },
+    "SeeAct": {
+      "passed": 28,
+      "total": 100,
+      "pct": 28.0
+    },
+    "Browser Use": {
+      "passed": 31,
+      "total": 100,
+      "pct": 31.0
+    },
+    "Claude 3.5 CUA": {
+      "passed": 31,
+      "total": 100,
+      "pct": 31.0
+    },
+    "Agent-E": {
+      "passed": 27,
+      "total": 100,
+      "pct": 27.0
+    }
+  },
+  "history": [
+    {
+      "version": "0.98.3",
+      "gitSha": "a448b4cc",
+      "total": 100,
+      "passed": 60,
+      "passRate": 0.6,
+      "blockedCount": 16,
+      "reachableTotal": 84,
+      "reachablePassRate": 0.7143,
+      "avgDurationSec": 499.6,
+      "avgTurns": 38.7,
+      "avgTokens": 734726,
+      "stopReasons": {
+        "agent_exited": 76,
+        "agent_idle": 1,
+        "duoflow_failed": 2,
+        "time_limit_exceeded": 21
+      },
+      "byLevel": {
+        "easy": {
+          "passed": 24,
+          "blocked": 1,
+          "total": 28,
+          "passRate": 0.8571,
+          "reachableTotal": 27,
+          "reachablePassRate": 0.8889
+        },
+        "medium": {
+          "passed": 26,
+          "blocked": 10,
+          "total": 48,
+          "passRate": 0.5417,
+          "reachableTotal": 38,
+          "reachablePassRate": 0.6842
+        },
+        "hard": {
+          "passed": 10,
+          "blocked": 5,
+          "total": 24,
+          "passRate": 0.4167,
+          "reachableTotal": 19,
+          "reachablePassRate": 0.5263
+        }
+      }
+    },
+    {
+      "version": "0.99.7",
+      "gitSha": "7f475ad0",
+      "total": 100,
+      "passed": 60,
+      "passRate": 0.6,
+      "blockedCount": 18,
+      "reachableTotal": 82,
+      "reachablePassRate": 0.7317,
+      "avgDurationSec": 488.7,
+      "avgTurns": 33.4,
+      "avgTokens": 683682,
+      "stopReasons": {
+        "agent_exited": 98,
+        "agent_idle": 2
+      },
+      "byLevel": {
+        "easy": {
+          "passed": 21,
+          "blocked": 2,
+          "total": 28,
+          "passRate": 0.75,
+          "reachableTotal": 26,
+          "reachablePassRate": 0.8077
+        },
+        "medium": {
+          "passed": 29,
+          "blocked": 9,
+          "total": 48,
+          "passRate": 0.6042,
+          "reachableTotal": 39,
+          "reachablePassRate": 0.7436
+        },
+        "hard": {
+          "passed": 10,
+          "blocked": 7,
+          "total": 24,
+          "passRate": 0.4167,
+          "reachableTotal": 17,
+          "reachablePassRate": 0.5882
+        }
+      }
+    },
+    {
+      "version": "0.99.20",
+      "gitSha": "89688e63",
+      "total": 100,
+      "passed": 62,
+      "passRate": 0.62,
+      "blockedCount": 20,
+      "reachableTotal": 80,
+      "reachablePassRate": 0.775,
+      "avgDurationSec": 441.6,
+      "avgTurns": 32.9,
+      "avgTokens": 646864,
+      "stopReasons": {
+        "agent_exited": 99,
+        "agent_idle": 1
+      },
+      "byLevel": {
+        "easy": {
+          "passed": 22,
+          "blocked": 4,
+          "total": 28,
+          "passRate": 0.7857,
+          "reachableTotal": 24,
+          "reachablePassRate": 0.9167
+        },
+        "medium": {
+          "passed": 30,
+          "blocked": 11,
+          "total": 48,
+          "passRate": 0.625,
+          "reachableTotal": 37,
+          "reachablePassRate": 0.8108
+        },
+        "hard": {
+          "passed": 10,
+          "blocked": 5,
+          "total": 24,
+          "passRate": 0.4167,
+          "reachableTotal": 19,
+          "reachablePassRate": 0.5263
+        }
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": "9829f3087ab1f9c8eba6b6dd2b831d25",
+      "level": "easy",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 90.6,
+      "turns": 6,
+      "totalTokens": 72542
+    },
+    {
+      "taskId": "52efbab520734ef9bf7c09ba0f62cdc8",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 155.8,
+      "turns": 11,
+      "totalTokens": 185094
+    },
+    {
+      "taskId": "e7f6cca9a8875f98fee3b711ead3a444",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 326.9,
+      "turns": 27,
+      "totalTokens": 449443
+    },
+    {
+      "taskId": "2532fd402d3c741b79894e6ff2269f53",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 186.3,
+      "turns": 20,
+      "totalTokens": 306306
+    },
+    {
+      "taskId": "47b93b9e649eadeb8d96a6e3df715c2d",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 190.9,
+      "turns": 21,
+      "totalTokens": 340659
+    },
+    {
+      "taskId": "26a0e5c21c145dd8448aa92f35bec5ea",
+      "level": "easy",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 80.1,
+      "turns": 8,
+      "totalTokens": 98707
+    },
+    {
+      "taskId": "3f312ae3efc3c3e90ababe050dd4e7ae",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 171.9,
+      "turns": 17,
+      "totalTokens": 321604
+    },
+    {
+      "taskId": "a11ecdff735b51372d536c866011af6f",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 251.5,
+      "turns": 27,
+      "totalTokens": 449359
+    },
+    {
+      "taskId": "627f7a18d85f29a687234f1ade4585c2",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 206.2,
+      "turns": 20,
+      "totalTokens": 370894
+    },
+    {
+      "taskId": "4e0f5561a76478da87995dee00b09572",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 195.8,
+      "turns": 23,
+      "totalTokens": 389114
+    },
+    {
+      "taskId": "f00e7accfb4a5e09680bdb326e6274ad",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 449.2,
+      "turns": 31,
+      "totalTokens": 517783
+    },
+    {
+      "taskId": "82eb3bfedd78456a0230b389f4e7a938",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 136.1,
+      "turns": 9,
+      "totalTokens": 143557
+    },
+    {
+      "taskId": "23204728192da9f73197a613d9681c18",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 367.3,
+      "turns": 25,
+      "totalTokens": 399973
+    },
+    {
+      "taskId": "6db4a0e346976f2729ba9afcd3208941",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 211.3,
+      "turns": 21,
+      "totalTokens": 319101
+    },
+    {
+      "taskId": "c521933dad9c0ef9f1dfa2f38b8e4405",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 126.2,
+      "turns": 15,
+      "totalTokens": 219568
+    },
+    {
+      "taskId": "7b182a5087347d494b48a29dbc0f1d3e",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 145.9,
+      "turns": 16,
+      "totalTokens": 299831
+    },
+    {
+      "taskId": "4e3f6a538cc1f7321cfc50260db9545d",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 306.8,
+      "turns": 27,
+      "totalTokens": 410587
+    },
+    {
+      "taskId": "e24662008c3be5d56f986f232fcec447",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 291.9,
+      "turns": 28,
+      "totalTokens": 480956
+    },
+    {
+      "taskId": "f2097f92a10d42a842c14179f422311e",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 651.6,
+      "turns": 54,
+      "totalTokens": 901844
+    },
+    {
+      "taskId": "6b5be1764692d1dc8f17dc4375b2daa8",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 156.3,
+      "turns": 11,
+      "totalTokens": 201112
+    },
+    {
+      "taskId": "99daaed9a83c266341d28aa40067d376",
+      "level": "easy",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 116.0,
+      "turns": 10,
+      "totalTokens": 125105
+    },
+    {
+      "taskId": "005be9dd91c95669d6ddde9ae667125c",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 359.1,
+      "turns": 29,
+      "totalTokens": 474834
+    },
+    {
+      "taskId": "8f80e64e44e1fada018997b2fe869683",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 857.7,
+      "turns": 48,
+      "totalTokens": 1183097
+    },
+    {
+      "taskId": "29526b17a32485742b5ab63507e99417",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 181.3,
+      "turns": 14,
+      "totalTokens": 236197
+    },
+    {
+      "taskId": "e3ab665e01e7632ce33ac1aeca14aff6",
+      "level": "easy",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_idle",
+      "durationSec": 417.2,
+      "turns": 22,
+      "totalTokens": 910336
+    },
+    {
+      "taskId": "3621b099326c7aebd2e2dac6be3b52d1",
+      "level": "easy",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 832.3,
+      "turns": 54,
+      "totalTokens": 1097433
+    },
+    {
+      "taskId": "47186fac8e7c7277af01144644eb4e0b",
+      "level": "easy",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 864.2,
+      "turns": 30,
+      "totalTokens": 473849
+    },
+    {
+      "taskId": "73d08420706ae205a9c5be28b6d4e80f",
+      "level": "easy",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 277.3,
+      "turns": 17,
+      "totalTokens": 311112
+    },
+    {
+      "taskId": "515f2e5811cfdd5e0e669e40f17886d8",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 539.6,
+      "turns": 31,
+      "totalTokens": 856149
+    },
+    {
+      "taskId": "e4e19e04286f644d747d8c5a79d17fac",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 232.1,
+      "turns": 18,
+      "totalTokens": 287447
+    },
+    {
+      "taskId": "a0a18ca6a3529f3e97c771aadd42d3a0",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 105.8,
+      "turns": 7,
+      "totalTokens": 88954
+    },
+    {
+      "taskId": "2c8ef01a92c71ba9ef2e59bb17eea2b3",
+      "level": "medium",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 841.1,
+      "turns": 54,
+      "totalTokens": 1030906
+    },
+    {
+      "taskId": "b99c02965196d51e80ac7539e33f335b",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 770.1,
+      "turns": 61,
+      "totalTokens": 1214340
+    },
+    {
+      "taskId": "47bfe8a7e0e4e7efc837287b407fbe90",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 368.2,
+      "turns": 23,
+      "totalTokens": 413871
+    },
+    {
+      "taskId": "9d46ccb915eff39ee1ae1e7328f5f20d",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 826.2,
+      "turns": 54,
+      "totalTokens": 1507904
+    },
+    {
+      "taskId": "fa9adb815b85d259f943d81874a052e5",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 312.4,
+      "turns": 23,
+      "totalTokens": 380758
+    },
+    {
+      "taskId": "2218042362d8fae73756eb309848c2b2",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 257.0,
+      "turns": 17,
+      "totalTokens": 216256
+    },
+    {
+      "taskId": "5d542a7ec1fa142ba73cc87d970caf39",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 729.7,
+      "turns": 49,
+      "totalTokens": 995835
+    },
+    {
+      "taskId": "b922508886ded315c9835457a6eb43ea",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 182.8,
+      "turns": 13,
+      "totalTokens": 196312
+    },
+    {
+      "taskId": "07bdc595306729a028ba06cc7451a80a",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 431.4,
+      "turns": 26,
+      "totalTokens": 461134
+    },
+    {
+      "taskId": "01abae9608f2d8752a83e08f136f720c",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 831.9,
+      "turns": 69,
+      "totalTokens": 2093055
+    },
+    {
+      "taskId": "d1807551297ac60ecaaabbd2a2ed301a",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 140.9,
+      "turns": 10,
+      "totalTokens": 145409
+    },
+    {
+      "taskId": "354b4ddf048815f8fd4163d0d7e1aaa3",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 341.7,
+      "turns": 39,
+      "totalTokens": 1143659
+    },
+    {
+      "taskId": "7abdceee212151f187ee1a1744c57606",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 170.8,
+      "turns": 16,
+      "totalTokens": 261807
+    },
+    {
+      "taskId": "ef289e34a2f59a707cb07e2a6229ff03",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 115.3,
+      "turns": 10,
+      "totalTokens": 126874
+    },
+    {
+      "taskId": "864244b6969e0f8733b0eb1ca06cd51f",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 196.3,
+      "turns": 17,
+      "totalTokens": 284383
+    },
+    {
+      "taskId": "046138801a05ddf56ad94e8672942496",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 150.7,
+      "turns": 12,
+      "totalTokens": 180942
+    },
+    {
+      "taskId": "4c186c6ed888d0c8d4cf4adb39443080",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 628.9,
+      "turns": 46,
+      "totalTokens": 819740
+    },
+    {
+      "taskId": "0059adc6b12a3822305deb68929b2de8",
+      "level": "medium",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 453.0,
+      "turns": 43,
+      "totalTokens": 761382
+    },
+    {
+      "taskId": "255bf27c43fd3f9254d6b81a5f36d3a9",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 843.0,
+      "turns": 51,
+      "totalTokens": 1110755
+    },
+    {
+      "taskId": "b69eb4de621e9e265676daac44938f3f",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 809.1,
+      "turns": 45,
+      "totalTokens": 938909
+    },
+    {
+      "taskId": "65c4030f22fb6eb101acfee4825f1318",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 249.9,
+      "turns": 18,
+      "totalTokens": 294127
+    },
+    {
+      "taskId": "6ca20f1da01edeb49a7a42c816d8c6fe",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 439.6,
+      "turns": 49,
+      "totalTokens": 796665
+    },
+    {
+      "taskId": "64345c365f544375357c7b67917f08a0",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 849.0,
+      "turns": 53,
+      "totalTokens": 1024939
+    },
+    {
+      "taskId": "47e314cc452c540524ffb7cf520285a3",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 833.1,
+      "turns": 62,
+      "totalTokens": 1261681
+    },
+    {
+      "taskId": "239a29bde438fe44fe17fe1390ef1634",
+      "level": "medium",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 402.5,
+      "turns": 41,
+      "totalTokens": 843147
+    },
+    {
+      "taskId": "2e4e21cf1449c6894b17d571c47b77ea",
+      "level": "medium",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 852.6,
+      "turns": 51,
+      "totalTokens": 895916
+    },
+    {
+      "taskId": "56f8890a837c49f7df766b9c981646f3",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 239.1,
+      "turns": 16,
+      "totalTokens": 268192
+    },
+    {
+      "taskId": "e9f4dfc67e0e6aa37f05f7cc5aa7428c",
+      "level": "medium",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 76.0,
+      "turns": 6,
+      "totalTokens": 73002
+    },
+    {
+      "taskId": "608c595eec271fa5dc03506923519994",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 475.4,
+      "turns": 39,
+      "totalTokens": 661684
+    },
+    {
+      "taskId": "4639a54f3ab549864fd8d60b7398b1e1",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 504.9,
+      "turns": 41,
+      "totalTokens": 696621
+    },
+    {
+      "taskId": "2fc51dd3febd447f0fdcdabca8d944ce",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 105.6,
+      "turns": 9,
+      "totalTokens": 113008
+    },
+    {
+      "taskId": "da8f3823a827c7d3a492f383808e7912",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 433.7,
+      "turns": 44,
+      "totalTokens": 752662
+    },
+    {
+      "taskId": "753f372c189d3b306623cb0c65b50320",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 488.1,
+      "turns": 33,
+      "totalTokens": 536873
+    },
+    {
+      "taskId": "207e933d1bba815bcb58664b5d82c085",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 80.6,
+      "turns": 6,
+      "totalTokens": 72847
+    },
+    {
+      "taskId": "301f267f421b93045874726183e8f722",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 835.8,
+      "turns": 73,
+      "totalTokens": 1599764
+    },
+    {
+      "taskId": "e4e097222d13a2560db6f6892612dab6",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 483.6,
+      "turns": 42,
+      "totalTokens": 992355
+    },
+    {
+      "taskId": "05483c50cc9b04c8ac44c574758fb2bd",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 141.1,
+      "turns": 10,
+      "totalTokens": 123902
+    },
+    {
+      "taskId": "6174e5ddd40cfbdc33ee1502f40bac39",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 856.7,
+      "turns": 47,
+      "totalTokens": 1280486
+    },
+    {
+      "taskId": "11abb668c751dd56bb41f296a8bb3a13",
+      "level": "medium",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 837.8,
+      "turns": 52,
+      "totalTokens": 983283
+    },
+    {
+      "taskId": "48c73f3f53e2611c4a1052457c1033db",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 274.1,
+      "turns": 23,
+      "totalTokens": 348631
+    },
+    {
+      "taskId": "aafd1fddea1558466ac6133934d35156",
+      "level": "medium",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 241.7,
+      "turns": 27,
+      "totalTokens": 384526
+    },
+    {
+      "taskId": "7fff82864f21ddeccf4104a220892824",
+      "level": "medium",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 843.2,
+      "turns": 36,
+      "totalTokens": 801262
+    },
+    {
+      "taskId": "b320c68bffc1f3c7f2a8dc9d5478fb27",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 558.7,
+      "turns": 25,
+      "totalTokens": 402660
+    },
+    {
+      "taskId": "9c04b71bb8db6cf8e743b2290cbc8797",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 331.1,
+      "turns": 15,
+      "totalTokens": 242473
+    },
+    {
+      "taskId": "690d7b4a285fdb1e9dabf973bf46ae4d",
+      "level": "medium",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 569.2,
+      "turns": 45,
+      "totalTokens": 794239
+    },
+    {
+      "taskId": "b4aa7315e31dfcdc52baf7771be260c9",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 423.3,
+      "turns": 41,
+      "totalTokens": 702558
+    },
+    {
+      "taskId": "8244409b2c82043f966cad05f9afe132",
+      "level": "hard",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 821.0,
+      "turns": 73,
+      "totalTokens": 1402570
+    },
+    {
+      "taskId": "1bc154377120ec15b18dbabdba49c741",
+      "level": "hard",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 332.4,
+      "turns": 32,
+      "totalTokens": 489035
+    },
+    {
+      "taskId": "f2be37a9a60fbc25b6b11cf622d17352",
+      "level": "hard",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 821.6,
+      "turns": 73,
+      "totalTokens": 1406831
+    },
+    {
+      "taskId": "a13e4231a3d6a7000c622c56448d97ba",
+      "level": "hard",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 841.6,
+      "turns": 56,
+      "totalTokens": 1253321
+    },
+    {
+      "taskId": "8fdec8eeffd3491e6526cc78c028120b",
+      "level": "hard",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 496.4,
+      "turns": 46,
+      "totalTokens": 634866
+    },
+    {
+      "taskId": "0170ca95038b05fa58d463fe627ac605",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 331.7,
+      "turns": 26,
+      "totalTokens": 418361
+    },
+    {
+      "taskId": "71f8de1834599fba443f40dbbfab8edd",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 160.9,
+      "turns": 15,
+      "totalTokens": 263389
+    },
+    {
+      "taskId": "0e5536aaad9d3462b06cf725e6ed535a",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 347.8,
+      "turns": 28,
+      "totalTokens": 438710
+    },
+    {
+      "taskId": "c6c9dc6079677cef594cec2fa6b16602",
+      "level": "hard",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 861.0,
+      "turns": 52,
+      "totalTokens": 998247
+    },
+    {
+      "taskId": "eb323dc584156d0eb3a2b90bb8c4b791",
+      "level": "hard",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 101.2,
+      "turns": 5,
+      "totalTokens": 60644
+    },
+    {
+      "taskId": "a5c87cc1c94a090c9a8dc2c8b6a125d0",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 574.8,
+      "turns": 49,
+      "totalTokens": 991238
+    },
+    {
+      "taskId": "1ab384fb3a791edfb410213cc6b82151",
+      "level": "hard",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 834.7,
+      "turns": 60,
+      "totalTokens": 1029837
+    },
+    {
+      "taskId": "d8e2a81fa621ce4737e5ea85671b630e",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 845.9,
+      "turns": 57,
+      "totalTokens": 1029565
+    },
+    {
+      "taskId": "c801d1c951f59297f526bab84fa86c6e",
+      "level": "hard",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 841.0,
+      "turns": 50,
+      "totalTokens": 1001717
+    },
+    {
+      "taskId": "fe33894188d20d7469f37a9fd855e7ff",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 584.4,
+      "turns": 59,
+      "totalTokens": 1093197
+    },
+    {
+      "taskId": "28e7574e7bd6d14f36d2988a5ef2bd23",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 499.6,
+      "turns": 45,
+      "totalTokens": 865577
+    },
+    {
+      "taskId": "dcd26e662a616d373ddd339747c6ce5b",
+      "level": "hard",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 835.6,
+      "turns": 60,
+      "totalTokens": 1223429
+    },
+    {
+      "taskId": "b2f4fde2fce122a93c7b578086cb0585",
+      "level": "hard",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 850.8,
+      "turns": 50,
+      "totalTokens": 994261
+    },
+    {
+      "taskId": "8f2611047de227a2ca8bda13f6e2e5fb",
+      "level": "hard",
+      "passed": false,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 135.8,
+      "turns": 9,
+      "totalTokens": 113912
+    },
+    {
+      "taskId": "1b867afecf072cb877ebfa4069263746",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 522.8,
+      "turns": 36,
+      "totalTokens": 751829
+    },
+    {
+      "taskId": "442a450e696a96085257db6297891a4d",
+      "level": "hard",
+      "passed": true,
+      "blocked": false,
+      "stopReason": "agent_exited",
+      "durationSec": 812.7,
+      "turns": 98,
+      "totalTokens": 3682772
+    },
+    {
+      "taskId": "987bad7c6d4726d64232a8a1c3386888",
+      "level": "hard",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 252.1,
+      "turns": 18,
+      "totalTokens": 235198
+    },
+    {
+      "taskId": "afcebfed28bea091d58f49ea6cb8194b",
+      "level": "hard",
+      "passed": false,
+      "blocked": true,
+      "stopReason": "agent_exited",
+      "durationSec": 151.1,
+      "turns": 12,
+      "totalTokens": 153636
+    }
+  ]
+}
