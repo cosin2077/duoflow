@@ -1084,7 +1084,7 @@ export const zhCN = {
   "settings.permissions.pointerPaceDemo": "慢速演示",
   "settings.permissions.visionStreamMode": "视觉流感知插件",
   "settings.permissions.visionStreamModeHelp":
-    "默认关闭（纯 DOM 原生模式）；混合模式按需附带脱敏瞬态视口帧，实时模式支持持续视频流。",
+    "默认关闭（原生 DOM）。混合模式复用当前多模态模型按需附带脱敏瞬态视口帧；实时模式自动复用「模型配置」中的 Google Gemini（API Key + 支持 Live API 的模型，如 gemini-2.5-flash-native-audio-preview 或 gemini-2.0-flash-live-001），不兼容时自动回退至混合模式。",
   "settings.permissions.visionStreamOff": "关闭（原生 DOM）",
   "settings.permissions.visionStreamHybrid": "混合视觉流（按需附图 · OpenDive）",
   "settings.permissions.visionStreamLive": "实时视频流（Gemini Live · 实验）",

@@ -1141,7 +1141,7 @@ export const en = {
   "settings.permissions.pointerPaceDemo": "Slow demo",
   "settings.permissions.visionStreamMode": "Vision stream plugin",
   "settings.permissions.visionStreamModeHelp":
-    "Off by default (native DOM). Hybrid attaches masked ephemeral frames on demand; Live streams continuous video.",
+    "Off by default (native DOM). Hybrid reuses your current multimodal model to attach masked ephemeral frames on demand; Live reuses your Google Gemini provider (API key + a Live-capable model) from Model settings and falls back to Hybrid if unsupported.",
   "settings.permissions.visionStreamOff": "Off (Native DOM)",
   "settings.permissions.visionStreamHybrid": "Hybrid stream (On-demand · OpenDive)",
   "settings.permissions.visionStreamLive": "Live video stream (Gemini Live · Experimental)",
