@@ -719,6 +719,12 @@ export const en = {
   "settings.quick.extServicesTitle": "Extended services & limits",
   "settings.quick.webSearch": "Web search",
   "settings.quick.auxModels": "Vision & translation models",
+  "settings.quick.duplexVision": "Duplex Video Stream Model",
+  "settings.quick.duplexVisionOnReady": "On · {model} (on-demand sidecar, main model unchanged)",
+  "settings.quick.duplexVisionOnNoKey": "On · Hybrid stream (no Gemini key yet; on-demand frames)",
+  "settings.quick.duplexVisionOffSaved": "Off · Zero extra cost ({model} config preserved)",
+  "settings.quick.duplexVisionOffDefault":
+    "Off · Native DOM & on-demand screenshots (configure in full settings)",
   "settings.quick.contextAndOutput": "Context & output limits",
   "settings.quick.contextOutputWithMax": "{context} context · {maxOutput} max output",
   "settings.quick.contextOutputDefault": "{context} context · default max output",

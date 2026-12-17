@@ -4,6 +4,7 @@ import {
   CapabilitySettingsSchema,
   PermissionSettingsSchema,
   ProviderProfileSchema,
+  SettingsSnapshotSchema,
 } from "@duoflow/contracts";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -11,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../platform/i18n/I18nContext";
 import { ConfirmDialogProvider } from "../../platform/ui/Dialog";
 import { PermissionsView } from "../settings/PermissionsView";
+import { SidePanelQuickSettings } from "../settings/SidePanelQuickSettings";
 
 describe("PermissionsView — 双工视频流模型配置 (Duplex Video Stream Model)", () => {
   it("renders friendly Gemini-only guidance, validates live config, and supports standalone key or Gemini profile reuse", () => {
@@ -139,5 +141,117 @@ describe("PermissionsView — 双工视频流模型配置 (Duplex Video Stream M
     );
     expect(screen.getByText("Duplex Video Stream Model")).toBeInTheDocument();
     expect(screen.getByText("Ready")).toBeInTheDocument();
+  });
+
+  it("toggles Duplex Video Stream Model on/off in SidePanelQuickSettings without losing saved duplexModel credentials", () => {
+    const onSaveCapabilityFlag = vi.fn();
+    const mainProfile = ProviderProfileSchema.parse({
+      id: "prof_main",
+      name: "Primary",
+      kind: "openai-responses",
+      baseUrl: "https://api.example.test/v1",
+      model: "dsv4",
+      apiKey: "sk-main",
+    });
+    const enabledSnapshot = SettingsSnapshotSchema.parse({
+      providers: {
+        profiles: [mainProfile],
+        activeProfileId: mainProfile.id,
+      },
+      capabilities: {
+        visionStream: {
+          mode: "hybrid",
+          provider: "opendive",
+          instantActionEnabled: true,
+          duplexModel: {
+            source: "standalone",
+            apiKey: "AIzaSyQuickToggleKey",
+            baseUrl: "",
+            model: "gemini-live-1",
+          },
+        },
+      },
+    });
+
+    const { rerender } = render(
+      <I18nProvider preference="zh-CN">
+        <ConfirmDialogProvider>
+          <SidePanelQuickSettings
+            activeCategory="model"
+            settings={enabledSnapshot}
+            settingsLoaded
+            profile={mainProfile}
+            siteKey={undefined}
+            siteOverride={undefined}
+            onTestProvider={vi.fn(async () => ({ latencyMs: 120 }))}
+            onSwitchProfile={vi.fn()}
+            onSaveChatPreference={vi.fn()}
+            onSaveCapabilityFlag={onSaveCapabilityFlag}
+            openSettingsAt={() => vi.fn()}
+          />
+        </ConfirmDialogProvider>
+      </I18nProvider>,
+    );
+
+    const toggle = screen.getByRole("switch", { name: "双工视频流模型" });
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(/已开启 · gemini-live-1/)).toBeInTheDocument();
+
+    // Flip OFF -> mode becomes "off", saved duplexModel & instantActionEnabled stay intact
+    fireEvent.click(toggle);
+    expect(onSaveCapabilityFlag).toHaveBeenLastCalledWith({
+      visionStream: expect.objectContaining({
+        mode: "off",
+        instantActionEnabled: true,
+        duplexModel: expect.objectContaining({
+          apiKey: "AIzaSyQuickToggleKey",
+          model: "gemini-live-1",
+        }),
+      }),
+    });
+
+    // Re-render in OFF state and flip back ON -> restores "hybrid" with saved credentials
+    const disabledSnapshot = SettingsSnapshotSchema.parse({
+      ...enabledSnapshot,
+      capabilities: {
+        ...enabledSnapshot.capabilities,
+        visionStream: {
+          ...enabledSnapshot.capabilities.visionStream!,
+          mode: "off",
+        },
+      },
+    });
+    rerender(
+      <I18nProvider preference="zh-CN">
+        <ConfirmDialogProvider>
+          <SidePanelQuickSettings
+            activeCategory="model"
+            settings={disabledSnapshot}
+            settingsLoaded
+            profile={mainProfile}
+            siteKey={undefined}
+            siteOverride={undefined}
+            onTestProvider={vi.fn(async () => ({ latencyMs: 120 }))}
+            onSwitchProfile={vi.fn()}
+            onSaveChatPreference={vi.fn()}
+            onSaveCapabilityFlag={onSaveCapabilityFlag}
+            openSettingsAt={() => vi.fn()}
+          />
+        </ConfirmDialogProvider>
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByText(/已关闭 · 零额外开销（已保留 gemini-live-1 配置）/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "双工视频流模型" }));
+    expect(onSaveCapabilityFlag).toHaveBeenLastCalledWith({
+      visionStream: expect.objectContaining({
+        mode: "hybrid",
+        duplexModel: expect.objectContaining({
+          apiKey: "AIzaSyQuickToggleKey",
+          model: "gemini-live-1",
+        }),
+      }),
+    });
   });
 });

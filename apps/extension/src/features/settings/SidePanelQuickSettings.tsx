@@ -1,9 +1,15 @@
-import type { ProviderProfile, ProviderSiteOverride, SettingsSnapshot } from "@duoflow/contracts";
+import type {
+  ProviderProfile,
+  ProviderSiteOverride,
+  SettingsSnapshot,
+  VisionStreamSettings,
+} from "@duoflow/contracts";
 import { Check, Zap } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
+import { validateDuoFlowDuplexVision } from "../vision-stream/adapters/opendive/duplex-config";
 import { HistoryDisplayField, RunningSendModeField } from "./ChatPreferenceFields";
 import { GeneralPreferenceSwitches } from "./GeneralPreferencesSection";
 import { SettingsField, SettingsGroup, SettingsRow, SettingsSwitchRow } from "./SettingsDesign";
@@ -55,6 +61,38 @@ export function SidePanelQuickSettings({
   const confirmDialog = useConfirmDialog();
   const quickExecutionModeId = useId();
   const [quickTestState, setQuickTestState] = useState<QuickTestState>({ kind: "idle" });
+  const lastActiveVisionModeRef = useRef<"hybrid" | "live">(
+    settings.capabilities.visionStream?.mode === "live" ? "live" : "hybrid",
+  );
+  if (
+    settings.capabilities.visionStream?.mode === "hybrid" ||
+    settings.capabilities.visionStream?.mode === "live"
+  ) {
+    lastActiveVisionModeRef.current = settings.capabilities.visionStream.mode;
+  }
+
+  const visionStream = settings.capabilities.visionStream;
+  const visionStreamEnabled = (visionStream?.mode ?? "off") !== "off";
+  const normalizedVisionStream: VisionStreamSettings = {
+    mode: visionStream?.mode ?? "off",
+    provider: visionStream?.provider ?? "opendive",
+    instantActionEnabled: visionStream?.instantActionEnabled ?? false,
+    jpegQuality: visionStream?.jpegQuality ?? 65,
+    maxFps: visionStream?.maxFps ?? 5,
+    ...(visionStream?.duplexModel ? { duplexModel: visionStream.duplexModel } : {}),
+  };
+  const { resolved: duplexResolved, validation: duplexValidation } = validateDuoFlowDuplexVision(
+    normalizedVisionStream,
+    settings.providers.profiles,
+    { requiresTextQueries: true },
+  );
+  const quickDuplexVisionDesc = visionStreamEnabled
+    ? duplexValidation.valid
+      ? t("settings.quick.duplexVisionOnReady", { model: duplexResolved.model })
+      : t("settings.quick.duplexVisionOnNoKey")
+    : duplexValidation.valid
+      ? t("settings.quick.duplexVisionOffSaved", { model: duplexResolved.model })
+      : t("settings.quick.duplexVisionOffDefault");
 
   const providerProtocolLabel = profile
     ? formatProtocolLabel(profile.kind, t)
@@ -214,6 +252,20 @@ export function SidePanelQuickSettings({
             title={t("settings.quick.auxModels")}
             description={quickAuxModelsSummary}
             onClick={openSettingsAt("model")}
+          />
+          <SettingsSwitchRow
+            label={t("settings.quick.duplexVision")}
+            description={quickDuplexVisionDesc}
+            checked={visionStreamEnabled}
+            disabled={!settingsLoaded}
+            onChange={(enabled) =>
+              onSaveCapabilityFlag({
+                visionStream: {
+                  ...normalizedVisionStream,
+                  mode: enabled ? lastActiveVisionModeRef.current : "off",
+                },
+              })
+            }
           />
           {profile ? (
             <SettingsRow
