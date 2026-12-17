@@ -1157,12 +1157,12 @@ export const MessageList = memo(function MessageList({
                             <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
                           </button>
                         ) : null}
-                        {message.role === "assistant" ? (
+                        {message.role === "assistant" && onFork ? (
                           <button
                             type="button"
                             aria-label="从这条消息分叉"
                             data-tip="分叉"
-                            onClick={() => onFork?.(message)}
+                            onClick={() => onFork(message)}
                           >
                             <GitFork size={14} strokeWidth={1.75} aria-hidden="true" />
                           </button>

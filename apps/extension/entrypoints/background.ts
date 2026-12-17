@@ -5790,10 +5790,16 @@ export default defineBackground(() => {
     }
   });
   chrome.tabs.onActivated.addListener(({ tabId }) => {
-    void workflow.then((wf) => wf.handleTabActivated(tabId)).catch(() => undefined);
     void chrome.tabs
       .get(tabId)
       .then(async (tab) => {
+        const micPermPrefix = chrome.runtime.getURL("options.html");
+        const candidateUrl = tab.pendingUrl || tab.url || "";
+        const isMicPermissionPopup =
+          candidateUrl.startsWith(micPermPrefix) && candidateUrl.includes("micPermission=1");
+        if (!isMicPermissionPopup) {
+          void workflow.then((wf) => wf.handleTabActivated(tabId)).catch(() => undefined);
+        }
         if (tab.url && /^https?:\/\//iu.test(tab.url)) {
           const recorded = await skillRecordingService.recordTabSwitch({
             tabId,
@@ -5835,7 +5841,9 @@ export default defineBackground(() => {
         }
         return false;
       })
-      .catch(() => undefined);
+      .catch(() => {
+        void workflow.then((wf) => wf.handleTabActivated(tabId)).catch(() => undefined);
+      });
   });
   chrome.tabs.onCreated.addListener((tab) => {
     if (tab.id !== undefined && tab.openerTabId !== undefined) {
@@ -5847,13 +5855,18 @@ export default defineBackground(() => {
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url) {
       void workflow
-        .then((wf) => wf.handleTabNavigated(tabId, changeInfo.url))
+        .then((wf) => wf.handleTabNavigated(tabId, changeInfo.url, tab.title))
         .catch(() => undefined);
       void skillRecordingService
         .recordNavigation({ tabId, url: changeInfo.url })
         .catch(() => undefined);
     }
     if (changeInfo.status === "complete") {
+      if (tab.url) {
+        void workflow
+          .then((wf) => wf.handleTabNavigated(tabId, tab.url, tab.title))
+          .catch(() => undefined);
+      }
       void skillRecordingService
         .getState({ tabId })
         .then((state) => {

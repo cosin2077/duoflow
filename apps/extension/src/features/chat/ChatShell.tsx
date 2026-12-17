@@ -1263,11 +1263,11 @@ export function ChatShell({
         messages={messages}
         compactionFeedback={compactionFeedback}
         onRetryCompact={handleRetryCompact}
-        onRegenerate={handleRegenerate}
+        onRegenerate={isManualLiveMode ? undefined : handleRegenerate}
         onToggleMessageCollapsed={onToggleMessageCollapsed}
-        onEdit={handleEdit}
-        onFork={onFork}
-        onQuoteReply={onQuoteReply}
+        onEdit={isManualLiveMode ? undefined : handleEdit}
+        onFork={isManualLiveMode ? undefined : onFork}
+        onQuoteReply={isManualLiveMode ? undefined : onQuoteReply}
         onLocateReference={onLocateReference}
         runStatus={status}
         pageUnavailable={pageUnavailable}

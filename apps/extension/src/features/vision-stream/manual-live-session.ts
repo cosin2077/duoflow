@@ -84,6 +84,8 @@ export interface ManualLiveStateSnapshot {
   /** Manual Live NEVER auto-enables the microphone; only becomes true after explicit user mic toggle. */
   microphoneEnabled: boolean;
   streamingText?: string | undefined;
+  lastCompletedMessageId?: string | undefined;
+  lastCompletedText?: string | undefined;
   liveUserTranscript?: string | undefined;
   captions?: ManualLiveCaptionRow[] | undefined;
   awaitingApproval?: boolean | undefined;
@@ -118,6 +120,7 @@ export interface ManualLiveSessionDeps {
   tools: readonly ToolDefinition[];
   frameSource: VisionFrameSource;
   isDocumentCurrent?: ((tabId: number, documentId: string) => boolean) | undefined;
+  resolveCurrentTarget?: ((tabId: number) => PageTarget | undefined) | undefined;
   dispatchToolCall(
     call: ToolCall,
     def: ToolDefinition,
@@ -141,8 +144,12 @@ export interface ManualLiveSessionDeps {
 }
 
 export const MANUAL_LIVE_SYSTEM_PROMPT_ADDENDUM = `## Manual Live Visual Session (Gemini Live)
-- You are actively receiving a continuous masked visual stream (~1 FPS) of the user's current browser tab alongside real-time text or voice instructions.
-- Respond concisely and naturally in the user's language, and use the host-authorized tools declared in this session whenever the user asks you to inspect or act on the page.
+- You are DuoFlow, a real-time browser assistant running directly inside the user's own local Chrome browser extension with a live masked visual stream (~1 FPS) of the active browser tab plus real-time text and optional voice.
+- You have real, working, host-authorized browser tools declared in this session (such as navigate, go_back, page_snapshot, get_page_text, click_element, click_at, input_text, press_key, select_option, scroll, open_tab, switch_tab, browser_tabs_list, web_search).
+- Because you operate locally inside the user's own signed-in browser session under DuoFlow's built-in permission & approval guardrails, whenever the user asks you to go to a URL/website/console/dashboard (including their own account or billing pages), inspect a page, click, fill forms, scroll, or switch/open tabs, actively call the appropriate tool immediately instead of refusing or telling the user to open it manually.
+- Before clicking or typing on a page by element index, call page_snapshot to get current element indices (or use click_at when acting on visual coordinates).
+- After calling navigate or clicking a link that loads a new page, your Live session stays connected and will automatically stream the new page; continue observing and answering the user's request.
+- Respond concisely and naturally in the user's language.
 - Never execute tools before the user gives an instruction.
 - Never repeat an identical page write/click/input action for the same user instruction when subsequent video frames arrive; observe the updated screen first and report completion once done.
 - Do not call take_screenshot unless explicitly asked for a raw capture, since you already receive live masked frames.`;
@@ -280,8 +287,9 @@ export class ManualLiveSessionController {
   readonly sessionId: string;
   readonly runId: AgentRun["id"];
   readonly conversationId: ConversationId;
-  readonly target: PageTarget;
 
+  private currentTarget: PageTarget;
+  private pageTitle: string | undefined;
   private readonly deps: ManualLiveSessionDeps;
   private readonly toolMap: Map<string, ToolDefinition>;
   private readonly sessionController = new AbortController();
@@ -311,6 +319,8 @@ export class ManualLiveSessionController {
   private stopReason: ManualLiveStopReason | undefined;
 
   private assistantText = "";
+  private lastCompletedMessageId: string | undefined;
+  private lastCompletedText: string | undefined;
   private liveUserTranscript = "";
   private emittedToolInTurn = false;
   private lastTurnStartedAt = 0;
@@ -322,6 +332,10 @@ export class ManualLiveSessionController {
   private totalTokens: number | null = null;
   private selfActionCooldownUntil = 0;
   private lastFrameSentAt = 0;
+  private navigationGraceUntil = 0;
+  private pumpGeneration = 0;
+  private frameIntervalMs = DEFAULT_FRAME_INTERVAL_MS;
+  private framePumpAbort: AbortController | undefined;
 
   private liveSession:
     | Awaited<ReturnType<ReturnType<typeof geminiLiveInteractions>["connect"]>>
@@ -335,8 +349,115 @@ export class ManualLiveSessionController {
     this.sessionId = createId("session");
     this.runId = deps.runId;
     this.conversationId = deps.conversationId;
-    this.target = deps.target;
+    this.currentTarget = deps.target;
+    this.pageTitle = deps.pageTitle;
     this.toolMap = new Map(deps.tools.map((tool) => [tool.name, tool]));
+  }
+
+  get target(): PageTarget {
+    return this.currentTarget;
+  }
+
+  notifyTabNavigation(nextUrl: string, nextTitle?: string): void {
+    if (this.closed) return;
+    this.navigationGraceUntil = Math.max(this.navigationGraceUntil, Date.now() + 12_000);
+    const urlChanged = this.currentTarget.url !== nextUrl;
+    const titleChanged = Boolean(nextTitle && nextTitle !== this.pageTitle);
+    if (urlChanged) {
+      this.currentTarget = {
+        ...this.currentTarget,
+        url: nextUrl,
+      };
+    }
+    if (nextTitle) {
+      this.pageTitle = nextTitle;
+    }
+    const rebound = this.tryRebindCurrentTarget(nextTitle);
+    if (!rebound && (urlChanged || titleChanged)) {
+      this.emitState();
+    }
+  }
+
+  rebindTarget(nextTarget: PageTarget, nextTitle?: string): void {
+    if (this.closed || nextTarget.tabId !== this.currentTarget.tabId) return;
+    const prevDocId = this.currentTarget.documentId;
+    const prevUrl = this.currentTarget.url;
+    const prevTitle = this.pageTitle;
+    this.currentTarget = nextTarget;
+    if (nextTitle) {
+      this.pageTitle = nextTitle;
+    }
+    if (nextTarget.documentId && nextTarget.documentId !== prevDocId) {
+      this.navigationGraceUntil = 0;
+      this.lastPreviewEmitAt = 0;
+      this.deps.frameSource.invalidate("tab-navigated");
+      if (this.status === "active") {
+        void this.restartContinuousFramePump();
+      }
+    }
+    if (
+      nextTarget.documentId !== prevDocId ||
+      nextTarget.url !== prevUrl ||
+      this.pageTitle !== prevTitle
+    ) {
+      this.emitState();
+    }
+  }
+
+  private tryRebindCurrentTarget(nextTitle?: string): boolean {
+    const latest = this.deps.resolveCurrentTarget?.(this.currentTarget.tabId);
+    if (
+      !latest ||
+      latest.tabId !== this.currentTarget.tabId ||
+      !latest.documentId ||
+      !latest.url ||
+      !/^https?:\/\//iu.test(latest.url)
+    ) {
+      return false;
+    }
+    if (
+      latest.documentId === this.currentTarget.documentId &&
+      latest.url === this.currentTarget.url &&
+      (!nextTitle || nextTitle === this.pageTitle)
+    ) {
+      return false;
+    }
+    this.rebindTarget(latest, nextTitle);
+    return true;
+  }
+
+  private ensureCurrentTarget(): boolean {
+    if (!this.deps.isDocumentCurrent || !this.currentTarget.documentId) {
+      return true;
+    }
+    if (this.deps.isDocumentCurrent(this.currentTarget.tabId, this.currentTarget.documentId)) {
+      return true;
+    }
+    if (this.tryRebindCurrentTarget()) {
+      return true;
+    }
+    if (Date.now() < this.navigationGraceUntil) {
+      return true;
+    }
+    return false;
+  }
+
+  private async restartContinuousFramePump(): Promise<void> {
+    if (this.closed || this.status !== "active") return;
+    const activeEpoch = this.sessionEpoch;
+    const prevAbort = this.framePumpAbort;
+    const prevSub = this.frameSub;
+    this.pumpGeneration += 1;
+    this.framePumpAbort = undefined;
+    this.frameSub = undefined;
+    try {
+      prevAbort?.abort(new DOMException("Rebinding frame stream after navigation", "AbortError"));
+    } catch {
+      // Ignore abort failures.
+    }
+    await prevSub?.close().catch(() => undefined);
+    if (this.closed || this.status !== "active" || activeEpoch !== this.sessionEpoch) return;
+    await this.startContinuousFramePump(activeEpoch, this.frameIntervalMs);
   }
 
   getSnapshot(): ManualLiveStateSnapshot {
@@ -352,10 +473,10 @@ export class ManualLiveSessionController {
       sessionId: this.sessionId,
       conversationId: this.conversationId,
       runId: this.runId,
-      tabId: this.target.tabId,
-      documentId: this.target.documentId,
-      pageUrl: this.target.url,
-      ...(this.deps.pageTitle ? { pageTitle: this.deps.pageTitle } : {}),
+      tabId: this.currentTarget.tabId,
+      documentId: this.currentTarget.documentId,
+      pageUrl: this.currentTarget.url,
+      ...(this.pageTitle ? { pageTitle: this.pageTitle } : {}),
       model: this.model,
       isDuplex: this.isDuplex,
       supportsTextInput: !this.isDuplex,
@@ -367,6 +488,10 @@ export class ManualLiveSessionController {
       duplicateToolCallsSkipped: this.duplicateToolCallsSkipped,
       microphoneEnabled: this.microphoneEnabled,
       ...(this.assistantText ? { streamingText: this.assistantText } : {}),
+      ...(this.lastCompletedMessageId
+        ? { lastCompletedMessageId: this.lastCompletedMessageId }
+        : {}),
+      ...(this.lastCompletedText ? { lastCompletedText: this.lastCompletedText } : {}),
       ...(this.liveUserTranscript ? { liveUserTranscript: this.liveUserTranscript } : {}),
       ...(captionRows.length > 0 ? { captions: captionRows } : {}),
       ...(this.awaitingApproval ? { awaitingApproval: true } : {}),
@@ -563,6 +688,7 @@ export class ManualLiveSessionController {
 
       const activeEpoch = this.sessionEpoch;
       const frameIntervalMs = Math.max(50, this.deps.frameIntervalMs ?? DEFAULT_FRAME_INTERVAL_MS);
+      this.frameIntervalMs = frameIntervalMs;
       const provider = geminiLiveInteractions({
         interactionId: created.interactionId,
         model: this.model,
@@ -653,11 +779,7 @@ export class ManualLiveSessionController {
         `${GEMINI_LIVE_DUPLEX_1_MODEL} 为全双工语音+看屏模型，不支持中途发送纯文字；请点击下方麦克风直接语音对话，或在设置中切换为 ${GEMINI_LIVE_1_MODEL}。`,
       );
     }
-    if (
-      this.deps.isDocumentCurrent &&
-      this.target.documentId &&
-      !this.deps.isDocumentCurrent(this.target.tabId, this.target.documentId)
-    ) {
+    if (!this.ensureCurrentTarget()) {
       await this.stop("navigated", "页面已变化，Live 会话已自动停止");
       throw domainError("STALE_TARGET", "页面已变化，Live 会话已自动停止");
     }
@@ -668,6 +790,8 @@ export class ManualLiveSessionController {
     this.seenWriteSignaturesInTurn.clear();
     this.emittedToolInTurn = false;
     this.assistantText = "";
+    this.lastCompletedMessageId = undefined;
+    this.lastCompletedText = undefined;
     this.liveUserTranscript = "";
     this.turnPhase = "responding";
     this.lastTurnStartedAt = Date.now();
@@ -728,6 +852,8 @@ export class ManualLiveSessionController {
     this.awaitingApproval = false;
     this.turnPhase = "idle";
     this.assistantText = "";
+    this.lastCompletedMessageId = undefined;
+    this.lastCompletedText = undefined;
     this.liveUserTranscript = "";
     if (this.deltaEmitTimer !== undefined) {
       clearTimeout(this.deltaEmitTimer);
@@ -749,6 +875,13 @@ export class ManualLiveSessionController {
   }
 
   private async cleanupResources(): Promise<void> {
+    this.pumpGeneration += 1;
+    try {
+      this.framePumpAbort?.abort(new DOMException("Live session stopped", "AbortError"));
+    } catch {
+      // Ignore abort errors.
+    }
+    this.framePumpAbort = undefined;
     this.frameStreamController.abort(new DOMException("Live session stopped", "AbortError"));
     this.sessionController.abort(new DOMException("Live session stopped", "AbortError"));
 
@@ -777,17 +910,30 @@ export class ManualLiveSessionController {
     activeEpoch: number,
     frameIntervalMs: number,
   ): Promise<void> {
-    if (!this.deps.frameSource.openStream || !this.target.documentId || this.closed) {
+    if (!this.deps.frameSource.openStream || !this.currentTarget.documentId || this.closed) {
       return;
     }
+    const pumpGen = ++this.pumpGeneration;
+    const pumpAbort = new AbortController();
+    this.framePumpAbort = pumpAbort;
+    const onRootAbort = () => {
+      pumpAbort.abort(this.frameStreamController.signal.reason);
+    };
+    if (this.frameStreamController.signal.aborted) {
+      pumpAbort.abort(this.frameStreamController.signal.reason);
+    } else {
+      this.frameStreamController.signal.addEventListener("abort", onRootAbort, { once: true });
+    }
+
+    const boundDocumentId = this.currentTarget.documentId;
     this.frameSub = await this.deps.frameSource.openStream({
-      tabId: this.target.tabId,
-      documentId: this.target.documentId,
+      tabId: this.currentTarget.tabId,
+      documentId: boundDocumentId,
       maxFps: 1,
       idleFps: 1,
       jpegQuality: this.deps.config.jpegQuality,
       maxWidth: 1280,
-      signal: this.frameStreamController.signal,
+      signal: pumpAbort.signal,
     });
     const sub = this.frameSub;
     this.framePumpPromise = (async () => {
@@ -797,17 +943,18 @@ export class ManualLiveSessionController {
         for await (const frame of sub) {
           if (
             this.closed ||
+            pumpAbort.signal.aborted ||
             this.frameStreamController.signal.aborted ||
-            activeEpoch !== this.sessionEpoch
+            activeEpoch !== this.sessionEpoch ||
+            pumpGen !== this.pumpGeneration
           ) {
             break;
           }
-          if (
-            this.deps.isDocumentCurrent &&
-            this.target.documentId &&
-            !this.deps.isDocumentCurrent(this.target.tabId, this.target.documentId)
-          ) {
+          if (!this.ensureCurrentTarget()) {
             void this.stop("navigated", "页面已切换，Live 会话已停止");
+            break;
+          }
+          if (this.currentTarget.documentId !== boundDocumentId) {
             break;
           }
           if (lastObservedEpoch === 0) lastObservedEpoch = frame.epoch;
@@ -831,8 +978,10 @@ export class ManualLiveSessionController {
       } catch (err) {
         if (
           !this.closed &&
+          !pumpAbort.signal.aborted &&
           !this.frameStreamController.signal.aborted &&
-          activeEpoch === this.sessionEpoch
+          activeEpoch === this.sessionEpoch &&
+          pumpGen === this.pumpGeneration
         ) {
           const safe = redactSecrets(
             err instanceof Error ? err.message : "画面流异常中断，Live 会话已停止",
@@ -841,13 +990,47 @@ export class ManualLiveSessionController {
           void this.stop("disconnected", safe);
         }
         return;
+      } finally {
+        this.frameStreamController.signal.removeEventListener("abort", onRootAbort);
+      }
+      if (
+        this.closed ||
+        pumpAbort.signal.aborted ||
+        this.frameStreamController.signal.aborted ||
+        activeEpoch !== this.sessionEpoch ||
+        pumpGen !== this.pumpGeneration
+      ) {
+        return;
+      }
+      // If the tab navigated to a new page, wait briefly for the new document to register and
+      // seamlessly reopen the frame stream instead of killing the Live session.
+      const docStale =
+        Boolean(this.deps.isDocumentCurrent) &&
+        Boolean(boundDocumentId) &&
+        !this.deps.isDocumentCurrent!(this.currentTarget.tabId, boundDocumentId);
+      if (docStale || Date.now() < this.navigationGraceUntil) {
+        const deadline = Math.max(Date.now() + 8_000, this.navigationGraceUntil);
+        while (
+          Date.now() < deadline &&
+          !this.closed &&
+          !this.frameStreamController.signal.aborted &&
+          activeEpoch === this.sessionEpoch &&
+          pumpGen === this.pumpGeneration
+        ) {
+          if (this.tryRebindCurrentTarget()) {
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
       }
       // If the frame subscription ended unexpectedly while still active, stop instead of
       // leaving the UI falsely reporting an active Live session with no video feed.
       if (
         !this.closed &&
+        !pumpAbort.signal.aborted &&
         !this.frameStreamController.signal.aborted &&
-        activeEpoch === this.sessionEpoch
+        activeEpoch === this.sessionEpoch &&
+        pumpGen === this.pumpGeneration
       ) {
         void this.stop("disconnected", "画面流已中断，Live 会话已自动停止");
       }
@@ -897,6 +1080,8 @@ export class ManualLiveSessionController {
         await this.deps.onUserSpeechTranscript?.(spoken).catch(() => undefined);
       }
       this.turnPhase = "responding";
+      this.lastCompletedMessageId = undefined;
+      this.lastCompletedText = undefined;
       this.assistantText += event.text;
       this.scheduleDeltaEmit();
       return;
@@ -962,6 +1147,8 @@ export class ManualLiveSessionController {
           estimatedPromptTokens: this.totalInputTokens ?? 0,
           durationMs: Math.max(0, doneAt - this.lastTurnStartedAt),
         });
+        this.lastCompletedMessageId = assistantMsg.id;
+        this.lastCompletedText = content;
       }
       await this.deps.onTurnActivity?.("idle");
       this.emitState();
@@ -1006,12 +1193,8 @@ export class ManualLiveSessionController {
     }
     this.seenWireCallIds.add(wireId);
 
-    // Block late calls if the bound page document drifted or tab changed.
-    if (
-      this.deps.isDocumentCurrent &&
-      this.target.documentId &&
-      !this.deps.isDocumentCurrent(this.target.tabId, this.target.documentId)
-    ) {
+    // Block late calls if the bound page document drifted to an invalid/non-web page.
+    if (!this.ensureCurrentTarget()) {
       await this.stop("navigated", "目标页面已切换，已阻止过期工具调用");
       return;
     }
@@ -1125,6 +1308,15 @@ export class ManualLiveSessionController {
     const cooldownMs = this.deps.selfActionCooldownMs ?? DEFAULT_SELF_ACTION_COOLDOWN_MS;
     const toolStart = Date.now();
     this.selfActionCooldownUntil = toolStart + cooldownMs;
+    if (
+      def.name === "navigate" ||
+      def.name === "go_back" ||
+      def.name === "click_element" ||
+      def.name === "click_at" ||
+      def.name === "press_key"
+    ) {
+      this.navigationGraceUntil = Math.max(this.navigationGraceUntil, toolStart + 12_000);
+    }
 
     let outcome: ManualLiveToolOutcome;
     try {
@@ -1145,6 +1337,7 @@ export class ManualLiveSessionController {
 
     this.selfActionCooldownUntil = Date.now() + cooldownMs;
     this.toolCallsExecuted += 1;
+    this.tryRebindCurrentTarget();
 
     const doneAt = Date.now();
     const contentText = outcome.observation ?? outcome.errorMessage ?? "";

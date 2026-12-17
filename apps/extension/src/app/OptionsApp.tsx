@@ -7,6 +7,7 @@ import { SettingsView } from "../features/settings/SettingsView";
 import { resolveOptionsFocus } from "../features/settings/settings-registry";
 import type { SettingsSource } from "../features/settings/source";
 import { chromeExtensionSource } from "../features/shell/source";
+import { MicPermissionView } from "../features/vision-stream/MicPermissionView";
 import { ChromeI18nProvider, useI18n } from "../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../platform/messaging/background-handler";
 
@@ -49,6 +50,15 @@ export function OptionsApp({
 }) {
   const params =
     typeof window === "undefined" ? undefined : new URLSearchParams(window.location.search);
+  const micPermissionMode = surface === "options" && params?.get("micPermission") === "1";
+  if (micPermissionMode) {
+    return (
+      <ChromeI18nProvider syncDocumentLang>
+        <OptionsTitleSync />
+        <MicPermissionView />
+      </ChromeI18nProvider>
+    );
+  }
   const requestedFocus = focus ?? params?.get("focus");
   const focusTarget = resolveOptionsFocus(requestedFocus);
   const initialSiteContext =

@@ -4321,3 +4321,76 @@ it("keeps native sidepanel chrome compact and cleans the title", async () => {
   expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeVisible();
   expect(screen.queryByRole("menuitem", { name: "更多操作" })).not.toBeInTheDocument();
 });
+
+it("hides unsupported edit, regenerate, and fork actions while manual Live is active", () => {
+  const harness = createDraftTestHarness();
+  const messages: import("@duoflow/contracts").CanonicalMessage[] = [
+    {
+      id: createId("message"),
+      conversationId: harness.conversationId,
+      role: "user",
+      content: "能去那个页面看吗",
+      toolCallIds: [],
+      artifactIds: [],
+      modelArtifactIds: [],
+      artifactDescriptions: {},
+      status: "complete",
+      createdAt: 1_000,
+      updatedAt: 1_000,
+    },
+    {
+      id: createId("message"),
+      conversationId: harness.conversationId,
+      role: "assistant",
+      content: "好的，我马上帮你打开结算页面。",
+      toolCallIds: [],
+      artifactIds: [],
+      modelArtifactIds: [],
+      artifactDescriptions: {},
+      status: "complete",
+      createdAt: 2_000,
+      updatedAt: 2_000,
+    },
+  ];
+  const { rerender } = render(
+    <ChatShell
+      variant="sidepanel"
+      title="Live 会话"
+      conversationId={harness.conversationId}
+      draftController={harness.controller}
+      messages={messages}
+      status="running"
+      liveStatus="active"
+      liveDock={<div>live-dock</div>}
+      onSend={vi.fn()}
+      onEdit={vi.fn()}
+      onRegenerate={vi.fn()}
+      onFork={vi.fn()}
+      onQuoteReply={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "编辑这条消息" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "重新生成这条回复" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "从这条消息分叉" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: "复制这条消息" })).toHaveLength(2);
+
+  rerender(
+    <ChatShell
+      variant="sidepanel"
+      title="Live 会话"
+      conversationId={harness.conversationId}
+      draftController={harness.controller}
+      messages={messages}
+      status="completed"
+      liveStatus="idle"
+      onSend={vi.fn()}
+      onEdit={vi.fn()}
+      onRegenerate={vi.fn()}
+      onFork={vi.fn()}
+      onQuoteReply={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "编辑这条消息" })).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "重新生成这条回复" }).length).toBeGreaterThan(0);
+  expect(screen.getByRole("button", { name: "从这条消息分叉" })).toBeInTheDocument();
+});

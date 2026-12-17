@@ -134,8 +134,10 @@ function createControllableFrameSource(options?: {
   const frameSource: VisionFrameSource = {
     captureOnce: vi.fn(async () => (disposed ? null : createFakeFrame(99))),
     openStream: vi.fn(async (spec) => {
+      let subClosed = false;
+      streamClosed = false;
       async function* iterate(): AsyncGenerator<MaskedVisionFrame> {
-        while (!streamClosed && !spec.signal.aborted && !disposed) {
+        while (!subClosed && !spec.signal.aborted && !disposed) {
           if (queue.length > 0) {
             yield queue.shift()!;
             continue;
@@ -155,6 +157,7 @@ function createControllableFrameSource(options?: {
       return {
         [Symbol.asyncIterator]: () => iterate(),
         close: async () => {
+          subClosed = true;
           streamClosed = true;
           const w = waiter;
           waiter = undefined;
@@ -241,6 +244,8 @@ async function createTestWorkflow(options?: {
   authorizeTool?: ReturnType<typeof vi.fn>;
   providerStream?: ReturnType<typeof vi.fn>;
   currentDocumentIdRef?: { current: string };
+  currentUrlRef?: { current: string };
+  tools?: import("@duoflow/contracts").ToolDefinition[];
 }) {
   const db = new DuoFlowDatabase(`manual-live-test-${crypto.randomUUID()}`);
   const supervisor = await AgentSupervisor.open(db);
@@ -285,7 +290,7 @@ async function createTestWorkflow(options?: {
   const workflow = new AgentWorkflow({
     database: db,
     supervisor,
-    tools: [READ_TOOL, CLICK_TOOL],
+    tools: options?.tools ?? [READ_TOOL, CLICK_TOOL],
     loadProviderProfile: async () => primaryProfile,
     createProvider: (profile) => ({
       profile,
@@ -314,7 +319,7 @@ async function createTestWorkflow(options?: {
             tabId: 42,
             frameId: 0,
             documentId: currentDocRef.current,
-            url: "https://example.test/app",
+            url: options?.currentUrlRef?.current ?? "https://example.test/app",
           })
         : undefined,
     visionStreamBridge: {
@@ -1031,5 +1036,150 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     await waitFor(() => interruptCount >= 1);
     await controller.stop("user_stopped");
     await duplexHarness.workflow.stopManualLive("user_stopped");
+  });
+
+  it("rebinds target across same-tab http navigation, emits lastCompletedMessageId on turnComplete, and excludes deferred discovery proxies from Live tools", async () => {
+    const docRef = { current: "doc_nav_1" };
+    const urlRef = { current: "https://www.google.com/search?q=billing" };
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const dispatchTargets: Array<{ documentId?: string; url?: string }> = [];
+    const dispatchTool = vi.fn(async (call, context) => {
+      dispatchTargets.push({ documentId: context.target?.documentId, url: context.target?.url });
+      if (call.name === "navigate") {
+        docRef.current = "doc_nav_2";
+        urlRef.current = "https://console.cloud.google.com/billing";
+        return {
+          ok: true as const,
+          observation: "已导航到 https://console.cloud.google.com/billing",
+          outputTrust: "page" as const,
+          durationMs: 5,
+        };
+      }
+      return {
+        ok: true as const,
+        observation: "snapshot ok",
+        outputTrust: "page" as const,
+        durationMs: 5,
+      };
+    });
+
+    const navigateTool = ToolDefinitionSchema.parse({
+      name: "navigate",
+      description: "Navigate active tab to URL",
+      parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+      capability: {
+        scope: "page",
+        effect: "reversible-write",
+        risk: "medium",
+        executor: "background",
+        replay: "never",
+        permissions: [],
+      },
+      runtime: { outputTrust: "page", timeoutMs: 15_000, surfaces: ["agent"] },
+    });
+    const searchToolsProxy = ToolDefinitionSchema.parse({
+      name: "search_tools",
+      description: "Deferred discovery proxy",
+      parameters: { type: "object", properties: { query: { type: "string" } } },
+      capability: {
+        scope: "browser",
+        effect: "read",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+
+    const { workflow, sockets } = await createTestWorkflow({
+      tools: [READ_TOOL, CLICK_TOOL, navigateTool, searchToolsProxy],
+      dispatchTool,
+      createdBodies,
+      currentDocumentIdRef: docRef,
+      currentUrlRef: urlRef,
+    });
+
+    const started = await workflow.startManualLive({
+      target: {
+        tabId: 42,
+        frameId: 0,
+        documentId: docRef.current,
+        url: urlRef.current,
+      },
+    });
+    expect(started.live.status).toBe("active");
+    const declaredNames = (
+      (createdBodies[0]?.tools as Array<{ name?: string }> | undefined) ?? []
+    ).map((t) => t.name);
+    expect(declaredNames).toContain("navigate");
+    expect(declaredNames).toContain("click_element");
+    expect(declaredNames).not.toContain("search_tools");
+
+    // Turn 1: navigate to another origin -> Live MUST stay active and rebind target!
+    await workflow.sendManualLiveMessage({
+      text: "去 billing 页面看看",
+      conversationId: started.snapshot.conversation.id,
+      runId: started.snapshot.run.id,
+    });
+    const ws = sockets[0]!;
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_nav_1",
+      name: "navigate",
+      arguments: { url: "https://console.cloud.google.com/billing" },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "call_nav_1"),
+    );
+
+    // Chrome fires tabs.onUpdated with the new https origin and title -> Live stays active!
+    await workflow.handleTabNavigated(
+      42,
+      "https://console.cloud.google.com/billing",
+      "Billing - Google Cloud",
+    );
+    const afterNav = workflow.getManualLiveState();
+    expect(afterNav.status).toBe("active");
+    expect(afterNav.documentId).toBe("doc_nav_2");
+    expect(afterNav.pageUrl).toBe("https://console.cloud.google.com/billing");
+    expect(afterNav.pageTitle).toBe("Billing - Google Cloud");
+
+    // Subsequent tool call dispatches against the NEW rebound documentId/url!
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_snap_2",
+      name: "page_snapshot",
+      arguments: {},
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "call_snap_2"),
+    );
+    expect(dispatchTargets[1]).toEqual({
+      documentId: "doc_nav_2",
+      url: "https://console.cloud.google.com/billing",
+    });
+
+    // turnComplete emits lastCompletedMessageId + lastCompletedText for zero-flicker UI handoff
+    ws.emitServer({
+      event_type: "output.transcript.start",
+      transcript_id: "t_done",
+      source: "model",
+    });
+    ws.emitServer({
+      event_type: "output.transcript.delta",
+      transcript_id: "t_done",
+      text: "当前赠金余额为 $300.00",
+    });
+    ws.emitServer({ event_type: "interaction.status_update", status: "idle" });
+    await waitFor(() => Boolean(workflow.getManualLiveState().lastCompletedMessageId));
+    const completedState = workflow.getManualLiveState();
+    expect(completedState.lastCompletedText).toBe("当前赠金余额为 $300.00");
+    expect(completedState.streamingText).toBeUndefined();
+
+    // Navigating to a restricted non-http page (chrome://) MUST still stop Live immediately
+    await workflow.handleTabNavigated(42, "chrome://settings");
+    expect(workflow.getManualLiveState().status).toBe("idle");
+    expect(workflow.getManualLiveState().stopReason).toBe("navigated");
   });
 });

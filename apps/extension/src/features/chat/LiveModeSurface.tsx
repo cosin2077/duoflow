@@ -116,14 +116,22 @@ export function LiveStageCard({
   );
 }
 
-export function LiveTurnStreamFooter({ liveState }: { liveState: ManualLiveStateSnapshot }) {
+export function LiveTurnStreamFooter({
+  liveState,
+  pendingCommittedText,
+}: {
+  liveState: ManualLiveStateSnapshot;
+  pendingCommittedText?: string | undefined;
+}) {
   const { t } = useI18n();
   const userSpeech = liveState.liveUserTranscript?.trim() ?? "";
   const streamingText = liveState.streamingText?.trim() ?? "";
+  const heldText = !streamingText ? (pendingCommittedText?.trim() ?? "") : "";
+  const displayText = streamingText || heldText;
   const responding = liveState.turnPhase === "responding";
   const runningTool = liveState.turnPhase === "tool";
 
-  if (!userSpeech && !streamingText && !responding && !runningTool) {
+  if (!userSpeech && !displayText && !responding && !runningTool) {
     return null;
   }
 
@@ -135,13 +143,9 @@ export function LiveTurnStreamFooter({ liveState }: { liveState: ManualLiveState
           <span>{userSpeech}</span>
         </div>
       ) : null}
-      {streamingText ? (
+      {displayText ? (
         <div className="wa-live-stream-assistant">
-          <div className="wa-live-stream-label">
-            <span className="wa-live-pulse-dot" aria-hidden="true" />
-            <span>{liveState.model || "gemini-live-1"}</span>
-          </div>
-          <p className="wa-live-stream-text">{streamingText}</p>
+          <p className="wa-live-stream-text">{displayText}</p>
         </div>
       ) : responding ? (
         <div className="wa-live-stream-thinking">
@@ -171,6 +175,7 @@ export function LiveComposerDock({
   onToggleSpeaker,
   onStopLive,
   onDismissMicError,
+  onRequestMicPermission,
 }: {
   liveState: ManualLiveStateSnapshot;
   micEnabled: boolean;
@@ -184,6 +189,7 @@ export function LiveComposerDock({
   onToggleSpeaker(): void;
   onStopLive(): void;
   onDismissMicError(): void;
+  onRequestMicPermission?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const [text, setText] = useState("");
@@ -253,15 +259,26 @@ export function LiveComposerDock({
 
       {micError ? (
         <div className="wa-live-mic-error" role="alert">
-          <span>{micError}</span>
-          <button
-            type="button"
-            className="wa-live-mic-error-close"
-            onClick={onDismissMicError}
-            aria-label={t("common.close")}
-          >
-            ×
-          </button>
+          <span className="wa-live-mic-error-text">{micError}</span>
+          <span className="wa-live-mic-error-actions">
+            {onRequestMicPermission ? (
+              <button
+                type="button"
+                className="wa-live-mic-error-grant"
+                onClick={onRequestMicPermission}
+              >
+                {t("live.micPermissionGrantAction")}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="wa-live-mic-error-close"
+              onClick={onDismissMicError}
+              aria-label={t("common.close")}
+            >
+              ×
+            </button>
+          </span>
         </div>
       ) : null}
 

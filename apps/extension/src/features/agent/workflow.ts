@@ -8175,7 +8175,11 @@ export class AgentWorkflow {
     }
   }
 
-  async handleTabNavigated(tabId: number, nextUrl: string | undefined): Promise<void> {
+  async handleTabNavigated(
+    tabId: number,
+    nextUrl: string | undefined,
+    nextTitle?: string | undefined,
+  ): Promise<void> {
     if (!this.liveController?.isActive() || this.liveController.target.tabId !== tabId) return;
     const isHttpUrl = Boolean(nextUrl && /^https?:\/\//iu.test(nextUrl));
     if (!isHttpUrl) {
@@ -8184,20 +8188,15 @@ export class AgentWorkflow {
       );
       return;
     }
-    try {
-      const prevUrl = this.liveController.target.url;
-      if (!prevUrl) return;
-      const prevOrigin = new URL(prevUrl).origin;
-      const nextOrigin = new URL(nextUrl!).origin;
-      if (prevOrigin !== nextOrigin) {
-        await this.stopManualLive("navigated", "页面已跳转到其他站点，Live 会话已自动停止").catch(
-          () => undefined,
-        );
-      }
-    } catch {
-      await this.stopManualLive("navigated", "页面已跳转，Live 会话已自动停止").catch(
-        () => undefined,
-      );
+    this.liveController.notifyTabNavigation(nextUrl!, nextTitle);
+    const freshTarget = this.options.resolveFallbackDocumentTarget?.(tabId, 0);
+    if (
+      freshTarget &&
+      freshTarget.documentId &&
+      freshTarget.url &&
+      /^https?:\/\//iu.test(freshTarget.url)
+    ) {
+      this.liveController.rebindTarget(freshTarget, nextTitle);
     }
   }
 
@@ -8412,8 +8411,26 @@ export class AgentWorkflow {
         Boolean(target.documentId),
         targetUrl,
       );
+      // Gemini Live Interactions API declares tools once at session creation (unlike multi-turn
+      // REST progressive discovery), so exclude REST-only discovery/reflection proxies and keep
+      // direct browser/navigation/tab/web tools cleanly declared.
+      const LIVE_EXCLUDED_TOOL_NAMES = new Set([
+        "search_tools",
+        "call_tool",
+        "record_reflection",
+        "spawn_sub_agent",
+        "page_replay_observed_get",
+      ]);
+      const liveTools = preparedContext.tools.filter(
+        (tool) => !LIVE_EXCLUDED_TOOL_NAMES.has(tool.name),
+      );
+      const liveSystemParts = [
+        ...(runtime?.systemPrompt ? [runtime.systemPrompt] : []),
+        ...(isPdfViewerUrl(targetUrl) ? [PDF_RUNTIME_SYSTEM_NOTE] : []),
+      ];
       const systemPrompt =
-        preparedContext.messages.find((message) => message.role === "system")?.content ?? "";
+        liveSystemParts.join("\n\n") ||
+        (preparedContext.messages.find((message) => message.role === "system")?.content ?? "");
 
       let messages = [...existingMessages];
       const saveMessage = async (message: CanonicalMessage) => {
@@ -8489,24 +8506,35 @@ export class AgentWorkflow {
       };
 
       const fileReadBudgetState = createToolFileReadBudgetState();
-      const buildLiveDispatchContext = (signal: AbortSignal): DispatchContext => ({
-        mode: effectiveMode,
-        site: targetUrl,
-        ...(conversation!.siteOrigin === undefined
-          ? {}
-          : { workspaceOrigin: conversation!.siteOrigin }),
-        fullAccessEnabled,
-        source: "user",
-        surface: "agent",
-        conversationId,
-        sessionId: conversationId,
-        researchMode: false,
-        fileReadBudgetState,
-        target,
-        signal,
-        verifyLease: () => this.verifyOrRecoverConversationLease(conversationId),
-        verifyWriteLease: () => this.durableConversationLease.verify(conversationId),
-      });
+      const resolveLiveTarget = (): PageTarget => {
+        const current = this.liveController?.target ?? target;
+        const fresh = this.options.resolveFallbackDocumentTarget?.(current.tabId, 0);
+        if (fresh && fresh.documentId && fresh.url && /^https?:\/\//iu.test(fresh.url)) {
+          return fresh;
+        }
+        return current;
+      };
+      const buildLiveDispatchContext = (signal: AbortSignal): DispatchContext => {
+        const liveTarget = resolveLiveTarget();
+        return {
+          mode: effectiveMode,
+          site: liveTarget.url ?? targetUrl,
+          ...(conversation!.siteOrigin === undefined
+            ? {}
+            : { workspaceOrigin: conversation!.siteOrigin }),
+          fullAccessEnabled,
+          source: "user",
+          surface: "agent",
+          conversationId,
+          sessionId: conversationId,
+          researchMode: false,
+          fileReadBudgetState,
+          target: liveTarget,
+          signal,
+          verifyLease: () => this.verifyOrRecoverConversationLease(conversationId),
+          verifyWriteLease: () => this.durableConversationLease.verify(conversationId),
+        };
+      };
 
       const dispatchLiveToolCall = async (
         initialCall: ToolCall,
@@ -8658,6 +8686,23 @@ export class AgentWorkflow {
         }
 
         const dispatched = await this.options.dispatchTool(call, context);
+        if (dispatched.ok && this.liveController?.isActive()) {
+          const postTarget = this.options.resolveFallbackDocumentTarget?.(
+            this.liveController.target.tabId,
+            0,
+          );
+          if (
+            postTarget &&
+            postTarget.documentId &&
+            postTarget.url &&
+            /^https?:\/\//iu.test(postTarget.url) &&
+            (postTarget.documentId !== this.liveController.target.documentId ||
+              postTarget.url !== this.liveController.target.url)
+          ) {
+            const freshTab = await this.lookupTabInfo(postTarget.tabId).catch(() => undefined);
+            this.liveController.rebindTarget(postTarget, freshTab?.title);
+          }
+        }
         try {
           this.options.onTrajectoryEvent?.(run.id, "tool.result", {
             callId: call.id,
@@ -8697,11 +8742,14 @@ export class AgentWorkflow {
         runId: run.id,
         conversationId,
         systemPrompt,
-        tools: preparedContext.tools,
+        tools: liveTools,
         frameSource,
         isDocumentCurrent: this.options.resolveFallbackDocumentTarget
           ? (tabId, documentId) =>
               this.options.resolveFallbackDocumentTarget?.(tabId, 0)?.documentId === documentId
+          : undefined,
+        resolveCurrentTarget: this.options.resolveFallbackDocumentTarget
+          ? (tabId) => this.options.resolveFallbackDocumentTarget?.(tabId, 0)
           : undefined,
         dispatchToolCall: dispatchLiveToolCall,
         checkpoint: async (cp) => {

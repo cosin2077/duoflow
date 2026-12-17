@@ -52,6 +52,7 @@ import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
 import { LiveAudioPlayer, LiveMicrophoneCapture } from "../vision-stream/live-audio-io";
+import { MIC_PERMISSION_GRANTED_MESSAGE } from "../vision-stream/MicPermissionView";
 import type { ManualLiveStateSnapshot } from "../vision-stream/manual-live-session";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
 import {
@@ -353,6 +354,9 @@ export function SidePanelChat({
   const liveStateRef = useRef<ManualLiveStateSnapshot>(liveState);
   liveStateRef.current = liveState;
   const [liveFramePreview, setLiveFramePreview] = useState<string | undefined>();
+  const [pendingCommittedLiveReply, setPendingCommittedLiveReply] = useState<
+    { messageId: string; text: string } | undefined
+  >();
   const [liveMicEnabled, setLiveMicEnabled] = useState(false);
   const [liveMicBusy, setLiveMicBusy] = useState(false);
   const [liveMicLevel, setLiveMicLevel] = useState(0);
@@ -2173,11 +2177,39 @@ export function SidePanelChat({
   const applyIncomingLiveState = useCallback(
     (next: ManualLiveStateSnapshot) => {
       const prevStatus = liveStateRef.current.status;
+      const prevCompletedId = liveStateRef.current.lastCompletedMessageId;
       setLiveState(next);
       if (next.status === "idle" || next.status === "error") {
         stopLocalLiveAudio(false);
         setLiveFramePreview(undefined);
         setLiveMicError(undefined);
+        setPendingCommittedLiveReply(undefined);
+      } else if (next.streamingText?.trim()) {
+        setPendingCommittedLiveReply(undefined);
+      } else if (
+        next.lastCompletedMessageId &&
+        next.lastCompletedText &&
+        next.lastCompletedMessageId !== prevCompletedId
+      ) {
+        const alreadyPersisted = Boolean(
+          sessionRef.current?.messages.some((m) => m.id === next.lastCompletedMessageId),
+        );
+        if (!alreadyPersisted) {
+          setPendingCommittedLiveReply({
+            messageId: next.lastCompletedMessageId,
+            text: next.lastCompletedText,
+          });
+        }
+        const liveRunId = next.runId ?? sessionRef.current?.run.id;
+        const refreshSource = activeSource ?? historySource ?? source;
+        if (liveRunId && refreshSource) {
+          void refreshSource
+            .get(liveRunId)
+            .then((fresh) => {
+              if (fresh) applySessionReceiptRef.current(fresh);
+            })
+            .catch(() => undefined);
+        }
       }
       if (
         (prevStatus === "active" || prevStatus === "connecting" || prevStatus === "stopping") &&
@@ -2202,6 +2234,13 @@ export function SidePanelChat({
   );
   const applyIncomingLiveStateRef = useRef(applyIncomingLiveState);
   applyIncomingLiveStateRef.current = applyIncomingLiveState;
+
+  useEffect(() => {
+    if (!pendingCommittedLiveReply) return;
+    if (session?.messages.some((m) => m.id === pendingCommittedLiveReply.messageId)) {
+      setPendingCommittedLiveReply(undefined);
+    }
+  }, [pendingCommittedLiveReply, session?.messages]);
 
   useEffect(() => {
     const querySource = historySource ?? source;
@@ -2270,7 +2309,9 @@ export function SidePanelChat({
     };
     chrome.runtime.onMessage?.addListener(listener);
     return () => {
-      chrome.runtime.onMessage?.removeListener(listener);
+      if (typeof chrome !== "undefined") {
+        chrome.runtime?.onMessage?.removeListener(listener);
+      }
       if (port) {
         if (livePortRef.current === port) livePortRef.current = undefined;
         try {
@@ -2328,6 +2369,99 @@ export function SidePanelChat({
     [activeSource, historySource, rememberRun, replaceHistoryEntry, source, t],
   );
 
+  const openMicPermissionPopup = useCallback(() => {
+    if (!hasChrome || !chrome.runtime?.getURL) return;
+    const url = chrome.runtime.getURL("options.html?micPermission=1");
+    if (chrome.windows?.create) {
+      void chrome.windows
+        .create({
+          url,
+          type: "popup",
+          width: 420,
+          height: 320,
+          focused: true,
+        })
+        .catch(() => {
+          void chrome.tabs?.create?.({ url, active: true }).catch(() => undefined);
+        });
+      return;
+    }
+    void chrome.tabs?.create?.({ url, active: true }).catch(() => undefined);
+  }, [hasChrome]);
+
+  const startLiveMicCapture = useCallback(async () => {
+    if (liveStateRef.current.status !== "active") return;
+    if (liveMicCaptureRef.current?.isActive()) return;
+    setLiveMicError(undefined);
+    setLiveMicBusy(true);
+    try {
+      const capture = new LiveMicrophoneCapture({
+        onChunk: (dataBase64) => {
+          try {
+            livePortRef.current?.postMessage({ type: "live.audio.in", dataBase64 });
+          } catch {
+            // Ignore if port disconnected.
+          }
+        },
+        onLevel: (level) => {
+          setLiveMicLevel(level);
+        },
+      });
+      await capture.start();
+      if (liveStateRef.current.status !== "active") {
+        capture.stop();
+        return;
+      }
+      liveMicCaptureRef.current = capture;
+      setLiveMicEnabled(true);
+      try {
+        livePortRef.current?.postMessage({ type: "live.mic.state", enabled: true });
+      } catch {
+        // Ignore if port disconnected.
+      }
+    } catch (cause) {
+      const raw = cause instanceof Error ? cause.message : String(cause);
+      const isDismissedInSidePanel = /dismissed/iu.test(raw);
+      if (isDismissedInSidePanel && hasChrome) {
+        openMicPermissionPopup();
+        setLiveMicError(t("live.micPermissionPromptOpened"));
+      } else {
+        setLiveMicError(
+          /permission|denied|notallowed/iu.test(raw) ? t("live.micPermissionDenied") : raw,
+        );
+      }
+      stopLocalLiveAudio(true);
+    } finally {
+      setLiveMicBusy(false);
+    }
+  }, [hasChrome, openMicPermissionPopup, stopLocalLiveAudio, t]);
+
+  const startLiveMicCaptureRef = useRef(startLiveMicCapture);
+  startLiveMicCaptureRef.current = startLiveMicCapture;
+
+  useEffect(() => {
+    if (!hasChrome || !chrome.runtime?.onMessage) return;
+    const onMicGranted = (message: unknown) => {
+      if (
+        !message ||
+        typeof message !== "object" ||
+        (message as { type?: unknown }).type !== MIC_PERMISSION_GRANTED_MESSAGE
+      ) {
+        return;
+      }
+      setLiveMicError(undefined);
+      if (liveStateRef.current.status === "active" && !liveMicCaptureRef.current?.isActive()) {
+        void startLiveMicCaptureRef.current();
+      }
+    };
+    chrome.runtime.onMessage.addListener(onMicGranted);
+    return () => {
+      if (typeof chrome !== "undefined") {
+        chrome.runtime?.onMessage?.removeListener(onMicGranted);
+      }
+    };
+  }, [hasChrome]);
+
   const handleToggleLiveMic = useCallback(() => {
     void (async () => {
       if (liveStateRef.current.status !== "active") return;
@@ -2335,44 +2469,30 @@ export function SidePanelChat({
         stopLocalLiveAudio(true);
         return;
       }
-      setLiveMicError(undefined);
-      setLiveMicBusy(true);
-      try {
-        const capture = new LiveMicrophoneCapture({
-          onChunk: (dataBase64) => {
-            try {
-              livePortRef.current?.postMessage({ type: "live.audio.in", dataBase64 });
-            } catch {
-              // Ignore if port disconnected.
-            }
-          },
-          onLevel: (level) => {
-            setLiveMicLevel(level);
-          },
-        });
-        await capture.start();
-        if (liveStateRef.current.status !== "active") {
-          capture.stop();
-          return;
-        }
-        liveMicCaptureRef.current = capture;
-        setLiveMicEnabled(true);
+      // Chrome native Side Panel suppresses getUserMedia permission prompts ("Permission dismissed").
+      // When permission state is still "prompt", open a lightweight extension popup window so Chrome
+      // displays the real system prompt and auto-starts the mic as soon as the user clicks Allow.
+      if (hasChrome && typeof navigator !== "undefined" && navigator.permissions?.query) {
         try {
-          livePortRef.current?.postMessage({ type: "live.mic.state", enabled: true });
+          const status = await navigator.permissions.query({
+            name: "microphone" as PermissionName,
+          });
+          if (status.state === "prompt") {
+            openMicPermissionPopup();
+            setLiveMicError(t("live.micPermissionPromptOpened"));
+            return;
+          }
+          if (status.state === "denied") {
+            setLiveMicError(t("live.micPermissionDenied"));
+            return;
+          }
         } catch {
-          // Ignore if port disconnected.
+          // Permissions API unavailable; fall through to direct capture attempt.
         }
-      } catch (cause) {
-        const raw = cause instanceof Error ? cause.message : String(cause);
-        setLiveMicError(
-          /permission|denied|notallowed/iu.test(raw) ? t("live.micPermissionDenied") : raw,
-        );
-        stopLocalLiveAudio(true);
-      } finally {
-        setLiveMicBusy(false);
       }
+      await startLiveMicCapture();
     })();
-  }, [stopLocalLiveAudio, t]);
+  }, [hasChrome, openMicPermissionPopup, startLiveMicCapture, stopLocalLiveAudio, t]);
 
   const handleToggleLiveSpeaker = useCallback(() => {
     setLiveSpeakerMuted((prev) => {
@@ -2488,11 +2608,17 @@ export function SidePanelChat({
     liveState.status === "connecting" ||
     liveState.status === "active" ||
     liveState.status === "stopping";
+  const visiblePendingLiveReply =
+    pendingCommittedLiveReply &&
+    !session?.messages.some((m) => m.id === pendingCommittedLiveReply.messageId)
+      ? pendingCommittedLiveReply.text
+      : undefined;
   const hasManualLiveStreamFooter =
     isManualLiveEngaged &&
     Boolean(
       liveState.liveUserTranscript?.trim() ||
         liveState.streamingText?.trim() ||
+        visiblePendingLiveReply ||
         liveState.turnPhase === "responding" ||
         liveState.turnPhase === "tool",
     );
@@ -2510,7 +2636,12 @@ export function SidePanelChat({
           ) : undefined
         }
         liveFooter={
-          hasManualLiveStreamFooter ? <LiveTurnStreamFooter liveState={liveState} /> : undefined
+          hasManualLiveStreamFooter ? (
+            <LiveTurnStreamFooter
+              liveState={liveState}
+              pendingCommittedText={visiblePendingLiveReply}
+            />
+          ) : undefined
         }
         liveDock={
           isManualLiveEngaged ? (
@@ -2527,6 +2658,7 @@ export function SidePanelChat({
               onToggleSpeaker={handleToggleLiveSpeaker}
               onStopLive={handleToggleLive}
               onDismissMicError={() => setLiveMicError(undefined)}
+              onRequestMicPermission={hasChrome ? openMicPermissionPopup : undefined}
             />
           ) : undefined
         }

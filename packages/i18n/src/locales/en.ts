@@ -1263,6 +1263,15 @@ export const en = {
   "live.micAriaOff": "Turn microphone off",
   "live.micPermissionDenied":
     "Microphone permission denied. Allow microphone access in browser settings.",
+  "live.micPermissionPromptOpened":
+    "Opened microphone permission window. Click Allow and your mic will turn on automatically.",
+  "live.micPermissionGrantAction": "Grant",
+  "live.micPermissionWindowTitle": "Allow DuoFlow to use your microphone",
+  "live.micPermissionWindowDesc":
+    "Chrome side panels cannot show microphone prompts directly. Click Allow in the browser dialog — audio is only captured when you manually turn on Mic in Live.",
+  "live.micPermissionGrantedReturning": "Microphone allowed. Returning to your Live session…",
+  "live.micPermissionRetry": "Request microphone access",
+  "live.micPermissionUnsupported": "Microphone capture is not supported in this browser.",
   "live.speakerOn": "Audio",
   "live.speakerMuted": "Muted",
   "live.speakerAriaMute": "Mute Live voice playback",

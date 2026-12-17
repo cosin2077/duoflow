@@ -3785,3 +3785,100 @@
     gap: 10px;
   }
 }
+
+/* Lightweight extension popup for Side Panel microphone permission grant */
+.wa-mic-perm-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--wa-paper);
+  color: var(--wa-ink);
+  box-sizing: border-box;
+}
+.wa-mic-perm-card {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 22px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--wa-line);
+  background: var(--wa-surface-elevated, var(--wa-surface));
+}
+.wa-mic-perm-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--wa-accent) 14%, transparent);
+  color: var(--wa-accent);
+}
+.wa-mic-perm-icon.is-granted {
+  background: color-mix(in srgb, var(--wa-ok, #16a34a) 14%, transparent);
+  color: var(--wa-ok, #16a34a);
+}
+.wa-mic-perm-icon.is-denied {
+  background: color-mix(in srgb, var(--wa-danger, #dc2626) 14%, transparent);
+  color: var(--wa-danger, #dc2626);
+}
+.wa-mic-perm-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--wa-ink);
+}
+.wa-mic-perm-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--wa-ink-soft);
+}
+.wa-mic-perm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.wa-mic-perm-primary,
+.wa-mic-perm-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wa-mic-perm-primary {
+  border: 0;
+  background: var(--wa-accent);
+  color: #ffffff;
+}
+.wa-mic-perm-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.wa-mic-perm-secondary {
+  border: 1px solid var(--wa-line);
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
+}
+@keyframes wa-mic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.wa-mic-perm-icon .wa-spin {
+  animation: wa-mic-spin 900ms linear infinite;
+}
