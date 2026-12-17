@@ -428,4 +428,97 @@ describe("GitHubConfigSyncService", () => {
 
     await expect(service.connectWithToken("ghp_no_gist_scope")).rejects.toThrow(/缺少 gist 权限/);
   });
+
+  it("reports auth_expired on HTTP 401 Bad credentials and auto-refreshes when refresh_token is available", async () => {
+    const storage = createMemoryStorage();
+    const db = createFakeDatabase();
+    let nowMs = 1_765_900_000_000;
+    let gistTokenAccepted = "gho_expired_token";
+
+    const fakeFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const headers = new Headers(init?.headers);
+      const authHeader = headers.get("Authorization");
+
+      if (url === "https://github.com/login/device/code") {
+        return jsonResponse({
+          device_code: "dev_code_refresh",
+          user_code: "ABCD-1234",
+          verification_uri: "https://github.com/login/device",
+          expires_in: 900,
+          interval: 5,
+        });
+      }
+      if (url === "https://github.com/login/oauth/access_token") {
+        const body = String(init?.body ?? "");
+        if (body.includes("grant_type=refresh_token")) {
+          if (body.includes("refresh_token=ghr_valid_refresh")) {
+            gistTokenAccepted = "gho_refreshed_token";
+            return jsonResponse({
+              access_token: "gho_refreshed_token",
+              refresh_token: "ghr_next_refresh",
+              expires_in: 28_800,
+              refresh_token_expires_in: 15_897_600,
+            });
+          }
+          return jsonResponse({ error: "bad_refresh_token" }, 200);
+        }
+        return jsonResponse({
+          access_token: "gho_initial_token",
+          refresh_token: "ghr_valid_refresh",
+          expires_in: 28_800,
+          refresh_token_expires_in: 15_897_600,
+        });
+      }
+      if (url === "https://api.github.com/user") {
+        if (authHeader !== "Bearer gho_initial_token") {
+          return jsonResponse({ message: "Bad credentials", status: "401" }, 401);
+        }
+        return jsonResponse({ login: "cosin2077" });
+      }
+      if (url.startsWith("https://api.github.com/gists")) {
+        if (authHeader !== `Bearer ${gistTokenAccepted}`) {
+          return jsonResponse(
+            {
+              message: "Bad credentials",
+              documentation_url: "https://docs.github.com/rest",
+              status: "401",
+            },
+            401,
+          );
+        }
+        return jsonResponse([]);
+      }
+      return jsonResponse({ message: "Not Found" }, 404);
+    });
+
+    const service = new GitHubConfigSyncService({
+      settings: {
+        getSnapshot: async () => makeEmptySettings(),
+        replaceSnapshot: async (next) => SettingsSnapshotSchema.parse(next),
+      },
+      database: db.database,
+      storageArea: storage,
+      fetch: fakeFetch,
+      now: () => nowMs,
+    });
+
+    await service.startDeviceFlow();
+    const polled = await service.pollDeviceFlow();
+    expect(polled.status).toBe("connected");
+
+    // Simulate access token being revoked/expired -> 401 triggers refresh_token exchange and succeeds!
+    gistTokenAccepted = "gho_must_refresh";
+    const refreshedStatus = await service.status();
+    expect(refreshedStatus.syncError).toBeUndefined();
+    expect(refreshedStatus.sync?.found).toBe(false);
+
+    // Now simulate refresh token also invalidated -> status returns structured auth_expired error
+    gistTokenAccepted = "gho_unrecoverable";
+    nowMs += 30_000_000;
+    const expiredStatus = await service.status();
+    expect(expiredStatus.sync).toBeUndefined();
+    expect(expiredStatus.syncErrorCode).toBe("auth_expired");
+    expect(expiredStatus.syncError).toContain("授权已失效");
+  });
 });

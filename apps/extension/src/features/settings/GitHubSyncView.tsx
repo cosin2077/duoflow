@@ -113,6 +113,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
   const [copiedCode, setCopiedCode] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
+  const [statusLoadError, setStatusLoadError] = useState<string>();
   const [fieldError, setFieldError] = useState<string>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [modalRefreshing, setModalRefreshing] = useState(false);
@@ -173,6 +174,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         const next = await source.status();
         if (!mountedRef.current || generation !== refreshGenRef.current) return undefined;
         lastAutoRefreshAtRef.current = Date.now();
+        setStatusLoadError(undefined);
         setStatus(next);
         if (next.syncError) {
           if (forModal) setModalError(next.syncError);
@@ -188,6 +190,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
           cause,
           isZh ? "获取 GitHub 同步状态失败" : "Failed to load status",
         );
+        setStatusLoadError(message);
         if (forModal) setModalError(message);
         if (!silent && !forModal) {
           showToastFeedback("error", message);
@@ -370,6 +373,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         setPassphrase("");
         setEditingPassphrase(false);
         setHistoryOpen(false);
+        setStatusLoadError(undefined);
         setStatus({ auth: { state: "disconnected" } });
         showToastFeedback("success", isZh ? "已断开 GitHub 账号" : "Disconnected from GitHub");
       } catch (cause) {
@@ -389,6 +393,11 @@ export const GitHubSyncView = memo(function GitHubSyncView({
   const hasSavedPassphrase = connected && auth.hasSavedPassphrase;
   const needPassphraseInput = !hasSavedPassphrase || editingPassphrase;
   const sync = status?.sync;
+  const statusError = status?.syncError ?? statusLoadError;
+  const authExpired =
+    connected &&
+    (status?.syncErrorCode === "auth_expired" ||
+      Boolean(statusError && /授权已失效|Bad credentials|401/i.test(statusError)));
 
   const ensurePassphraseForAction = (): string | undefined => {
     const trimmed = passphrase.trim();
@@ -470,11 +479,9 @@ export const GitHubSyncView = memo(function GitHubSyncView({
           typeof cause === "object" &&
           "code" in cause &&
           (cause as { code?: unknown }).code === "REVISION_CONFLICT";
-        showToastFeedback(
-          "error",
-          readableError(cause, isZh ? "加密上传失败" : "Failed to upload config"),
-        );
-        if (isConflict) {
+        const message = readableError(cause, isZh ? "加密上传失败" : "Failed to upload config");
+        showToastFeedback("error", message);
+        if (isConflict || /授权已失效|Bad credentials|401/i.test(message)) {
           void refreshStatus(true);
         }
       } finally {
@@ -526,10 +533,14 @@ export const GitHubSyncView = memo(function GitHubSyncView({
         await refreshStatus(true);
       } catch (cause) {
         if (!mountedRef.current) return;
-        showToastFeedback(
-          "error",
-          readableError(cause, isZh ? "拉取并解密失败" : "Failed to pull and decrypt"),
+        const message = readableError(
+          cause,
+          isZh ? "拉取并解密失败" : "Failed to pull and decrypt",
         );
+        showToastFeedback("error", message);
+        if (/授权已失效|Bad credentials|401/i.test(message)) {
+          void refreshStatus(true);
+        }
       } finally {
         if (mountedRef.current) setBusy(undefined);
       }
@@ -657,12 +668,104 @@ export const GitHubSyncView = memo(function GitHubSyncView({
   };
 
   const statusText = connected
-    ? isZh
-      ? `已连接 @${auth.login}`
-      : `Connected @${auth.login}`
+    ? authExpired
+      ? isZh
+        ? `授权已失效 @${auth.login}`
+        : `Auth expired @${auth.login}`
+      : isZh
+        ? `已连接 @${auth.login}`
+        : `Connected @${auth.login}`
     : isZh
       ? "未连接"
       : "Not connected";
+  const statusBadgeClass = connected
+    ? authExpired
+      ? "wa-service-status is-error"
+      : "wa-service-status is-ready"
+    : "wa-service-status";
+
+  const renderDeviceFlowCard = () =>
+    deviceFlow ? (
+      <div className="wa-github-device-card" role="status" aria-live="polite">
+        <div className="wa-github-device-head">
+          <span className="wa-github-device-title">
+            {isZh
+              ? "请在 GitHub 授权页输入以下一次性授权码（已自动复制）："
+              : "Enter this one-time code on GitHub (copied automatically):"}
+          </span>
+          <button type="button" className="wa-github-ghost-btn" onClick={handleCancelDeviceFlow}>
+            {isZh ? "取消" : "Cancel"}
+          </button>
+        </div>
+        <div className="wa-github-device-code-row">
+          <code className="wa-github-device-code" data-github-user-code>
+            {deviceFlow.userCode}
+          </code>
+          <a
+            className="wa-settings-button is-primary wa-github-device-link"
+            href={deviceFlow.verificationUri}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ExternalLink size={14} aria-hidden="true" />
+            <span>{isZh ? "打开授权页" : "Open GitHub"}</span>
+          </a>
+          <button
+            type="button"
+            className="wa-settings-button"
+            onClick={() => void copyText(deviceFlow.userCode)}
+          >
+            {copiedCode ? (
+              <Check size={14} aria-hidden="true" />
+            ) : (
+              <Copy size={14} aria-hidden="true" />
+            )}
+            <span>
+              {copiedCode ? (isZh ? "已复制" : "Copied") : isZh ? "复制授权码" : "Copy code"}
+            </span>
+          </button>
+        </div>
+        <p className="wa-github-device-waiting">
+          <Loader2 size={13} className="wa-spin" aria-hidden="true" />
+          <span>
+            {isZh
+              ? "正在等待 GitHub 授权完成，通过后将自动连接…"
+              : "Waiting for authorization on GitHub…"}
+          </span>
+        </p>
+      </div>
+    ) : null;
+
+  const renderPatDisclosure = (summaryLabel: string) => (
+    <details className="wa-github-pat-disclosure">
+      <summary>{summaryLabel}</summary>
+      <div className="wa-github-pat-body">
+        <div className="wa-drive-code-row">
+          <SecretInput
+            id={`${fieldId}-pat`}
+            label={isZh ? "GitHub Personal Access Token" : "GitHub Personal Access Token"}
+            autoComplete="off"
+            placeholder="ghp_... / github_pat_..."
+            value={patInput}
+            onChange={(event) => setPatInput(event.currentTarget.value)}
+          />
+          <button
+            type="button"
+            className="wa-settings-button"
+            disabled={!patInput.trim() || busy !== undefined}
+            onClick={handleConnectPat}
+          >
+            {busy === "pat" ? (isZh ? "验证中…" : "Verifying…") : isZh ? "连接 Token" : "Connect"}
+          </button>
+        </div>
+        <p className="wa-hint">
+          {isZh
+            ? "只需勾选 gist 权限，不会访问你的任何代码仓库。"
+            : "Only the gist scope is needed; repositories are never accessed."}
+        </p>
+      </div>
+    </details>
+  );
 
   return (
     <div className="wa-service-box wa-sync-service-box wa-github-sync-box" data-github-sync>
@@ -673,11 +776,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
               {isZh ? "GitHub 加密同步" : "GitHub Encrypted Sync"}
             </div>
             <span className="wa-sync-recommend-badge">{isZh ? "推荐" : "Recommended"}</span>
-            <span
-              className={connected ? "wa-service-status is-ready" : "wa-service-status"}
-              role="status"
-              aria-live="polite"
-            >
+            <span className={statusBadgeClass} role="status" aria-live="polite">
               <span className="wa-service-status-dot" aria-hidden="true" />
               <span>{statusText}</span>
             </span>
@@ -720,58 +819,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
       {!connected ? (
         <div className="wa-github-sync-connect">
           {deviceFlow ? (
-            <div className="wa-github-device-card" role="status" aria-live="polite">
-              <div className="wa-github-device-head">
-                <span className="wa-github-device-title">
-                  {isZh
-                    ? "请在 GitHub 授权页输入以下一次性授权码（已自动复制）："
-                    : "Enter this one-time code on GitHub (copied automatically):"}
-                </span>
-                <button
-                  type="button"
-                  className="wa-github-ghost-btn"
-                  onClick={handleCancelDeviceFlow}
-                >
-                  {isZh ? "取消" : "Cancel"}
-                </button>
-              </div>
-              <div className="wa-github-device-code-row">
-                <code className="wa-github-device-code" data-github-user-code>
-                  {deviceFlow.userCode}
-                </code>
-                <a
-                  className="wa-settings-button is-primary wa-github-device-link"
-                  href={deviceFlow.verificationUri}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <ExternalLink size={14} aria-hidden="true" />
-                  <span>{isZh ? "打开授权页" : "Open GitHub"}</span>
-                </a>
-                <button
-                  type="button"
-                  className="wa-settings-button"
-                  onClick={() => void copyText(deviceFlow.userCode)}
-                >
-                  {copiedCode ? (
-                    <Check size={14} aria-hidden="true" />
-                  ) : (
-                    <Copy size={14} aria-hidden="true" />
-                  )}
-                  <span>
-                    {copiedCode ? (isZh ? "已复制" : "Copied") : isZh ? "复制授权码" : "Copy code"}
-                  </span>
-                </button>
-              </div>
-              <p className="wa-github-device-waiting">
-                <Loader2 size={13} className="wa-spin" aria-hidden="true" />
-                <span>
-                  {isZh
-                    ? "正在等待 GitHub 授权完成，通过后将自动连接…"
-                    : "Waiting for authorization on GitHub…"}
-                </span>
-              </p>
-            </div>
+            renderDeviceFlowCard()
           ) : (
             <div className="wa-github-actions-bar">
               <button
@@ -797,47 +845,65 @@ export const GitHubSyncView = memo(function GitHubSyncView({
             </div>
           )}
 
-          <details className="wa-github-pat-disclosure">
-            <summary>
-              {isZh ? "或使用 Personal Access Token 连接" : "Or connect with Personal Access Token"}
-            </summary>
-            <div className="wa-github-pat-body">
-              <div className="wa-drive-code-row">
-                <SecretInput
-                  id={`${fieldId}-pat`}
-                  label={isZh ? "GitHub Personal Access Token" : "GitHub Personal Access Token"}
-                  autoComplete="off"
-                  placeholder="ghp_... / github_pat_..."
-                  value={patInput}
-                  onChange={(event) => setPatInput(event.currentTarget.value)}
-                />
-                <button
-                  type="button"
-                  className="wa-settings-button"
-                  disabled={!patInput.trim() || busy !== undefined}
-                  onClick={handleConnectPat}
-                >
-                  {busy === "pat"
-                    ? isZh
-                      ? "验证中…"
-                      : "Verifying…"
-                    : isZh
-                      ? "连接 Token"
-                      : "Connect"}
-                </button>
-              </div>
-              <p className="wa-hint">
-                {isZh
-                  ? "只需勾选 gist 权限，不会访问你的任何代码仓库。"
-                  : "Only the gist scope is needed; repositories are never accessed."}
-              </p>
-            </div>
-          </details>
+          {renderPatDisclosure(
+            isZh ? "或使用 Personal Access Token 连接" : "Or connect with Personal Access Token",
+          )}
         </div>
       ) : (
         <div className="wa-github-sync-connected">
-          <div className="wa-github-status-strip">
-            {sync === undefined ? (
+          <div
+            className={
+              statusError && sync === undefined
+                ? "wa-github-status-strip is-error"
+                : "wa-github-status-strip"
+            }
+          >
+            {statusError && sync === undefined ? (
+              <>
+                <div className="wa-github-status-main is-error" role="alert">
+                  <AlertCircle
+                    size={15}
+                    className="wa-github-status-icon is-error"
+                    aria-hidden="true"
+                  />
+                  <span className="wa-github-status-error-text">{statusError}</span>
+                </div>
+                <div className="wa-github-status-actions">
+                  {authExpired ? (
+                    <button
+                      type="button"
+                      className="wa-settings-button is-primary wa-github-compact-btn"
+                      aria-busy={busy === "device-start"}
+                      disabled={busy !== undefined}
+                      onClick={handleStartDeviceFlow}
+                    >
+                      {busy === "device-start" ? (
+                        <Loader2 size={13} className="wa-spin" aria-hidden="true" />
+                      ) : null}
+                      <span>
+                        {busy === "device-start"
+                          ? isZh
+                            ? "正在获取授权码…"
+                            : "Starting…"
+                          : isZh
+                            ? "重新授权 GitHub"
+                            : "Reconnect GitHub"}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="wa-settings-button wa-github-compact-btn"
+                      disabled={busy !== undefined}
+                      onClick={() => void refreshStatus(false)}
+                    >
+                      <RefreshCw size={13} aria-hidden="true" />
+                      <span>{isZh ? "重试" : "Retry"}</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : sync === undefined ? (
               <div className="wa-github-status-main">
                 <Loader2 size={14} className="wa-spin" aria-hidden="true" />
                 <span>{isZh ? "正在检查云端同步状态…" : "Checking GitHub sync status…"}</span>
@@ -875,6 +941,17 @@ export const GitHubSyncView = memo(function GitHubSyncView({
               </div>
             )}
           </div>
+
+          {authExpired ? (
+            <>
+              {renderDeviceFlowCard()}
+              {renderPatDisclosure(
+                isZh
+                  ? "或使用新的 Personal Access Token 重新连接（保留本机同步口令）"
+                  : "Or reconnect with a new Personal Access Token (keeps saved passphrase)",
+              )}
+            </>
+          ) : null}
 
           {needPassphraseInput ? (
             <div className="wa-github-passphrase-card">
@@ -965,7 +1042,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
                 type="button"
                 className="wa-settings-button is-primary"
                 aria-busy={busy === "push"}
-                disabled={busy !== undefined}
+                disabled={busy !== undefined || authExpired}
                 onClick={handlePush}
               >
                 {busy === "push" ? (
@@ -987,7 +1064,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
                 type="button"
                 className="wa-settings-button"
                 aria-busy={busy === "pull-merge"}
-                disabled={busy !== undefined || !sync?.found}
+                disabled={busy !== undefined || authExpired || !sync?.found}
                 onClick={() => handlePull("merge")}
               >
                 {busy === "pull-merge" ? (
@@ -1009,7 +1086,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
                 type="button"
                 className="wa-settings-button"
                 aria-busy={busy === "pull-replace"}
-                disabled={busy !== undefined || !sync?.found}
+                disabled={busy !== undefined || authExpired || !sync?.found}
                 onClick={() => handlePull("replace")}
               >
                 {busy === "pull-replace" ? (
@@ -1031,7 +1108,7 @@ export const GitHubSyncView = memo(function GitHubSyncView({
             <button
               type="button"
               className={historyOpen ? "wa-settings-button is-active" : "wa-settings-button"}
-              disabled={busy !== undefined}
+              disabled={busy !== undefined || authExpired}
               onClick={() => {
                 setHistoryOpen(true);
                 void refreshStatus({ forModal: true });

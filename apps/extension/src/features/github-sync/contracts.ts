@@ -69,11 +69,22 @@ export const GitHubDeviceFlowPollResultSchema = z
 
 export type GitHubDeviceFlowPollResult = z.infer<typeof GitHubDeviceFlowPollResultSchema>;
 
+export const GitHubSyncErrorCodeSchema = z.enum([
+  "auth_expired",
+  "permission",
+  "rate_limit",
+  "network",
+  "unknown",
+]);
+
+export type GitHubSyncErrorCode = z.infer<typeof GitHubSyncErrorCodeSchema>;
+
 export const GitHubSyncStatusResultSchema = z
   .object({
     auth: GitHubSyncAuthStateSchema,
     sync: ConfigSyncStatusResultSchema.optional(),
     syncError: z.string().max(400).optional(),
+    syncErrorCode: GitHubSyncErrorCodeSchema.optional(),
   })
   .strict();
 

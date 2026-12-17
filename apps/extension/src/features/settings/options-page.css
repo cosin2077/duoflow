@@ -2021,14 +2021,34 @@
   border-radius: var(--wa-radius-md);
   background: var(--wa-surface-2);
 }
+.wa-settings-options .wa-github-status-strip.is-error {
+  border-color: var(--wa-error-line, color-mix(in srgb, var(--wa-error-ink) 28%, transparent));
+  background: var(--wa-error-soft, color-mix(in srgb, var(--wa-error-ink) 8%, var(--wa-surface)));
+}
 .wa-settings-options .wa-github-status-main {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: 1 1 220px;
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
+}
+.wa-settings-options .wa-github-status-main.is-error {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  color: var(--wa-error-ink);
+}
+.wa-settings-options .wa-github-status-error-text {
+  line-height: 18px;
+  word-break: break-word;
+}
+.wa-settings-options .wa-github-status-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--wa-xs);
 }
 .wa-settings-options .wa-github-status-icon {
   flex: none;
@@ -2036,6 +2056,10 @@
 }
 .wa-settings-options .wa-github-status-icon.is-ready {
   color: var(--wa-settings-success);
+}
+.wa-settings-options .wa-github-status-icon.is-error {
+  margin-top: 1px;
+  color: var(--wa-error-ink);
 }
 .wa-settings-options .wa-github-status-title {
   color: var(--wa-ink);
