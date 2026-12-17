@@ -26,7 +26,11 @@ import { setRpcTargetTab } from "../../platform/messaging/client";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
-import { type AgentSource, createChromeAgentSource } from "../agent/source";
+import {
+  type AgentSource,
+  createChromeAgentSource,
+  MANUAL_LIVE_STATE_BROADCAST_TYPE,
+} from "../agent/source";
 import { downloadArtifactFile } from "../artifacts/preview";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
@@ -43,9 +47,9 @@ import { projectSessionUsage } from "../chat/session-usage";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import type { Toast } from "../notifications/page-toasts";
 import { chromeExtensionSource } from "../shell/source";
-import { SkillRecordingPanel } from "../skill-recording/SkillRecordingPanel";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
+import type { ManualLiveStateSnapshot } from "../vision-stream/manual-live-session";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
 import {
   type ActiveTabSource,
@@ -333,6 +337,16 @@ export function SidePanelChat({
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [stopping, setStopping] = useState(false);
+  const [liveState, setLiveState] = useState<ManualLiveStateSnapshot>({
+    status: "idle",
+    framesSent: 0,
+    turnsCompleted: 0,
+    toolCallsExecuted: 0,
+    duplicateToolCallsSkipped: 0,
+    microphoneEnabled: false,
+  });
+  const liveStateRef = useRef<ManualLiveStateSnapshot>(liveState);
+  liveStateRef.current = liveState;
   const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(
     undefined,
   );
@@ -1441,6 +1455,31 @@ export function SidePanelChat({
       setLoadError(undefined);
       setClosedTabRecovery(undefined);
       setPageNotice();
+      if (liveStateRef.current.status === "active") {
+        const liveSource = source ?? historySource;
+        if (!liveSource?.sendLive) return false;
+        setError(undefined);
+        try {
+          const result = await liveSource.sendLive({
+            text: draft.text,
+            conversationId: liveStateRef.current.conversationId,
+            runId: liveStateRef.current.runId,
+          });
+          setLiveState(result.live);
+          sessionRef.current = result.snapshot;
+          setSession(result.snapshot);
+          rememberRun(
+            result.snapshot.run.id,
+            result.snapshot.run.target?.tabId,
+            result.snapshot.conversation.id,
+          );
+          replaceHistoryEntry(result.snapshot);
+          return true;
+        } catch (cause) {
+          setError(errorText(cause, t("chat.error.draftTaskCreate"), t));
+          return false;
+        }
+      }
       if (providerConfigured === false) {
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
@@ -1485,10 +1524,13 @@ export function SidePanelChat({
       historySource,
       liveSelectionReference,
       providerConfigured,
+      rememberRun,
+      replaceHistoryEntry,
       resolveLiveBrowsedTab,
       setPageNotice,
       source,
       startDraft,
+      t,
       tabSource,
     ],
   );
@@ -2071,41 +2113,180 @@ export function SidePanelChat({
     return () => window.clearInterval(timer);
   }, [activeRunId, source]);
 
-  const {
-    skillRecording,
-    handleStartTeaching,
-    handleTestRunSkill,
-    handlePublishSkill,
-    handleRepairSkill,
-  } = useSidePanelSkillTeaching({
+  const { handleTestRunSkill, handlePublishSkill, handleRepairSkill } = useSidePanelSkillTeaching({
     conversationId,
     displayedPage,
     onSend,
     toastPush,
   });
 
+  const applySessionReceiptRef = useRef(applySessionReceipt);
+  applySessionReceiptRef.current = applySessionReceipt;
+
+  useEffect(() => {
+    const querySource = historySource ?? source;
+    if (querySource?.getLiveState) {
+      void querySource
+        .getLiveState()
+        .then((initialLive) => {
+          if (initialLive) setLiveState(initialLive);
+        })
+        .catch(() => undefined);
+    }
+    if (!hasChrome || !chrome.runtime?.onMessage) return;
+    const listener = (message: unknown) => {
+      if (
+        !message ||
+        typeof message !== "object" ||
+        (message as { type?: unknown }).type !== MANUAL_LIVE_STATE_BROADCAST_TYPE
+      ) {
+        return;
+      }
+      const next = (message as { state?: ManualLiveStateSnapshot }).state;
+      if (!next) return;
+      const prevStatus = liveStateRef.current.status;
+      setLiveState(next);
+      if (
+        (prevStatus === "active" || prevStatus === "connecting") &&
+        (next.status === "idle" || next.status === "error")
+      ) {
+        if (next.error) {
+          setError(next.error);
+        }
+        const stoppedRunId = next.runId ?? sessionRef.current?.run.id;
+        const refreshSource = activeSource ?? historySource ?? source;
+        if (stoppedRunId && refreshSource) {
+          void refreshSource
+            .get(stoppedRunId)
+            .then((fresh) => {
+              if (fresh) applySessionReceiptRef.current(fresh);
+            })
+            .catch(() => undefined);
+        }
+      }
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    return () => {
+      chrome.runtime.onMessage.removeListener(listener);
+    };
+  }, [activeSource, hasChrome, historySource, source]);
+
+  const handleToggleLive = useCallback(() => {
+    void (async () => {
+      const currentLive = liveStateRef.current;
+      if (currentLive.status === "active" || currentLive.status === "connecting") {
+        const stopSource = activeSource ?? historySource ?? source;
+        if (!stopSource?.stopLive) return;
+        setLiveState((prev) => ({ ...prev, status: "stopping" }));
+        try {
+          const stopped = await stopSource.stopLive("user_stopped");
+          setLiveState(stopped);
+          const targetRunId = stopped.runId ?? currentLive.runId ?? sessionRef.current?.run.id;
+          if (targetRunId) {
+            const fresh = await stopSource.get(targetRunId).catch(() => undefined);
+            if (fresh) applySessionReceiptRef.current(fresh);
+          }
+          toastPush.current?.({ kind: "info", title: t("live.stoppedNotice") });
+        } catch (cause) {
+          setError(errorText(cause, t("chat.error.stop"), t));
+          setLiveState((prev) => ({ ...prev, status: "idle" }));
+        }
+        return;
+      }
+
+      setError(undefined);
+      setPageNotice();
+      const destination = hasChrome && !tabSource ? await resolveLiveBrowsedTab() : browsedTab;
+      if (!destination?.id || !destination.url || unavailablePageHint(destination.url)) {
+        setPageNotice(t("live.pageUnavailable"));
+        return;
+      }
+      const liveSource =
+        !agentSource && hasChrome
+          ? createChromeAgentSource(destination.id)
+          : (source ?? historySource);
+      if (!liveSource?.startLive) return;
+
+      setLiveState({
+        status: "connecting",
+        tabId: destination.id,
+        pageUrl: destination.url,
+        framesSent: 0,
+        turnsCompleted: 0,
+        toolCallsExecuted: 0,
+        duplicateToolCallsSkipped: 0,
+        microphoneEnabled: false,
+      });
+      try {
+        const existingRun = sessionRef.current;
+        const canReuse =
+          existingRun &&
+          (existingRun.run.status === "created" ||
+            ["completed", "failed", "aborted"].includes(existingRun.run.status));
+        const started = await liveSource.startLive({
+          conversationId,
+          ...(canReuse ? { runId: existingRun.run.id } : {}),
+        });
+        setLiveState(started.live);
+        sessionRef.current = started.snapshot;
+        setSession(started.snapshot);
+        rememberRun(
+          started.snapshot.run.id,
+          started.snapshot.run.target?.tabId,
+          started.snapshot.conversation.id,
+        );
+        replaceHistoryEntry(started.snapshot);
+      } catch (cause) {
+        const message = errorText(cause, t("chat.error.draftTaskCreate"), t);
+        setError(message);
+        setLiveState({
+          status: "idle",
+          framesSent: 0,
+          turnsCompleted: 0,
+          toolCallsExecuted: 0,
+          duplicateToolCallsSkipped: 0,
+          microphoneEnabled: false,
+          error: message,
+        });
+      }
+    })();
+  }, [
+    activeSource,
+    agentSource,
+    browsedTab,
+    conversationId,
+    hasChrome,
+    historySource,
+    rememberRun,
+    replaceHistoryEntry,
+    resolveLiveBrowsedTab,
+    setPageNotice,
+    source,
+    t,
+    tabSource,
+  ]);
+
   return (
     <section className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
       <ChatShell
         beforeComposer={
-          skillRecording.session || skillRecording.analysis ? (
-            <SkillRecordingPanel
-              session={skillRecording.session}
-              analysis={skillRecording.analysis}
-              busy={skillRecording.busy}
-              onPause={() => void skillRecording.pause()}
-              onResume={() => void skillRecording.resume()}
-              onFinish={(options) => void skillRecording.finish(options)}
-              onCancel={() => void skillRecording.cancel()}
-              onCancelAnalysis={() => void skillRecording.cancelAnalysis()}
-              onUpdateGoal={(goal) => void skillRecording.updateGoal(goal)}
-              onUpdateStep={(stepId, patch) => void skillRecording.updateStep(stepId, patch)}
-              onDeleteStep={(stepId) => void skillRecording.deleteStep(stepId)}
-            />
+          liveState.status === "connecting" || liveState.status === "active" ? (
+            <div className="wa-live-session-bar" role="status" data-live-status={liveState.status}>
+              <span className="wa-live-session-dot" aria-hidden="true" />
+              <span className="wa-live-session-text">
+                {liveState.status === "connecting"
+                  ? t("live.barConnecting")
+                  : t("live.barTitle", { model: liveState.model || "gemini-live-1" })}
+              </span>
+              <span className="wa-live-session-mic-off">{t("live.barMicOff")}</span>
+              <button type="button" className="wa-live-session-stop" onClick={handleToggleLive}>
+                {t("live.barStop")}
+              </button>
+            </div>
           ) : null
         }
-        onStartTeaching={handleStartTeaching}
-        teachingActive={Boolean(skillRecording.session || skillRecording.analysis)}
+        onToggleLive={handleToggleLive}
+        liveStatus={liveState.status}
         onTestRunSkill={handleTestRunSkill}
         onPublishSkill={handlePublishSkill}
         onRepairSkill={handleRepairSkill}
@@ -2311,29 +2492,31 @@ export function SidePanelChat({
             .catch((cause: unknown) => setError(errorText(cause, t("chat.error.fork"), t)));
         }}
         onStop={
-          session
-            ? () => {
-                const stoppingRunId = session.run.id;
-                const stopSource = activeSource ?? historySource ?? source;
-                setStopping(true);
-                void (stopSource?.stop(stoppingRunId) ?? Promise.resolve())
-                  .then(async () => {
-                    setError(undefined);
-                    const latest = await stopSource?.get(stoppingRunId).catch(() => undefined);
-                    if (latest) applySessionReceipt(latest);
-                  })
-                  .catch((cause: unknown) => {
-                    const message = errorText(cause, t("chat.error.stop"), t);
-                    if (/the run is not active|the run is not available/iu.test(message)) {
+          liveState.status === "active" || liveState.status === "connecting"
+            ? handleToggleLive
+            : session
+              ? () => {
+                  const stoppingRunId = session.run.id;
+                  const stopSource = activeSource ?? historySource ?? source;
+                  setStopping(true);
+                  void (stopSource?.stop(stoppingRunId) ?? Promise.resolve())
+                    .then(async () => {
                       setError(undefined);
-                      void stopSource?.get(stoppingRunId).then((latest) => {
-                        if (latest) applySessionReceipt(latest);
-                      });
-                    } else setError(message);
-                  })
-                  .finally(() => setStopping(false));
-              }
-            : undefined
+                      const latest = await stopSource?.get(stoppingRunId).catch(() => undefined);
+                      if (latest) applySessionReceipt(latest);
+                    })
+                    .catch((cause: unknown) => {
+                      const message = errorText(cause, t("chat.error.stop"), t);
+                      if (/the run is not active|the run is not available/iu.test(message)) {
+                        setError(undefined);
+                        void stopSource?.get(stoppingRunId).then((latest) => {
+                          if (latest) applySessionReceipt(latest);
+                        });
+                      } else setError(message);
+                    })
+                    .finally(() => setStopping(false));
+                }
+              : undefined
         }
         stopping={stopping}
         onSteer={

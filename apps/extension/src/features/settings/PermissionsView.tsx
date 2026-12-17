@@ -126,8 +126,7 @@ function DuplexVideoStreamModelPanel({
 
   const modelOptions = [
     { value: "gemini-live-1", label: t("settings.permissions.duplexModelLive1") },
-    { value: "gemini-live-duplex-1", label: t("settings.permissions.duplexModelDuplex1") },
-    ...(duplex.model && !["gemini-live-1", "gemini-live-duplex-1"].includes(duplex.model)
+    ...(duplex.model && duplex.model !== "gemini-live-1"
       ? [{ value: duplex.model, label: duplex.model }]
       : []),
   ];
@@ -740,64 +739,20 @@ export function PermissionsView({
                 }
               />
             </SettingsField>
-            <SettingsField
-              label={t("settings.permissions.visionStreamMode")}
-              id="wa-permissionsview-vision-stream"
-              optionsTag="div"
-              optionsClassName="wa-field wa-capability-mode"
-              advanced
-              help={t("settings.permissions.visionStreamModeHelp")}
-            >
-              <Select
-                id="wa-permissionsview-vision-stream"
-                aria-label={t("settings.permissions.visionStreamMode")}
-                value={capabilities.visionStream?.mode ?? "off"}
-                options={[
-                  { value: "off", label: t("settings.permissions.visionStreamOff") },
-                  { value: "hybrid", label: t("settings.permissions.visionStreamHybrid") },
-                  { value: "live", label: t("settings.permissions.visionStreamLive") },
-                ]}
-                onChange={(value) =>
-                  onCapabilitiesChange({
-                    ...capabilities,
-                    visionStream: buildNextVisionStream(capabilities.visionStream, {
-                      mode: value as NonNullable<CapabilitySettings["visionStream"]>["mode"],
-                    }),
-                  })
-                }
-              />
-            </SettingsField>
-            {(capabilities.visionStream?.mode ?? "off") !== "off" ? (
-              <>
-                <CapabilityRow
-                  id="wa-vision-stream-instant"
-                  label={t("settings.permissions.visionStreamInstant")}
-                  description={t("settings.permissions.visionStreamInstantDesc")}
-                  checked={capabilities.visionStream?.instantActionEnabled ?? false}
-                  advanced
-                  onChange={(instantActionEnabled) =>
-                    onCapabilitiesChange({
-                      ...capabilities,
-                      visionStream: buildNextVisionStream(capabilities.visionStream, {
-                        instantActionEnabled,
-                      }),
-                    })
-                  }
-                />
-                <DuplexVideoStreamModelPanel
-                  visionStream={buildNextVisionStream(capabilities.visionStream, {})}
-                  providerProfiles={providerProfiles}
-                  onChange={(duplexModel) =>
-                    onCapabilitiesChange({
-                      ...capabilities,
-                      visionStream: buildNextVisionStream(capabilities.visionStream, {
-                        duplexModel,
-                      }),
-                    })
-                  }
-                />
-              </>
-            ) : null}
+            <DuplexVideoStreamModelPanel
+              visionStream={buildNextVisionStream(capabilities.visionStream, {})}
+              providerProfiles={providerProfiles}
+              onChange={(duplexModel) =>
+                onCapabilitiesChange({
+                  ...capabilities,
+                  visionStream: buildNextVisionStream(capabilities.visionStream, {
+                    mode: "off",
+                    instantActionEnabled: false,
+                    duplexModel,
+                  }),
+                })
+              }
+            />
           </div>
         </section>
         <section

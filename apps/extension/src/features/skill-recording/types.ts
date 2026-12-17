@@ -473,6 +473,28 @@ export const SkillRecordingRpcParamsSchema = z.discriminatedUnion("action", [
       conversationId: z.string().min(1).max(200).optional(),
     })
     .strict(),
+  z
+    .object({
+      action: z.literal("learn_demonstration"),
+      frames: z
+        .array(
+          z
+            .object({
+              capturedAt: z.number().finite().nonnegative(),
+              dataBase64: z.string().min(1).max(2_000_000),
+              mediaType: z.literal("image/jpeg").optional(),
+              viewportWidth: z.number().int().positive().max(8192),
+              viewportHeight: z.number().int().positive().max(8192),
+              changedAreaRatio: z.number().min(0).max(1).optional(),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(120),
+      goal: z.string().max(500).optional(),
+      pageUrl: z.string().max(2000).optional(),
+    })
+    .strict(),
 ]);
 export type SkillRecordingRpcParams = z.infer<typeof SkillRecordingRpcParamsSchema>;
 

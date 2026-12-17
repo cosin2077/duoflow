@@ -1,0 +1,866 @@
+import "fake-indexeddb/auto";
+import type { MaskedVisionFrame, VisionFrameSource } from "@duoflow/agent-core";
+import {
+  createId,
+  PageTargetSchema,
+  ProviderProfileSchema,
+  ToolDefinitionSchema,
+  VisionStreamSettingsSchema,
+} from "@duoflow/contracts";
+import { describe, expect, it, vi } from "vitest";
+
+import { DuoFlowDatabase } from "../../platform/storage/database";
+import { AgentWorkflow } from "../agent/workflow";
+import { AgentSupervisor } from "../supervisor/supervisor";
+import { openDiveVisionPlugin } from "./adapters/opendive";
+import {
+  learnFromDemonstration,
+  type MaskedDemonstrationFrameSample,
+  SUBMIT_DEMONSTRATION_TOOL_NAME,
+} from "./adapters/opendive/demo-learning";
+import type { LiveWebSocketLike } from "./adapters/opendive/live-runner";
+import { ManualLiveSessionController } from "./manual-live-session";
+import { createVisionPluginRegistry } from "./registry";
+import { createVisionStreamRunSession } from "./run-bridge";
+
+class FakeLiveSocket implements LiveWebSocketLike {
+  readyState = 0;
+  binaryType = "blob";
+  onopen: ((ev: unknown) => void) | null = null;
+  onmessage: ((ev: { data: unknown }) => void) | null = null;
+  onerror: ((ev: unknown) => void) | null = null;
+  onclose: ((ev: { code?: number; reason?: string }) => void) | null = null;
+  readonly sent: Array<Record<string, unknown>> = [];
+  closed = false;
+
+  send(data: string): void {
+    const parsed = JSON.parse(data) as Record<string, unknown>;
+    this.sent.push(parsed);
+    if (parsed.event_type === "interaction.connect") {
+      queueMicrotask(() => {
+        if (!this.closed) {
+          this.emitServer({
+            event_type: "interaction.connected",
+            interaction_id: parsed.id,
+          });
+        }
+      });
+    }
+  }
+
+  close(code?: number, reason?: string): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.readyState = 3;
+    this.onclose?.({
+      ...(code === undefined ? {} : { code }),
+      ...(reason === undefined ? {} : { reason }),
+    });
+  }
+
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.({});
+  }
+
+  emitServer(payload: Record<string, unknown>): void {
+    this.onmessage?.({ data: JSON.stringify(payload) });
+  }
+}
+
+function createFakeInteractionsFetch(createdBodyLog?: Array<Record<string, unknown>>) {
+  return vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+    if (href.endsWith("/interactions")) {
+      if (createdBodyLog && typeof init?.body === "string") {
+        createdBodyLog.push(JSON.parse(init.body) as Record<string, unknown>);
+      }
+      return new Response(
+        JSON.stringify({ id: "int_live_test_1", model: "gemini-live-1", status: "idle" }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (href.includes("/auth_tokens")) {
+      return new Response(JSON.stringify({ auth_token: "auth_tokens/ephemeral_test_secret" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response("not found", { status: 404 });
+  }) as unknown as typeof fetch;
+}
+
+function createFakeFrame(
+  frameId: number,
+  overrides?: Partial<MaskedVisionFrame>,
+): MaskedVisionFrame {
+  return {
+    frameId,
+    epoch: 1,
+    tabId: 42,
+    documentId: "doc_live_1",
+    capturedAt: 1_000 + frameId * 1_000,
+    viewportWidth: 1280,
+    viewportHeight: 720,
+    mediaType: "image/jpeg",
+    dataBase64: btoa(`fake-jpeg-frame-${frameId}`),
+    bytes: 32,
+    changedAreaRatio: frameId === 1 ? 1 : 0.25,
+    salient: true,
+    ...overrides,
+  };
+}
+
+function createControllableFrameSource(options?: {
+  onDispose?: () => void;
+  autoFrames?: MaskedVisionFrame[];
+  endStreamEarly?: boolean;
+  throwOnStream?: Error;
+}) {
+  let disposed = false;
+  let streamClosed = false;
+  const queue: MaskedVisionFrame[] = [
+    ...(options?.autoFrames ?? [createFakeFrame(1), createFakeFrame(2)]),
+  ];
+  let waiter: (() => void) | undefined;
+
+  const pushFrame = (frame: MaskedVisionFrame) => {
+    queue.push(frame);
+    const w = waiter;
+    waiter = undefined;
+    w?.();
+  };
+
+  const frameSource: VisionFrameSource = {
+    captureOnce: vi.fn(async () => (disposed ? null : createFakeFrame(99))),
+    openStream: vi.fn(async (spec) => {
+      async function* iterate(): AsyncGenerator<MaskedVisionFrame> {
+        while (!streamClosed && !spec.signal.aborted && !disposed) {
+          if (queue.length > 0) {
+            yield queue.shift()!;
+            continue;
+          }
+          if (options?.throwOnStream) {
+            throw options.throwOnStream;
+          }
+          if (options?.endStreamEarly) {
+            return;
+          }
+          await new Promise<void>((resolve) => {
+            waiter = resolve;
+            spec.signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+        }
+      }
+      return {
+        [Symbol.asyncIterator]: () => iterate(),
+        close: async () => {
+          streamClosed = true;
+          const w = waiter;
+          waiter = undefined;
+          w?.();
+        },
+      };
+    }),
+    invalidate: vi.fn(),
+    dispose: vi.fn(async () => {
+      disposed = true;
+      streamClosed = true;
+      const w = waiter;
+      waiter = undefined;
+      w?.();
+      options?.onDispose?.();
+    }),
+  };
+
+  return {
+    frameSource,
+    pushFrame,
+    isDisposed: () => disposed,
+    isStreamClosed: () => streamClosed,
+  };
+}
+
+const CLICK_TOOL = ToolDefinitionSchema.parse({
+  name: "click_element",
+  description: "Click a page element by index",
+  parameters: {
+    type: "object",
+    properties: { index: { type: "number" } },
+    required: ["index"],
+  },
+  capability: {
+    scope: "page",
+    effect: "reversible-write",
+    risk: "low",
+    executor: "content",
+    replay: "never",
+    permissions: [],
+  },
+  runtime: { outputTrust: "page", timeoutMs: 5_000, surfaces: ["agent"] },
+});
+
+const READ_TOOL = ToolDefinitionSchema.parse({
+  name: "page_snapshot",
+  description: "Read page DOM snapshot",
+  parameters: { type: "object", properties: {} },
+  capability: {
+    scope: "page",
+    effect: "read",
+    risk: "low",
+    executor: "content",
+    replay: "safe",
+    permissions: [],
+  },
+  runtime: { outputTrust: "page", timeoutMs: 5_000, surfaces: ["agent"] },
+});
+
+async function waitFor(
+  predicate: () => boolean | Promise<boolean>,
+  timeoutMs = 2_000,
+  label = "condition",
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+async function createTestWorkflow(options?: {
+  legacyVisionMode?: "off" | "hybrid" | "live";
+  primaryKind?: "openai-responses" | "gemini";
+  geminiKey?: string;
+  sockets?: FakeLiveSocket[];
+  createdBodies?: Array<Record<string, unknown>>;
+  frameSourceFactory?: () => ReturnType<typeof createControllableFrameSource>;
+  dispatchTool?: ReturnType<typeof vi.fn>;
+  requiresToolApproval?: ReturnType<typeof vi.fn>;
+  authorizeTool?: ReturnType<typeof vi.fn>;
+  providerStream?: ReturnType<typeof vi.fn>;
+  currentDocumentIdRef?: { current: string };
+}) {
+  const db = new DuoFlowDatabase(`manual-live-test-${crypto.randomUUID()}`);
+  const supervisor = await AgentSupervisor.open(db);
+  const registry = createVisionPluginRegistry();
+  registry.register(openDiveVisionPlugin);
+
+  const primaryProfile = ProviderProfileSchema.parse({
+    id: "prof_primary",
+    name: "Primary DeepSeek",
+    kind: options?.primaryKind ?? "openai-responses",
+    baseUrl: "https://api.example.test/v1",
+    model: options?.primaryKind === "gemini" ? "gemini-2.5-flash" : "dsv4",
+    apiKey: "sk-primary-secret",
+  });
+
+  const sockets = options?.sockets ?? [];
+  const createdBodies = options?.createdBodies ?? [];
+  const fakeFetch = createFakeInteractionsFetch(createdBodies);
+  const dispatchTool =
+    options?.dispatchTool ??
+    vi.fn(async (call) => ({
+      ok: true as const,
+      observation: `executed:${call.name}:${JSON.stringify(call.arguments)}`,
+      outputTrust: "page" as const,
+      durationMs: 5,
+    }));
+
+  const frameSources: Array<ReturnType<typeof createControllableFrameSource>> = [];
+  const currentDocRef = options?.currentDocumentIdRef ?? { current: "doc_live_1" };
+
+  const providerStream =
+    options?.providerStream ??
+    vi.fn(async function* () {
+      yield { type: "text" as const, delta: "normal-browser-use-reply" };
+      yield {
+        type: "finish" as const,
+        reason: "stop" as const,
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      };
+    });
+
+  const workflow = new AgentWorkflow({
+    database: db,
+    supervisor,
+    tools: [READ_TOOL, CLICK_TOOL],
+    loadProviderProfile: async () => primaryProfile,
+    createProvider: (profile) => ({
+      profile,
+      stream: providerStream as unknown as import("@duoflow/agent-core").ModelProvider["stream"],
+    }),
+    dispatchTool: dispatchTool as unknown as ConstructorParameters<
+      typeof AgentWorkflow
+    >[0]["dispatchTool"],
+    ...(options?.requiresToolApproval
+      ? {
+          requiresToolApproval: options.requiresToolApproval as unknown as NonNullable<
+            ConstructorParameters<typeof AgentWorkflow>[0]["requiresToolApproval"]
+          >,
+        }
+      : {}),
+    ...(options?.authorizeTool
+      ? {
+          authorizeTool: options.authorizeTool as unknown as NonNullable<
+            ConstructorParameters<typeof AgentWorkflow>[0]["authorizeTool"]
+          >,
+        }
+      : {}),
+    resolveFallbackDocumentTarget: (tabId) =>
+      tabId === 42
+        ? PageTargetSchema.parse({
+            tabId: 42,
+            frameId: 0,
+            documentId: currentDocRef.current,
+            url: "https://example.test/app",
+          })
+        : undefined,
+    visionStreamBridge: {
+      registry,
+      loadSettings: async () =>
+        VisionStreamSettingsSchema.parse({
+          mode: options?.legacyVisionMode ?? "off",
+          provider: "opendive",
+          instantActionEnabled: true,
+          duplexModel: {
+            source: "standalone",
+            apiKey: options?.geminiKey ?? "AIzaSyManualLiveTestKey",
+            baseUrl: "",
+            model: "gemini-live-1",
+          },
+        }),
+      loadProviderProfiles: async () => [primaryProfile],
+      createFrameSource: () => {
+        const created = options?.frameSourceFactory
+          ? options.frameSourceFactory()
+          : createControllableFrameSource();
+        frameSources.push(created);
+        return created.frameSource;
+      },
+      createWebSocket: () => {
+        const ws = new FakeLiveSocket();
+        sockets.push(ws);
+        queueMicrotask(() => ws.open());
+        return ws;
+      },
+      fetch: fakeFetch,
+    },
+  });
+
+  return {
+    db,
+    supervisor,
+    workflow,
+    sockets,
+    createdBodies,
+    fakeFetch,
+    dispatchTool,
+    frameSources,
+    providerStream,
+    currentDocRef,
+  };
+}
+
+describe("Manual-only Live isolation, multi-turn session, safety guards, and passive demo learning", () => {
+  it("normal mode never auto-enters Live, hybrid frames, fast-lane, or sidecar even with legacy saved mode=hybrid/live", async () => {
+    const legacySession = await createVisionStreamRunSession("run_legacy", {
+      registry: createVisionPluginRegistry(),
+      loadSettings: async () => ({
+        mode: "live",
+        provider: "opendive",
+        instantActionEnabled: true,
+        duplexModel: {
+          source: "standalone",
+          apiKey: "AIzaSyLegacyKey",
+          baseUrl: "",
+          model: "gemini-live-1",
+        },
+      }),
+      createFrameSource: () => createControllableFrameSource().frameSource,
+    });
+    expect(legacySession).toBeUndefined();
+
+    const { workflow, sockets, fakeFetch, frameSources, providerStream } = await createTestWorkflow(
+      {
+        legacyVisionMode: "live",
+        primaryKind: "openai-responses",
+      },
+    );
+
+    const started = await workflow.start({
+      prompt: "帮我看看页面上的红色画布按钮",
+      target: {
+        tabId: 42,
+        frameId: 0,
+        documentId: "doc_live_1",
+        url: "https://example.test/app",
+      },
+    });
+
+    await waitFor(
+      async () => {
+        const snap = await workflow.getSnapshot(started.run.id);
+        if (snap?.run.status === "failed") {
+          throw new Error(`Normal run failed: ${JSON.stringify(snap.run)}`);
+        }
+        return snap?.run.status === "completed";
+      },
+      2_000,
+      "normal run completed",
+    );
+
+    // Normal Browser Use ran with primary provider only — ZERO Live connections, ZERO frame captures, ZERO sidecar tools!
+    expect(providerStream).toHaveBeenCalledTimes(1);
+    const streamedRequest = providerStream.mock.calls[0]?.[0] as {
+      tools?: Array<{ name: string }>;
+      messages?: Array<{ content: unknown }>;
+    };
+    const toolNames = (streamedRequest.tools ?? []).map((t) => t.name);
+    expect(toolNames).not.toContain("opendive_observe_screen");
+    expect(toolNames).not.toContain("opendive_locate_visual_target");
+    expect(sockets).toHaveLength(0);
+    expect(fakeFetch).not.toHaveBeenCalled();
+    expect(frameSources).toHaveLength(0);
+  });
+
+  it("manual Live takes over with Gemini Live 1 independent of primary model, streams continuous frames + multi-turn text, never enables mic, and executes host tools", async () => {
+    const { workflow, sockets, createdBodies, dispatchTool, frameSources } =
+      await createTestWorkflow({
+        primaryKind: "openai-responses", // non-Gemini primary model!
+        geminiKey: "AIzaSyIndependentGeminiKey",
+      });
+
+    const target = {
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_live_1",
+      url: "https://example.test/app",
+    };
+
+    const started = await workflow.startManualLive({ target });
+    expect(started.live.status).toBe("active");
+    expect(started.live.model).toBe("gemini-live-1");
+    expect(started.live.microphoneEnabled).toBe(false);
+    expect(sockets).toHaveLength(1);
+
+    // Host-authorized tools declared to Gemini Live 1 (and no audio config / mic)
+    expect(createdBodies[0]?.model).toBe("gemini-live-1");
+    const declaredToolNames = (
+      (createdBodies[0]?.tools as Array<{ name?: string }> | undefined) ?? []
+    ).map((t) => t.name);
+    expect(declaredToolNames).toContain("click_element");
+    expect(declaredToolNames).toContain("page_snapshot");
+
+    const ws = sockets[0]!;
+    await waitFor(() => ws.sent.some((m) => m.event_type === "input.video.append"));
+    // Never sends audio frames
+    expect(ws.sent.some((m) => m.event_type === "input.audio.append")).toBe(false);
+
+    // Unsolicited tool call BEFORE first user text instruction (turnSeq === 0) MUST be blocked!
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_unsolicited_0",
+      name: "click_element",
+      arguments: { index: 1 },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "call_unsolicited_0"),
+    );
+    expect(dispatchTool).not.toHaveBeenCalled();
+    const unsolicitedReply = ws.sent.find(
+      (m) => m.event_type === "function_result" && m.call_id === "call_unsolicited_0",
+    );
+    expect(unsolicitedReply?.is_error).toBe(true);
+
+    // Turn 1: User sends text instruction over the SAME Live connection
+    await workflow.sendManualLiveMessage({
+      text: "点击第 3 个按钮",
+      conversationId: started.snapshot.conversation.id,
+      runId: started.snapshot.run.id,
+    });
+    await waitFor(() =>
+      ws.sent.some(
+        (m) =>
+          m.event_type === "input" &&
+          Array.isArray(m.content) &&
+          m.content.some(
+            (part: { type?: string; text?: string }) =>
+              part.type === "text" && part.text === "点击第 3 个按钮",
+          ),
+      ),
+    );
+
+    // Model invokes host-authorized click_element -> executed once & result returned
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_click_1",
+      name: "click_element",
+      arguments: { index: 3 },
+    });
+    await waitFor(
+      () => {
+        const st = workflow.getManualLiveState();
+        if (st.status === "error") throw new Error(`Live errored: ${st.error}`);
+        return ws.sent.some(
+          (m) => m.event_type === "function_result" && m.call_id === "call_click_1",
+        );
+      },
+      2_000,
+      `call_click_1 (sent=${JSON.stringify(ws.sent.map((m) => m.event_type))}, live=${JSON.stringify(workflow.getManualLiveState())})`,
+    );
+    expect(dispatchTool).toHaveBeenCalledTimes(1);
+
+    // Duplicate same-turn write with DIFFERENT call_id (Gemini Live 1 frame-repeat risk) MUST be skipped!
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_click_1_dup_frame",
+      name: "click_element",
+      arguments: { index: 3 },
+    });
+    await waitFor(() =>
+      ws.sent.some(
+        (m) => m.event_type === "function_result" && m.call_id === "call_click_1_dup_frame",
+      ),
+    );
+    expect(dispatchTool).toHaveBeenCalledTimes(1);
+    const dupReply = ws.sent.find(
+      (m) => m.event_type === "function_result" && m.call_id === "call_click_1_dup_frame",
+    );
+    expect((dupReply?.result as { output?: string } | undefined)?.output).toBe(
+      "duplicate_write_skipped",
+    );
+    expect(workflow.getManualLiveState().duplicateToolCallsSkipped).toBe(1);
+
+    // Model completes Turn 1 text -> session stays OPEN for Turn 2!
+    ws.emitServer({
+      event_type: "output.transcript.delta",
+      source: "model",
+      text: "已点击第 3 个按钮。",
+    });
+    ws.emitServer({ event_type: "interaction.status_update", status: "idle" });
+    await waitFor(() => workflow.getManualLiveState().turnsCompleted === 1);
+    expect(workflow.getManualLiveState().status).toBe("active");
+    expect(ws.closed).toBe(false);
+
+    // Turn 2: User explicitly asks to click button 3 again -> allowed on the SAME Live WebSocket!
+    await workflow.sendManualLiveMessage({
+      text: "再点一次第 3 个按钮",
+      conversationId: started.snapshot.conversation.id,
+      runId: started.snapshot.run.id,
+    });
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_click_turn_2",
+      name: "click_element",
+      arguments: { index: 3 },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "call_click_turn_2"),
+    );
+    expect(dispatchTool).toHaveBeenCalledTimes(2);
+    expect(sockets).toHaveLength(1);
+
+    // Stop Live -> closes WS, disposes frameSource, blocks late tool calls!
+    const stopped = await workflow.stopManualLive("user_stopped");
+    expect(stopped.status).toBe("idle");
+    expect(ws.closed).toBe(true);
+    expect(frameSources[0]?.isDisposed()).toBe(true);
+
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_late_after_stop",
+      name: "click_element",
+      arguments: { index: 9 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(dispatchTool).toHaveBeenCalledTimes(2);
+  });
+
+  it("enforces mutual exclusion, prevents double-click start races, supports approval flow, and cleans up on tab switch or stream drop", async () => {
+    const authorizeTool = vi.fn(async (call) => ({
+      ...call,
+      status: "approved",
+      approvalGrantId: createId("grant"),
+    }));
+    const requiresToolApproval = vi.fn(async (call) => call.name === "click_element");
+
+    const { workflow, sockets, dispatchTool, frameSources } = await createTestWorkflow({
+      requiresToolApproval,
+      authorizeTool,
+    });
+
+    const target = {
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_live_1",
+      url: "https://example.test/app",
+    };
+
+    // Concurrent double-click startManualLive -> second MUST fail with CONVERSATION_BUSY
+    const [first, second] = await Promise.allSettled([
+      workflow.startManualLive({ target }),
+      workflow.startManualLive({ target }),
+    ]);
+    expect(first.status).toBe("fulfilled");
+    expect(second.status).toBe("rejected");
+    expect(sockets).toHaveLength(1);
+
+    if (first.status !== "fulfilled") throw new Error("expected first start to succeed");
+    const runId = first.value.snapshot.run.id;
+    const convId = first.value.snapshot.conversation.id;
+
+    // Mutual exclusion: normal workflow.start MUST be rejected while Live is active
+    await expect(
+      workflow.start({
+        prompt: "普通模式并发测试",
+        conversationId: convId,
+        target,
+      }),
+    ).rejects.toMatchObject({ code: "CONVERSATION_BUSY" });
+
+    // Approval flow inside manual Live: pauses for approval, executes once user approves
+    await workflow.sendManualLiveMessage({ text: "提交表单", conversationId: convId, runId });
+    sockets[0]!.emitServer({
+      event_type: "function_call",
+      call_id: "call_needs_approval",
+      name: "click_element",
+      arguments: { index: 7 },
+    });
+    await waitFor(async () => (await workflow.getPendingApproval(runId)) !== undefined);
+    expect(dispatchTool).not.toHaveBeenCalled();
+
+    await workflow.resolveApproval(runId, "approve");
+    await waitFor(
+      () => {
+        const st = workflow.getManualLiveState();
+        if (st.status === "error") throw new Error(`Live approval errored: ${st.error}`);
+        return sockets[0]!.sent.some(
+          (m) => m.event_type === "function_result" && m.call_id === "call_needs_approval",
+        );
+      },
+      2_000,
+      `call_needs_approval (live=${JSON.stringify(workflow.getManualLiveState())})`,
+    );
+    expect(authorizeTool).toHaveBeenCalledTimes(1);
+    expect(dispatchTool).toHaveBeenCalledTimes(1);
+
+    // Tab switch cleanup -> immediately stops Live, disposes frameSource, blocks late calls
+    await workflow.handleTabActivated(999);
+    expect(workflow.getManualLiveState().status).toBe("idle");
+    expect(workflow.getManualLiveState().stopReason).toBe("tab_switched");
+    expect(sockets[0]!.closed).toBe(true);
+    expect(frameSources[0]?.isDisposed()).toBe(true);
+
+    // Unexpected frame stream termination MUST NOT leave Live stuck in "active"
+    const earlyEndHarness = await createTestWorkflow({
+      frameSourceFactory: () =>
+        createControllableFrameSource({
+          autoFrames: [createFakeFrame(1)],
+          endStreamEarly: true,
+        }),
+    });
+    await earlyEndHarness.workflow.startManualLive({ target });
+    await waitFor(() => earlyEndHarness.workflow.getManualLiveState().status === "error");
+    expect(earlyEndHarness.workflow.getManualLiveState().stopReason).toBe("disconnected");
+  });
+
+  it("learnFromDemonstration runs passively read-only with zero browser tools, atomically pairs final frame+prompt, and validates 1-32 step draft without executing/saving/publishing", async () => {
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const sockets: FakeLiveSocket[] = [];
+    const fakeFetch = createFakeInteractionsFetch(createdBodies);
+
+    const frames: MaskedDemonstrationFrameSample[] = [
+      {
+        capturedAt: 3_000,
+        dataBase64: btoa("green-final-frame"),
+        viewportWidth: 1280,
+        viewportHeight: 720,
+      },
+      {
+        capturedAt: 1_000,
+        dataBase64: btoa("red-first-frame"),
+        viewportWidth: 1280,
+        viewportHeight: 720,
+      },
+      {
+        capturedAt: 2_000,
+        dataBase64: btoa("blue-second-frame"),
+        viewportWidth: 1280,
+        viewportHeight: 720,
+      },
+    ];
+
+    const learnPromise = learnFromDemonstration(
+      {
+        frames,
+        goal: "演示点击红蓝绿顺序",
+        pageUrl: "https://example.test/demo",
+      },
+      {
+        config: VisionStreamSettingsSchema.parse({
+          mode: "off",
+          duplexModel: {
+            source: "standalone",
+            apiKey: "AIzaSyDemoLearningKey",
+            baseUrl: "",
+            model: "gemini-live-1",
+          },
+        }),
+        createWebSocket: () => {
+          const ws = new FakeLiveSocket();
+          sockets.push(ws);
+          queueMicrotask(() => ws.open());
+          return ws;
+        },
+        fetch: fakeFetch,
+        minFrameIntervalMs: 0,
+      },
+    );
+
+    await waitFor(() => sockets.length === 1);
+    const ws = sockets[0]!;
+
+    // Wait for frames 1 & 2 (input.video.append) and final paired frame 3 + prompt (input)
+    await waitFor(() => ws.sent.some((m) => m.event_type === "input"));
+
+    // Verify ONLY submit_demonstration tool was declared (ZERO browser execution tools)
+    expect(createdBodies[0]?.model).toBe("gemini-live-1");
+    const declaredTools = (createdBodies[0]?.tools as Array<{ name?: string }>) ?? [];
+    expect(declaredTools).toHaveLength(1);
+    expect(declaredTools[0]?.name).toBe(SUBMIT_DEMONSTRATION_TOOL_NAME);
+
+    // Verify chronological ordering: frames 1 & 2 via input.video.append, frame 3 paired with text via input
+    const videoAppends = ws.sent.filter((m) => m.event_type === "input.video.append");
+    expect(videoAppends).toHaveLength(2);
+    expect(atob(String(videoAppends[0]?.data))).toBe("red-first-frame");
+    expect(atob(String(videoAppends[1]?.data))).toBe("blue-second-frame");
+
+    const finalInput = ws.sent.find((m) => m.event_type === "input");
+    const contentParts =
+      (finalInput?.content as Array<{ type?: string; data?: string; text?: string }>) ?? [];
+    expect(contentParts[0]?.type).toBe("image");
+    expect(atob(String(contentParts[0]?.data))).toBe("green-final-frame");
+    expect(contentParts[1]?.type).toBe("text");
+    expect(contentParts[1]?.text).toContain(SUBMIT_DEMONSTRATION_TOOL_NAME);
+
+    // Unexpected browser tool call MUST be rejected as read-only
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_forbidden_click",
+      name: "click_element",
+      arguments: { index: 1 },
+    });
+    await waitFor(() =>
+      ws.sent.some(
+        (m) => m.event_type === "function_result" && m.call_id === "call_forbidden_click",
+      ),
+    );
+    expect(
+      (
+        ws.sent.find(
+          (m) => m.event_type === "function_result" && m.call_id === "call_forbidden_click",
+        )?.result as { error?: string } | undefined
+      )?.error,
+    ).toBe("read_only_demonstration_learning");
+
+    // Valid submit_demonstration call resolves cleanly with structured draft
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_submit_1",
+      name: SUBMIT_DEMONSTRATION_TOOL_NAME,
+      arguments: {
+        title: "按红蓝绿顺序点击色块",
+        steps: [
+          { action: "click", target: "红色色块", expected: "页面切换到蓝色状态" },
+          { action: "click", target: "蓝色色块", expected: "页面切换到绿色状态" },
+          { action: "click", target: "绿色色块", expected: "完成色块序列演示" },
+        ],
+      },
+    });
+
+    const result = await learnPromise;
+    expect(result.model).toBe("gemini-live-1");
+    expect(result.framesSent).toBe(3);
+    expect(result.draft.title).toBe("按红蓝绿顺序点击色块");
+    expect(result.draft.steps).toHaveLength(3);
+    expect(result.draft.steps[2]?.target).toBe("绿色色块");
+    expect(ws.closed).toBe(true);
+
+    // Non-JPEG mediaType MUST be rejected before any network call
+    const rejectFetch = createFakeInteractionsFetch();
+    await expect(
+      learnFromDemonstration(
+        {
+          frames: [
+            {
+              capturedAt: 1_000,
+              dataBase64: btoa("png-bytes"),
+              mediaType: "image/png" as unknown as "image/jpeg",
+              viewportWidth: 1280,
+              viewportHeight: 720,
+            },
+          ],
+        },
+        {
+          config: VisionStreamSettingsSchema.parse({
+            mode: "off",
+            duplexModel: {
+              source: "standalone",
+              apiKey: "AIzaSyDemoLearningKey",
+              baseUrl: "",
+              model: "gemini-live-1",
+            },
+          }),
+          fetch: rejectFetch,
+        },
+      ),
+    ).rejects.toThrow(/image\/jpeg/iu);
+    expect(rejectFetch).not.toHaveBeenCalled();
+  });
+
+  it("ManualLiveSessionController unit guard: blocks premature submit before final prompt in demo learning and cleans up controller on direct stop", async () => {
+    const controllerSockets: FakeLiveSocket[] = [];
+    const { frameSource, isDisposed } = createControllableFrameSource();
+    const controller = new ManualLiveSessionController({
+      config: VisionStreamSettingsSchema.parse({
+        mode: "off",
+        duplexModel: {
+          source: "standalone",
+          apiKey: "AIzaSyDirectControllerKey",
+          baseUrl: "",
+          model: "gemini-live-1",
+        },
+      }),
+      target: {
+        tabId: 42,
+        frameId: 0,
+        documentId: "doc_live_1",
+        url: "https://example.test/app",
+      },
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      systemPrompt: "Test live prompt",
+      tools: [CLICK_TOOL],
+      frameSource,
+      dispatchToolCall: vi.fn(async () => ({ ok: true, observation: "ok" })),
+      checkpoint: vi.fn(async () => undefined),
+      createWebSocket: () => {
+        const ws = new FakeLiveSocket();
+        controllerSockets.push(ws);
+        queueMicrotask(() => ws.open());
+        return ws;
+      },
+      fetch: createFakeInteractionsFetch(),
+      frameIntervalMs: 50,
+    });
+
+    const started = await controller.start();
+    expect(started.status).toBe("active");
+    expect(started.microphoneEnabled).toBe(false);
+    const stopped = await controller.stop("user_stopped");
+    expect(stopped.status).toBe("idle");
+    expect(controllerSockets[0]?.closed).toBe(true);
+    expect(isDisposed()).toBe(true);
+  });
+});

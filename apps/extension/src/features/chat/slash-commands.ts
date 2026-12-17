@@ -99,16 +99,6 @@ export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommand[] = [
     action: "summarize",
   },
   {
-    name: "/record",
-    aliases: ["/demo"],
-    acceptsArgs: true,
-    usage: "[任务目标]",
-    usageKey: "slash.record.usage",
-    description: "演示操作给 Agent，完成后整理成可复用 Skill",
-    descriptionKey: "slash.record.desc",
-    action: "record",
-  },
-  {
     name: "/new",
     description: "新建会话",
     descriptionKey: "slash.new.desc",

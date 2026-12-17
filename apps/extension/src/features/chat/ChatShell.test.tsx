@@ -3709,26 +3709,69 @@ describe("ChatShell", () => {
     );
   });
 
-  it("triggers teaching mode directly when clicking the /record starter shortcut", async () => {
+  it("renders manual Live toggle button instead of Teach Me and routes active Live messages directly to onSend", async () => {
     const user = userEvent.setup();
-    const onStartTeaching = vi.fn();
+    const onToggleLive = vi.fn();
     const onSend = vi.fn(() => true);
-    render(
+    const onQueue = vi.fn(() => true);
+
+    const { rerender } = render(
       <DraftChatShell
         messages={[]}
-        status="paused"
-        starterTemplates={[{ label: "教我做一遍", prompt: "/record" }]}
+        status="created"
         onSend={onSend}
-        onStartTeaching={onStartTeaching}
+        onQueue={onQueue}
+        onToggleLive={onToggleLive}
+        liveStatus="idle"
       />,
     );
 
-    const starters = document.querySelector(".wa-r9-template-list");
-    if (!(starters instanceof HTMLElement)) throw new Error("starter list missing");
-    await user.click(within(starters).getByRole("button", { name: "教我做一遍" }));
+    // Teach Me button is hidden and replaced by Live toggle button
+    const liveBtn = await screen.findByRole("button", { name: /手动开启 Gemini Live/ });
+    expect(screen.queryByRole("button", { name: /教我做一遍|演示教学/ })).not.toBeInTheDocument();
+    expect(liveBtn).toHaveTextContent("Live");
+    expect(liveBtn).toHaveAttribute("aria-pressed", "false");
+    expect(liveBtn).not.toBeDisabled();
 
-    expect(onStartTeaching).toHaveBeenCalledOnce();
-    expect(onSend).not.toHaveBeenCalled();
+    await user.click(liveBtn);
+    expect(onToggleLive).toHaveBeenCalledTimes(1);
+
+    // While a normal run is active, Live toggle button is disabled (mutual exclusion)
+    rerender(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        onSend={onSend}
+        onQueue={onQueue}
+        onToggleLive={onToggleLive}
+        liveStatus="idle"
+      />,
+    );
+    expect(screen.getByRole("button", { name: /手动开启 Gemini Live/ })).toBeDisabled();
+
+    // When manual Live is active, Live button stays enabled for stopping and Enter submits via onSend (not onQueue)
+    rerender(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        onSend={onSend}
+        onQueue={onQueue}
+        onToggleLive={onToggleLive}
+        liveStatus="active"
+      />,
+    );
+    const stopLiveBtn = screen.getByRole("button", { name: /停止当前 Live/ });
+    expect(stopLiveBtn).toHaveTextContent("停止 Live");
+    expect(stopLiveBtn).toHaveAttribute("aria-pressed", "true");
+    expect(stopLiveBtn).not.toBeDisabled();
+
+    const input = await screen.findByPlaceholderText(/Live 实时看屏中/);
+    await user.type(input, "看看页面右上角按钮{Enter}");
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(onQueue).not.toHaveBeenCalled();
+
+    await user.click(stopLiveBtn);
+    expect(onToggleLive).toHaveBeenCalledTimes(2);
   });
 
   it("re-measures the composer height only when the draft text changes", async () => {

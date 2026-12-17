@@ -719,12 +719,10 @@ export const en = {
   "settings.quick.extServicesTitle": "Extended services & limits",
   "settings.quick.webSearch": "Web search",
   "settings.quick.auxModels": "Vision & translation models",
-  "settings.quick.duplexVision": "Duplex Video Stream Model",
-  "settings.quick.duplexVisionOnReady": "On · {model} (on-demand sidecar, main model unchanged)",
-  "settings.quick.duplexVisionOnNoKey": "On · Hybrid stream (no Gemini key yet; on-demand frames)",
-  "settings.quick.duplexVisionOffSaved": "Off · Zero extra cost ({model} config preserved)",
-  "settings.quick.duplexVisionOffDefault":
-    "Off · Native DOM & on-demand screenshots (configure in full settings)",
+  "settings.quick.duplexVision": "Live Video Stream Model",
+  "settings.quick.liveReady": "Ready · {model} (manual Live button in composer only)",
+  "settings.quick.liveUnconfigured":
+    "Not configured · Click to add a Gemini API key (normal mode unaffected)",
   "settings.quick.contextAndOutput": "Context & output limits",
   "settings.quick.contextOutputWithMax": "{context} context · {maxOutput} max output",
   "settings.quick.contextOutputDefault": "{context} context · default max output",
@@ -1191,21 +1189,12 @@ export const en = {
     "Slow demo extends pointer movement and pauses — ideal for recording or live demos.",
   "settings.permissions.pointerPaceNormal": "Normal",
   "settings.permissions.pointerPaceDemo": "Slow demo",
-  "settings.permissions.visionStreamMode": "Vision stream plugin",
-  "settings.permissions.visionStreamModeHelp":
-    "Off by default (DOM only). Hybrid is recommended: zero extra frames on regular pages, masked frames on demand for canvas/charts; with Duplex Video Stream Model configured below, any primary chat model also gains visual Q&A and coordinate grounding.",
-  "settings.permissions.visionStreamOff": "Off (DOM only, default)",
-  "settings.permissions.visionStreamHybrid": "Hybrid stream (On-demand · Recommended)",
-  "settings.permissions.visionStreamLive": "Live video stream (Continuous · Experimental)",
-  "settings.permissions.visionStreamInstant": "Zero-LLM fast lane",
-  "settings.permissions.visionStreamInstantDesc":
-    "Execute unambiguous single-step clicks or scrolls locally without a model round-trip while enforcing all approvals and audit logs.",
-  "settings.permissions.duplexModelTitle": "Duplex Video Stream Model",
+  "settings.permissions.duplexModelTitle": "Live Video Stream Model (Manual Live)",
   "settings.permissions.duplexModelNotice":
-    "Duplex Video Stream Model currently supports Google Gemini API keys only. Your primary chat model stays untouched and can keep using Claude, OpenAI, DeepSeek, Qwen, or local models. Return to the Side Panel to use it automatically.",
+    "Manual Live mode uses a Google Gemini API key (Gemini Live Interactions API · gemini-live-1), completely independent of your primary chat model. Normal mode runs pure Browser Use and never auto-enters Live or auto-enables the microphone.",
   "settings.permissions.duplexModelReady": "Ready",
   "settings.permissions.duplexModelReadyHint":
-    "Ready: chat normally in the Side Panel — your main model will automatically call visual inspection and coordinate grounding when needed.",
+    "Ready: normal chat is unaffected. Click Live in the composer whenever you want a manual continuous-frame + text Live session.",
   "settings.permissions.duplexModelUnconfigured": "Not configured",
   "settings.permissions.duplexModelNeedsAttention": "Needs attention",
   "settings.permissions.duplexModelSource": "Credential source",
@@ -1220,9 +1209,23 @@ export const en = {
   "settings.permissions.duplexModelBaseUrl": "API Base URL (optional)",
   "settings.permissions.duplexModelBaseUrlPlaceholder":
     "https://generativelanguage.googleapis.com/v1beta",
-  "settings.permissions.duplexModelName": "Duplex video stream model",
-  "settings.permissions.duplexModelLive1": "gemini-live-1 (Recommended · Vision & locate)",
-  "settings.permissions.duplexModelDuplex1": "gemini-live-duplex-1 (Voice & video only · No text)",
+  "settings.permissions.duplexModelName": "Live video stream model",
+  "settings.permissions.duplexModelLive1":
+    "gemini-live-1 (Recommended · Manual live vision + text)",
+  "live.button": "Live",
+  "live.buttonConnecting": "Connecting…",
+  "live.buttonStop": "Stop Live",
+  "live.buttonAriaStart": "Start manual Gemini Live session (continuous frames, mic off)",
+  "live.buttonAriaStop": "Stop active Gemini Live session",
+  "live.barTitle": "Live streaming · {model}",
+  "live.barConnecting": "Connecting to Gemini Live…",
+  "live.barMicOff": "Mic off",
+  "live.barStop": "Stop Live",
+  "live.placeholderActive": "Live vision active — type a question or page instruction…",
+  "live.placeholderConnecting": "Connecting to Gemini Live…",
+  "live.pageUnavailable":
+    "Live mode requires a regular web page; switch to a web tab and try again",
+  "live.stoppedNotice": "Live session stopped",
   "settings.permissions.scopeTitle": "Scope & boundaries",
   "settings.permissions.scopePages": "Eligible pages",
   "settings.permissions.scopePagesDesc":

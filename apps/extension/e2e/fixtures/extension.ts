@@ -91,7 +91,7 @@ export interface ExtensionHarness {
   id: string;
   downloadsPath: string;
   worker(): Promise<Worker>;
-  openExtensionPage(path: "options.html" | "sidepanel.html"): Promise<Page>;
+  openExtensionPage(path: "options.html" | "sidepanel.html" | "welcome.html"): Promise<Page>;
   configureProvider(baseUrl: string): Promise<void>;
   configureServer(baseUrl: string, token: string): Promise<void>;
   enableAutomaticRecovery(): Promise<void>;
@@ -252,9 +252,10 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       );
       await writeFile(manifestPath, JSON.stringify(manifest));
     }
+    const customExecutable = process.env.DUOFLOW_E2E_CHROMIUM_EXECUTABLE?.trim();
     const context = await chromium.launchPersistentContext(profile, {
       headless: process.env.DUOFLOW_E2E_HEADED !== "1",
-      channel: "chromium",
+      ...(customExecutable ? { executablePath: customExecutable } : { channel: "chromium" }),
       locale: "zh-CN",
       downloadsPath,
       viewport: { width: 1280, height: 900 },
@@ -279,7 +280,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     await page.goto(`${providerServer.primaryUrl}/basic`);
     const firstWorker = await workerStarted;
     const id = new URL(firstWorker.url()).host;
-    const openExtensionPage = async (path: "options.html" | "sidepanel.html") => {
+    const openExtensionPage = async (path: "options.html" | "sidepanel.html" | "welcome.html") => {
       if (path === "sidepanel.html") {
         // A native side panel leaves the browsing tab active. Opening our tab-based
         // harness in the foreground instead makes it follow its own privileged URL;

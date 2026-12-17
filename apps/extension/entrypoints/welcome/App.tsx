@@ -21,12 +21,6 @@ export function WelcomeApp() {
   }, [t]);
   const exampleTasks = [
     {
-      title: t("welcome.task1Title"),
-      badge: t("welcome.task1Badge"),
-      description: t("welcome.task1Desc"),
-      prompt: t("welcome.task1Prompt"),
-    },
-    {
       title: t("welcome.task2Title"),
       badge: t("welcome.task2Badge"),
       description: t("welcome.task2Desc"),

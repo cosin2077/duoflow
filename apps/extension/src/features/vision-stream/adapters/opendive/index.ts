@@ -58,6 +58,20 @@ export {
   LIVE_VISION_PROMPT_SECTION,
 } from "./advisor";
 export {
+  type DemonstrationDraft,
+  DemonstrationDraftSchema,
+  type DemonstrationStepDraft,
+  DemonstrationStepDraftSchema,
+  formatDemonstrationDraftBlueprint,
+  type LearnFromDemonstrationDeps,
+  type LearnFromDemonstrationInput,
+  type LearnFromDemonstrationResult,
+  learnFromDemonstration,
+  type MaskedDemonstrationFrameSample,
+  SUBMIT_DEMONSTRATION_TOOL,
+  SUBMIT_DEMONSTRATION_TOOL_NAME,
+} from "./demo-learning";
+export {
   type ResolvedDuplexVisionCredentials,
   resolveDuplexVisionCredentials,
   validateDuoFlowDuplexVision,

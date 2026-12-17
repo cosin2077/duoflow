@@ -111,10 +111,13 @@ import {
 } from "../tools/dispatcher";
 import { projectExtensionCallArguments } from "../tools/extension-call-protection";
 import {
-  createVisionStreamRunSession,
-  type VisionStreamRunBridgeOptions,
-  type VisionStreamRunSession,
-} from "../vision-stream/run-bridge";
+  ManualLiveSessionController,
+  type ManualLiveStateSnapshot,
+  type ManualLiveStopReason,
+  type ManualLiveToolOutcome,
+} from "../vision-stream/manual-live-session";
+import { normalizeVisionStreamSettings } from "../vision-stream/registry";
+import type { VisionStreamRunBridgeOptions } from "../vision-stream/run-bridge";
 import {
   AUTO_STEERING_MESSAGE_CHAR_BUDGET,
   AUTO_STEERING_RECENT_CHAR_BUDGET,
@@ -774,8 +777,10 @@ export interface AgentWorkflowOptions {
   ): Promise<void>;
   onRunTerminal?(runId: AgentRun["id"], status: "completed" | "failed" | "aborted"): Promise<void>;
   onAutoSteeringDiagnostic?(diagnostic: AutoSteeringDiagnostic): Promise<void>;
-  /** Optional pluggable vision-stream bridge (zero overhead when omitted or mode === "off"). */
+  /** Optional pluggable vision-stream bridge (used exclusively for explicit manual Live sessions). */
   visionStreamBridge?: VisionStreamRunBridgeOptions;
+  /** Broadcast callback whenever the manual Live session state changes. */
+  onManualLiveStateChange?(state: ManualLiveStateSnapshot): void;
   leaseOwner?: string;
   leaseTtlMs?: number;
   now?: () => number;
@@ -1101,6 +1106,20 @@ export class AgentWorkflow {
   private readonly now: () => number;
   private readonly sharedStore: SharedStoreService;
   private readonly fileSystem: FileSystemService;
+  private liveController: ManualLiveSessionController | undefined;
+  private liveStarting = false;
+  private readonly liveApprovalResolvers = new Map<
+    AgentRun["id"],
+    (input: { decision: "approve" | "reject"; selection?: ApprovalSelection | undefined }) => void
+  >();
+  private lastManualLiveState: ManualLiveStateSnapshot = {
+    status: "idle",
+    framesSent: 0,
+    turnsCompleted: 0,
+    toolCallsExecuted: 0,
+    duplicateToolCallsSkipped: 0,
+    microphoneEnabled: false,
+  };
 
   constructor(private readonly options: AgentWorkflowOptions) {
     this.now = options.now ?? Date.now;
@@ -1121,6 +1140,7 @@ export class AgentWorkflow {
 
   async start(input: StartAgentInput): Promise<AgentSessionSnapshot> {
     const parsed = StartAgentInputSchema.parse(input);
+    this.assertNoActiveManualLive(parsed.conversationId, parsed.target?.tabId);
     const researchMode = parsed.researchMode === true || isDeepResearchRequest(parsed.prompt);
     if (parsed.target !== undefined && !parsed.target.documentId) {
       throw domainError("STALE_TARGET", "The page document is not registered");
@@ -1471,6 +1491,10 @@ export class AgentWorkflow {
     interaction?: CanonicalMessage,
   ): Promise<AgentSessionSnapshot> {
     const initialSnapshot = await this.requireSnapshot(runId);
+    this.assertNoActiveManualLive(
+      initialSnapshot.conversation.id,
+      targetInput?.tabId ?? initialSnapshot.run.target?.tabId,
+    );
     const conversationRuns = await this.listConversationRuns(initialSnapshot.conversation.id);
     const canonicalRun =
       pickCanonicalConversationRun(conversationRuns, initialSnapshot.conversation.id) ??
@@ -2394,6 +2418,10 @@ export class AgentWorkflow {
     targetInput: PageTarget | undefined,
   ): Promise<AgentSessionSnapshot> {
     const initial = await this.requireEditableSnapshot(runId);
+    this.assertNoActiveManualLive(
+      initial.conversation.id,
+      targetInput?.tabId ?? initial.run.target?.tabId,
+    );
     const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
     if (target !== undefined && !target.documentId) {
       throw domainError("STALE_TARGET", "The page document is not registered");
@@ -4360,6 +4388,12 @@ export class AgentWorkflow {
     decision: "approve" | "reject",
     selection?: ApprovalSelection,
   ): Promise<void> {
+    const liveApprovalResolver = this.liveApprovalResolvers.get(runId);
+    if (liveApprovalResolver) {
+      this.liveApprovalResolvers.delete(runId);
+      liveApprovalResolver({ decision, selection });
+      return;
+    }
     await this.waitForIdle(runId);
     if (this.stoppingRuns.has(runId)) {
       throw domainError("ABORTED", "任务正在停止，不能继续审批");
@@ -4834,6 +4868,10 @@ export class AgentWorkflow {
   }
 
   async stop(runId: AgentRun["id"], requestInput: AgentStopRequest): Promise<void> {
+    if (this.liveController?.isActive() && this.liveController.runId === runId) {
+      await this.stopManualLive("user_stopped");
+      return;
+    }
     const existing = this.stoppingRuns.get(runId);
     if (existing) return existing;
     const operation = this.stopOnce(runId, requestInput);
@@ -4851,6 +4889,11 @@ export class AgentWorkflow {
    * Uses `kind: "programmatic"` so the conversation is not user-frozen if reopened later.
    */
   async handleTabClosed(tabId: number): Promise<void> {
+    if (this.liveController?.isActive() && this.liveController.target.tabId === tabId) {
+      await this.stopManualLive("tab_closed", "标签页已关闭，Live 会话已停止").catch(
+        () => undefined,
+      );
+    }
     const runs = await this.options.supervisor.listRuns();
     const orphaned = runs.filter(
       (run) => run.target?.tabId === tabId && !terminalStatuses.has(run.status),
@@ -5071,6 +5114,10 @@ export class AgentWorkflow {
     options: { manual?: boolean; allowRetarget?: boolean; unbound?: boolean } = {},
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
+    this.assertNoActiveManualLive(
+      snapshot.conversation.id,
+      targetInput?.tabId ?? snapshot.run.target?.tabId,
+    );
     const manualRestart =
       options.manual === true && ["failed", "aborted"].includes(snapshot.run.status);
     if (snapshot.run.status !== "completed" && !manualRestart) {
@@ -5743,10 +5790,6 @@ export class AgentWorkflow {
         verifyWriteLease: () => this.durableConversationLease.verify(run.conversationId),
       };
     };
-    let visionSession: VisionStreamRunSession | undefined;
-    const latestUserInstruction = () =>
-      [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
-
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
       await currentRun();
       const context = dispatchContext();
@@ -5823,15 +5866,7 @@ export class AgentWorkflow {
       let result: DispatchResult;
       const startedAt = this.now();
       try {
-        const sidecarHandled =
-          visionSession?.hasSidecarTool(call.name) && run.target
-            ? await visionSession.executeSidecarTool(
-                call,
-                run.target,
-                context.signal ?? active.controller.signal,
-              )
-            : null;
-        result = sidecarHandled ?? (await this.options.dispatchTool(call, context));
+        result = await this.options.dispatchTool(call, context);
       } catch (error) {
         const durationMs = Math.max(0, this.now() - startedAt);
         try {
@@ -5884,7 +5919,6 @@ export class AgentWorkflow {
       } catch {
         // Trajectory recording is best-effort.
       }
-      visionSession?.observeToolResult(call.name, result.ok, result.observation);
       return result;
     };
     const requiresToolApproval = this.options.requiresToolApproval;
@@ -6011,33 +6045,6 @@ export class AgentWorkflow {
         );
         let runtimeTargetUrl = run.target?.url ?? "about:blank";
         let runtimeDocumentId = run.target?.documentId;
-        if (!visionSession && this.options.visionStreamBridge) {
-          visionSession = await createVisionStreamRunSession(
-            initial.run.id,
-            this.options.visionStreamBridge,
-          );
-        }
-        const mergeVisionPrompt = (
-          baseRuntime: typeof runtime,
-          pageBound: boolean,
-        ): typeof runtime => {
-          const visionPrompt = visionSession?.getPromptSection(pageBound);
-          const sidecarTools = pageBound ? (visionSession?.getSidecarTools() ?? []) : [];
-          if (!visionPrompt && sidecarTools.length === 0) return baseRuntime;
-          return {
-            ...baseRuntime,
-            ...(visionPrompt
-              ? {
-                  systemPrompt: baseRuntime?.systemPrompt
-                    ? `${baseRuntime.systemPrompt}\n\n${visionPrompt}`
-                    : visionPrompt,
-                }
-              : {}),
-            ...(sidecarTools.length > 0
-              ? { tools: [...(baseRuntime?.tools ?? []), ...sidecarTools] }
-              : {}),
-          };
-        };
         // Recovery may enter here after tool results committed but before the round callback.
         const pendingCompaction = await this.runRequestedCompaction(
           initial.run.id,
@@ -6051,12 +6058,12 @@ export class AgentWorkflow {
           );
         }
         const hasPageTarget = Boolean(run.target?.documentId);
-        let preparedContext = buildRuntimeModelContext(
+        const preparedContext = buildRuntimeModelContext(
           conversation,
           messages,
           researchMode,
           this.options.tools,
-          mergeVisionPrompt(runtime, hasPageTarget),
+          runtime,
           this.now(),
           hasPageTarget,
           run.target?.url,
@@ -6077,337 +6084,253 @@ export class AgentWorkflow {
             void startTitle();
           }
         };
-        let visionHandledResult: RunAgentResult | null = null;
-        if (visionSession && run.target && mode === "start" && !researchMode) {
-          const messageCountBeforeFastLane = messages.length;
-          visionHandledResult = await visionSession.tryFastLane({
-            runId: initial.run.id,
-            conversationId,
-            userText: latestUserInstruction(),
-            target: run.target,
-            tools: preparedContext.allTools,
-            dispatcher,
-            checkpoint: handleCheckpoint,
-            signal: active.controller.signal,
-          });
-          // If Lane 0 wrote checkpoints for a failed attempt before falling back, rebuild
-          // preparedContext from the updated `messages` so IndexedDB and runAgent stay in sync.
-          if (visionHandledResult === null && messages.length !== messageCountBeforeFastLane) {
-            preparedContext = buildRuntimeModelContext(
-              conversation,
-              messages,
-              researchMode,
-              this.options.tools,
-              mergeVisionPrompt(runtime, hasPageTarget),
-              this.now(),
-              hasPageTarget,
-              run.target?.url,
-            );
-          }
-        }
-        if (visionHandledResult === null && visionSession && run.target && !researchMode) {
-          const systemMsg =
-            preparedContext.messages.find((m) => m.role === "system")?.content ?? "";
-          const promptBeforeLive = visionSession.getPromptSection(hasPageTarget);
-          visionHandledResult = await visionSession.tryLiveRun({
-            runId: initial.run.id,
-            conversationId,
-            sessionId: initial.conversation.id,
-            systemPrompt: systemMsg,
-            userText: latestUserInstruction(),
-            tools: preparedContext.tools,
-            profile: provider.profile,
-            target: run.target,
-            dispatcher,
-            checkpoint: handleCheckpoint,
-            signal: active.controller.signal,
-          });
-          // If Lane 2 fell back to Lane 1 Hybrid-REST (e.g. non-Live model), refresh the system
-          // prompt so runAgent receives the Hybrid-REST guidance instead of the Live prompt.
-          if (
-            visionHandledResult === null &&
-            visionSession.getPromptSection(hasPageTarget) !== promptBeforeLive
-          ) {
-            this.recordTrajectory(initial.run.id, "vision.live.fallback", {
-              reason: "setup_failed_fallback_to_hybrid",
-              model: provider.profile.model,
-            });
-            preparedContext = buildRuntimeModelContext(
-              conversation,
-              messages,
-              researchMode,
-              this.options.tools,
-              mergeVisionPrompt(runtime, hasPageTarget),
-              this.now(),
-              hasPageTarget,
-              run.target?.url,
-            );
-          }
-        }
-        result =
-          visionHandledResult ??
-          (await runAgent({
-            runId: initial.run.id,
-            sessionId: initial.conversation.id,
-            hasQueuedInstructions: async () =>
-              (await this.queue.listPending(conversationId)).length > 0,
-            messages: preparedContext.messages,
-            tools: preparedContext.tools,
-            allTools: preparedContext.allTools,
-            provider: wrappedProvider,
-            ...(conversation.reasoningEffort === undefined
-              ? {}
-              : { reasoningEffort: conversation.reasoningEffort }),
-            ...(this.options.prepareModelMessages === undefined && visionSession === undefined
-              ? {}
-              : {
-                  prepareMessages: async (input, context) => {
-                    const baseMessages = this.options.prepareModelMessages
-                      ? await this.options.prepareModelMessages(input, {
-                          ...context,
-                          profile: provider.profile,
-                          sessionId: conversationId,
-                        })
-                      : input;
-                    if (!visionSession) return baseMessages;
-                    const latestTarget = (await currentRun()).target;
-                    return visionSession.enrichMessages(baseMessages, {
-                      runId: initial.run.id,
-                      sessionId: conversationId,
-                      userInstruction: latestUserInstruction(),
-                      ...(latestTarget ? { target: latestTarget } : {}),
-                      signal: context.signal,
-                    });
-                  },
-                }),
-            ...(this.options.recoverModelInput === undefined
-              ? {}
-              : {
-                  recoverModelInput: (error, input, context) =>
-                    this.options.recoverModelInput?.(error, input, {
-                      ...context,
-                      profile: provider.profile,
-                      sessionId: conversationId,
-                    }) ?? Promise.resolve(undefined),
-                }),
-            getAgentStatus: async ({ iteration, toolCalls }) => {
-              await prepareProviderRequest();
-              const current = await currentRun();
-              const aggregate = await this.conversations.get(conversationId);
-              return this.projectAgentStatus(current, aggregate, iteration, toolCalls, maxTurns);
-            },
-            dispatcher,
-            resolveToolCall: async (call) => {
-              if (call.name !== "call_tool" || !this.options.resolveDiscoveredTool) return call;
-              try {
-                await currentRun();
-                return await this.options.resolveDiscoveredTool(call.arguments, {
-                  ...dispatchContext(),
-                  parentRunId: initial.run.id,
-                });
-              } catch {
-                // Unresolved calls hit the rejecting facade; no target action is executed.
-                return call;
-              }
-            },
-            afterToolRound: async ({ signal }) => {
-              fileReadBudgetState = createToolFileReadBudgetState();
-              const latestRun = await currentRun();
-              const nextUrl = latestRun.target?.url ?? "about:blank";
-              const nextDocId = latestRun.target?.documentId;
-              let runtimeChanged = false;
-              if (nextUrl !== runtimeTargetUrl || nextDocId !== runtimeDocumentId) {
-                visionSession?.invalidate("target-changed");
-                runtime = await this.options.loadRuntimeContext?.(nextUrl, latestRun.target);
-                runtimeTargetUrl = nextUrl;
-                runtimeDocumentId = nextDocId;
-                runtimeChanged = true;
-              }
-              const compacted = await this.runRequestedCompaction(initial.run.id, signal);
-              if (!compacted && !runtimeChanged) return undefined;
-              if (compacted) {
-                conversation = compacted.conversation;
-                setMessages(compacted.messages);
-                contextCalibrationByModel = ContextCalibrationMapSchema.parse(
-                  conversation.stats?.contextCalibrationByModel ?? {},
-                );
-              }
-              const nextContext = buildRuntimeModelContext(
-                conversation,
-                messages,
-                researchMode,
-                this.options.tools,
-                mergeVisionPrompt(runtime, Boolean(latestRun.target?.documentId)),
-                this.now(),
-                Boolean(latestRun.target?.documentId),
-                latestRun.target?.url,
-              );
-              return {
-                messages: nextContext.messages,
-                tools: nextContext.tools,
-                allTools: nextContext.allTools,
-              };
-            },
-            getContextCalibrationFactor,
-            onContextOverflow: async (estimatedPromptTokens, error, recoveryContext) => {
-              if (
-                !(
-                  error instanceof ProviderStreamError &&
-                  error.providerCode === "context_window_preflight_overflow"
-                )
-              )
-                await updateContextOverflowCalibration(estimatedPromptTokens, error);
-              const snapshot = await this.requireSnapshot(initial.run.id);
-              const latestUserIndex = snapshot.messages.findLastIndex(
-                (message) =>
-                  message.role === "user" &&
-                  message.kind !== "background-tab-outcome" &&
-                  isCompactionContent(message),
-              );
-              const isSafeCompactionBoundary = (message: CanonicalMessage) =>
-                isCompactionContent(message) &&
-                !(message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0);
-              let through =
-                latestUserIndex > 0
-                  ? snapshot.messages.slice(0, latestUserIndex).findLast(isSafeCompactionBoundary)
-                  : undefined;
-              if (!through && latestUserIndex >= 0) {
-                // First turn (no prior user turns): never split the latest assistant(toolCalls)
-                // from its paired tool receipts, and never swallow the only user instruction +
-                // active tool batch when there is no earlier settled tool round.
-                const tailAfterUser = snapshot.messages.slice(latestUserIndex + 1);
-                const lastAssistantToolCallOffset = tailAfterUser.findLastIndex(
-                  (message) => message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0,
-                );
-                if (lastAssistantToolCallOffset > 0) {
-                  through = tailAfterUser
-                    .slice(0, lastAssistantToolCallOffset)
-                    .findLast(isSafeCompactionBoundary);
-                }
-              }
-              if (!through)
-                return {
-                  calibrationFactor: getContextCalibrationFactor(),
-                  messages: buildRuntimeModelContext(
-                    snapshot.conversation,
-                    snapshot.messages,
-                    researchMode,
-                    this.options.tools,
-                    runtime,
-                    this.now(),
-                    Boolean(snapshot.run.target?.documentId),
-                    snapshot.run.target?.url,
-                  ).messages,
-                };
-              const preflight =
-                error instanceof ProviderStreamError &&
-                error.providerCode === "context_window_preflight_overflow";
-              const availableHistoryBudget = Math.max(
-                0,
-                Math.floor(
-                  resolveProviderContextCompactionThreshold(
-                    resolveProviderContextWindow(provider.profile),
-                    provider.profile.maxOutputTokens,
-                    {
-                      compactThresholdTokens: provider.profile.compactThresholdTokens,
-                      compactThresholdRatio: provider.profile.compactThresholdRatio,
-                    },
-                  ) / getContextCalibrationFactor(),
-                ) - recoveryContext.fixedInputTokens,
-              );
-              // Use a low-watermark target (~30% of available history budget) so each
-              // auto-compaction frees substantial headroom and avoids compacting every turn.
-              const targetRecentHistoryBudget = Math.min(
-                resolveRecentHistoryProjectionBudget(
-                  resolveProviderContextWindow(provider.profile),
-                ),
-                Math.floor(availableHistoryBudget * 0.3),
-              );
-              const mode =
-                (preflight || parseContextWindowUsage(error)?.promptTokens) &&
-                targetRecentHistoryBudget >= 600
-                  ? "normal"
-                  : "super";
-              await supervisor.transitionWith(
-                initial.run.id,
-                "compaction_requested",
-                { throughMessageId: through.id, reason: "context-overflow" },
-                (next) =>
-                  AgentRunSchema.parse({
-                    ...next,
-                    compactionRequestedThroughMessageId: through.id,
-                    compactionRequestedMode: mode,
-                    compactionRequestedReason: "context-overflow",
-                    compactionRequestedHistoryBudget:
-                      mode === "super" ? 0 : targetRecentHistoryBudget,
+        result = await runAgent({
+          runId: initial.run.id,
+          sessionId: initial.conversation.id,
+          hasQueuedInstructions: async () =>
+            (await this.queue.listPending(conversationId)).length > 0,
+          messages: preparedContext.messages,
+          tools: preparedContext.tools,
+          allTools: preparedContext.allTools,
+          provider: wrappedProvider,
+          ...(conversation.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: conversation.reasoningEffort }),
+          ...(this.options.prepareModelMessages === undefined
+            ? {}
+            : {
+                prepareMessages: async (input, context) =>
+                  this.options.prepareModelMessages!(input, {
+                    ...context,
+                    profile: provider.profile,
+                    sessionId: conversationId,
                   }),
-              );
-              const compacted = await this.runRequestedCompaction(
-                initial.run.id,
-                active.controller.signal,
-              );
-              const recovered = compacted ?? (await this.requireSnapshot(initial.run.id));
-              // Failed logical compaction is settled too; it must not be scheduled
-              // a second time after a hard-budget-safe main request completes.
-              if (!compacted) await this.clearCompactionRequest(initial.run.id);
-              conversation = recovered.conversation;
-              setMessages(recovered.messages);
+              }),
+          ...(this.options.recoverModelInput === undefined
+            ? {}
+            : {
+                recoverModelInput: (error, input, context) =>
+                  this.options.recoverModelInput?.(error, input, {
+                    ...context,
+                    profile: provider.profile,
+                    sessionId: conversationId,
+                  }) ?? Promise.resolve(undefined),
+              }),
+          getAgentStatus: async ({ iteration, toolCalls }) => {
+            await prepareProviderRequest();
+            const current = await currentRun();
+            const aggregate = await this.conversations.get(conversationId);
+            return this.projectAgentStatus(current, aggregate, iteration, toolCalls, maxTurns);
+          },
+          dispatcher,
+          resolveToolCall: async (call) => {
+            if (call.name !== "call_tool" || !this.options.resolveDiscoveredTool) return call;
+            try {
+              await currentRun();
+              return await this.options.resolveDiscoveredTool(call.arguments, {
+                ...dispatchContext(),
+                parentRunId: initial.run.id,
+              });
+            } catch {
+              // Unresolved calls hit the rejecting facade; no target action is executed.
+              return call;
+            }
+          },
+          afterToolRound: async ({ signal }) => {
+            fileReadBudgetState = createToolFileReadBudgetState();
+            const latestRun = await currentRun();
+            const nextUrl = latestRun.target?.url ?? "about:blank";
+            const nextDocId = latestRun.target?.documentId;
+            let runtimeChanged = false;
+            if (nextUrl !== runtimeTargetUrl || nextDocId !== runtimeDocumentId) {
+              runtime = await this.options.loadRuntimeContext?.(nextUrl, latestRun.target);
+              runtimeTargetUrl = nextUrl;
+              runtimeDocumentId = nextDocId;
+              runtimeChanged = true;
+            }
+            const compacted = await this.runRequestedCompaction(initial.run.id, signal);
+            if (!compacted && !runtimeChanged) return undefined;
+            if (compacted) {
+              conversation = compacted.conversation;
+              setMessages(compacted.messages);
               contextCalibrationByModel = ContextCalibrationMapSchema.parse(
                 conversation.stats?.contextCalibrationByModel ?? {},
               );
+            }
+            const nextContext = buildRuntimeModelContext(
+              conversation,
+              messages,
+              researchMode,
+              this.options.tools,
+              runtime,
+              this.now(),
+              Boolean(latestRun.target?.documentId),
+              latestRun.target?.url,
+            );
+            return {
+              messages: nextContext.messages,
+              tools: nextContext.tools,
+              allTools: nextContext.allTools,
+            };
+          },
+          getContextCalibrationFactor,
+          onContextOverflow: async (estimatedPromptTokens, error, recoveryContext) => {
+            if (
+              !(
+                error instanceof ProviderStreamError &&
+                error.providerCode === "context_window_preflight_overflow"
+              )
+            )
+              await updateContextOverflowCalibration(estimatedPromptTokens, error);
+            const snapshot = await this.requireSnapshot(initial.run.id);
+            const latestUserIndex = snapshot.messages.findLastIndex(
+              (message) =>
+                message.role === "user" &&
+                message.kind !== "background-tab-outcome" &&
+                isCompactionContent(message),
+            );
+            const isSafeCompactionBoundary = (message: CanonicalMessage) =>
+              isCompactionContent(message) &&
+              !(message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0);
+            let through =
+              latestUserIndex > 0
+                ? snapshot.messages.slice(0, latestUserIndex).findLast(isSafeCompactionBoundary)
+                : undefined;
+            if (!through && latestUserIndex >= 0) {
+              // First turn (no prior user turns): never split the latest assistant(toolCalls)
+              // from its paired tool receipts, and never swallow the only user instruction +
+              // active tool batch when there is no earlier settled tool round.
+              const tailAfterUser = snapshot.messages.slice(latestUserIndex + 1);
+              const lastAssistantToolCallOffset = tailAfterUser.findLastIndex(
+                (message) => message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0,
+              );
+              if (lastAssistantToolCallOffset > 0) {
+                through = tailAfterUser
+                  .slice(0, lastAssistantToolCallOffset)
+                  .findLast(isSafeCompactionBoundary);
+              }
+            }
+            if (!through)
               return {
                 calibrationFactor: getContextCalibrationFactor(),
                 messages: buildRuntimeModelContext(
-                  conversation,
-                  messages,
+                  snapshot.conversation,
+                  snapshot.messages,
                   researchMode,
                   this.options.tools,
                   runtime,
                   this.now(),
-                  Boolean(run.target?.documentId),
-                  run.target?.url,
+                  Boolean(snapshot.run.target?.documentId),
+                  snapshot.run.target?.url,
                 ).messages,
               };
+            const preflight =
+              error instanceof ProviderStreamError &&
+              error.providerCode === "context_window_preflight_overflow";
+            const availableHistoryBudget = Math.max(
+              0,
+              Math.floor(
+                resolveProviderContextCompactionThreshold(
+                  resolveProviderContextWindow(provider.profile),
+                  provider.profile.maxOutputTokens,
+                  {
+                    compactThresholdTokens: provider.profile.compactThresholdTokens,
+                    compactThresholdRatio: provider.profile.compactThresholdRatio,
+                  },
+                ) / getContextCalibrationFactor(),
+              ) - recoveryContext.fixedInputTokens,
+            );
+            // Use a low-watermark target (~30% of available history budget) so each
+            // auto-compaction frees substantial headroom and avoids compacting every turn.
+            const targetRecentHistoryBudget = Math.min(
+              resolveRecentHistoryProjectionBudget(resolveProviderContextWindow(provider.profile)),
+              Math.floor(availableHistoryBudget * 0.3),
+            );
+            const mode =
+              (preflight || parseContextWindowUsage(error)?.promptTokens) &&
+              targetRecentHistoryBudget >= 600
+                ? "normal"
+                : "super";
+            await supervisor.transitionWith(
+              initial.run.id,
+              "compaction_requested",
+              { throughMessageId: through.id, reason: "context-overflow" },
+              (next) =>
+                AgentRunSchema.parse({
+                  ...next,
+                  compactionRequestedThroughMessageId: through.id,
+                  compactionRequestedMode: mode,
+                  compactionRequestedReason: "context-overflow",
+                  compactionRequestedHistoryBudget:
+                    mode === "super" ? 0 : targetRecentHistoryBudget,
+                }),
+            );
+            const compacted = await this.runRequestedCompaction(
+              initial.run.id,
+              active.controller.signal,
+            );
+            const recovered = compacted ?? (await this.requireSnapshot(initial.run.id));
+            // Failed logical compaction is settled too; it must not be scheduled
+            // a second time after a hard-budget-safe main request completes.
+            if (!compacted) await this.clearCompactionRequest(initial.run.id);
+            conversation = recovered.conversation;
+            setMessages(recovered.messages);
+            contextCalibrationByModel = ContextCalibrationMapSchema.parse(
+              conversation.stats?.contextCalibrationByModel ?? {},
+            );
+            return {
+              calibrationFactor: getContextCalibrationFactor(),
+              messages: buildRuntimeModelContext(
+                conversation,
+                messages,
+                researchMode,
+                this.options.tools,
+                runtime,
+                this.now(),
+                Boolean(run.target?.documentId),
+                run.target?.url,
+              ).messages,
+            };
+          },
+          steering: active.steering,
+          signal: active.controller.signal,
+          retry: {
+            maxRetries: MODEL_RETRY_MAX_RETRIES,
+            retryBudgetMs: MODEL_RETRY_BUDGET_MS,
+            preOutputTimeoutRetries: 1,
+            // A wrong API base fails the same way every attempt, so a transport failure gets
+            // one extra try (matching the upstream schedule's first step) instead of six.
+            transportFailureRetries: 1,
+            onRetry: async (error, delayMs, attempt, maxRetries) => {
+              await this.options.supervisor.setActivity(
+                initial.run.id,
+                "retrying",
+                `${safeErrorMessage(error).slice(0, 120)}（${attempt}/${maxRetries}，${Math.max(0, Math.round(delayMs / 1000))} 秒后重试）`,
+              );
             },
-            steering: active.steering,
-            signal: active.controller.signal,
-            retry: {
-              maxRetries: MODEL_RETRY_MAX_RETRIES,
-              retryBudgetMs: MODEL_RETRY_BUDGET_MS,
-              preOutputTimeoutRetries: 1,
-              // A wrong API base fails the same way every attempt, so a transport failure gets
-              // one extra try (matching the upstream schedule's first step) instead of six.
-              transportFailureRetries: 1,
-              onRetry: async (error, delayMs, attempt, maxRetries) => {
-                await this.options.supervisor.setActivity(
-                  initial.run.id,
-                  "retrying",
-                  `${safeErrorMessage(error).slice(0, 120)}（${attempt}/${maxRetries}，${Math.max(0, Math.round(delayMs / 1000))} 秒后重试）`,
-                );
-              },
-            },
-            onInterruptedUsage: async (usage, durationMs, estimatedPromptTokens) => {
-              await updateConversationUsage({
-                accumulateWhilePending: true,
-                usage: usageCounters(usage),
-                latencyMs: durationMs,
-                estimatedPromptTokens,
-              });
-            },
-            maxTurns,
-            ...(active.timeBudgetMs === undefined ? {} : { timeBudgetMs: active.timeBudgetMs }),
-            maxToolCalls: researchMode
-              ? maxTurns
-              : Math.min(
-                  RUNTIME_TURN_SAFETY_LIMIT,
-                  Math.max(1, Math.floor(this.options.maxToolCalls ?? RUNTIME_TURN_SAFETY_LIMIT)),
-                ),
-            parallelToolNames: PARALLEL_TOOL_NAMES,
-            maxParallelTools: 3,
-            transientMessages: [...active.transientMessages, ...preparedContext.transient],
-            checkpoint: handleCheckpoint,
-            verifyAuthority: () => this.verifyOrRecoverConversationLease(conversationId),
-          }));
+          },
+          onInterruptedUsage: async (usage, durationMs, estimatedPromptTokens) => {
+            await updateConversationUsage({
+              accumulateWhilePending: true,
+              usage: usageCounters(usage),
+              latencyMs: durationMs,
+              estimatedPromptTokens,
+            });
+          },
+          maxTurns,
+          ...(active.timeBudgetMs === undefined ? {} : { timeBudgetMs: active.timeBudgetMs }),
+          maxToolCalls: researchMode
+            ? maxTurns
+            : Math.min(
+                RUNTIME_TURN_SAFETY_LIMIT,
+                Math.max(1, Math.floor(this.options.maxToolCalls ?? RUNTIME_TURN_SAFETY_LIMIT)),
+              ),
+          parallelToolNames: PARALLEL_TOOL_NAMES,
+          maxParallelTools: 3,
+          transientMessages: [...active.transientMessages, ...preparedContext.transient],
+          checkpoint: handleCheckpoint,
+          verifyAuthority: () => this.verifyOrRecoverConversationLease(conversationId),
+        });
         run = await currentRun();
         if (
           (result.status === "completed" || result.status === "empty-response") &&
@@ -6554,7 +6477,7 @@ export class AgentWorkflow {
         this.now(),
       );
     } finally {
-      await visionSession?.dispose().catch(() => undefined);
+      // Cancel any title generation once the normal run finishes.
       titleController.abort();
       const finalization = await finalizeRunStorageWithin({
         verifyLease: () => this.verifyOrRecoverConversationLease(conversationId),
@@ -8192,5 +8115,662 @@ export class AgentWorkflow {
       await this.options.toolCallProtection?.clear(call.id).catch(() => undefined);
       await this.notifyRunTerminal(snapshot.run.id);
     }
+  }
+
+  private assertNoActiveManualLive(conversationId?: ConversationId, tabId?: number): void {
+    if (!this.liveStarting && !this.liveController?.isActive()) return;
+    const activeLive = this.liveController;
+    const detail =
+      activeLive &&
+      ((conversationId && activeLive.conversationId === conversationId) ||
+        (tabId !== undefined && activeLive.target.tabId === tabId))
+        ? "当前页面/会话正处于手动 Live 模式，请先停止 Live 或直接在当前 Live 会话内发送消息"
+        : "当前存在进行中的手动 Live 会话，请先停止 Live 再运行普通任务";
+    throw domainError("CONVERSATION_BUSY", detail);
+  }
+
+  getManualLiveState(): ManualLiveStateSnapshot {
+    return this.liveController
+      ? this.liveController.getSnapshot()
+      : { ...this.lastManualLiveState };
+  }
+
+  async handleTabActivated(tabId: number): Promise<void> {
+    if (this.liveController?.isActive() && this.liveController.target.tabId !== tabId) {
+      await this.stopManualLive("tab_switched", "已切换标签页，Live 会话已自动停止").catch(
+        () => undefined,
+      );
+    }
+  }
+
+  async handleTabNavigated(tabId: number, nextUrl: string | undefined): Promise<void> {
+    if (!this.liveController?.isActive() || this.liveController.target.tabId !== tabId) return;
+    const isHttpUrl = Boolean(nextUrl && /^https?:\/\//iu.test(nextUrl));
+    if (!isHttpUrl) {
+      await this.stopManualLive("navigated", "页面已离开普通网页，Live 会话已自动停止").catch(
+        () => undefined,
+      );
+      return;
+    }
+    try {
+      const prevUrl = this.liveController.target.url;
+      if (!prevUrl) return;
+      const prevOrigin = new URL(prevUrl).origin;
+      const nextOrigin = new URL(nextUrl!).origin;
+      if (prevOrigin !== nextOrigin) {
+        await this.stopManualLive("navigated", "页面已跳转到其他站点，Live 会话已自动停止").catch(
+          () => undefined,
+        );
+      }
+    } catch {
+      await this.stopManualLive("navigated", "页面已跳转，Live 会话已自动停止").catch(
+        () => undefined,
+      );
+    }
+  }
+
+  async startManualLive(input: {
+    target: PageTarget;
+    conversationId?: ConversationId | undefined;
+    runId?: AgentRun["id"] | undefined;
+    mode?: RunMode | undefined;
+  }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }> {
+    const target = PageTargetSchema.parse(input.target);
+    if (!target.documentId) {
+      throw domainError("STALE_TARGET", "The page document is not registered");
+    }
+    if (!this.options.visionStreamBridge) {
+      throw domainError("INVALID_CONFIGURATION", "实时视频流服务未就绪");
+    }
+    if (this.liveStarting || this.liveController?.isActive()) {
+      throw domainError("CONVERSATION_BUSY", "Live 会话已在运行中");
+    }
+    if (this.active.size > 0) {
+      throw domainError(
+        "CONVERSATION_BUSY",
+        "当前存在进行中的普通任务，请先等待完成或停止后再开启 Live",
+      );
+    }
+    // Set `liveStarting` synchronously BEFORE any `await` to eliminate double-click concurrency races.
+    this.liveStarting = true;
+    let leaseConversationId: ConversationId | undefined;
+    let createdRunId: AgentRun["id"] | undefined;
+    let finalized = false;
+
+    const finalizeLiveRun = async (
+      runId: AgentRun["id"],
+      convId: ConversationId,
+      reason: ManualLiveStopReason,
+      errorMsg?: string,
+    ): Promise<void> => {
+      if (finalized) return;
+      finalized = true;
+      const pendingResolver = this.liveApprovalResolvers.get(runId);
+      if (pendingResolver) {
+        this.liveApprovalResolvers.delete(runId);
+        pendingResolver({ decision: "reject" });
+      }
+      try {
+        const current = await this.options.supervisor.getRun(runId);
+        if (current && !terminalStatuses.has(current.status)) {
+          if (reason === "error" || reason === "disconnected") {
+            await this.options.supervisor.transition(runId, "failed", {
+              message: errorMsg ?? "Live 会话已断开",
+            });
+          } else if (reason === "user_stopped") {
+            await this.options.supervisor.transition(runId, "completed", {
+              reason: "manual_live_stopped",
+            });
+          } else {
+            await this.options.supervisor.transition(runId, "aborted", {
+              reason,
+              ...(errorMsg ? { message: errorMsg } : {}),
+            });
+          }
+        }
+      } catch {
+        // Best-effort run finalization during teardown.
+      } finally {
+        await this.durableConversationLease.release(convId).catch(() => false);
+        await this.notifyRunTerminal(runId).catch(() => undefined);
+      }
+    };
+
+    try {
+      const persistedRuns = await this.options.supervisor.listRuns();
+      const busyNormalRun = persistedRuns.find(
+        (candidate) =>
+          !terminalStatuses.has(candidate.status) &&
+          candidate.status !== "created" &&
+          ((input.conversationId !== undefined &&
+            candidate.conversationId === input.conversationId) ||
+            candidate.target?.tabId === target.tabId),
+      );
+      if (busyNormalRun) {
+        throw domainError(
+          "CONVERSATION_BUSY",
+          "当前标签页或会话存在进行中的任务，请先停止后再开启 Live",
+        );
+      }
+      const [rawVisionSettings, providerProfiles, fallbackProfile, rawAgentSettings] =
+        await Promise.all([
+          this.options.visionStreamBridge.loadSettings().catch(() => undefined),
+          this.options.visionStreamBridge.loadProviderProfiles?.().catch(() => undefined),
+          this.options.loadProviderProfile(undefined, target.url).catch(() => undefined),
+          this.options.loadAgentSettings?.().catch(() => undefined),
+        ]);
+      const visionConfig = normalizeVisionStreamSettings(rawVisionSettings);
+      const agentSettings = AgentBehaviorSettingsSchema.parse({
+        ...defaultAgentSettings,
+        ...rawAgentSettings,
+      });
+
+      const now = this.now();
+      let conversation: Conversation;
+      let existingMessages: CanonicalMessage[] = [];
+      let reuseExisting = false;
+      if (input.runId) {
+        const existing = await this.getSnapshot(input.runId);
+        if (
+          existing &&
+          (existing.run.status === "created" || terminalStatuses.has(existing.run.status))
+        ) {
+          conversation = existing.conversation;
+          existingMessages = [...existing.messages];
+          reuseExisting = true;
+        }
+      }
+      const runId = RunIdSchema.parse(createId("run"));
+      createdRunId = runId;
+      const siteOrigin = conversationSiteOrigin(target.url);
+      if (!reuseExisting) {
+        const conversationId =
+          input.conversationId ?? ConversationIdSchema.parse(createId("conversation"));
+        conversation = ConversationSchema.parse({
+          id: conversationId,
+          currentRunId: runId,
+          title: "Live 实时会话",
+          titleSource: "default",
+          ...(siteOrigin === undefined ? {} : { siteOrigin }),
+          executionMode:
+            agentSettings.defaultConversationExecutionMode === "inherit"
+              ? undefined
+              : agentSettings.defaultConversationExecutionMode,
+          messageIds: [],
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+        });
+        await this.conversations.save(conversation, []);
+      } else {
+        conversation = ConversationSchema.parse({
+          ...conversation!,
+          currentRunId: runId,
+          ...(siteOrigin === undefined || conversation!.siteOrigin ? {} : { siteOrigin }),
+          updatedAt: now,
+          revision: conversation!.revision + 1,
+        });
+        await this.conversations.save(conversation, existingMessages);
+      }
+
+      const conversationId = conversation!.id;
+      const leaseAcquired = await this.durableConversationLease.acquire(conversationId, "running");
+      if (!leaseAcquired) {
+        throw domainError("CONVERSATION_BUSY", "当前会话已由其他任务持有");
+      }
+      leaseConversationId = conversationId;
+
+      const effectiveMode =
+        input.mode ?? conversation!.executionMode ?? agentSettings.executionMode;
+      const fullAccessEnabled =
+        (conversation!.executionMode === undefined ||
+          conversation!.executionMode === "autonomous") &&
+        agentSettings.fullAccessEnabled &&
+        effectiveMode !== "read_only";
+
+      const run = await this.options.supervisor.createRun(
+        AgentRunSchema.parse({
+          id: runId,
+          sessionId: SessionIdSchema.parse(createId("session")),
+          conversationId,
+          mode: effectiveMode,
+          fullAccessEnabled,
+          source: "user",
+          status: "created",
+          target,
+          providerProfileId: "gemini-live-manual",
+          providerModel: visionConfig.duplexModel?.model || "gemini-live-1",
+          revision: 0,
+          eventSequence: 0,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      );
+      await this.options.supervisor.transition(run.id, "started", { source: "manual-live" });
+
+      const targetUrl = target.url ?? "about:blank";
+      const runtime = await this.options.loadRuntimeContext?.(targetUrl, target);
+      const preparedContext = buildRuntimeModelContext(
+        conversation!,
+        existingMessages,
+        false,
+        this.options.tools,
+        runtime,
+        this.now(),
+        Boolean(target.documentId),
+        targetUrl,
+      );
+      const systemPrompt =
+        preparedContext.messages.find((message) => message.role === "system")?.content ?? "";
+
+      let messages = [...existingMessages];
+      const saveMessage = async (message: CanonicalMessage) => {
+        const sanitized = this.options.toolCallProtection?.sanitizeMessage(message) ?? message;
+        const latest = await this.conversations.get(conversationId);
+        const base = latest?.conversation ?? conversation!;
+        const currentMessages = latest ? [...latest.messages] : [...messages];
+        const idx = currentMessages.findIndex((item) => item.id === sanitized.id);
+        if (idx >= 0) currentMessages[idx] = sanitized;
+        else currentMessages.push(sanitized);
+        messages = currentMessages;
+        const nextIds = currentMessages.map((item) => item.id);
+        conversation = ConversationSchema.parse({
+          ...base,
+          messageIds: nextIds,
+          updatedAt: this.now(),
+          revision: base.revision + 1,
+        });
+        await this.conversations.save(conversation, currentMessages);
+      };
+      const updateAssistantToolCallStatus = async (
+        idempotencyKey: string,
+        nextStatus: ToolCall["status"],
+      ) => {
+        const prefix = `${run.id}:`;
+        const callId = idempotencyKey.startsWith(prefix)
+          ? idempotencyKey.slice(prefix.length)
+          : idempotencyKey;
+        const parent = messages.find((item) =>
+          item.toolCalls?.some((callItem) => callItem.id === callId),
+        );
+        if (!parent?.toolCalls) return;
+        await saveMessage(
+          CanonicalMessageSchema.parse({
+            ...parent,
+            toolCalls: parent.toolCalls.map((callItem) =>
+              callItem.id === callId ? { ...callItem, status: nextStatus } : callItem,
+            ),
+            updatedAt: this.now(),
+          }),
+        );
+      };
+      const updateConversationUsage = async (patch: {
+        usage?: {
+          inputTokens?: number | null;
+          outputTokens?: number | null;
+          totalTokens?: number | null;
+        };
+        estimatedPromptTokens?: number;
+        latencyMs?: number;
+      }) => {
+        const latest = await this.conversations.get(conversationId);
+        if (!latest) return;
+        const stats = latest.conversation.stats ?? {
+          turns: 0,
+          totalTokens: 0,
+        };
+        conversation = ConversationSchema.parse({
+          ...latest.conversation,
+          stats: {
+            ...stats,
+            turns: stats.turns + 1,
+            totalTokens: stats.totalTokens + (patch.usage?.totalTokens ?? 0),
+            ...(patch.estimatedPromptTokens !== undefined
+              ? { lastPromptTokens: patch.estimatedPromptTokens }
+              : {}),
+            ...(patch.latencyMs !== undefined ? { lastLatencyMs: patch.latencyMs } : {}),
+          },
+          updatedAt: this.now(),
+          revision: latest.conversation.revision + 1,
+        });
+        await this.conversations.save(conversation, latest.messages);
+      };
+
+      const fileReadBudgetState = createToolFileReadBudgetState();
+      const buildLiveDispatchContext = (signal: AbortSignal): DispatchContext => ({
+        mode: effectiveMode,
+        site: targetUrl,
+        ...(conversation!.siteOrigin === undefined
+          ? {}
+          : { workspaceOrigin: conversation!.siteOrigin }),
+        fullAccessEnabled,
+        source: "user",
+        surface: "agent",
+        conversationId,
+        sessionId: conversationId,
+        researchMode: false,
+        fileReadBudgetState,
+        target,
+        signal,
+        verifyLease: () => this.verifyOrRecoverConversationLease(conversationId),
+        verifyWriteLease: () => this.durableConversationLease.verify(conversationId),
+      });
+
+      const dispatchLiveToolCall = async (
+        initialCall: ToolCall,
+        _def: ToolDefinition,
+        signal: AbortSignal,
+      ): Promise<ManualLiveToolOutcome> => {
+        const context = buildLiveDispatchContext(signal);
+        let call = await this.withEffectiveCapability(initialCall, context);
+        const invalid = await this.options.preflightTool?.(call, context);
+        if (invalid && !invalid.ok) {
+          return { ok: false, errorMessage: invalid.error.message };
+        }
+        const currentRunRecord = (await this.options.supervisor.getRun(run.id)) ?? run;
+        const tabOccupied = await this.checkTabOccupancyForTool(call, currentRunRecord, context);
+        if (tabOccupied && !tabOccupied.ok) {
+          return { ok: false, errorMessage: tabOccupied.error.message };
+        }
+
+        let approvalRequirement = await this.options.requiresToolApproval?.(call, context);
+        if (approvalRequirement === true) {
+          const reused = await this.options.reuseToolApproval?.(call, context);
+          if (reused) {
+            const approved = ToolCallSchema.parse(reused.call);
+            if (
+              approved.id !== call.id ||
+              approved.runId !== call.runId ||
+              !approved.approvalGrantId
+            ) {
+              return { ok: false, errorMessage: "Tool authorization changed the pending call" };
+            }
+            call = approved;
+            const verifyLease = context.verifyLease;
+            context.verifyLease = async () =>
+              Boolean(await verifyLease?.()) && (await reused.verifyApproval());
+            approvalRequirement = false;
+          }
+        }
+
+        try {
+          this.options.onTrajectoryEvent?.(run.id, "tool.policy", {
+            callId: call.id,
+            name: call.name,
+            approvalRequired: Boolean(approvalRequirement),
+            approved: call.status === "approved",
+          });
+        } catch {
+          // Best-effort telemetry.
+        }
+
+        if (approvalRequirement) {
+          await this.options.supervisor.setActivity(run.id, "approval", call.name);
+          const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
+          await this.toolCalls.save(
+            ToolCallSchema.parse({
+              ...storedCall,
+              ...(typeof approvalRequirement === "object"
+                ? { approvalContext: approvalRequirement.context }
+                : {}),
+              updatedAt: this.now(),
+            }),
+          );
+          await this.options.supervisor.transition(run.id, "paused", {
+            reason: "approval-required",
+            toolCallId: call.id,
+          });
+
+          const resolution = await new Promise<{
+            decision: "approve" | "reject";
+            selection?: ApprovalSelection | undefined;
+          }>((resolve, reject) => {
+            const onAbort = () => {
+              this.liveApprovalResolvers.delete(run.id);
+              reject(new DOMException("Live session stopped during approval", "AbortError"));
+            };
+            if (signal.aborted) {
+              onAbort();
+              return;
+            }
+            signal.addEventListener("abort", onAbort, { once: true });
+            this.liveApprovalResolvers.set(run.id, (result) => {
+              signal.removeEventListener("abort", onAbort);
+              resolve(result);
+            });
+          });
+
+          if (resolution.decision !== "approve") {
+            await this.toolCalls.save(
+              ToolCallSchema.parse({ ...storedCall, status: "failed", updatedAt: this.now() }),
+            );
+            await updateAssistantToolCallStatus(call.idempotencyKey, "failed");
+            await this.options.supervisor.transition(run.id, "resumed", {
+              reason: "approval-rejected",
+              toolCallId: call.id,
+            });
+            return {
+              ok: false,
+              rejected: true,
+              errorMessage: "User rejected this tool call.",
+            };
+          }
+
+          if (!this.options.authorizeTool) {
+            return { ok: false, errorMessage: "Tool authorization is unavailable" };
+          }
+          const authorized = await this.options.authorizeTool(call, context);
+          call = ToolCallSchema.parse({
+            ...authorized,
+            ...(call.effectiveCapability === undefined
+              ? {}
+              : { effectiveCapability: call.effectiveCapability }),
+          });
+          if (resolution.selection?.conversationViewId && this.options.rememberToolApproval) {
+            const verifyApproval = await this.options.rememberToolApproval(
+              call,
+              context,
+              resolution.selection.conversationViewId,
+            );
+            const verifyLease = context.verifyLease;
+            context.verifyLease = async () =>
+              Boolean(await verifyLease?.()) && (await verifyApproval());
+          }
+          await this.options.supervisor.transition(run.id, "resumed", {
+            reason: "approval-granted",
+            toolCallId: call.id,
+          });
+        }
+
+        signal.throwIfAborted();
+        await this.options.supervisor.transitionWith(
+          run.id,
+          "tool_dispatched",
+          { toolCallId: call.id },
+          (next) => addActiveToolCall(next, call.id),
+        );
+        const storedDispatch = (await this.options.toolCallProtection?.protect(call)) ?? call;
+        await this.toolCalls.save(
+          ToolCallSchema.parse({ ...storedDispatch, status: "dispatched", updatedAt: this.now() }),
+        );
+        await updateAssistantToolCallStatus(call.idempotencyKey, "dispatched");
+        try {
+          this.options.onTrajectoryEvent?.(run.id, "tool.call", {
+            callId: call.id,
+            name: call.name,
+            arguments: projectExtensionCallArguments(call.name, call.arguments) ?? call.arguments,
+            status: call.status,
+          });
+        } catch {
+          // Best-effort telemetry.
+        }
+
+        const dispatched = await this.options.dispatchTool(call, context);
+        try {
+          this.options.onTrajectoryEvent?.(run.id, "tool.result", {
+            callId: call.id,
+            name: call.name,
+            result: dispatched,
+          });
+        } catch {
+          // Best-effort telemetry.
+        }
+        if (dispatched.ok) {
+          const parsedArtifactIds = dispatched.artifactIds?.map((id) => ArtifactIdSchema.parse(id));
+          const parsedModelArtifactIds = dispatched.modelArtifactIds?.map((id) =>
+            ArtifactIdSchema.parse(id),
+          );
+          return {
+            ok: true,
+            observation: dispatched.observation,
+            observationTrust: dispatched.outputTrust,
+            ...(parsedArtifactIds ? { artifactIds: parsedArtifactIds } : {}),
+            ...(parsedModelArtifactIds ? { modelArtifactIds: parsedModelArtifactIds } : {}),
+          };
+        }
+        return {
+          ok: false,
+          errorMessage: dispatched.error.message,
+        };
+      };
+
+      const frameSource = this.options.visionStreamBridge.createFrameSource(run.id);
+      const controller = new ManualLiveSessionController({
+        config: visionConfig,
+        ...(providerProfiles ? { profiles: providerProfiles } : {}),
+        ...(fallbackProfile ? { fallbackProfile } : {}),
+        target,
+        runId: run.id,
+        conversationId,
+        systemPrompt,
+        tools: preparedContext.tools,
+        frameSource,
+        isDocumentCurrent: this.options.resolveFallbackDocumentTarget
+          ? (tabId, documentId) =>
+              this.options.resolveFallbackDocumentTarget?.(tabId, 0)?.documentId === documentId
+          : undefined,
+        dispatchToolCall: dispatchLiveToolCall,
+        checkpoint: async (cp) => {
+          await this.checkpoint(
+            run.id,
+            cp,
+            saveMessage,
+            updateConversationUsage,
+            updateAssistantToolCallStatus,
+          );
+        },
+        onStateChange: (state) => {
+          this.lastManualLiveState = state;
+          this.options.onManualLiveStateChange?.(state);
+          if (
+            (state.status === "idle" || state.status === "error") &&
+            this.liveController === controller
+          ) {
+            this.liveController = undefined;
+            void finalizeLiveRun(
+              run.id,
+              conversationId,
+              state.stopReason ?? (state.status === "error" ? "error" : "user_stopped"),
+              state.error,
+            );
+          }
+        },
+        ...(this.options.visionStreamBridge.createWebSocket
+          ? { createWebSocket: this.options.visionStreamBridge.createWebSocket }
+          : {}),
+        ...(this.options.visionStreamBridge.fetch
+          ? { fetch: this.options.visionStreamBridge.fetch }
+          : {}),
+      });
+
+      this.liveController = controller;
+      const liveState = await controller.start();
+      const snapshot = await this.requireSnapshot(run.id);
+      return { live: liveState, snapshot };
+    } catch (error) {
+      if (this.liveController?.runId === createdRunId) {
+        this.liveController = undefined;
+      }
+      if (createdRunId && leaseConversationId) {
+        await finalizeLiveRun(
+          createdRunId,
+          leaseConversationId,
+          "error",
+          error instanceof Error ? error.message : String(error),
+        );
+      } else if (leaseConversationId) {
+        await this.durableConversationLease.release(leaseConversationId).catch(() => false);
+      }
+      throw error;
+    } finally {
+      this.liveStarting = false;
+    }
+  }
+
+  async sendManualLiveMessage(input: {
+    text: string;
+    conversationId?: ConversationId | undefined;
+    runId?: AgentRun["id"] | undefined;
+  }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }> {
+    const controller = this.liveController;
+    if (!controller || !controller.isActive()) {
+      throw domainError("INVALID_CONFIGURATION", "当前未开启手动 Live 会话");
+    }
+    if (input.conversationId && controller.conversationId !== input.conversationId) {
+      throw domainError("CONVERSATION_BUSY", "Live 会话绑定在另一个对话中");
+    }
+    if (input.runId && controller.runId !== input.runId) {
+      throw domainError("CONVERSATION_BUSY", "Live 会话绑定在另一个任务中");
+    }
+    const text = input.text.trim();
+    if (!text) {
+      throw domainError("INVALID_MESSAGE", "消息内容不能为空");
+    }
+
+    const now = this.now();
+    const aggregate = await this.conversations.get(controller.conversationId);
+    if (!aggregate) {
+      throw domainError("NOT_FOUND", "Live conversation not found");
+    }
+    const msg = userMessage(controller.conversationId, text, now);
+    const updatedMessages = [...aggregate.messages, msg];
+    const updatedConversation = ConversationSchema.parse({
+      ...aggregate.conversation,
+      ...(aggregate.conversation.title === "Live 实时会话"
+        ? { title: deriveConversationTitleFromUserText(text) || aggregate.conversation.title }
+        : {}),
+      messageIds: updatedMessages.map((item) => item.id),
+      updatedAt: now,
+      revision: aggregate.conversation.revision + 1,
+    });
+    await this.conversations.save(updatedConversation, updatedMessages);
+    await this.options.supervisor.transition(controller.runId, "transcript_updated", {
+      messageId: msg.id,
+      source: "manual-live",
+    });
+
+    const live = await controller.sendText(text);
+    const snapshot = await this.requireSnapshot(controller.runId);
+    return { live, snapshot };
+  }
+
+  async stopManualLive(
+    reason: ManualLiveStopReason = "user_stopped",
+    errorMessage?: string,
+  ): Promise<ManualLiveStateSnapshot> {
+    const controller = this.liveController;
+    if (!controller) {
+      return this.getManualLiveState();
+    }
+    const pendingResolver = this.liveApprovalResolvers.get(controller.runId);
+    if (pendingResolver) {
+      this.liveApprovalResolvers.delete(controller.runId);
+      pendingResolver({ decision: "reject" });
+    }
+    const stopped = await controller.stop(reason, errorMessage);
+    if (this.liveController === controller) {
+      this.liveController = undefined;
+    }
+    return stopped;
   }
 }

@@ -21,7 +21,11 @@ import { ContentPageExecutor } from "../../content/executor";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { AgentWorkflow } from "../agent/workflow";
 import { AgentSupervisor } from "../supervisor/supervisor";
-import type { LiveWebSocketFactory, LiveWebSocketLike } from "./adapters/opendive/live-runner";
+import {
+  isLiveSetupFallbackError,
+  type LiveWebSocketFactory,
+  type LiveWebSocketLike,
+} from "./adapters/opendive/live-runner";
 import {
   createHostVisionFrameSource,
   createOpenDiveFastLanePlanner,
@@ -454,49 +458,15 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     expect(ordinalPlan?.toolName).toBe("click_element");
     expect(ordinalPlan?.arguments).toEqual({ idx: 12 });
 
-    // End-to-end through run-bridge: verifies Dispatcher & Checkpoint are called (0 LLM calls)
+    // Normal mode guarantee: createVisionStreamRunSession always returns undefined (zero auto-activation)
     const registry = createVisionPluginRegistry();
     registry.register(openDiveVisionPlugin);
     const session = await createVisionStreamRunSession("run_fast_1", {
       registry,
       loadSettings: async () => ({ mode: "hybrid", instantActionEnabled: true }),
       createFrameSource: () => frameSource,
-      loadSnapshotElements: async () => ({
-        elements: [{ idx: 7, role: "checkbox", label: "24-Hour", enabled: true }],
-        viewportWidth: 1280,
-        viewportHeight: 720,
-      }),
     });
-    expect(session).toBeDefined();
-
-    const dispatched: string[] = [];
-    const checkpoints: AgentCheckpoint["type"][] = [];
-    const dispatcher: AgentToolDispatcher = {
-      dispatch: vi.fn(async (call) => {
-        dispatched.push(call.name);
-        return { ok: true, observation: "clicked" };
-      }),
-    };
-    const fastRunId = createId("run");
-    const fastConvId = createId("conversation");
-    const fastResult = await session!.tryFastLane({
-      runId: fastRunId,
-      conversationId: fastConvId,
-      userText: "Click 24-Hour checkbox",
-      target: SAMPLE_TARGET,
-      tools: SAMPLE_TOOLS,
-      dispatcher,
-      checkpoint: async (cp) => {
-        checkpoints.push(cp.type);
-      },
-      signal: new AbortController().signal,
-    });
-
-    expect(fastResult?.status).toBe("completed");
-    expect(fastResult?.toolCalls).toBe(1);
-    expect(dispatched).toEqual(["click_element"]);
-    expect(checkpoints).toContain("tool-planned");
-    expect(checkpoints).toContain("tool-result");
+    expect(session).toBeUndefined();
   });
 
   it("executes Lane-2 Gemini Live Interactions session with standard Dispatcher & Checkpoints", async () => {
@@ -856,31 +826,25 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
         return ws;
       },
     });
-    const registry = createVisionPluginRegistry();
-    registry.register(failingLivePlugin);
-    const session = await createVisionStreamRunSession("run_fallback_1", {
-      registry,
-      loadSettings: async () => ({ mode: "live", provider: "opendive" }),
-      createFrameSource: () => createStubFrameSource(),
+    const failingRunner = failingLivePlugin.createLiveRunner!({
+      config: VisionStreamSettingsSchema.parse({ mode: "live", provider: "opendive" }),
     });
-    expect(session).toBeDefined();
-    expect(session!.getPromptSection(true)).toContain("实时视觉流模式已启用");
-    const liveRes = await session!.tryLiveRun({
-      runId: createId("run"),
-      conversationId: createId("conversation"),
-      sessionId: createId("conversation"),
-      systemPrompt: "You are DuoFlow.",
-      userText: "Hello",
-      tools: SAMPLE_TOOLS,
-      profile: geminiProfile,
-      target: SAMPLE_TARGET,
-      dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
-      checkpoint: async () => undefined,
-      signal: new AbortController().signal,
-    });
-    expect(liveRes).toBeNull();
-    // Prompt automatically downgrades to Hybrid-REST guidance after fallback
-    expect(session!.getPromptSection(true)).toBe(HYBRID_VISION_PROMPT_SECTION);
+    await expect(
+      failingRunner.run({
+        runId: createId("run"),
+        conversationId: createId("conversation"),
+        sessionId: createId("conversation"),
+        systemPrompt: "You are DuoFlow.",
+        userText: "Hello",
+        tools: SAMPLE_TOOLS,
+        profile: geminiProfile,
+        target: SAMPLE_TARGET,
+        dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
+        frameSource: createStubFrameSource(),
+        checkpoint: async () => undefined,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toSatisfy((err: unknown) => isLiveSetupFallbackError(err));
   });
 
   it("resets advisor stall state after a successful non-snapshot action and clears one-shot coordinate flag", async () => {
@@ -1139,10 +1103,13 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     expect(advisor.getSummary?.().framesAttached).toBe(2);
   });
 
-  it("completes Lane 0 end-to-end through real AgentWorkflow + AgentSupervisor without RunTransitionError (0 LLM calls)", async () => {
+  it("keeps normal AgentWorkflow runs strictly on primary LLM even when legacy visionStream settings have mode=hybrid and instantActionEnabled=true", async () => {
     const database = new DuoFlowDatabase(`vision-lane0-e2e-${crypto.randomUUID()}`);
     const supervisor = await AgentSupervisor.open(database);
-    const providerStream = vi.fn();
+    const providerStream = vi.fn(async function* () {
+      yield { type: "text" as const, delta: "Normal Browser Use completed." };
+      yield { type: "finish" as const, reason: "stop" as const };
+    });
     const profile = ProviderProfileSchema.parse({
       id: "prof_lane0_e2e",
       name: "Test Gemini",
@@ -1207,22 +1174,9 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       const snapshot = await workflow.getSnapshot(started.run.id);
       expect(snapshot?.run.status).toBe("completed");
       expect(snapshot?.run.taskError).toBeUndefined();
-      expect(providerStream).not.toHaveBeenCalled();
-      expect(dispatchTool).toHaveBeenCalledTimes(1);
-      expect(dispatchTool).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: "click_element",
-          arguments: { idx: 7 },
-        }),
-        expect.anything(),
-      );
-      expect(snapshot?.messages.map((m) => m.role)).toEqual([
-        "user",
-        "assistant",
-        "tool",
-        "assistant",
-      ]);
-      expect(snapshot?.messages.at(-1)?.content).toContain("24-Hour");
+      expect(providerStream).toHaveBeenCalledTimes(1);
+      expect(dispatchTool).not.toHaveBeenCalled();
+      expect(frameSource.captureOnce).not.toHaveBeenCalled();
     } finally {
       await database.delete();
     }
@@ -1405,15 +1359,9 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       fetch: mockFetch as unknown as typeof fetch,
       createWebSocket: mockWs as unknown as LiveWebSocketFactory,
     });
-    const registry = createVisionPluginRegistry();
-    registry.register(plugin);
-
-    const session = await createVisionStreamRunSession("run_duplex_guard", {
-      registry,
-      loadSettings: async () => ({ mode: "live", provider: "opendive" }),
-      createFrameSource: () => createStubFrameSource(),
+    const duplexRunner = plugin.createLiveRunner!({
+      config: VisionStreamSettingsSchema.parse({ mode: "live", provider: "opendive" }),
     });
-    expect(session).toBeDefined();
 
     const duplexProfile = ProviderProfileSchema.parse({
       id: "prof_gemini_duplex",
@@ -1424,25 +1372,26 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       apiKey: "secret-duplex-key",
     });
 
-    const liveRes = await session!.tryLiveRun({
-      runId: createId("run"),
-      conversationId: createId("conversation"),
-      sessionId: createId("conversation"),
-      systemPrompt: "You are DuoFlow.",
-      userText: "Summarize this page",
-      tools: SAMPLE_TOOLS,
-      profile: duplexProfile,
-      target: SAMPLE_TARGET,
-      dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
-      checkpoint: async () => undefined,
-      signal: new AbortController().signal,
-    });
+    await expect(
+      duplexRunner.run({
+        runId: createId("run"),
+        conversationId: createId("conversation"),
+        sessionId: createId("conversation"),
+        systemPrompt: "You are DuoFlow.",
+        userText: "Summarize this page",
+        tools: SAMPLE_TOOLS,
+        profile: duplexProfile,
+        target: SAMPLE_TARGET,
+        dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
+        frameSource: createStubFrameSource(),
+        checkpoint: async () => undefined,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toSatisfy((err: unknown) => isLiveSetupFallbackError(err));
 
-    expect(liveRes).toBeNull();
     // Zero HTTP / WebSocket calls made -> zero per-minute billing exposure
     expect(mockFetch).not.toHaveBeenCalled();
     expect(mockWs).not.toHaveBeenCalled();
-    expect(session!.getPromptSection(true)).toBe(HYBRID_VISION_PROMPT_SECTION);
 
     // Also verify HTTP createLiveInteraction failure falls back cleanly with redacted API key
     const failingFetch = vi.fn(
@@ -1584,9 +1533,9 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       apiKey: "sk-ant-primary",
     });
 
-    const session = await createVisionStreamRunSession("run_sidecar_1", {
-      registry,
-      loadSettings: async () => ({
+    const sidecar = plugin.createSidecar!({
+      frameSource: createStubFrameSource(),
+      config: VisionStreamSettingsSchema.parse({
         mode: "live",
         provider: "opendive",
         duplexModel: {
@@ -1596,51 +1545,20 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
           model: "gemini-live-1",
         },
       }),
-      createFrameSource: () => createStubFrameSource(),
     });
-    expect(session).toBeDefined();
-    expect(session!.getSidecarTools().map((t) => t.name)).toEqual([
+    expect(sidecar).toBeDefined();
+    expect(sidecar!.getTools().map((t) => t.name)).toEqual([
       "opendive_observe_screen",
       "opendive_locate_visual_target",
     ]);
-    expect(session!.getPromptSection(true)).toContain("双工视频流视觉侧车已就绪");
-
-    // Non-invasive guarantee: Claude primary model is NEVER hijacked by Lane-2 Gemini Live!
-    const liveResult = await session!.tryLiveRun({
-      runId: createId("run"),
-      conversationId: createId("conversation"),
-      sessionId: createId("conversation"),
-      systemPrompt: "You are DuoFlow.",
-      userText: "Inspect the chart",
-      tools: SAMPLE_TOOLS,
-      profile: claudeProfile,
-      target: SAMPLE_TARGET,
-      dispatcher: { dispatch: vi.fn(async () => ({ ok: true })) },
-      checkpoint: async () => undefined,
-      signal: new AbortController().signal,
-    });
-    expect(liveResult).toBeNull();
     // Sidecar is lazy: zero network calls until a sidecar tool is actually invoked.
     expect(httpCalls).toHaveLength(0);
 
-    // Execute opendive_observe_screen via sidecar
-    const obsCall = {
-      id: createId("tool"),
-      runId: createId("run"),
-      name: "opendive_observe_screen",
-      arguments: { question: "What is Q4 revenue on the chart?" },
-      capability: session!.getSidecarTools()[0]!.capability,
-      definitionDigest: "digest_obs",
-      status: "planned" as const,
-      idempotencyKey: "idem_obs",
-      artifactIds: [],
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    const obsRes = await session!.executeSidecarTool(
-      obsCall,
-      SAMPLE_TARGET,
-      new AbortController().signal,
+    // Execute opendive_observe_screen directly on sidecar adapter
+    const obsRes = await sidecar!.executeTool(
+      "opendive_observe_screen",
+      { question: "What is Q4 revenue on the chart?" },
+      { target: SAMPLE_TARGET, signal: new AbortController().signal },
     );
     expect(obsRes?.ok).toBe(true);
     expect(obsRes?.ok && JSON.parse(obsRes.observation ?? "{}")).toMatchObject({
@@ -1650,18 +1568,11 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
     });
     expect(httpCalls[0]?.apiKey).toBe("gem-standalone-sidecar-key");
 
-    // Execute opendive_locate_visual_target via sidecar (returns mapped viewport coordinates)
-    const locCall = {
-      ...obsCall,
-      id: createId("tool"),
-      name: "opendive_locate_visual_target",
-      arguments: { target: "Center Play button" },
-      idempotencyKey: "idem_loc",
-    };
-    const locRes = await session!.executeSidecarTool(
-      locCall,
-      SAMPLE_TARGET,
-      new AbortController().signal,
+    // Execute opendive_locate_visual_target directly on sidecar adapter
+    const locRes = await sidecar!.executeTool(
+      "opendive_locate_visual_target",
+      { target: "Center Play button" },
+      { target: SAMPLE_TARGET, signal: new AbortController().signal },
     );
     expect(locRes?.ok).toBe(true);
     expect(locRes?.ok && JSON.parse(locRes.observation ?? "{}")).toMatchObject({
@@ -1670,7 +1581,7 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
       confidence: 0.94,
     });
 
-    await session!.dispose();
+    await sidecar!.dispose();
   });
 
   it("prefers Duplex Video Stream Model profile credentials in live-runner and supports AgentWorkflow sidecar execution", async () => {
@@ -1849,10 +1760,10 @@ describe("Vision Stream Plugin & Real @opendive/stream Adapter", () => {
 
       const snapshot = await workflow.getSnapshot(started.run.id);
       expect(snapshot?.run.status).toBe("completed");
-      expect(seenToolNames).toContain("opendive_observe_screen");
-      expect(seenToolNames).toContain("opendive_locate_visual_target");
-      expect(usedKeys).toContain("gem-reused-profile-key");
-      expect(snapshot?.messages.at(-1)?.content).toBe("The banner is green.");
+      // Manual-only guarantee: normal AgentWorkflow never auto-mounts sidecar tools or calls Gemini!
+      expect(seenToolNames).not.toContain("opendive_observe_screen");
+      expect(seenToolNames).not.toContain("opendive_locate_visual_target");
+      expect(usedKeys).toHaveLength(0);
     } finally {
       await database.delete();
     }

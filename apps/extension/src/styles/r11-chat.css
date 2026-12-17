@@ -3292,3 +3292,113 @@
     animation: none;
   }
 }
+
+/* Manual Live toggle button in Composer toolbar (replaces hidden Teach Me button). */
+.wa-composer-live-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+.wa-composer-live-btn:hover:not(:disabled) {
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-composer-live-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wa-composer-live-btn.is-live-active {
+  background: color-mix(in srgb, var(--wa-danger, #dc2626) 12%, transparent);
+  border-color: color-mix(in srgb, var(--wa-danger, #dc2626) 35%, transparent);
+  color: var(--wa-danger, #dc2626);
+}
+.wa-composer-live-btn.is-live-active:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wa-danger, #dc2626) 18%, transparent);
+}
+.wa-composer-live-btn .wa-spin {
+  animation: wa-live-spin 900ms linear infinite;
+}
+@keyframes wa-live-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Compact status bar above Composer when a manual Live session is active. */
+.wa-live-session-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--wa-danger, #dc2626) 28%, var(--wa-line));
+  background: color-mix(
+    in srgb,
+    var(--wa-danger, #dc2626) 8%,
+    var(--wa-surface-elevated, var(--wa-surface))
+  );
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+  line-height: 1.3;
+}
+.wa-live-session-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--wa-danger, #dc2626);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wa-danger, #dc2626) 22%, transparent);
+}
+.wa-live-session-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.wa-live-session-mic-off {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.wa-live-session-stop {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--wa-danger, #dc2626) 40%, transparent);
+  background: transparent;
+  color: var(--wa-danger, #dc2626);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wa-live-session-stop:hover {
+  background: color-mix(in srgb, var(--wa-danger, #dc2626) 14%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-composer-live-btn .wa-spin {
+    animation: none;
+  }
+}

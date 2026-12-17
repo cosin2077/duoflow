@@ -196,8 +196,8 @@ export interface ChatShellProps {
   /** Page-owned notifications are shown below the header. */
   notificationSlot?: ReactNode;
   beforeComposer?: ReactNode;
-  onStartTeaching?: ((goal?: string) => void) | undefined;
-  teachingActive?: boolean | undefined;
+  onToggleLive?: (() => void) | undefined;
+  liveStatus?: ComposerProps["liveStatus"];
   onTestRunSkill?:
     | ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => void)
     | undefined;
@@ -371,8 +371,8 @@ export function ChatShell({
   onToastReady,
   notificationSlot,
   beforeComposer,
-  onStartTeaching,
-  teachingActive,
+  onToggleLive,
+  liveStatus,
   onTestRunSkill,
   onPublishSkill,
   onRepairSkill,
@@ -636,12 +636,6 @@ export function ChatShell({
         (providerNotConfigured ? (onConnectModel ?? onOpenSettings) : onOpenSettings)?.();
         return;
       }
-      const recordMatch = /^\/record(?:\s+(.*))?$/iu.exec(prompt.trim());
-      if (recordMatch && onStartTeaching) {
-        showActionNotice(undefined);
-        onStartTeaching(recordMatch[1]?.trim() || undefined);
-        return;
-      }
       showActionNotice(undefined);
       void draftController
         .setText(conversationId, prompt)
@@ -655,7 +649,6 @@ export function ChatShell({
       handleSend,
       onConnectModel,
       onOpenSettings,
-      onStartTeaching,
       providerNotConfigured,
       routeEmptyChipsToSettings,
       showActionNotice,
@@ -1508,8 +1501,8 @@ export function ChatShell({
               onPreviewAttachment={onPreviewArtifact}
               disabled={Boolean(editorDisabled)}
               variant={sidepanel ? "sidepanel" : "page"}
-              onStartTeaching={onStartTeaching}
-              teachingActive={teachingActive}
+              onToggleLive={onToggleLive}
+              liveStatus={liveStatus}
               onLoadArtifact={onLoadArtifact}
               permission={permission}
               modelControl={modelControl}

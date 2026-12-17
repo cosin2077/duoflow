@@ -41,6 +41,10 @@ import type { DocumentBinding } from "../supervisor/document-registry";
 import type { ApprovalSelection } from "../tools/approval-scope";
 import type { ConversationApprovalView } from "../tools/conversation-manager-approval";
 import { LatestRequestError } from "../trajectory/recorder";
+import type {
+  ManualLiveStateSnapshot,
+  ManualLiveStopReason,
+} from "../vision-stream/manual-live-session";
 import {
   conversationFileSystemWorkspaceId,
   type FileRange,
@@ -201,6 +205,19 @@ interface AgentRouteWorkflow {
     decision: "approve" | "reject",
     selection?: ApprovalSelection,
   ): Promise<void>;
+  getManualLiveState?(): ManualLiveStateSnapshot;
+  startManualLive?(input: {
+    target: NonNullable<StartAgentInput["target"]>;
+    conversationId?: z.infer<typeof ConversationIdSchema> | undefined;
+    runId?: AgentRun["id"] | undefined;
+    mode?: z.infer<typeof RunModeSchema> | undefined;
+  }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }>;
+  sendManualLiveMessage?(input: {
+    text: string;
+    conversationId?: z.infer<typeof ConversationIdSchema> | undefined;
+    runId?: AgentRun["id"] | undefined;
+  }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }>;
+  stopManualLive?(reason?: ManualLiveStopReason): Promise<ManualLiveStateSnapshot>;
 }
 
 interface AgentRouteDocuments {
@@ -263,6 +280,35 @@ export interface AgentMessageHandlerOptions {
 }
 
 const EmptySchema = AgentRpcEmptyParamsSchema;
+const LiveStartSchema = z
+  .object({
+    conversationId: ConversationIdSchema.optional(),
+    runId: RunIdSchema.optional(),
+    mode: RunModeSchema.optional(),
+  })
+  .strict();
+const LiveSendSchema = z
+  .object({
+    text: z.string().trim().min(1).max(32_000),
+    conversationId: ConversationIdSchema.optional(),
+    runId: RunIdSchema.optional(),
+  })
+  .strict();
+const LiveStopSchema = z
+  .object({
+    reason: z
+      .enum([
+        "user_stopped",
+        "tab_switched",
+        "tab_closed",
+        "navigated",
+        "disconnected",
+        "error",
+        "disposed",
+      ])
+      .optional(),
+  })
+  .strict();
 const StartSchema = AgentRpcStartParamsSchema;
 const RunSchema = AgentRpcRunParamsSchema;
 const CompactSchema = AgentRpcCompactParamsSchema;
@@ -525,6 +571,7 @@ const LIVE_TARGET_TAB_REQUIRED_METHODS = new Set([
   "agent.new",
   "agent.current",
   "agent.queue.run",
+  "agent.live.start",
 ]);
 
 export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
@@ -880,6 +927,69 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             request,
             await filesystem.clearWorkspace(fileContext(snapshot, `ui:file-clear:${input.runId}`)),
           );
+        }
+        case "agent.live.state": {
+          if (!trustedPage) {
+            throw domainError("PERMISSION_DENIED", "Live state requires a trusted extension page");
+          }
+          EmptySchema.parse(request.params);
+          return success(
+            request,
+            workflow.getManualLiveState?.() ?? {
+              status: "idle",
+              framesSent: 0,
+              turnsCompleted: 0,
+              toolCallsExecuted: 0,
+              duplicateToolCallsSkipped: 0,
+              microphoneEnabled: false,
+            },
+          );
+        }
+        case "agent.live.start": {
+          if (!trustedPage) {
+            throw domainError("PERMISSION_DENIED", "Manual Live requires a trusted extension page");
+          }
+          if (!workflow.startManualLive) {
+            throw domainError("INVALID_CONFIGURATION", "Manual Live is unavailable");
+          }
+          const input = LiveStartSchema.parse(request.params);
+          const target = await targetForSender(sender, options.documents, options.recoverDocument);
+          return success(
+            request,
+            await workflow.startManualLive({
+              target,
+              ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+              ...(input.runId ? { runId: input.runId } : {}),
+              ...(input.mode ? { mode: input.mode } : {}),
+            }),
+          );
+        }
+        case "agent.live.send": {
+          if (!trustedPage) {
+            throw domainError("PERMISSION_DENIED", "Manual Live requires a trusted extension page");
+          }
+          if (!workflow.sendManualLiveMessage) {
+            throw domainError("INVALID_CONFIGURATION", "Manual Live is unavailable");
+          }
+          const input = LiveSendSchema.parse(request.params);
+          return success(
+            request,
+            await workflow.sendManualLiveMessage({
+              text: input.text,
+              ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+              ...(input.runId ? { runId: input.runId } : {}),
+            }),
+          );
+        }
+        case "agent.live.stop": {
+          if (!trustedPage) {
+            throw domainError("PERMISSION_DENIED", "Manual Live requires a trusted extension page");
+          }
+          if (!workflow.stopManualLive) {
+            throw domainError("INVALID_CONFIGURATION", "Manual Live is unavailable");
+          }
+          const input = LiveStopSchema.parse(request.params);
+          return success(request, await workflow.stopManualLive(input.reason ?? "user_stopped"));
         }
         case "agent.start": {
           const {

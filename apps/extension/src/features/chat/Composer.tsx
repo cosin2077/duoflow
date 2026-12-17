@@ -8,7 +8,6 @@ import type {
 } from "@duoflow/contracts";
 import {
   ArrowUp,
-  CircleDot,
   CornerUpLeft,
   CornerUpRight,
   Globe,
@@ -17,6 +16,7 @@ import {
   ListPlus,
   LoaderCircle,
   Quote,
+  Radio,
   X,
   Zap,
 } from "lucide-react";
@@ -128,8 +128,8 @@ export interface ComposerProps {
   historyMessageCount?: number | undefined;
   onCommandHelp?: (() => void) | undefined;
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
-  onStartTeaching?: ((goal?: string) => void) | undefined;
-  teachingActive?: boolean | undefined;
+  onToggleLive?: (() => void) | undefined;
+  liveStatus?: "idle" | "connecting" | "active" | "stopping" | "error" | undefined;
   /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
 }
@@ -171,8 +171,8 @@ function ComposerSession({
   historyMessageCount = 3,
   onCommandHelp,
   onExport,
-  onStartTeaching,
-  teachingActive = false,
+  onToggleLive,
+  liveStatus = "idle",
   variant = "page",
 }: ComposerProps) {
   const { t } = useI18n();
@@ -280,25 +280,41 @@ function ComposerSession({
     lastStopRequest.current = stopRequest;
     stop.request();
   }, [stopRequest, stop.request]);
+  const liveActive = liveStatus === "active";
+  const liveConnecting = liveStatus === "connecting";
+  const liveStopping = liveStatus === "stopping";
+  const liveEngaged = liveActive || liveConnecting || liveStopping;
   const hasText = Boolean(draft.text.trim());
   const autoSteering = activityPhase === "steering";
   /** Between an accepted send and the run's first status the composer still looked idle. */
   const startingRun = starting && !running && !autoSteering && !stopping;
-  const taskState = stopping
-    ? "stopping"
-    : activityPhase === "approval"
-      ? "approval"
-      : running
-        ? "running"
-        : autoSteering
-          ? "steering"
-          : startingRun
-            ? "starting"
-            : "idle";
+  const taskState =
+    stopping || liveStopping
+      ? "stopping"
+      : activityPhase === "approval"
+        ? "approval"
+        : running
+          ? "running"
+          : autoSteering
+            ? "steering"
+            : startingRun
+              ? "starting"
+              : "idle";
   // While the accepted send is still starting the run there is nothing to submit against, so the
   // visible running controls stay inert instead of firing a second message or stopping a stale run.
-  const locked = stopping || taskState === "approval" || stop.open || compacting || startingRun;
-  const active = running || autoSteering || stopping || taskState === "approval" || startingRun;
+  const locked =
+    stopping ||
+    liveStopping ||
+    liveConnecting ||
+    taskState === "approval" ||
+    stop.open ||
+    compacting ||
+    startingRun;
+  const active =
+    (!liveActive && (running || autoSteering || startingRun)) ||
+    stopping ||
+    liveStopping ||
+    taskState === "approval";
   const {
     notice,
     show: setNotice,
@@ -423,6 +439,7 @@ function ComposerSession({
   const stopVisible =
     onStop !== undefined &&
     !intentVisible &&
+    !(liveActive && hasText) &&
     (running || autoSteering || taskState === "approval" || stopping || startingRun);
   // Attachments travel with the accepted message, so a running send is actionable with files only.
   const sendButtonVisible =
@@ -493,11 +510,6 @@ function ComposerSession({
     if (parsed?.command.action === "help") {
       onCommandHelp?.();
       void draftController.setText(conversationId, "");
-      return;
-    }
-    if (parsed?.command.action === "record" && onStartTeaching) {
-      void draftController.setText(conversationId, "");
-      onStartTeaching(parsed.args || undefined);
       return;
     }
     if (parsed?.command.action === "new") {
@@ -617,14 +629,16 @@ function ComposerSession({
       const context = contextPages.map(({ title, url, text }) => ({ title, url, text }));
       // A running send now carries its files, so the accepted message consumes them from the draft.
       const acceptedAttachments = active ? prepared.artifactIds : [];
-      const accepted = await (forceSteer || steerMode
-        ? onSteer?.(researchPrompt, acceptedAttachments)
-        : running
-          ? onQueue?.(researchPrompt, acceptedAttachments)
-          : onSend(prepared, context.length > 0 ? context : undefined));
+      const accepted = await (liveActive
+        ? onSend(prepared, context.length > 0 ? context : undefined)
+        : forceSteer || steerMode
+          ? onSteer?.(researchPrompt, acceptedAttachments)
+          : running
+            ? onQueue?.(researchPrompt, acceptedAttachments)
+            : onSend(prepared, context.length > 0 ? context : undefined));
       if (accepted === false) return;
       if (context.length > 0 && !running && !forceSteer && !steerMode) setContextPages([]);
-      if (running || autoSteering) {
+      if (liveActive || running || autoSteering) {
         if (acceptedAttachments.length === 0) await draftController.setText(conversationId, "");
         else
           await draftController
@@ -968,23 +982,27 @@ function ComposerSession({
             placeholder={
               compacting
                 ? t("composer.placeholderCompacting")
-                : stopping
+                : stopping || liveStopping
                   ? t("composer.placeholderStopping")
-                  : startingRun
-                    ? t("composer.placeholderStarting")
-                    : variant === "sidepanel" && active
-                      ? t("composer.placeholderSidepanelActive")
-                      : taskState === "approval"
-                        ? t("composer.placeholderApproval")
-                        : active
-                          ? steerMode
-                            ? t("composer.placeholderSteer")
-                            : variant === "sidepanel"
-                              ? t("composer.placeholderSidepanelActive")
-                              : t("composer.placeholderQueue")
-                          : variant === "sidepanel"
-                            ? t("composer.placeholderSidepanelIdle")
-                            : t("composer.placeholderPageIdle")
+                  : liveConnecting
+                    ? t("live.placeholderConnecting")
+                    : liveActive
+                      ? t("live.placeholderActive")
+                      : startingRun
+                        ? t("composer.placeholderStarting")
+                        : variant === "sidepanel" && active
+                          ? t("composer.placeholderSidepanelActive")
+                          : taskState === "approval"
+                            ? t("composer.placeholderApproval")
+                            : active
+                              ? steerMode
+                                ? t("composer.placeholderSteer")
+                                : variant === "sidepanel"
+                                  ? t("composer.placeholderSidepanelActive")
+                                  : t("composer.placeholderQueue")
+                              : variant === "sidepanel"
+                                ? t("composer.placeholderSidepanelIdle")
+                                : t("composer.placeholderPageIdle")
             }
             rows={1}
             value={draft.text}
@@ -1032,30 +1050,53 @@ function ComposerSession({
             <ConversationModelControl
               {...modelControl}
               disabled={
-                disabled || modelControl.disabled || active || activityPhase === "compacting"
+                disabled ||
+                modelControl.disabled ||
+                active ||
+                liveEngaged ||
+                activityPhase === "compacting"
               }
               onError={(message) => setNotice(message)}
             />
           ) : null}
-          {onStartTeaching ? (
+          {onToggleLive ? (
             <button
               type="button"
-              className={`wa-composer-teach-btn${teachingActive ? " is-recording" : ""}`}
-              title={t("teach.buttonAria")}
-              aria-label={t("teach.buttonAria")}
-              aria-pressed={teachingActive}
-              disabled={active || disabled || compacting}
-              onClick={() => onStartTeaching()}
+              className={`wa-composer-live-btn${liveActive || liveConnecting ? " is-live-active" : ""}`}
+              data-live-status={liveStatus}
+              title={
+                liveActive || liveConnecting ? t("live.buttonAriaStop") : t("live.buttonAriaStart")
+              }
+              aria-label={
+                liveActive || liveConnecting ? t("live.buttonAriaStop") : t("live.buttonAriaStart")
+              }
+              aria-pressed={liveActive || liveConnecting}
+              disabled={disabled || liveStopping || compacting || (!liveEngaged && active)}
+              onClick={() => onToggleLive()}
             >
-              <CircleDot size={14} aria-hidden="true" />
-              <span>{teachingActive ? t("teach.buttonActive") : t("teach.button")}</span>
+              {liveConnecting || liveStopping ? (
+                <LoaderCircle size={14} className="wa-spin" aria-hidden="true" />
+              ) : (
+                <Radio size={14} aria-hidden="true" />
+              )}
+              <span>
+                {liveConnecting
+                  ? t("live.buttonConnecting")
+                  : liveActive
+                    ? t("live.buttonStop")
+                    : t("live.button")}
+              </span>
             </button>
           ) : null}
-          <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
+          <div className={`wa-composer-permission${active || liveEngaged ? " is-running" : ""}`}>
             <ConversationPermission
               {...activePermission}
               disabled={
-                disabled || activePermission.disabled || active || activityPhase === "compacting"
+                disabled ||
+                activePermission.disabled ||
+                active ||
+                liveEngaged ||
+                activityPhase === "compacting"
               }
               onSaving={setPermissionSaving}
               onError={(message) => setNotice(message)}

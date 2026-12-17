@@ -24,7 +24,13 @@ import {
   subscribeChromeRunSnapshots,
 } from "../../platform/messaging/streams";
 import type { ApprovalSelection, ApprovalViewReport } from "../tools/approval-scope";
+import type {
+  ManualLiveStateSnapshot,
+  ManualLiveStopReason,
+} from "../vision-stream/manual-live-session";
 import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-outcome";
+
+export const MANUAL_LIVE_STATE_BROADCAST_TYPE = "duoflow.live.state" as const;
 
 export type { AgentStatusSummary };
 export type HistorySearchHit = AgentHistorySearchHit;
@@ -154,6 +160,18 @@ export interface AgentSource {
     decision: "approve" | "reject",
     selection?: ApprovalSelection,
   ): Promise<void>;
+  getLiveState?(): Promise<ManualLiveStateSnapshot>;
+  startLive?(input?: {
+    conversationId?: import("@duoflow/contracts").ConversationId | undefined;
+    runId?: AgentRun["id"] | undefined;
+    mode?: import("@duoflow/contracts").RunMode | undefined;
+  }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }>;
+  sendLive?(input: {
+    text: string;
+    conversationId?: import("@duoflow/contracts").ConversationId | undefined;
+    runId?: AgentRun["id"] | undefined;
+  }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }>;
+  stopLive?(reason?: ManualLiveStopReason): Promise<ManualLiveStateSnapshot>;
   subscribe(
     listener: (run: AgentRun, eventType?: RunEventType) => void,
     preFilter?: RunSnapshotPreFilter,
@@ -473,6 +491,37 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
         decision,
         ...(selection === undefined ? {} : { selection }),
       });
+    },
+    async getLiveState() {
+      return (await client().call("agent.live.state", {})) as ManualLiveStateSnapshot;
+    },
+    async startLive(input) {
+      const result = (await client().call("agent.live.start", {
+        ...(input?.conversationId ? { conversationId: input.conversationId } : {}),
+        ...(input?.runId ? { runId: input.runId } : {}),
+        ...(input?.mode ? { mode: input.mode } : {}),
+      })) as { live: ManualLiveStateSnapshot; snapshot: unknown };
+      return {
+        live: result.live,
+        snapshot: AgentSessionSnapshotSchema.parse(result.snapshot),
+      };
+    },
+    async sendLive(input) {
+      const result = (await client().call("agent.live.send", {
+        text: input.text,
+        ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+        ...(input.runId ? { runId: input.runId } : {}),
+      })) as { live: ManualLiveStateSnapshot; snapshot: unknown };
+      return {
+        live: result.live,
+        snapshot: AgentSessionSnapshotSchema.parse(result.snapshot),
+      };
+    },
+    async stopLive(reason) {
+      return (await client().call(
+        "agent.live.stop",
+        reason === undefined ? {} : { reason },
+      )) as ManualLiveStateSnapshot;
     },
     subscribe: subscribeChromeRunSnapshots,
   };

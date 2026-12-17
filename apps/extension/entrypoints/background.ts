@@ -114,6 +114,7 @@ import {
 import { denyServerShellApproval, loadServerTools } from "../src/features/agent/server-tools";
 import { SharedStoreService } from "../src/features/agent/shared-store";
 import { registerSharedStoreManagerRoutes } from "../src/features/agent/shared-store-routes";
+import { MANUAL_LIVE_STATE_BROADCAST_TYPE } from "../src/features/agent/source";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
 import { TaskOutcomeService } from "../src/features/agent/task-outcome";
@@ -283,6 +284,8 @@ import {
   createHostVisionFrameSource,
   createTabImageCapturerWithCdpFallback,
   createVisionPluginRegistry,
+  learnFromDemonstration,
+  normalizeVisionStreamSettings,
   openDiveVisionPlugin,
 } from "../src/features/vision-stream";
 import { safeErrorMessage } from "../src/platform/logging/safe-error";
@@ -3167,6 +3170,11 @@ export default defineBackground(() => {
         loadProviderProfile,
         resolveDiscoveredTool: (input, context) => toolDiscovery.resolve(input, context),
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
+        onManualLiveStateChange: (state) => {
+          void chrome.runtime
+            .sendMessage({ type: MANUAL_LIVE_STATE_BROADCAST_TYPE, state })
+            .catch(() => undefined);
+        },
         visionStreamBridge: {
           registry: visionPluginRegistry,
           loadSettings: async () => (await settings.getSnapshot()).capabilities.visionStream,
@@ -4683,7 +4691,8 @@ export default defineBackground(() => {
         (params.action === "start" ||
           params.action === "update_step" ||
           params.action === "delete_step" ||
-          params.action === "update_goal");
+          params.action === "update_goal" ||
+          params.action === "learn_demonstration");
       if (contentOnlyRestricted) {
         return {
           version: 1 as const,
@@ -4994,6 +5003,28 @@ export default defineBackground(() => {
         value = await skillRecordingService.deleteStep(params);
       } else if (params.action === "update_goal") {
         value = await skillRecordingService.updateGoal(params);
+      } else if (params.action === "learn_demonstration") {
+        // Hidden passive read-only demonstration learning entrypoint: never auto-records,
+        // exposes zero browser execution tools, and returns a structured draft without
+        // executing, saving, or publishing.
+        const snapshot = await settings.getSnapshot();
+        const learned = await learnFromDemonstration(
+          {
+            frames: params.frames,
+            ...(params.goal ? { goal: params.goal } : {}),
+            ...(params.pageUrl ? { pageUrl: params.pageUrl } : {}),
+          },
+          {
+            config: normalizeVisionStreamSettings(snapshot.capabilities.visionStream),
+            profiles: snapshot.providers.profiles,
+          },
+        );
+        value = {
+          ok: true,
+          draft: learned.draft,
+          framesSent: learned.framesSent,
+          model: learned.model,
+        };
       }
       return { version: 1 as const, id: request.id, ok: true as const, value };
     },
@@ -5731,6 +5762,7 @@ export default defineBackground(() => {
     }
   });
   chrome.tabs.onActivated.addListener(({ tabId }) => {
+    void workflow.then((wf) => wf.handleTabActivated(tabId)).catch(() => undefined);
     void chrome.tabs
       .get(tabId)
       .then(async (tab) => {
@@ -5786,6 +5818,9 @@ export default defineBackground(() => {
   });
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url) {
+      void workflow
+        .then((wf) => wf.handleTabNavigated(tabId, changeInfo.url))
+        .catch(() => undefined);
       void skillRecordingService
         .recordNavigation({ tabId, url: changeInfo.url })
         .catch(() => undefined);
