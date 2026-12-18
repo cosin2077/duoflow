@@ -2551,6 +2551,7 @@ export function SidePanelChat({
 
       setLiveState({
         status: "connecting",
+        conversationId,
         tabId: destination.id,
         pageUrl: destination.url,
         framesSent: 0,
@@ -2679,6 +2680,7 @@ export function SidePanelChat({
 
         setLiveState({
           status: "connecting",
+          conversationId,
           tabId: destination.id,
           pageUrl: destination.url,
           model: proposal.recommendedModel,
@@ -2790,10 +2792,13 @@ export function SidePanelChat({
     [activeSource, conversationId, historySource, source],
   );
 
-  const isManualLiveEngaged =
+  const isManualLiveRunning =
     liveState.status === "connecting" ||
     liveState.status === "active" ||
     liveState.status === "stopping";
+  const isManualLiveEngaged =
+    isManualLiveRunning &&
+    (!liveState.conversationId || liveState.conversationId === conversationId);
   const visiblePendingLiveReply =
     pendingCommittedLiveReply &&
     !session?.messages.some((m) => m.id === pendingCommittedLiveReply.messageId)
@@ -2849,7 +2854,7 @@ export function SidePanelChat({
           ) : undefined
         }
         onToggleLive={liveVideoEnabled || isManualLiveEngaged ? handleToggleLive : undefined}
-        liveStatus={liveState.status}
+        liveStatus={isManualLiveEngaged ? liveState.status : "idle"}
         liveHandoffCardStates={liveHandoffCardStates}
         onAcceptLiveHandoff={handleAcceptLiveHandoff}
         onDeclineLiveHandoff={handleDeclineLiveHandoff}
@@ -3058,7 +3063,7 @@ export function SidePanelChat({
             .catch((cause: unknown) => setError(errorText(cause, t("chat.error.fork"), t)));
         }}
         onStop={
-          liveState.status === "active" || liveState.status === "connecting"
+          isManualLiveEngaged
             ? handleToggleLive
             : session
               ? () => {

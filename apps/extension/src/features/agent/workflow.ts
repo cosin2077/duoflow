@@ -819,6 +819,8 @@ export interface AgentWorkflowOptions {
 }
 
 interface ActiveRun {
+  conversationId: Conversation["id"];
+  tabId?: number;
   controller: AbortController;
   steering: SteeringQueue;
   promise: Promise<void>;
@@ -1141,6 +1143,7 @@ export class AgentWorkflow {
   private readonly fileSystem: FileSystemService;
   private liveController: ManualLiveSessionController | undefined;
   private liveStarting = false;
+  private liveStartingScope: { conversationId?: ConversationId; tabId: number } | undefined;
   private readonly liveApprovalResolvers = new Map<
     AgentRun["id"],
     (input: { decision: "approve" | "reject"; selection?: ApprovalSelection | undefined }) => void
@@ -3118,6 +3121,15 @@ export class AgentWorkflow {
             ),
           };
         }
+        if (this.isManualLiveOccupyingTab(tabId, run.conversationId)) {
+          return {
+            ok: false,
+            error: domainError(
+              "CONVERSATION_BUSY",
+              `标签页 ${tabId} 正处于 Live 实时会话中，禁止关闭；请等待 Live 结束。`,
+            ),
+          };
+        }
       }
       return undefined;
     }
@@ -3150,6 +3162,15 @@ export class AgentWorkflow {
           error: domainError(
             "CONVERSATION_BUSY",
             `标签页 ${tabId} 正被另一个运行中的任务执行页面操作，禁止同时修改或导航；如需访问其他网页，请改用 browser_tab_open({ active: false }) 新开后台标签页。`,
+          ),
+        };
+      }
+      if (this.isManualLiveOccupyingTab(tabId, run.conversationId)) {
+        return {
+          ok: false,
+          error: domainError(
+            "CONVERSATION_BUSY",
+            `标签页 ${tabId} 正处于 Live 实时会话中，禁止同时操作或切换绑定；请新开独立标签页或等待 Live 结束。`,
           ),
         };
       }
@@ -5218,6 +5239,8 @@ export class AgentWorkflow {
       steering.push(initialSteering.instruction, autoSteeringPromptEnvelope(initialSteering));
     }
     const active: ActiveRun = {
+      conversationId: snapshot.conversation.id,
+      ...(snapshot.run.target?.tabId === undefined ? {} : { tabId: snapshot.run.target.tabId }),
       controller,
       steering,
       transientMessages,
@@ -7748,6 +7771,8 @@ export class AgentWorkflow {
     const taskCycleId = currentTaskCycleId(snapshot.messages);
     const recoveryController = new AbortController();
     const recoveryActive: ActiveRun = {
+      conversationId: snapshot.run.conversationId,
+      ...(snapshot.run.target?.tabId === undefined ? {} : { tabId: snapshot.run.target.tabId }),
       controller: recoveryController,
       steering: new SteeringQueue(),
       transientMessages: [],
@@ -7858,6 +7883,8 @@ export class AgentWorkflow {
     const fileReadBudgetState = createToolFileReadBudgetState();
     const recoveryController = new AbortController();
     const recoveryActive: ActiveRun = {
+      conversationId: snapshot.run.conversationId,
+      ...(dispatchedRun.target?.tabId === undefined ? {} : { tabId: dispatchedRun.target.tabId }),
       controller: recoveryController,
       steering: new SteeringQueue(),
       transientMessages: [],
@@ -8212,16 +8239,40 @@ export class AgentWorkflow {
     }
   }
 
+  private getActiveManualLiveScope():
+    | { conversationId?: ConversationId; tabId: number }
+    | undefined {
+    if (this.liveController?.isActive()) {
+      return {
+        conversationId: this.liveController.conversationId,
+        tabId: this.liveController.target.tabId,
+      };
+    }
+    if (this.liveStarting && this.liveStartingScope) {
+      return this.liveStartingScope;
+    }
+    return undefined;
+  }
+
+  private isManualLiveOccupyingTab(tabId: number, excludeConversationId?: ConversationId): boolean {
+    const scope = this.getActiveManualLiveScope();
+    if (!scope || scope.tabId !== tabId) return false;
+    return excludeConversationId === undefined || scope.conversationId !== excludeConversationId;
+  }
+
   private assertNoActiveManualLive(conversationId?: ConversationId, tabId?: number): void {
-    if (!this.liveStarting && !this.liveController?.isActive()) return;
-    const activeLive = this.liveController;
-    const detail =
-      activeLive &&
-      ((conversationId && activeLive.conversationId === conversationId) ||
-        (tabId !== undefined && activeLive.target.tabId === tabId))
-        ? "当前页面/会话正处于手动 Live 模式，请先停止 Live 或直接在当前 Live 会话内发送消息"
-        : "当前存在进行中的手动 Live 会话，请先停止 Live 再运行普通任务";
-    throw domainError("CONVERSATION_BUSY", detail);
+    const scope = this.getActiveManualLiveScope();
+    if (!scope) return;
+    const sameConversation =
+      conversationId !== undefined &&
+      scope.conversationId !== undefined &&
+      scope.conversationId === conversationId;
+    const sameTab = tabId !== undefined && scope.tabId === tabId;
+    if (!sameConversation && !sameTab) return;
+    throw domainError(
+      "CONVERSATION_BUSY",
+      "当前页面/会话正处于手动 Live 模式，请先停止 Live 或直接在当前 Live 会话内发送消息",
+    );
   }
 
   private isManualLiveRun(runId: AgentRun["id"]): boolean {
@@ -8468,14 +8519,33 @@ export class AgentWorkflow {
     if (this.liveStarting || this.liveController?.isActive()) {
       throw domainError("CONVERSATION_BUSY", "Live 会话已在运行中");
     }
-    if (this.active.size > 0) {
+    const conflictingActiveNormal = (() => {
+      for (const [activeRunId, activeRun] of this.active) {
+        if (input.runId !== undefined && activeRunId === input.runId) return true;
+        if (
+          input.conversationId !== undefined &&
+          activeRun.conversationId === input.conversationId
+        ) {
+          return true;
+        }
+        if (activeRun.tabId !== undefined && activeRun.tabId === target.tabId) return true;
+      }
+      const tabOwner = this.tabWriteOwners.get(target.tabId);
+      if (tabOwner && this.active.has(tabOwner.runId)) return true;
+      return false;
+    })();
+    if (conflictingActiveNormal) {
       throw domainError(
         "CONVERSATION_BUSY",
-        "当前存在进行中的普通任务，请先等待完成或停止后再开启 Live",
+        "当前标签页或会话存在进行中的普通任务，请先等待完成或停止后再开启 Live",
       );
     }
     // Set `liveStarting` synchronously BEFORE any `await` to eliminate double-click concurrency races.
     this.liveStarting = true;
+    this.liveStartingScope = {
+      ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+      tabId: target.tabId,
+    };
     let leaseConversationId: ConversationId | undefined;
     let createdRunId: AgentRun["id"] | undefined;
     let finalized = false;
@@ -8539,8 +8609,9 @@ export class AgentWorkflow {
           !terminalStatuses.has(candidate.status) &&
           candidate.status !== "created" &&
           candidate.providerProfileId !== "gemini-live-manual" &&
-          ((input.conversationId !== undefined &&
-            candidate.conversationId === input.conversationId) ||
+          ((input.runId !== undefined && candidate.id === input.runId) ||
+            (input.conversationId !== undefined &&
+              candidate.conversationId === input.conversationId) ||
             candidate.target?.tabId === target.tabId),
       );
       if (busyNormalRun) {
@@ -9117,6 +9188,7 @@ export class AgentWorkflow {
       throw error;
     } finally {
       this.liveStarting = false;
+      this.liveStartingScope = undefined;
     }
   }
 

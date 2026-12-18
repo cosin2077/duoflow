@@ -1182,4 +1182,103 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     expect(workflow.getManualLiveState().status).toBe("idle");
     expect(workflow.getManualLiveState().stopReason).toBe("navigated");
   });
+
+  it("allows Live and normal tasks to run independently across different tabs and conversations while keeping same-tab/same-conversation mutually exclusive", async () => {
+    let releaseNormalA!: () => void;
+    let releaseNormalC!: () => void;
+    let normalTurn = 0;
+
+    const { workflow, supervisor } = await createTestWorkflow({
+      providerStream: vi.fn(async function* () {
+        normalTurn += 1;
+        const myTurn = normalTurn;
+        await new Promise<void>((resolve) => {
+          if (myTurn === 1) releaseNormalA = resolve;
+          else releaseNormalC = resolve;
+        });
+        yield { type: "text" as const, delta: `normal-done-${myTurn}` };
+        yield {
+          type: "finish" as const,
+          reason: "stop" as const,
+          usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        };
+      }),
+    });
+
+    const targetTabA = {
+      tabId: 101,
+      frameId: 0,
+      documentId: "doc_tab_a",
+      url: "https://linux.do/t/topic/1",
+    };
+    const targetTabB = {
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_live_1",
+      url: "https://example.test/philosophy",
+    };
+    const targetTabC = {
+      tabId: 303,
+      frameId: 0,
+      documentId: "doc_tab_c",
+      url: "https://example.test/docs",
+    };
+
+    // 1. Start a normal task on Tab A (stays running in background)
+    const normalA = await workflow.start({
+      prompt: "在 Tab A 后台发帖",
+      target: targetTabA,
+    });
+    await waitFor(() => Boolean(releaseNormalA));
+
+    // 2. Starting Live on the SAME Tab A or SAME Conversation A MUST be rejected
+    await expect(workflow.startManualLive({ target: targetTabA })).rejects.toMatchObject({
+      code: "CONVERSATION_BUSY",
+    });
+    await expect(
+      workflow.startManualLive({
+        target: targetTabB,
+        conversationId: normalA.conversation.id,
+      }),
+    ).rejects.toMatchObject({ code: "CONVERSATION_BUSY" });
+
+    // 3. Starting Live on DIFFERENT Tab B + NEW conversation MUST succeed while Tab A normal task is still running!
+    const liveB = await workflow.startManualLive({ target: targetTabB });
+    expect(liveB.live.status).toBe("active");
+    expect(liveB.live.tabId).toBe(42);
+
+    // 4. While Live is active on Tab B, starting a normal task on Tab B or Live's conversation is blocked...
+    await expect(
+      workflow.start({ prompt: "抢占 Tab B", target: targetTabB }),
+    ).rejects.toMatchObject({ code: "CONVERSATION_BUSY" });
+    await expect(
+      workflow.start({
+        prompt: "抢占 Live 会话",
+        conversationId: liveB.snapshot.conversation.id,
+        target: targetTabC,
+      }),
+    ).rejects.toMatchObject({ code: "CONVERSATION_BUSY" });
+
+    // 5. ...but starting an independent normal task on DIFFERENT Tab C + NEW conversation MUST succeed!
+    const normalC = await workflow.start({
+      prompt: "在 Tab C 跑独立普通任务",
+      target: targetTabC,
+    });
+    await waitFor(() => Boolean(releaseNormalC));
+    expect(normalC.conversation.id).not.toBe(liveB.snapshot.conversation.id);
+    expect(workflow.getManualLiveState().status).toBe("active");
+
+    // Cleanup all runs cleanly
+    releaseNormalA();
+    releaseNormalC();
+    await workflow.stopManualLive("user_stopped");
+    await waitFor(async () => {
+      const [a, c] = await Promise.all([
+        supervisor.getRun(normalA.run.id),
+        supervisor.getRun(normalC.run.id),
+      ]);
+      return a?.status === "completed" && c?.status === "completed";
+    });
+    expect(workflow.getManualLiveState().status).toBe("idle");
+  });
 });
