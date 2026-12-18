@@ -1,5 +1,5 @@
 import { parsePromptEnvelopeXml } from "@duoflow/agent-core";
-import { CustomToolSchema, SettingsSnapshotSchema } from "@duoflow/contracts";
+import { CustomToolSchema, domainError, SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { DynamicExtensionGateway } from "../extensions/gateway";
@@ -200,5 +200,44 @@ describe("RuntimeCustomizationService", () => {
     expect(revoked.tools.map(({ definition }) => definition.name)).not.toContain(
       "approved_site_data",
     );
+  });
+
+  it("ignores stale or unreachable page tool listings during estimateOnly preview/export loads", async () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: {
+        enhancedControl: { enabled: true, acknowledgedAt: 1 },
+        pageExtensions: { enabled: true, acknowledgedAt: 1 },
+      },
+    });
+    const listPageTools = vi.fn(async () => {
+      throw domainError("STALE_TARGET", "The target document has been replaced");
+    });
+    const service = new RuntimeCustomizationService({
+      allBuiltInToolDefinitions: [],
+      pageExtensions: new DynamicExtensionGateway(),
+      loadSettings: async () => settings,
+      loadMemories: async () => [],
+      loadPageSiteTools: async () => [],
+      setCompanionHostName: vi.fn(),
+      hasNativeMessagingPermission: async () => false,
+      loadCompanionTools: async () => [],
+      loadServerTools: async () => [],
+      listPageTools,
+      executePageTool: async () => ({ observation: "" }),
+    });
+    const target = {
+      tabId: 9,
+      frameId: 0,
+      documentId: "stale-doc-1",
+      url: "https://github.com/cosin2077/opendive",
+    };
+
+    const estimate = await service.load(target.url, target, { estimateOnly: true });
+    expect(listPageTools).toHaveBeenCalledTimes(1);
+    expect(estimate.pageTools).toEqual([]);
+    const live = await service.load(target.url, target);
+    expect(listPageTools).toHaveBeenCalledTimes(2);
+    expect(live.pageTools).toEqual([]);
   });
 });

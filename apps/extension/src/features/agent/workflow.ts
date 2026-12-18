@@ -3438,11 +3438,16 @@ export class AgentWorkflow {
         : {}),
     });
     const contextWindow = resolveProviderContextWindow(profile);
-    const runtime = await this.options.loadRuntimeContext?.(
-      latestRun?.target?.url ?? "about:blank",
-      latestRun?.target,
-      { estimateOnly: true },
-    );
+    const previewSite = latestRun?.target?.url ?? "about:blank";
+    const runtime = await this.options
+      .loadRuntimeContext?.(previewSite, latestRun?.target, { estimateOnly: true })
+      .catch(async () =>
+        latestRun?.target
+          ? await this.options
+              .loadRuntimeContext?.(previewSite, undefined, { estimateOnly: true })
+              .catch(() => undefined)
+          : undefined,
+      );
     const preparedContext = buildRuntimeModelContext(
       aggregate.conversation,
       aggregate.messages,

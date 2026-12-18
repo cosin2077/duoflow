@@ -152,16 +152,21 @@ export class RuntimeCustomizationService {
       snapshot.permissions.enhancedControl.enabled &&
       snapshot.permissions.pageExtensions.enabled
         ? options.estimateOnly
-          ? PageProvidedToolSchema.array()
-              .max(64)
-              .parse(await this.options.listPageTools(runtimePageTarget))
-              .filter((tool) => !runtimeReservedNames.has(tool.name))
-              .map((tool) => ({
-                definition: pageToolDefinition(tool),
-                execute: async () => {
-                  throw domainError("PERMISSION_DENIED", "仅估算的工具定义不能执行");
-                },
-              }))
+          ? await Promise.resolve()
+              .then(() => this.options.listPageTools(runtimePageTarget))
+              .then((raw) =>
+                PageProvidedToolSchema.array()
+                  .max(64)
+                  .parse(raw)
+                  .filter((tool) => !runtimeReservedNames.has(tool.name))
+                  .map((tool) => ({
+                    definition: pageToolDefinition(tool),
+                    execute: async () => {
+                      throw domainError("PERMISSION_DENIED", "仅估算的工具定义不能执行");
+                    },
+                  })),
+              )
+              .catch(() => [])
           : await createPageRuntimeTools(
               this.options.pageExtensions,
               runtimePageTarget,
