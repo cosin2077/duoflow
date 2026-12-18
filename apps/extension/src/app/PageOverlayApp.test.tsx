@@ -892,4 +892,114 @@ describe("PageOverlayApp", () => {
     });
     expect(pointerSource.clear).toHaveBeenCalledTimes(3);
   });
+
+  it("paints a dashed pending underline immediately during translation and reopens live progress on click after focus loss", async () => {
+    const user = userEvent.setup();
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "Reading Unhobbling Agent Harnesses in detail.";
+    document.body.append(paragraph);
+
+    let emitPartial: ((text: string) => void) | undefined;
+    const gate = Promise.withResolvers<{
+      text: string;
+      model: string;
+      kind: "translation";
+      translation: string;
+    }>();
+    let stored: ResearchAnchorRecord[] = [];
+    const createResearchAnchor = vi.fn(async (input) => {
+      const created: ResearchAnchorRecord = {
+        id: "ra_pending_done_1" as ResearchAnchorRecord["id"],
+        pageKey: "example.test/article",
+        kind: "translation",
+        source: "selection",
+        anchor: input.anchor,
+        content: input.content,
+        translation: input.translation,
+        model: input.model,
+        targetLanguage: "zh-CN",
+        sources: [],
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      stored = [created];
+      return created;
+    });
+    const research = createResearchSource({
+      listResearchAnchors: vi.fn(async () => stored),
+      createResearchAnchor: createResearchAnchor as ResearchSource["createResearchAnchor"],
+      completeStreaming: vi.fn<NonNullable<ResearchSource["completeStreaming"]>>(
+        (_input, onContent) => {
+          emitPartial = onContent;
+          return gate.promise;
+        },
+      ),
+    });
+
+    render(
+      <PageOverlayApp
+        agentSource={createAgentSource()}
+        researchSource={research}
+        publicSettingsSource={createPublicSettingsSource()}
+        openSidePanel={vi.fn()}
+      />,
+    );
+
+    const textNode = paragraph.firstChild;
+    if (!textNode) throw new Error("Expected paragraph text node");
+    const range = document.createRange();
+    range.setStart(textNode, 8);
+    range.setEnd(textNode, 34);
+    const sel = document.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    fireEvent.pointerUp(paragraph);
+
+    await user.click(await screen.findByRole("button", { name: "翻译" }));
+    expect(await screen.findByRole("dialog", { name: "翻译" })).toBeVisible();
+
+    // Pending dashed underline appears immediately before translation completes.
+    await waitFor(() => {
+      const pendingMark = document.querySelector<HTMLElement>(
+        "mark[data-duoflow-research].is-pending",
+      );
+      expect(pendingMark).not.toBeNull();
+      expect(pendingMark?.textContent).toBe("Unhobbling Agent Harnesses");
+    });
+
+    // Clicking outside closes the popover, but the pending underline stays on the page.
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "翻译" })).toBeNull());
+    const pendingMark = document.querySelector<HTMLElement>(
+      "mark[data-duoflow-research].is-pending",
+    );
+    if (!pendingMark) throw new Error("Expected pending mark to stay mounted");
+
+    // Streaming continues in background without recreating the mark; clicking it reopens live progress.
+    act(() => {
+      emitPartial?.("译文：解放智能体框架");
+    });
+    expect(pendingMark.isConnected).toBe(true);
+    document.getSelection()?.removeAllRanges();
+    fireEvent.click(pendingMark);
+    const reopened = await screen.findByRole("dialog", { name: "翻译" });
+    expect(reopened).toBeVisible();
+    expect(reopened).toHaveTextContent("解放智能体框架");
+
+    // Finishing persists the anchor and transitions the mark out of pending state.
+    act(() => {
+      gate.resolve({
+        text: "译文：解放智能体框架",
+        model: "fast-model",
+        kind: "translation",
+        translation: "解放智能体框架",
+      });
+    });
+    await waitFor(() => expect(createResearchAnchor).toHaveBeenCalledOnce());
+    await waitFor(() => {
+      const finalMark = document.querySelector<HTMLElement>("mark[data-duoflow-research]");
+      expect(finalMark).not.toBeNull();
+      expect(finalMark?.classList.contains("is-pending")).toBe(false);
+    });
+  });
 });

@@ -245,7 +245,8 @@ export class GeminiProvider implements ModelProvider {
           ...(request.maxOutputTokens === undefined &&
           request.responseFormat === undefined &&
           request.temperature === undefined &&
-          request.reasoningEffort === undefined
+          request.reasoningEffort === undefined &&
+          request.thinking !== false
             ? {}
             : {
                 generationConfig: {
@@ -255,20 +256,24 @@ export class GeminiProvider implements ModelProvider {
                   ...(request.temperature === undefined
                     ? {}
                     : { temperature: request.temperature }),
-                  ...(request.reasoningEffort === undefined
-                    ? {}
-                    : {
+                  ...(request.thinking === false || request.reasoningEffort === "off"
+                    ? {
                         thinkingConfig: {
-                          thinkingBudget:
-                            request.reasoningEffort === "off"
-                              ? 0
-                              : request.reasoningEffort === "low"
+                          thinkingBudget: 0,
+                        },
+                      }
+                    : request.reasoningEffort === undefined
+                      ? {}
+                      : {
+                          thinkingConfig: {
+                            thinkingBudget:
+                              request.reasoningEffort === "low"
                                 ? 2_048
                                 : request.reasoningEffort === "medium"
                                   ? 8_192
                                   : 24_576,
-                        },
-                      }),
+                          },
+                        }),
                   ...(request.responseFormat === undefined
                     ? {}
                     : {

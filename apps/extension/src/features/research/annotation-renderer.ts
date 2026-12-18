@@ -180,20 +180,28 @@ export class ResearchAnchorRenderer {
         const pending =
           (record.kind === "translation" || record.kind === "explanation") &&
           (record.model === "pending" || record.content?.startsWith("正在"));
+        const failed =
+          (record.kind === "translation" || record.kind === "explanation") &&
+          record.model === "error";
         const hostEl =
           range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
             ? (range.commonAncestorContainer as Element)
             : range.commonAncestorContainer.parentElement;
         const lightInk = hasLightHostInk(hostEl);
-        const lineStyle = pending
-          ? "dashed"
+        const lineStyle = failed
+          ? "wavy"
+          : pending
+            ? "dashed"
+            : record.kind === "agent"
+              ? "dotted"
+              : record.kind === "explanation"
+                ? "dashed"
+                : "solid";
+        const lineColor = failed
+          ? lightInk
+            ? "#fca5a5"
+            : "#dc2626"
           : record.kind === "agent"
-            ? "dotted"
-            : record.kind === "explanation"
-              ? "dashed"
-              : "solid";
-        const lineColor =
-          record.kind === "agent"
             ? lightInk
               ? "#4ade80"
               : "#15803d"
@@ -204,7 +212,7 @@ export class ResearchAnchorRenderer {
               : lightInk
                 ? "#a5b4fc"
                 : "#5747ee";
-        mark.className = `wa-research-text is-${record.kind}${pending ? " is-pending" : ""}`;
+        mark.className = `wa-research-text is-${record.kind}${pending ? " is-pending" : ""}${failed ? " is-error" : ""}`;
         mark.style.backgroundColor = "transparent";
         mark.style.color = "inherit";
         mark.style.cursor = "pointer";
@@ -212,12 +220,19 @@ export class ResearchAnchorRenderer {
         mark.style.textUnderlineOffset = "0.2em";
         mark.style.textDecorationSkipInk = "none";
         mark.dataset.duoflowResearch = record.id;
-        mark.title =
-          record.kind === "translation"
-            ? "翻译（点击查看）"
-            : record.kind === "explanation"
-              ? "解释（点击查看）"
-              : "Inline 对话（点击继续）";
+        mark.title = failed
+          ? record.kind === "explanation"
+            ? "解释失败（点击重试）"
+            : "翻译失败（点击重试）"
+          : pending
+            ? record.kind === "explanation"
+              ? "解释中…（点击查看进度）"
+              : "翻译中…（点击查看进度）"
+            : record.kind === "translation"
+              ? "翻译（点击查看）"
+              : record.kind === "explanation"
+                ? "解释（点击查看）"
+                : "Inline 对话（点击继续）";
         const wrapped = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
         if (!wrapped.resolved) {
           unresolved.push(record);

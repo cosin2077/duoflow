@@ -191,21 +191,35 @@ describe("OpenAiResponsesProvider", () => {
     });
   });
 
-  it("omits reasoning when thinking is false or reasoningEffort is off", () => {
-    const offBody = buildOpenAiResponsesRequestBody("gpt-5", {
+  it("minimizes reasoning for reasoning models and omits it for non-reasoning models when thinking is false or off", () => {
+    const gpt4oOff = buildOpenAiResponsesRequestBody("gpt-4o", {
       messages: [{ role: "user", content: "hi" }],
       tools: [],
       reasoningEffort: "off",
     });
-    expect(offBody.reasoning).toBeUndefined();
+    expect(gpt4oOff.reasoning).toBeUndefined();
 
-    const noThinkingBody = buildOpenAiResponsesRequestBody("gpt-5", {
+    const gpt5Off = buildOpenAiResponsesRequestBody("gpt-5", {
+      messages: [{ role: "user", content: "hi" }],
+      tools: [],
+      reasoningEffort: "off",
+    });
+    expect(gpt5Off.reasoning).toEqual({ effort: "minimal" });
+
+    const gpt52NoThinking = buildOpenAiResponsesRequestBody("gpt-5.2", {
       messages: [{ role: "user", content: "hi" }],
       tools: [],
       thinking: false,
       reasoningEffort: "high",
     });
-    expect(noThinkingBody.reasoning).toBeUndefined();
+    expect(gpt52NoThinking.reasoning).toEqual({ effort: "none" });
+
+    const o3NoThinking = buildOpenAiResponsesRequestBody("o3-mini", {
+      messages: [{ role: "user", content: "hi" }],
+      tools: [],
+      thinking: false,
+    });
+    expect(o3NoThinking.reasoning).toEqual({ effort: "low" });
   });
 
   it("streams reasoning, text, usage (with cache & reasoning tokens), and completed finish", async () => {

@@ -164,9 +164,27 @@ export function responsesEndpoint(baseUrl: string): string {
   return endpoint(normalized, "responses");
 }
 
+function minimalOpenAiReasoningEffort(model: string): "none" | "minimal" | "low" | undefined {
+  const normalized = model
+    .trim()
+    .toLowerCase()
+    .replace(/^openai\//u, "");
+  if (/^gpt-5\.[1-9](?:[-.]|$)/u.test(normalized) && !normalized.includes("codex")) {
+    return "none";
+  }
+  if (/^gpt-5(?:[-.]|$)/u.test(normalized)) {
+    return "minimal";
+  }
+  if (/^o[134](?:[-.]|$)/u.test(normalized)) {
+    return "low";
+  }
+  return undefined;
+}
+
 export function buildOpenAiResponsesRequestBody(
   model: string,
   request: ModelRequest,
+  options: { includeReasoning?: boolean } = {},
 ): Record<string, unknown> {
   const { instructions, input } = serializeResponsesInput(request.messages);
   const body: Record<string, unknown> = {
@@ -195,16 +213,22 @@ export function buildOpenAiResponsesRequestBody(
     body.temperature = request.temperature;
   }
 
-  if (
-    request.thinking !== false &&
-    (request.reasoningEffort === "low" ||
+  if (options.includeReasoning !== false) {
+    if (request.thinking === false || request.reasoningEffort === "off") {
+      const minimalEffort = minimalOpenAiReasoningEffort(model);
+      if (minimalEffort) {
+        body.reasoning = { effort: minimalEffort };
+      }
+    } else if (
+      request.reasoningEffort === "low" ||
       request.reasoningEffort === "medium" ||
-      request.reasoningEffort === "high")
-  ) {
-    body.reasoning = {
-      effort: request.reasoningEffort,
-      summary: "auto",
-    };
+      request.reasoningEffort === "high"
+    ) {
+      body.reasoning = {
+        effort: request.reasoningEffort,
+        summary: "auto",
+      };
+    }
   }
 
   if (request.sessionId?.trim()) {
@@ -259,6 +283,7 @@ function providerErrorFromRawText(raw: string): { found: boolean; payload: unkno
 export class OpenAiResponsesProvider implements ModelProvider {
   readonly profile;
   private readonly fetchImplementation: ProviderFetch;
+  private supportsReasoningParam = true;
 
   constructor(profile: unknown, fetchImplementation: ProviderFetch = fetch) {
     this.profile = ProviderProfileSchema.parse(profile);
@@ -274,23 +299,44 @@ export class OpenAiResponsesProvider implements ModelProvider {
   ): AsyncIterable<ModelEvent> {
     const apiKey = resolveOptionalLoopbackApiKey(this.profile);
     const secrets = [apiKey ?? "", ...Object.values(this.profile.customHeaders ?? {})];
-    const body = buildOpenAiResponsesRequestBody(this.profile.model, request);
-
-    const response = await fetchProviderStream(
-      this.fetchImplementation,
-      responsesEndpoint(this.profile.baseUrl),
-      {
-        method: "POST",
-        headers: {
-          ...commonHeaders(this.profile, request.sessionId),
-          ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+    const fetchResponses = (includeReasoning: boolean) => {
+      const body = buildOpenAiResponsesRequestBody(this.profile.model, request, {
+        includeReasoning,
+      });
+      return fetchProviderStream(
+        this.fetchImplementation,
+        responsesEndpoint(this.profile.baseUrl),
+        {
+          method: "POST",
+          headers: {
+            ...commonHeaders(this.profile, request.sessionId),
+            ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+          },
+          body: JSON.stringify(body),
+          signal,
         },
-        body: JSON.stringify(body),
-        signal,
-      },
-      secrets,
-      observeHttp,
-    );
+        secrets,
+        observeHttp,
+      );
+    };
+
+    let response: Response;
+    const requestedReasoning = this.supportsReasoningParam;
+    try {
+      response = await fetchResponses(requestedReasoning);
+    } catch (error) {
+      if (
+        !requestedReasoning ||
+        !(error instanceof ProviderStreamError) ||
+        error.status !== 400 ||
+        !/reasoning|effort/iu.test(error.message)
+      ) {
+        throw error;
+      }
+      signal.throwIfAborted();
+      this.supportsReasoningParam = false;
+      response = await fetchResponses(false);
+    }
 
     const toolsByKey = new Map<string, PartialToolCall>();
     const toolsOrder: PartialToolCall[] = [];

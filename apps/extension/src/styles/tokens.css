@@ -5485,9 +5485,37 @@ mark.wa-research-text.is-pending {
   color: var(--wa-accent-strong);
   overflow-wrap: anywhere;
 }
+.wa-xlate-status-wrap {
+  display: grid;
+  gap: var(--wa-xs);
+}
 .wa-xlate-status {
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
+}
+.wa-xlate-slow-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  color: var(--wa-ink-faint);
+  font-size: var(--wa-font-2xs, 11px);
+  line-height: 1.4;
+}
+.wa-xlate-slow-hint-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--wa-accent-strong);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wa-xlate-slow-hint-btn:hover {
+  color: var(--wa-accent);
 }
 .wa-xlate-promote {
   display: inline-flex;

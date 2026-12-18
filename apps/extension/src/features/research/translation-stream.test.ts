@@ -85,7 +85,9 @@ describe("translation stream transport", () => {
     );
     registerTranslationStream(p.server, "extension", complete, () => "failed");
     const pending = streamTranslation(input, content, () => p.client);
-    await vi.advanceTimersByTimeAsync(41);
+    // First chunk flushes immediately without waiting for the coalesce interval.
+    await Promise.resolve();
+    await Promise.resolve();
     expect(content).toHaveBeenCalledWith("译文：初始");
     expect(complete).toHaveBeenCalledOnce();
     gate.resolve({ text: "译文：完成", model: "fixture" });

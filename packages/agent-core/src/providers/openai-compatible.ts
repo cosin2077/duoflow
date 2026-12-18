@@ -226,18 +226,47 @@ function providerErrorFromRawText(
   return { found: false };
 }
 
+function minimalOpenAiCompatibleReasoningEffort(
+  model: string,
+): "none" | "minimal" | "low" | undefined {
+  const normalized = model
+    .trim()
+    .toLowerCase()
+    .replace(/^openai\//u, "");
+  if (/^gpt-5\.[1-9](?:[-.]|$)/u.test(normalized) && !normalized.includes("codex")) {
+    return "none";
+  }
+  if (/^gpt-5(?:[-.]|$)/u.test(normalized)) {
+    return "minimal";
+  }
+  if (/^o[134](?:[-.]|$)/u.test(normalized)) {
+    return "low";
+  }
+  return undefined;
+}
+
 export function buildOpenAiRequestBody(
   profile: { model: string },
   request: ModelRequest,
   outputTokenParameter: "max_completion_tokens" | "max_tokens" = "max_completion_tokens",
+  options: { includeThinkingParam?: boolean; includeReasoningEffort?: boolean } = {},
 ): Record<string, unknown> {
+  const disableThinking = request.thinking === false || request.reasoningEffort === "off";
+  const minimalEffort = disableThinking
+    ? minimalOpenAiCompatibleReasoningEffort(profile.model)
+    : undefined;
   return {
     model: profile.model,
     stream: true,
     stream_options: { include_usage: true },
-    ...(request.thinking === false || request.reasoningEffort === "off"
-      ? { thinking: { type: "disabled" } }
-      : request.reasoningEffort !== undefined
+    ...(disableThinking
+      ? {
+          ...(options.includeThinkingParam !== false ? { thinking: { type: "disabled" } } : {}),
+          ...(options.includeReasoningEffort !== false && minimalEffort
+            ? { reasoning_effort: minimalEffort }
+            : {}),
+        }
+      : request.reasoningEffort !== undefined && options.includeReasoningEffort !== false
         ? { reasoning_effort: request.reasoningEffort }
         : {}),
     messages: request.messages.map(openAiMessage),
@@ -264,6 +293,8 @@ export function buildOpenAiRequestBody(
 export class OpenAiCompatibleProvider implements ModelProvider {
   readonly profile;
   private outputTokenParameter: "max_completion_tokens" | "max_tokens" = "max_completion_tokens";
+  private supportsThinkingParam = true;
+  private supportsReasoningEffortParam = true;
 
   constructor(
     profile: unknown,
@@ -285,7 +316,11 @@ export class OpenAiCompatibleProvider implements ModelProvider {
       ...Object.values(this.profile.customHeaders ?? {}),
     ];
     const sessionId = request.sessionId?.trim() || createId("session");
-    const fetchStream = (outputTokenParameter: "max_completion_tokens" | "max_tokens") =>
+    const fetchStream = (
+      outputTokenParameter: "max_completion_tokens" | "max_tokens",
+      includeThinkingParam: boolean,
+      includeReasoningEffort: boolean,
+    ) =>
       fetchProviderStream(
         this.fetchImplementation,
         endpoint(this.profile.baseUrl, "chat/completions"),
@@ -296,35 +331,69 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             ...commonHeaders(this.profile, sessionId),
             ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
           },
-          body: JSON.stringify(buildOpenAiRequestBody(this.profile, request, outputTokenParameter)),
+          body: JSON.stringify(
+            buildOpenAiRequestBody(this.profile, request, outputTokenParameter, {
+              includeThinkingParam,
+              includeReasoningEffort,
+            }),
+          ),
         },
         secrets,
         observeHttp,
       );
 
-    let response: Response;
-    const requestedParameter = this.outputTokenParameter;
-    try {
-      response = await fetchStream(requestedParameter);
-    } catch (error) {
-      // A rejected HTTP request has no generated output or executable tools.
-      // Switch only for an explicit unsupported/unknown limit field, preserving
-      // the configured budget, frozen messages and request/session identity.
-      if (
-        request.maxOutputTokens === undefined ||
-        !(error instanceof ProviderStreamError) ||
-        error.status !== 400 ||
-        !new RegExp(
-          `(?:unsupported|unknown|unrecognized|unexpected)\\s+(?:request\\s+|keyword\\s+)?(?:parameter|argument|field)(?:\\s+supplied)?\\s*:?\\s*["']?${requestedParameter}\\b|\\b${requestedParameter}\\b["']?\\s*(?::|is|was)?\\s*(?:not supported|unsupported)|(?:does not support|doesn't support)\\s*["']?${requestedParameter}\\b`,
-          "iu",
-        ).test(error.message)
-      )
+    let response: Response | undefined;
+    let currentOutputParam = this.outputTokenParameter;
+    let currentThinkingParam = this.supportsThinkingParam;
+    let currentReasoningParam = this.supportsReasoningEffortParam;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        response = await fetchStream(
+          currentOutputParam,
+          currentThinkingParam,
+          currentReasoningParam,
+        );
+        break;
+      } catch (error) {
+        if (!(error instanceof ProviderStreamError) || error.status !== 400) {
+          throw error;
+        }
+        const rejectsOutputParam =
+          request.maxOutputTokens !== undefined &&
+          new RegExp(
+            `(?:unsupported|unknown|unrecognized|unexpected)\\s+(?:request\\s+|keyword\\s+)?(?:parameter|argument|field)(?:\\s+supplied)?\\s*:?\\s*["']?${currentOutputParam}\\b|\\b${currentOutputParam}\\b["']?\\s*(?::|is|was)?\\s*(?:not supported|unsupported)|(?:does not support|doesn't support)\\s*["']?${currentOutputParam}\\b`,
+            "iu",
+          ).test(error.message);
+        if (rejectsOutputParam) {
+          signal.throwIfAborted();
+          currentOutputParam =
+            currentOutputParam === "max_completion_tokens" ? "max_tokens" : "max_completion_tokens";
+          this.outputTokenParameter = currentOutputParam;
+          continue;
+        }
+        const rejectsThinkingParam =
+          currentThinkingParam &&
+          (request.thinking === false || request.reasoningEffort === "off") &&
+          /\bthinking\b/iu.test(error.message);
+        if (rejectsThinkingParam) {
+          signal.throwIfAborted();
+          currentThinkingParam = false;
+          this.supportsThinkingParam = false;
+          continue;
+        }
+        const rejectsReasoningParam =
+          currentReasoningParam && /\breasoning_effort\b/iu.test(error.message);
+        if (rejectsReasoningParam) {
+          signal.throwIfAborted();
+          currentReasoningParam = false;
+          this.supportsReasoningEffortParam = false;
+          continue;
+        }
         throw error;
-      signal.throwIfAborted();
-      const alternative =
-        requestedParameter === "max_completion_tokens" ? "max_tokens" : "max_completion_tokens";
-      response = await fetchStream(alternative);
-      this.outputTokenParameter = alternative;
+      }
+    }
+    if (!response) {
+      throw new ProviderStreamError("PROVIDER_ERROR", "The OpenAI-compatible request failed");
     }
 
     const tools = new Map<number, PartialToolCall>();

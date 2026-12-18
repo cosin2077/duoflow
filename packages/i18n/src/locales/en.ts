@@ -1483,6 +1483,8 @@ export const en = {
   "xlate.delete": "Delete {label}",
   "xlate.streaming": "{label}… streaming",
   "xlate.loading": "{label}…",
+  "xlate.slowHint": "Slow response? Set a lightweight translation model",
+  "xlate.configureModel": "Configure",
   "xlate.source": "Original",
   "xlate.sources": "Sources",
   "xlate.sourcesAria": "Reference sources",

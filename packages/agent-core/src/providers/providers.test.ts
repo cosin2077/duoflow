@@ -1414,6 +1414,64 @@ describe("model provider adapters", () => {
       geminiSse,
     );
     expect(geminiOff.generationConfig).toMatchObject({ thinkingConfig: { thinkingBudget: 0 } });
+
+    // `thinking: false` alone must disable thinking on Gemini and Anthropic too (e.g. translation requests).
+    let geminiNoThinkingBody: Record<string, unknown> = {};
+    const geminiNoThinking = new GeminiProvider(profile("gemini"), async (_input, init) => {
+      geminiNoThinkingBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return fragmentedResponse(geminiSse);
+    });
+    for await (const _event of geminiNoThinking.stream(
+      { ...request(), thinking: false },
+      new AbortController().signal,
+    )) {
+      /* drain */
+    }
+    expect(geminiNoThinkingBody.generationConfig).toMatchObject({
+      thinkingConfig: { thinkingBudget: 0 },
+    });
+
+    let anthropicNoThinkingBody: Record<string, unknown> = {};
+    const anthropicNoThinking = new AnthropicProvider(
+      profile("anthropic"),
+      async (_input, init) => {
+        anthropicNoThinkingBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return fragmentedResponse(anthropicSse);
+      },
+    );
+    for await (const _event of anthropicNoThinking.stream(
+      { ...request(), thinking: false },
+      new AbortController().signal,
+    )) {
+      /* drain */
+    }
+    expect(anthropicNoThinkingBody.thinking).toEqual({ type: "disabled" });
+
+    // Strict OpenAI-compatible gateways that reject `thinking` fall back cleanly on HTTP 400.
+    const openAiRetryBodies: Array<Record<string, unknown>> = [];
+    const strictOpenAi = new OpenAiCompatibleProvider(
+      profile("openai-compatible"),
+      async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        openAiRetryBodies.push(body);
+        if (openAiRetryBodies.length === 1) {
+          return new Response(
+            JSON.stringify({ error: { message: "Unknown parameter: 'thinking'" } }),
+            { status: 400, headers: { "content-type": "application/json" } },
+          );
+        }
+        return fragmentedResponse(openAiSse);
+      },
+    );
+    for await (const _event of strictOpenAi.stream(
+      { ...request(), thinking: false },
+      new AbortController().signal,
+    )) {
+      /* drain */
+    }
+    expect(openAiRetryBodies).toHaveLength(2);
+    expect(openAiRetryBodies[0]?.thinking).toEqual({ type: "disabled" });
+    expect(openAiRetryBodies[1]?.thinking).toBeUndefined();
   });
 
   it("strips internal protectedArguments sentinel from historical tool calls across providers", async () => {

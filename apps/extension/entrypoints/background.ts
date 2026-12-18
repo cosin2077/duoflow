@@ -203,7 +203,10 @@ import { isPdfViewerUrl } from "../src/features/pdf/url";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
 import { clearRemovedResearchAnchors } from "../src/features/research/anchor-page-cleanup";
 import { notifyAnnotationChange } from "../src/features/research/annotation-sync";
-import { completeResearchRequest } from "../src/features/research/completion";
+import {
+  completeResearchRequest,
+  createReadingAidCache,
+} from "../src/features/research/completion";
 import { MemoryService } from "../src/features/research/memory";
 import { createMemorySummarizer } from "../src/features/research/memory-summarizer";
 import { registerResearchRoutes } from "../src/features/research/routes";
@@ -2294,6 +2297,7 @@ export default defineBackground(() => {
       });
     },
   });
+  const readingAidCache = createReadingAidCache();
   const researchSearch = new DynamicWebSearch(async () => {
     const search = (await settings.getSnapshot()).services.search;
     return {
@@ -4052,6 +4056,7 @@ export default defineBackground(() => {
               loadProfile: (pageUrl) => loadProviderProfile(undefined, pageUrl),
               createProvider: createTrajectoryAwareModelProvider,
               search: researchSearch,
+              cache: readingAidCache,
             }),
           runtimeMemories,
           notifyPageAnnotationChange,
@@ -6007,6 +6012,7 @@ export default defineBackground(() => {
               loadProfile: (pageUrl) => loadProviderProfile(undefined, pageUrl),
               createProvider: createTrajectoryAwareModelProvider,
               search: researchSearch,
+              cache: readingAidCache,
             },
             signal,
             onContent,

@@ -1404,6 +1404,8 @@ export const zhCN = {
   "xlate.delete": "删除{label}",
   "xlate.streaming": "{label}中，正在输出…",
   "xlate.loading": "{label}中…",
+  "xlate.slowHint": "响应较慢？可在设置中指定轻量翻译模型",
+  "xlate.configureModel": "去设置",
   "xlate.source": "原文",
   "xlate.sources": "来源",
   "xlate.sourcesAria": "参考来源",

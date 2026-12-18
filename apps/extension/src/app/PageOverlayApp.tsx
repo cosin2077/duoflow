@@ -385,6 +385,9 @@ export function PageOverlayApp({
             : {})}
           {...(translationCard.error !== undefined ? { error: translationCard.error } : {})}
           loading={translationCard.loading}
+          {...(translationCard.startedAt !== undefined
+            ? { startedAt: translationCard.startedAt }
+            : {})}
           position={translationCard.position}
           speechPlayback={speechPlayback}
           overlapCandidates={overlapCtrl.liveOverlapCandidates}
@@ -397,6 +400,13 @@ export function PageOverlayApp({
               translationCard.position.y,
             )
           }
+          {...(extSource?.openSettings
+            ? {
+                onOpenModelSettings: () => {
+                  void extSource.openSettings({ focus: "model" }).catch(() => undefined);
+                },
+              }
+            : {})}
           {...(translationCard.size !== undefined ? { size: translationCard.size } : {})}
           {...(translationCard.range !== undefined ? { anchorRange: translationCard.range } : {})}
           onClose={researchCtrl.closeTranslationCard}
@@ -411,6 +421,7 @@ export function PageOverlayApp({
               ...(current.range ? { range: current.range } : {}),
               ...(current.researchAnchorId ? { researchAnchorId: current.researchAnchorId } : {}),
               ...(current.requestId ? { replaceRequestId: current.requestId } : {}),
+              bypassCache: true,
             });
           }}
           {...(translationCard.researchAnchorId

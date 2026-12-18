@@ -24,6 +24,7 @@ const InputSchema = z.discriminatedUnion("kind", [
       targetLanguage: z.string().trim().min(1).max(100),
       pageUrl: z.string().url(),
       context: ContextSchema.optional(),
+      bypassCache: z.boolean().optional(),
     })
     .strict(),
   z
@@ -32,6 +33,7 @@ const InputSchema = z.discriminatedUnion("kind", [
       text: z.string().trim().min(1).max(100_000),
       pageUrl: z.string().url(),
       context: ContextSchema.optional(),
+      bypassCache: z.boolean().optional(),
     })
     .strict(),
 ]);
@@ -161,6 +163,7 @@ export function registerTranslationStream(
   const key = `${sender.tab.id}:${sender.documentId}`;
   let connected = true;
   let started = false;
+  let sentFirstChunk = false;
   let frame: ReturnType<typeof setTimeout> | undefined;
   let latest = "";
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -235,14 +238,19 @@ export function registerTranslationStream(
       .then(() =>
         complete(input, abort.signal, (text) => {
           if (!connected || abort.signal.aborted) return;
-          // Bounded transport; the model's existing output budget remains 8192 tokens.
+          // Bounded transport; flush the very first chunk immediately for zero extra TTFT, then
+          // coalesce subsequent deltas every 32ms.
           if (text.length > 100_000) throw new Error("翻译流超过传输容量");
           latest = text;
-          if (!frame)
+          if (!sentFirstChunk) {
+            sentFirstChunk = true;
+            post({ id, type: "content", text: latest });
+          } else if (!frame) {
             frame = setTimeout(() => {
               frame = undefined;
               post({ id, type: "content", text: latest });
-            }, 40);
+            }, 32);
+          }
         }),
       )
       .then((result) => {

@@ -37,6 +37,7 @@ export interface TranslationCardState {
   readingAid?: ReadingAidResult;
   error?: string;
   loading: boolean;
+  startedAt?: number;
   position: ResearchPopoverPosition;
   size?: { width: number; height: number };
 }

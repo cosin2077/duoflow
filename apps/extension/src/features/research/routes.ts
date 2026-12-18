@@ -415,6 +415,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
               })
               .strict()
               .optional(),
+            bypassCache: z.boolean().optional(),
           })
           .strict(),
         z
@@ -431,6 +432,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
               })
               .strict()
               .optional(),
+            bypassCache: z.boolean().optional(),
           })
           .strict(),
         z

@@ -20,6 +20,7 @@ export function TranslationCard({
   readingAid,
   error,
   loading = false,
+  startedAt,
   position,
   size,
   anchorRange,
@@ -27,6 +28,7 @@ export function TranslationCard({
   overlapCandidates,
   activeOverlapId,
   onSelectOverlap,
+  onOpenModelSettings,
   onClose,
   onPromote,
   onRetry,
@@ -41,6 +43,7 @@ export function TranslationCard({
   readingAid?: ReadingAidResult;
   error?: string;
   loading?: boolean;
+  startedAt?: number | undefined;
   position: ResearchPopoverPosition;
   size?: { width: number; height: number };
   anchorRange?: Range;
@@ -48,6 +51,7 @@ export function TranslationCard({
   overlapCandidates?: readonly OverlapCandidate[] | undefined;
   activeOverlapId?: string | undefined;
   onSelectOverlap?: ((candidate: OverlapCandidate) => void) | undefined;
+  onOpenModelSettings?: (() => void) | undefined;
   onClose(): void;
   onPromote?(result: string): void;
   onRetry?(): void;
@@ -60,19 +64,23 @@ export function TranslationCard({
   const isExplain = kind === "explanation" || isChineseSelection(selectedText);
   const label = isExplain ? t("selection.explain") : t("selection.translate");
   const [copied, setCopied] = useState(false);
-  const [loadingSeconds, setLoadingSeconds] = useState(0);
+  const [loadingSeconds, setLoadingSeconds] = useState(() =>
+    loading && startedAt !== undefined
+      ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+      : 0,
+  );
   useEffect(() => {
     if (!loading) {
       setLoadingSeconds(0);
       return;
     }
-    const startedAt = Date.now();
-    const timer = window.setInterval(
-      () => setLoadingSeconds(Math.floor((Date.now() - startedAt) / 1000)),
-      1000,
-    );
+    const baseStartedAt = startedAt ?? Date.now();
+    const updateElapsed = () =>
+      setLoadingSeconds(Math.max(0, Math.floor((Date.now() - baseStartedAt) / 1000)));
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 1000);
     return () => window.clearInterval(timer);
-  }, [loading]);
+  }, [loading, startedAt]);
   const displayedAid =
     readingAid ?? (kind === "translation" && result ? translationPreview(result) : undefined);
   const sections = displayedAid
@@ -333,11 +341,25 @@ export function TranslationCard({
       />
       <div className="wa-xlate-body" aria-busy={loading}>
         {loading ? (
-          <p className="wa-xlate-status" role="status">
-            <span className="wa-xlate-spinner" aria-hidden="true" />
-            {sections.length ? t("xlate.streaming", { label }) : t("xlate.loading", { label })}
-            {loadingSeconds >= 2 ? ` ${loadingSeconds}s` : ""}
-          </p>
+          <div className="wa-xlate-status-wrap">
+            <p className="wa-xlate-status" role="status">
+              <span className="wa-xlate-spinner" aria-hidden="true" />
+              {sections.length ? t("xlate.streaming", { label }) : t("xlate.loading", { label })}
+              {loadingSeconds >= 2 ? ` ${loadingSeconds}s` : ""}
+            </p>
+            {sections.length === 0 && loadingSeconds >= 4 && onOpenModelSettings ? (
+              <p className="wa-xlate-slow-hint">
+                <span>{t("xlate.slowHint")}</span>
+                <button
+                  type="button"
+                  className="wa-xlate-slow-hint-btn"
+                  onClick={onOpenModelSettings}
+                >
+                  {t("xlate.configureModel")}
+                </button>
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {error ? (
           <p className="wa-inline-error" role="alert">
