@@ -1284,6 +1284,20 @@ export const en = {
   "live.pageUnavailable":
     "Live mode requires a regular web page; switch to a web tab and try again",
   "live.stoppedNotice": "Live session stopped",
+  "live.handoff.cardAria": "Live mode handoff confirmation card",
+  "live.handoff.titleLive": "Switch to Live Vision Mode",
+  "live.handoff.titleDuplex": "Switch to Full-Duplex Voice + Vision Live",
+  "live.handoff.shareTabNamed": "Will share live tab: {page}",
+  "live.handoff.shareTabCurrent": "Will share current browser tab live",
+  "live.handoff.maskedPrivacyNotice": "1 FPS privacy-masked frames · Mic off by default",
+  "live.handoff.duplexMicNotice": "Billed per minute · Mic permission requested on confirm",
+  "live.handoff.nextGoalLabel": "Will automatically continue:",
+  "live.handoff.acceptButton": "Start Live & Continue",
+  "live.handoff.starting": "Starting Live…",
+  "live.handoff.declineButton": "Keep Current Mode",
+  "live.handoff.declinedCollapsed":
+    "Kept standard mode · No more proactive Live prompts in this chat",
+  "live.handoff.acceptedCollapsed": "Switched to Live mode ({model})",
   "settings.permissions.scopeTitle": "Scope & boundaries",
   "settings.permissions.scopePages": "Eligible pages",
   "settings.permissions.scopePagesDesc":

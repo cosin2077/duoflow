@@ -211,6 +211,7 @@ interface AgentRouteWorkflow {
     conversationId?: z.infer<typeof ConversationIdSchema> | undefined;
     runId?: AgentRun["id"] | undefined;
     mode?: z.infer<typeof RunModeSchema> | undefined;
+    recommendedMode?: "live" | "duplex" | undefined;
   }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }>;
   sendManualLiveMessage?(input: {
     text: string;
@@ -218,6 +219,9 @@ interface AgentRouteWorkflow {
     runId?: AgentRun["id"] | undefined;
   }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }>;
   stopManualLive?(reason?: ManualLiveStopReason): Promise<ManualLiveStateSnapshot>;
+  declineLiveHandoff?(conversationId: z.infer<typeof ConversationIdSchema>): {
+    declinedInSession: true;
+  };
 }
 
 interface AgentRouteDocuments {
@@ -285,6 +289,12 @@ const LiveStartSchema = z
     conversationId: ConversationIdSchema.optional(),
     runId: RunIdSchema.optional(),
     mode: RunModeSchema.optional(),
+    recommendedMode: z.enum(["live", "duplex"]).optional(),
+  })
+  .strict();
+const LiveHandoffDeclineSchema = z
+  .object({
+    conversationId: ConversationIdSchema,
   })
   .strict();
 const LiveSendSchema = z
@@ -961,7 +971,18 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               ...(input.conversationId ? { conversationId: input.conversationId } : {}),
               ...(input.runId ? { runId: input.runId } : {}),
               ...(input.mode ? { mode: input.mode } : {}),
+              ...(input.recommendedMode ? { recommendedMode: input.recommendedMode } : {}),
             }),
+          );
+        }
+        case "agent.live.handoff.decline": {
+          if (!trustedPage) {
+            throw domainError("PERMISSION_DENIED", "Manual Live requires a trusted extension page");
+          }
+          const input = LiveHandoffDeclineSchema.parse(request.params);
+          return success(
+            request,
+            workflow.declineLiveHandoff?.(input.conversationId) ?? { declinedInSession: true },
           );
         }
         case "agent.live.send": {

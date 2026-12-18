@@ -210,6 +210,10 @@ export interface ChatShellProps {
   onRepairSkill?:
     | ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => void)
     | undefined;
+  liveHandoffCardStates?: MessageListProps["liveHandoffCardStates"];
+  onAcceptLiveHandoff?: MessageListProps["onAcceptLiveHandoff"];
+  onDeclineLiveHandoff?: MessageListProps["onDeclineLiveHandoff"];
+  liveHandoffDisabled?: boolean | undefined;
   conversationId: ConversationId;
   draftController: ConversationDraftController;
   onSend(
@@ -433,6 +437,10 @@ export function ChatShell({
   onQuoteReply,
   onLocateReference,
   pageUnavailable = false,
+  liveHandoffCardStates,
+  onAcceptLiveHandoff,
+  onDeclineLiveHandoff,
+  liveHandoffDisabled = false,
 }: ChatShellProps) {
   const { t } = useI18n();
   const effectiveTitle = title ?? t("chat.currentPage");
@@ -1228,6 +1236,10 @@ export function ChatShell({
         onTestRunSkill={onTestRunSkill}
         onPublishSkill={onPublishSkill}
         onRepairSkill={onRepairSkill}
+        liveHandoffCardStates={liveHandoffCardStates}
+        onAcceptLiveHandoff={onAcceptLiveHandoff}
+        onDeclineLiveHandoff={onDeclineLiveHandoff}
+        liveHandoffDisabled={liveHandoffDisabled || isManualLiveMode}
         emptyOverride={isManualLiveMode ? liveStage : undefined}
         footer={(() => {
           const approvalNode =

@@ -44,6 +44,11 @@ import {
   SkillDraftCard,
   type SkillDraftCardData,
 } from "../skill-recording/SkillDraftCard";
+import {
+  extractLiveHandoffProposalFromToolResult,
+  type LiveHandoffProposalPayload,
+  REQUEST_LIVE_HANDOFF_TOOL_NAME,
+} from "../vision-stream/live-handoff";
 import { CollapsibleAssistantContent } from "./CollapsibleAssistantContent";
 import {
   CompactionBoundaryMarker,
@@ -55,6 +60,7 @@ import { ConversationEmptyState } from "./ConversationEmptyState";
 import { ConversationProgressRow } from "./ConversationProgressRow";
 import { copyText } from "./conversation-download";
 import { ErrorNotice } from "./ErrorNotice";
+import { LiveHandoffCard, type LiveHandoffCardStatus } from "./LiveHandoffCard";
 import { MessageArtifactPreview } from "./MessageArtifactPreview";
 import {
   type ConversationScrollState,
@@ -126,6 +132,16 @@ export interface MessageListProps {
   onTestRunSkill?: ((skill: SkillDraftCardData) => void) | undefined;
   onPublishSkill?: ((skill: SkillDraftCardData) => Promise<boolean>) | undefined;
   onRepairSkill?: ((skill: SkillDraftCardData) => void) | undefined;
+  liveHandoffCardStates?:
+    | Record<string, { status: LiveHandoffCardStatus; error?: string | undefined }>
+    | undefined;
+  onAcceptLiveHandoff?:
+    | ((proposal: LiveHandoffProposalPayload) => void | Promise<void>)
+    | undefined;
+  onDeclineLiveHandoff?:
+    | ((proposal: LiveHandoffProposalPayload) => void | Promise<void>)
+    | undefined;
+  liveHandoffDisabled?: boolean | undefined;
   onQuoteReply?: ((quote: { messageId: CanonicalMessage["id"]; text: string }) => void) | undefined;
   onLocateReference?: ((reference: AgentContextReference) => void) | undefined;
   runStatus?: RunStatus | undefined;
@@ -165,6 +181,10 @@ export const MessageList = memo(function MessageList({
   onTestRunSkill,
   onPublishSkill,
   onRepairSkill,
+  liveHandoffCardStates,
+  onAcceptLiveHandoff,
+  onDeclineLiveHandoff,
+  liveHandoffDisabled,
   compactionFeedback,
   onRetryCompact,
   completedTaskOrigin,
@@ -1010,6 +1030,50 @@ export const MessageList = memo(function MessageList({
                                     onRepair={onRepairSkill}
                                   />
                                 ));
+                              })()
+                            : null}
+                          {onAcceptLiveHandoff &&
+                          onDeclineLiveHandoff &&
+                          ((mergedTrace ? mergedTrace.toolResults : toolResults)?.length ?? 0) > 0
+                            ? (() => {
+                                const effectiveToolResults = mergedTrace
+                                  ? mergedTrace.toolResults
+                                  : (toolResults ?? []);
+                                const effectiveToolCalls = mergedTrace
+                                  ? mergedTrace.toolCalls
+                                  : (message.toolCalls ?? []);
+                                const proposals: LiveHandoffProposalPayload[] = [];
+                                const seenIds = new Set<string>();
+                                for (const result of effectiveToolResults) {
+                                  const matchedCall = effectiveToolCalls.find(
+                                    (call) =>
+                                      call.id === result.toolResult?.toolCallId &&
+                                      call.name === REQUEST_LIVE_HANDOFF_TOOL_NAME,
+                                  );
+                                  const toolName =
+                                    matchedCall?.name ?? result.toolResult?.name ?? "";
+                                  if (toolName !== REQUEST_LIVE_HANDOFF_TOOL_NAME) continue;
+                                  const proposal = extractLiveHandoffProposalFromToolResult(
+                                    result.content,
+                                  );
+                                  if (!proposal || seenIds.has(proposal.proposalId)) continue;
+                                  seenIds.add(proposal.proposalId);
+                                  proposals.push(proposal);
+                                }
+                                return proposals.map((proposal) => {
+                                  const cardState = liveHandoffCardStates?.[proposal.proposalId];
+                                  return (
+                                    <LiveHandoffCard
+                                      key={proposal.proposalId}
+                                      proposal={proposal}
+                                      status={cardState?.status ?? "pending"}
+                                      error={cardState?.error}
+                                      disabled={liveHandoffDisabled}
+                                      onAccept={onAcceptLiveHandoff}
+                                      onDecline={onDeclineLiveHandoff}
+                                    />
+                                  );
+                                });
                               })()
                             : null}
                           {message.content ? (

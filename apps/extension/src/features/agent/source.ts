@@ -166,6 +166,7 @@ export interface AgentSource {
     conversationId?: import("@duoflow/contracts").ConversationId | undefined;
     runId?: AgentRun["id"] | undefined;
     mode?: import("@duoflow/contracts").RunMode | undefined;
+    recommendedMode?: "live" | "duplex" | undefined;
   }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }>;
   sendLive?(input: {
     text: string;
@@ -173,6 +174,9 @@ export interface AgentSource {
     runId?: AgentRun["id"] | undefined;
   }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }>;
   stopLive?(reason?: ManualLiveStopReason): Promise<ManualLiveStateSnapshot>;
+  declineLiveHandoff?(
+    conversationId: import("@duoflow/contracts").ConversationId,
+  ): Promise<{ declinedInSession: true }>;
   subscribe(
     listener: (run: AgentRun, eventType?: RunEventType) => void,
     preFilter?: RunSnapshotPreFilter,
@@ -501,6 +505,7 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
         ...(input?.conversationId ? { conversationId: input.conversationId } : {}),
         ...(input?.runId ? { runId: input.runId } : {}),
         ...(input?.mode ? { mode: input.mode } : {}),
+        ...(input?.recommendedMode ? { recommendedMode: input.recommendedMode } : {}),
       })) as { live: ManualLiveStateSnapshot; snapshot: unknown };
       return {
         live: result.live,
@@ -523,6 +528,11 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
         "agent.live.stop",
         reason === undefined ? {} : { reason },
       )) as ManualLiveStateSnapshot;
+    },
+    async declineLiveHandoff(conversationId) {
+      return (await client().call("agent.live.handoff.decline", {
+        conversationId,
+      })) as { declinedInSession: true };
     },
     subscribe: subscribeChromeRunSnapshots,
   };

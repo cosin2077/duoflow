@@ -42,6 +42,7 @@ import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
 import { projectHistoryForDisplay } from "../chat/history-display";
 import { useInlineNotice } from "../chat/InlineNotice";
+import type { LiveHandoffCardStatus } from "../chat/LiveHandoffCard";
 import { LiveComposerDock, LiveStageCard, LiveTurnStreamFooter } from "../chat/LiveModeSurface";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
 import { isOlderSnapshot } from "../chat/session-snapshots";
@@ -52,6 +53,7 @@ import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
 import { LiveAudioPlayer, LiveMicrophoneCapture } from "../vision-stream/live-audio-io";
+import type { LiveHandoffProposalPayload } from "../vision-stream/live-handoff";
 import { MIC_PERMISSION_GRANTED_MESSAGE } from "../vision-stream/MicPermissionView";
 import type { ManualLiveStateSnapshot } from "../vision-stream/manual-live-session";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
@@ -363,6 +365,9 @@ export function SidePanelChat({
   const [liveMicError, setLiveMicError] = useState<string | undefined>();
   const [liveSpeakerMuted, setLiveSpeakerMuted] = useState(false);
   const [liveSendingText, setLiveSendingText] = useState(false);
+  const [liveHandoffCardStates, setLiveHandoffCardStates] = useState<
+    Record<string, { status: LiveHandoffCardStatus; error?: string | undefined }>
+  >({});
   const livePortRef = useRef<chrome.runtime.Port | undefined>(undefined);
   const liveAudioPlayerRef = useRef<LiveAudioPlayer | undefined>(undefined);
   const liveMicCaptureRef = useRef<LiveMicrophoneCapture | undefined>(undefined);
@@ -2604,6 +2609,187 @@ export function SidePanelChat({
     tabSource,
   ]);
 
+  const handleAcceptLiveHandoff = useCallback(
+    async (proposal: LiveHandoffProposalPayload) => {
+      if (
+        liveStateRef.current.status === "active" ||
+        liveStateRef.current.status === "connecting"
+      ) {
+        setLiveHandoffCardStates((prev) => ({
+          ...prev,
+          [proposal.proposalId]: { status: "accepted" },
+        }));
+        return;
+      }
+      setError(undefined);
+      setPageNotice();
+      setLiveHandoffCardStates((prev) => ({
+        ...prev,
+        [proposal.proposalId]: { status: "starting" },
+      }));
+
+      try {
+        // 1. Ensure any still-settling normal run cleanly releases its active mutex before startLive.
+        const currentSession = sessionRef.current;
+        const stopSource = activeSource ?? source ?? historySource;
+        const activeStatuses = new Set([
+          "running",
+          "waiting_model",
+          "waiting_tool",
+          "waiting_document",
+          "paused",
+        ]);
+        if (currentSession && activeStatuses.has(currentSession.run.status) && stopSource) {
+          const deadline = Date.now() + 2_500;
+          let latest = await stopSource.get(currentSession.run.id).catch(() => currentSession);
+          while (latest && activeStatuses.has(latest.run.status) && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            latest = await stopSource.get(currentSession.run.id).catch(() => latest);
+          }
+          if (latest && activeStatuses.has(latest.run.status)) {
+            await stopSource.stop(currentSession.run.id).catch(() => undefined);
+            const stopDeadline = Date.now() + 2_500;
+            while (Date.now() < stopDeadline) {
+              const polled = await stopSource.get(currentSession.run.id).catch(() => undefined);
+              if (!polled || !activeStatuses.has(polled.run.status)) {
+                latest = polled;
+                break;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 120));
+            }
+          }
+          if (latest) {
+            sessionRef.current = latest;
+            setSession(latest);
+          }
+        }
+
+        // 2. Resolve destination tab and start Live via the trusted agent.live.start path.
+        const destination = hasChrome && !tabSource ? await resolveLiveBrowsedTab() : browsedTab;
+        if (!destination?.id || !destination.url || unavailablePageHint(destination.url)) {
+          throw new Error(t("live.pageUnavailable"));
+        }
+        const liveSource =
+          !agentSource && hasChrome
+            ? createChromeAgentSource(destination.id)
+            : (source ?? historySource);
+        if (!liveSource?.startLive) {
+          throw new Error(t("chat.error.draftTaskCreate"));
+        }
+
+        setLiveState({
+          status: "connecting",
+          tabId: destination.id,
+          pageUrl: destination.url,
+          model: proposal.recommendedModel,
+          isDuplex: proposal.recommendedMode === "duplex",
+          supportsTextInput: proposal.recommendedMode !== "duplex",
+          framesSent: 0,
+          turnsCompleted: 0,
+          toolCallsExecuted: 0,
+          duplicateToolCallsSkipped: 0,
+          microphoneEnabled: false,
+        });
+
+        const existingRun = sessionRef.current;
+        const canReuse =
+          existingRun &&
+          (existingRun.run.status === "created" ||
+            ["completed", "failed", "aborted"].includes(existingRun.run.status));
+        const started = await liveSource.startLive({
+          conversationId,
+          ...(canReuse ? { runId: existingRun.run.id } : {}),
+          recommendedMode: proposal.recommendedMode,
+        });
+        liveStateRef.current = started.live;
+        setLiveState(started.live);
+        sessionRef.current = started.snapshot;
+        setSession(started.snapshot);
+        rememberRun(
+          started.snapshot.run.id,
+          started.snapshot.run.target?.tabId,
+          started.snapshot.conversation.id,
+        );
+        replaceHistoryEntry(started.snapshot);
+        setLiveHandoffCardStates((prev) => ({
+          ...prev,
+          [proposal.proposalId]: { status: "accepted" },
+        }));
+
+        // 3. Seamless continuation:
+        // - For duplex voice mode, trigger the user-gesture mic permission / capture flow.
+        // - For live text+video mode, auto-forward `initialGoal` into Live via agent.live.send.
+        if (started.live.isDuplex || proposal.recommendedMode === "duplex") {
+          handleToggleLiveMic();
+        } else if (proposal.initialGoal?.trim() && liveSource.sendLive) {
+          const sent = await liveSource
+            .sendLive({
+              text: proposal.initialGoal.trim(),
+              conversationId: started.snapshot.conversation.id,
+              runId: started.snapshot.run.id,
+            })
+            .catch(() => undefined);
+          if (sent) {
+            liveStateRef.current = sent.live;
+            setLiveState(sent.live);
+            sessionRef.current = sent.snapshot;
+            setSession(sent.snapshot);
+            replaceHistoryEntry(sent.snapshot);
+          }
+        }
+      } catch (cause) {
+        const message = errorText(cause, t("chat.error.draftTaskCreate"), t);
+        setLiveHandoffCardStates((prev) => ({
+          ...prev,
+          [proposal.proposalId]: { status: "pending", error: message },
+        }));
+        setLiveState((prev) =>
+          prev.status === "connecting"
+            ? {
+                status: "idle",
+                framesSent: 0,
+                turnsCompleted: 0,
+                toolCallsExecuted: 0,
+                duplicateToolCallsSkipped: 0,
+                microphoneEnabled: false,
+                error: message,
+              }
+            : prev,
+        );
+      }
+    },
+    [
+      activeSource,
+      agentSource,
+      browsedTab,
+      conversationId,
+      handleToggleLiveMic,
+      hasChrome,
+      historySource,
+      rememberRun,
+      replaceHistoryEntry,
+      resolveLiveBrowsedTab,
+      setPageNotice,
+      source,
+      t,
+      tabSource,
+    ],
+  );
+
+  const handleDeclineLiveHandoff = useCallback(
+    async (proposal: LiveHandoffProposalPayload) => {
+      setLiveHandoffCardStates((prev) => ({
+        ...prev,
+        [proposal.proposalId]: { status: "declined" },
+      }));
+      const declineSource = activeSource ?? source ?? historySource;
+      if (declineSource?.declineLiveHandoff) {
+        await declineSource.declineLiveHandoff(conversationId).catch(() => undefined);
+      }
+    },
+    [activeSource, conversationId, historySource, source],
+  );
+
   const isManualLiveEngaged =
     liveState.status === "connecting" ||
     liveState.status === "active" ||
@@ -2664,6 +2850,9 @@ export function SidePanelChat({
         }
         onToggleLive={liveVideoEnabled || isManualLiveEngaged ? handleToggleLive : undefined}
         liveStatus={liveState.status}
+        liveHandoffCardStates={liveHandoffCardStates}
+        onAcceptLiveHandoff={handleAcceptLiveHandoff}
+        onDeclineLiveHandoff={handleDeclineLiveHandoff}
         onTestRunSkill={handleTestRunSkill}
         onPublishSkill={handlePublishSkill}
         onRepairSkill={handleRepairSkill}

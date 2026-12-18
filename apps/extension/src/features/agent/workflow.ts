@@ -111,6 +111,18 @@ import {
 } from "../tools/dispatcher";
 import { projectExtensionCallArguments } from "../tools/extension-call-protection";
 import {
+  isManualLiveConfigured,
+  LIVE_HANDOFF_SYSTEM_PROMPT_NOTE,
+  type LiveHandoffMode,
+  type LiveHandoffProposalPayload,
+  type LiveHandoffSessionState,
+  REQUEST_LIVE_HANDOFF_TOOL_DEFINITION,
+  REQUEST_LIVE_HANDOFF_TOOL_NAME,
+  resolveLiveHandoffModel,
+  shouldSuggestLive,
+  updateLiveHandoffMetricsFromToolResult,
+} from "../vision-stream/live-handoff";
+import {
   type ManualLiveAudioOutChunk,
   ManualLiveSessionController,
   type ManualLiveStateSnapshot,
@@ -622,6 +634,8 @@ function buildRuntimeModelContext(
   now: number,
   hasPageTarget = true,
   targetUrl?: string,
+  extraDirectTools: readonly ToolDefinition[] = [],
+  extraSystemNotes: readonly string[] = [],
 ) {
   const scopedBaseTools = filterToolsForContextScope(baseTools, hasPageTarget);
   const shared = sharedStoreDirectoryPrompt(conversation.sharedStoreDirectoryBaseline);
@@ -633,15 +647,26 @@ function buildRuntimeModelContext(
       return true;
     },
   );
-  const combinedTools = [...scopedBaseTools, ...additionalTools];
-  const { direct: directTools, catalogPrompt: deferredToolsCatalogPrompt } =
+  const injectedDirectTools = extraDirectTools.filter(({ name }) => {
+    if (knownNames.has(name)) return false;
+    knownNames.add(name);
+    return true;
+  });
+  const combinedTools = [...scopedBaseTools, ...additionalTools, ...injectedDirectTools];
+  const { direct: partitionedDirect, catalogPrompt: deferredToolsCatalogPrompt } =
     partitionDirectAndDeferredTools(combinedTools);
+  const directNameSet = new Set(partitionedDirect.map(({ name }) => name));
+  const directTools = [
+    ...partitionedDirect,
+    ...injectedDirectTools.filter(({ name }) => !directNameSet.has(name)),
+  ];
   const requestHistory = filterEphemeralSlashCommandHistory(messages);
   const systemParts = [
     ...(runtime?.systemPrompt ? [runtime.systemPrompt] : []),
     ...(!hasPageTarget ? [UNBOUND_RUNTIME_SYSTEM_NOTE] : []),
     ...(hasPageTarget && isPdfViewerUrl(targetUrl) ? [PDF_RUNTIME_SYSTEM_NOTE] : []),
     ...(researchMode ? [DEEP_RESEARCH_SYSTEM_PROMPT] : []),
+    ...extraSystemNotes,
     ...(deferredToolsCatalogPrompt ? [deferredToolsCatalogPrompt] : []),
     ...(scopedBaseTools.some(({ name }) => name === "record_reflection")
       ? [
@@ -1107,6 +1132,7 @@ export class AgentWorkflow {
   private readonly resolvingApprovals = new Set<AgentRun["id"]>();
   private readonly approvalExecutions = new Map<AgentRun["id"], AbortController>();
   private readonly stoppingRuns = new Map<AgentRun["id"], Promise<void>>();
+  private readonly liveHandoffSessions = new Map<Conversation["id"], LiveHandoffSessionState>();
   private readonly conversationLease = new KeyedRunLease<Conversation["id"]>();
   private readonly durableConversationLease: ConversationLeaseCoordinator;
   private readonly recoveryLease = new KeyedRunLease<AgentRun["id"]>();
@@ -5821,12 +5847,17 @@ export class AgentWorkflow {
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
       await currentRun();
       const context = dispatchContext();
-      call = await this.withEffectiveCapability(call, context);
-      const invalid = await this.options.preflightTool?.(call, context);
-      if (invalid) return invalid;
-      const tabOccupied = await this.checkTabOccupancyForTool(call, run, context);
-      if (tabOccupied) return tabOccupied;
-      let approvalRequirement = await this.options.requiresToolApproval?.(call, context);
+      if (call.name !== REQUEST_LIVE_HANDOFF_TOOL_NAME) {
+        call = await this.withEffectiveCapability(call, context);
+        const invalid = await this.options.preflightTool?.(call, context);
+        if (invalid) return invalid;
+        const tabOccupied = await this.checkTabOccupancyForTool(call, run, context);
+        if (tabOccupied) return tabOccupied;
+      }
+      let approvalRequirement =
+        call.name === REQUEST_LIVE_HANDOFF_TOOL_NAME
+          ? false
+          : await this.options.requiresToolApproval?.(call, context);
       if (approvalRequirement === true) {
         const reused = await this.options.reuseToolApproval?.(call, context);
         if (reused) {
@@ -5894,7 +5925,16 @@ export class AgentWorkflow {
       let result: DispatchResult;
       const startedAt = this.now();
       try {
-        result = await this.options.dispatchTool(call, context);
+        if (call.name === REQUEST_LIVE_HANDOFF_TOOL_NAME) {
+          result = await this.handleRequestLiveHandoffToolCall(
+            call,
+            run,
+            messages,
+            provider.profile,
+          );
+        } else {
+          result = await this.options.dispatchTool(call, context);
+        }
       } catch (error) {
         const durationMs = Math.max(0, this.now() - startedAt);
         try {
@@ -5915,6 +5955,15 @@ export class AgentWorkflow {
         throw error;
       }
       result = { ...result, durationMs: Math.max(0, this.now() - startedAt) };
+      if (call.name !== REQUEST_LIVE_HANDOFF_TOOL_NAME) {
+        const handoffState = this.getOrCreateLiveHandoffState(run.conversationId);
+        updateLiveHandoffMetricsFromToolResult(
+          handoffState,
+          call.name,
+          result.ok,
+          result.ok ? result.observation : result.error.message,
+        );
+      }
       const serverShellApproval =
         !result.ok && result.error.code === "APPROVAL_REQUIRED"
           ? result.error.details?.serverShellApproval
@@ -6086,6 +6135,16 @@ export class AgentWorkflow {
           );
         }
         const hasPageTarget = Boolean(run.target?.documentId);
+        const liveHandoffAvailability = await this.resolveLiveHandoffAvailability(
+          run.target,
+          provider.profile,
+        );
+        const extraDirectTools = liveHandoffAvailability.exposed
+          ? [REQUEST_LIVE_HANDOFF_TOOL_DEFINITION]
+          : [];
+        const extraSystemNotes = liveHandoffAvailability.exposed
+          ? [LIVE_HANDOFF_SYSTEM_PROMPT_NOTE]
+          : [];
         const preparedContext = buildRuntimeModelContext(
           conversation,
           messages,
@@ -6095,6 +6154,8 @@ export class AgentWorkflow {
           this.now(),
           hasPageTarget,
           run.target?.url,
+          extraDirectTools,
+          extraSystemNotes,
         );
         const handleCheckpoint = async (checkpoint: AgentCheckpoint) => {
           await this.checkpoint(
@@ -6185,6 +6246,10 @@ export class AgentWorkflow {
                 conversation.stats?.contextCalibrationByModel ?? {},
               );
             }
+            const nextLiveHandoffAvailability = await this.resolveLiveHandoffAvailability(
+              latestRun.target,
+              provider.profile,
+            );
             const nextContext = buildRuntimeModelContext(
               conversation,
               messages,
@@ -6194,6 +6259,8 @@ export class AgentWorkflow {
               this.now(),
               Boolean(latestRun.target?.documentId),
               latestRun.target?.url,
+              nextLiveHandoffAvailability.exposed ? [REQUEST_LIVE_HANDOFF_TOOL_DEFINITION] : [],
+              nextLiveHandoffAvailability.exposed ? [LIVE_HANDOFF_SYSTEM_PROMPT_NOTE] : [],
             );
             return {
               messages: nextContext.messages,
@@ -8200,11 +8267,196 @@ export class AgentWorkflow {
     }
   }
 
+  private getOrCreateLiveHandoffState(conversationId: ConversationId): LiveHandoffSessionState {
+    let existing = this.liveHandoffSessions.get(conversationId);
+    if (!existing) {
+      existing = {
+        declinedInSession: false,
+        proactiveSuggestionsShown: 0,
+        domStallCount: 0,
+        hasCanvas: false,
+        canvasCoverage: 0,
+        domCoverage: 1,
+        domChanged: true,
+        pixelDiffRatio: 0,
+      };
+      this.liveHandoffSessions.set(conversationId, existing);
+    }
+    return existing;
+  }
+
+  declineLiveHandoff(conversationId: ConversationId): { declinedInSession: true } {
+    const state = this.getOrCreateLiveHandoffState(conversationId);
+    state.declinedInSession = true;
+    return { declinedInSession: true };
+  }
+
+  getLiveHandoffSessionState(conversationId: ConversationId): LiveHandoffSessionState {
+    return { ...this.getOrCreateLiveHandoffState(conversationId) };
+  }
+
+  private async resolveLiveHandoffAvailability(
+    target: PageTarget | undefined,
+    fallbackProfile?: ProviderProfile | undefined,
+  ): Promise<{ exposed: boolean; configured: boolean; defaultModel: string }> {
+    if (!this.options.visionStreamBridge) {
+      return { exposed: false, configured: false, defaultModel: "gemini-live-1" };
+    }
+    const hasHttpPageTarget = Boolean(
+      target?.documentId && target.url && /^https?:\/\//iu.test(target.url),
+    );
+    if (!hasHttpPageTarget) {
+      return { exposed: false, configured: false, defaultModel: "gemini-live-1" };
+    }
+    const [rawVisionSettings, providerProfiles] = await Promise.all([
+      this.options.visionStreamBridge.loadSettings().catch(() => undefined),
+      this.options.visionStreamBridge.loadProviderProfiles?.().catch(() => undefined),
+    ]);
+    const visionConfig = normalizeVisionStreamSettings(rawVisionSettings);
+    const { configured, defaultModel } = isManualLiveConfigured(
+      visionConfig,
+      providerProfiles,
+      fallbackProfile,
+    );
+    return { exposed: configured, configured, defaultModel };
+  }
+
+  private async handleRequestLiveHandoffToolCall(
+    call: ToolCall,
+    run: AgentRun,
+    messages: readonly CanonicalMessage[],
+    fallbackProfile?: ProviderProfile | undefined,
+  ): Promise<DispatchResult> {
+    const availability = await this.resolveLiveHandoffAvailability(run.target, fallbackProfile);
+    if (!availability.configured) {
+      return {
+        ok: true,
+        outputTrust: "trusted-status",
+        observation: JSON.stringify({
+          ok: false,
+          code: "live-not-configured",
+          message:
+            "Live 实时视频流尚未启用或未配置有效 Google Gemini API Key，请继续使用普通浏览器工具完成任务，不要向用户推销或提示配置 Live。",
+        }),
+      };
+    }
+
+    const args = call.arguments ?? {};
+    const requestedTrigger = args.trigger === "explicit" ? "explicit" : "proactive";
+    const requestedMode: LiveHandoffMode = args.recommendedMode === "duplex" ? "duplex" : "live";
+    const rawReason = typeof args.reason === "string" ? args.reason.trim().slice(0, 320) : "";
+    const rawInitialGoal =
+      typeof args.initialGoal === "string" && args.initialGoal.trim()
+        ? args.initialGoal.trim().slice(0, 1200)
+        : undefined;
+
+    const latestUserInstruction =
+      messages
+        .findLast(
+          (item) => item.role === "user" && item.kind !== "background-tab-outcome" && item.content,
+        )
+        ?.content.trim() ?? "";
+
+    const sessionState = this.getOrCreateLiveHandoffState(run.conversationId);
+    const decision = shouldSuggestLive({
+      instruction: latestUserInstruction,
+      liveConfigured: availability.configured,
+      alreadyLive: Boolean(this.liveController?.isActive()),
+      declinedInSession: sessionState.declinedInSession,
+      proactiveSuggestionsShown: sessionState.proactiveSuggestionsShown,
+      maxProactivePerSession: 1,
+      domStallCount: sessionState.domStallCount,
+      stallThreshold: 2,
+      domCoverage: sessionState.domCoverage,
+      hasCanvas: sessionState.hasCanvas,
+      canvasCoverage: sessionState.canvasCoverage,
+      pixelDiffRatio: sessionState.pixelDiffRatio,
+      domChanged: sessionState.domChanged,
+      allowAutoStartOnExplicit: false,
+    });
+
+    // Strict guardrail:
+    // 1. Explicit decline phrasing ALWAYS wins and blocks handoff.
+    // 2. If user asked explicitly ("explicit") or policy confirmed explicit/proactive eligibility, allow.
+    // 3. Proactive suggestions are strictly blocked if declined, budget exhausted, or standard agent suffices.
+    if (!decision.suggest) {
+      return {
+        ok: true,
+        outputTrust: "trusted-status",
+        observation: JSON.stringify({
+          ok: false,
+          code: decision.reason,
+          declinedInSession: sessionState.declinedInSession,
+          proactiveSuggestionsShown: sessionState.proactiveSuggestionsShown,
+          message:
+            decision.reason === "explicit-decline"
+              ? "用户明确拒绝或要求关闭 Live，禁止发起交接，请直接以普通模式继续或回复用户。"
+              : decision.reason === "declined-in-session"
+                ? "用户本会话已选择继续当前模式，不得再次主动建议 Live，请继续使用普通浏览器工具。"
+                : decision.reason === "proactive-budget-exhausted"
+                  ? "本会话主动建议 Live 次数已达上限（1 次），请继续使用普通浏览器工具。"
+                  : "当前任务普通浏览器工具即可完成（未达到保守主动建议阈值），请继续使用普通浏览器工具，不要再调用 request_live_handoff。",
+        }),
+      };
+    }
+
+    // Honor the policy's stricter classification so a proactive call cannot masquerade as explicit
+    // unless the user's message actually requested Live.
+    const effectiveTrigger: "explicit" | "proactive" =
+      decision.trigger === "explicit"
+        ? "explicit"
+        : requestedTrigger === "proactive"
+          ? "proactive"
+          : "proactive";
+
+    // Only allow duplex mode when the user explicitly asked for duplex/voice; otherwise default to live.
+    const effectiveMode: LiveHandoffMode =
+      decision.recommendedMode === "duplex" ||
+      (decision.trigger === "explicit" && requestedMode === "duplex")
+        ? "duplex"
+        : "live";
+
+    if (effectiveTrigger === "proactive") {
+      sessionState.proactiveSuggestionsShown += 1;
+    }
+
+    const tabInfo = run.target?.tabId
+      ? await this.lookupTabInfo(run.target.tabId).catch(() => undefined)
+      : undefined;
+
+    const proposal: LiveHandoffProposalPayload = {
+      kind: "live_handoff_proposal",
+      proposalId: createId("tool"),
+      trigger: effectiveTrigger,
+      recommendedMode: effectiveMode,
+      recommendedModel: resolveLiveHandoffModel(effectiveMode, availability.defaultModel),
+      reason: rawReason || decision.reasonTextZh,
+      reasonCode: decision.reason,
+      ...(rawInitialGoal ? { initialGoal: rawInitialGoal } : {}),
+      ...(run.target?.url ? { targetUrl: run.target.url } : {}),
+      ...(tabInfo?.title ? { targetTitle: tabInfo.title } : {}),
+      requiresConfirmation: true,
+      createdAt: this.now(),
+    };
+
+    return {
+      ok: true,
+      outputTrust: "trusted-status",
+      observation: JSON.stringify({
+        ok: true,
+        proposal,
+        instruction:
+          "Live 交接确认卡片已准备好并会在对话中展示。请立即用 1-2 句话简短告知用户点击下方按钮即可开启 Live 并继续，不要再调用其他工具，立刻结束当前回合以释放任务锁。",
+      }),
+    };
+  }
+
   async startManualLive(input: {
     target: PageTarget;
     conversationId?: ConversationId | undefined;
     runId?: AgentRun["id"] | undefined;
     mode?: RunMode | undefined;
+    recommendedMode?: LiveHandoffMode | undefined;
   }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }> {
     const target = PageTargetSchema.parse(input.target);
     if (!target.documentId) {
@@ -8304,13 +8556,34 @@ export class AgentWorkflow {
           this.options.loadProviderProfile(undefined, target.url).catch(() => undefined),
           this.options.loadAgentSettings?.().catch(() => undefined),
         ]);
-      const visionConfig = normalizeVisionStreamSettings(rawVisionSettings);
-      if (visionConfig.duplexModel?.enabled === false) {
+      const rawNormalizedVisionConfig = normalizeVisionStreamSettings(rawVisionSettings);
+      if (rawNormalizedVisionConfig.duplexModel?.enabled === false) {
         throw domainError(
           "INVALID_CONFIGURATION",
           "实时视频流模型已关闭，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」或快捷设置中启用后再开启 Live。",
         );
       }
+      const visionConfig: import("@duoflow/contracts").VisionStreamSettings =
+        input.recommendedMode !== undefined
+          ? {
+              ...rawNormalizedVisionConfig,
+              duplexModel: {
+                source: rawNormalizedVisionConfig.duplexModel?.source ?? "standalone",
+                apiKey: rawNormalizedVisionConfig.duplexModel?.apiKey ?? "",
+                baseUrl: rawNormalizedVisionConfig.duplexModel?.baseUrl ?? "",
+                ...(rawNormalizedVisionConfig.duplexModel?.enabled === undefined
+                  ? {}
+                  : { enabled: rawNormalizedVisionConfig.duplexModel.enabled }),
+                ...(rawNormalizedVisionConfig.duplexModel?.profileId === undefined
+                  ? {}
+                  : { profileId: rawNormalizedVisionConfig.duplexModel.profileId }),
+                model: resolveLiveHandoffModel(
+                  input.recommendedMode,
+                  rawNormalizedVisionConfig.duplexModel?.model,
+                ),
+              },
+            }
+          : rawNormalizedVisionConfig;
       const agentSettings = AgentBehaviorSettingsSchema.parse({
         ...defaultAgentSettings,
         ...rawAgentSettings,
@@ -8420,6 +8693,7 @@ export class AgentWorkflow {
         "record_reflection",
         "spawn_sub_agent",
         "page_replay_observed_get",
+        REQUEST_LIVE_HANDOFF_TOOL_NAME,
       ]);
       const liveTools = preparedContext.tools.filter(
         (tool) => !LIVE_EXCLUDED_TOOL_NAMES.has(tool.name),
