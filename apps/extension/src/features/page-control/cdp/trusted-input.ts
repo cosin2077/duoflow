@@ -4,7 +4,7 @@ import { createRpcClient } from "../../../platform/messaging/client";
 import { chromePageVerification } from "../../../platform/messaging/page-command-port";
 import { KeyedRunLease } from "../../supervisor/run-lease";
 import type { PageCommand } from "../types";
-import type { CdpPageController } from "./controller";
+import type { CdpLease, CdpPageController } from "./controller";
 
 type Modifier = "shift" | "ctrl" | "alt" | "meta";
 type MouseButton = "left" | "right" | "middle";
@@ -247,7 +247,7 @@ async function dispatchTrustedClick(
         params && typeof params === "object" ? (params as Record<string, unknown>) : {};
       const dialogType = typeof record.type === "string" ? record.type : "alert";
       const dialogMessage = typeof record.message === "string" ? record.message : "";
-      if (!["alert", "confirm", "prompt"].includes(dialogType)) return;
+      if (!["alert", "confirm", "prompt", "beforeunload"].includes(dialogType)) return;
       pendingDialogResolution = lease
         .send("Page.handleJavaScriptDialog", { accept: true })
         .then(() => {
@@ -442,6 +442,33 @@ function coordinateInput(
         ? (command.originY ?? 0) + command.y
         : command.y;
   return { x: documentX - offset.pageX, y: documentY - offset.pageY };
+}
+
+const TRUSTED_INSERT_CHUNK_CHARS = 2_000;
+
+async function insertTrustedText(
+  lease: CdpLease,
+  text: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (text.length <= TRUSTED_INSERT_CHUNK_CHARS) {
+    signal?.throwIfAborted();
+    await lease.send("Input.insertText", { text });
+    return;
+  }
+  let offset = 0;
+  while (offset < text.length) {
+    signal?.throwIfAborted();
+    let end = Math.min(offset + TRUSTED_INSERT_CHUNK_CHARS, text.length);
+    if (end < text.length) {
+      const code = text.charCodeAt(end - 1);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        end -= 1;
+      }
+    }
+    await lease.send("Input.insertText", { text: text.slice(offset, end) });
+    offset = end;
+  }
 }
 
 export function createTrustedPageCommandSender(
@@ -949,7 +976,7 @@ export function createTrustedPageCommandSender(
           );
           signal?.throwIfAborted();
           try {
-            await lease.send("Input.insertText", { text: command.value });
+            await insertTrustedText(lease, command.value, signal);
           } catch {
             void synthetic(target, {
               type: "exclusiveControl",
@@ -1003,19 +1030,7 @@ export function createTrustedPageCommandSender(
           },
           signal,
         );
-        const inputPoint = hitPointForRect(rect);
-        await dispatchTrustedClick(
-          lease,
-          inputPoint.x,
-          inputPoint.y,
-          {
-            button: "left",
-            clickCount: 1,
-            modifiers: [],
-          },
-          signal,
-        );
-        const verifyFocus = async () => {
+        const checkFocus = async (): Promise<boolean> => {
           const result = await synthetic(target, {
             type: "verifyElementFocus",
             index: command.index,
@@ -1024,20 +1039,56 @@ export function createTrustedPageCommandSender(
               ? {}
               : { allowSensitive: command.allowSensitive }),
           });
-          if (
-            !result ||
-            typeof result !== "object" ||
-            !("verified" in result) ||
-            result.verified !== true
-          )
-            throw domainError("STALE_TARGET", "无法确认输入焦点，请重新读取页面");
+          return Boolean(
+            result &&
+              typeof result === "object" &&
+              "verified" in result &&
+              result.verified === true,
+          );
         };
-        await verifyFocus();
-        await dispatchTrustedKey(lease, "a", ["ctrl"], ["selectAll"], signal);
-        await verifyFocus();
+        const verifyFocus = async () => {
+          if (!(await checkFocus())) {
+            throw domainError("STALE_TARGET", "无法确认输入焦点，请重新读取页面");
+          }
+        };
+        if (command.mode === "append") {
+          const alreadyFocused = await checkFocus().catch(() => false);
+          if (!alreadyFocused) {
+            const inputPoint = hitPointForRect(rect);
+            await dispatchTrustedClick(
+              lease,
+              inputPoint.x,
+              inputPoint.y,
+              {
+                button: "left",
+                clickCount: 1,
+                modifiers: [],
+              },
+              signal,
+            );
+            await verifyFocus();
+            await dispatchTrustedKey(lease, "End", [], undefined, signal);
+          }
+        } else {
+          const inputPoint = hitPointForRect(rect);
+          await dispatchTrustedClick(
+            lease,
+            inputPoint.x,
+            inputPoint.y,
+            {
+              button: "left",
+              clickCount: 1,
+              modifiers: [],
+            },
+            signal,
+          );
+          await verifyFocus();
+          await dispatchTrustedKey(lease, "a", ["ctrl"], ["selectAll"], signal);
+          await verifyFocus();
+        }
         signal?.throwIfAborted();
         try {
-          await lease.send("Input.insertText", { text: command.value });
+          await insertTrustedText(lease, command.value, signal);
         } catch {
           void synthetic(target, {
             type: "exclusiveControl",

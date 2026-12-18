@@ -2854,6 +2854,7 @@ export default defineBackground(() => {
           await loadProviderProfile(undefined, site),
         )) === "unsupported",
     }),
+    (tabId) => cdp.dismissPendingDialog(tabId, { accept: true }),
   );
   executeStoredScript = createCallableScriptExecutor({
     executor: enhancedControl,

@@ -160,11 +160,12 @@ export function clickElementAt(
 export function inputElement(
   element: Element,
   value: string,
-  options: { allowSensitive?: boolean } = {},
+  options: { allowSensitive?: boolean; mode?: "replace" | "append" } = {},
 ): void {
   if (isSensitiveField(element) && options.allowSensitive !== true) {
     throw new PageControlError("PERMISSION_DENIED", "Sensitive fields require direct user input");
   }
+  const appendMode = options.mode === "append";
   const view = element.ownerDocument.defaultView;
   const isHtmlElement =
     element instanceof HTMLElement ||
@@ -182,15 +183,36 @@ export function inputElement(
         : HTMLTextAreaElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
     if (!setter) throw new PageControlError("NOT_FOUND", "The input value setter is unavailable");
+    const isFocused = element.ownerDocument.activeElement === element;
+    const caretBase =
+      appendMode && isFocused && typeof element.selectionStart === "number"
+        ? element.selectionStart
+        : element.value.length;
+    const nextRawValue = (() => {
+      if (!appendMode) return value;
+      const existing = element.value;
+      const start = caretBase;
+      const end =
+        isFocused && typeof element.selectionEnd === "number" ? element.selectionEnd : start;
+      return `${existing.slice(0, start)}${value}${existing.slice(end)}`;
+    })();
     const written =
       element instanceof HTMLInputElement
-        ? formatConstrainedInput(element.type, value, {
+        ? formatConstrainedInput(element.type, nextRawValue, {
             min: element.min,
             max: element.max,
             step: element.step,
           })
-        : value;
+        : nextRawValue;
     setter.call(element, written);
+    if (appendMode && typeof element.setSelectionRange === "function") {
+      try {
+        const clamped = Math.min(written.length, caretBase + value.length);
+        element.setSelectionRange(clamped, clamped);
+      } catch {
+        /* Input types like email/number do not support selection ranges. */
+      }
+    }
     const constrainedTypes = new Set([
       "time",
       "date",
@@ -203,7 +225,7 @@ export function inputElement(
     ]);
     const rejectedByBrowser =
       element instanceof HTMLInputElement &&
-      ((written !== value && element.value !== written) ||
+      ((written !== nextRawValue && element.value !== written) ||
         (constrainedTypes.has(element.type.toLowerCase()) &&
           written.trim() !== "" &&
           element.value !== written));
@@ -222,26 +244,74 @@ export function inputElement(
     if (!setter) throw new PageControlError("NOT_FOUND", "The select value setter is unavailable");
     setter.call(element, value);
   } else if (contentEditable) {
+    const doc = element.ownerDocument;
+    const wasFocused = doc.activeElement === element || element.contains(doc.activeElement);
     (element as HTMLElement).focus();
-    element.dispatchEvent(
-      new InputEvent("beforeinput", {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        inputType: "deleteContent",
-        data: null,
-      }),
-    );
-    element.dispatchEvent(
-      new InputEvent("beforeinput", {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        inputType: "insertText",
-        data: value,
-      }),
-    );
-    element.textContent = value;
+    if (appendMode) {
+      const selection = view?.getSelection?.();
+      if (!wasFocused && selection && typeof doc.createRange === "function") {
+        const endRange = doc.createRange();
+        endRange.selectNodeContents(element);
+        endRange.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(endRange);
+      }
+      element.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          inputType: "insertText",
+          data: value,
+        }),
+      );
+      let inserted = false;
+      if (typeof doc.execCommand === "function") {
+        try {
+          inserted = doc.execCommand("insertText", false, value);
+        } catch {
+          inserted = false;
+        }
+      }
+      if (!inserted) {
+        if (
+          selection &&
+          selection.rangeCount > 0 &&
+          element.contains(selection.getRangeAt(0).commonAncestorContainer)
+        ) {
+          const range = selection.getRangeAt(0);
+          range.deleteContents();
+          const textNode = doc.createTextNode(value);
+          range.insertNode(textNode);
+          range.setStartAfter(textNode);
+          range.collapse(true);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        } else {
+          element.appendChild(doc.createTextNode(value));
+        }
+      }
+    } else {
+      element.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          inputType: "deleteContent",
+          data: null,
+        }),
+      );
+      element.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          inputType: "insertText",
+          data: value,
+        }),
+      );
+      element.textContent = value;
+    }
   } else {
     throw new PageControlError("NOT_FOUND", "The target does not accept text input");
   }

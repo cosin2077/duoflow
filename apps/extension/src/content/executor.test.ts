@@ -3574,4 +3574,43 @@ describe("ContentPageExecutor", () => {
       executor.dispose();
     }
   });
+
+  it("preserves existing content in input and batchActions when mode='append' is set", async () => {
+    document.body.innerHTML = `
+      <textarea id="readme" aria-label="README">Hello world</textarea>
+      <div id="rich" role="textbox" aria-label="Rich editor" contenteditable="true">Original line</div>
+    `;
+    const executor = new ContentPageExecutor(document, "append-doc");
+    try {
+      const snap = executor.snapshot();
+      const readmeIdx = snap.nodes.find((n) => n.name === "README")!.index;
+      const richIdx = snap.nodes.find((n) => n.name === "Rich editor")!.index;
+
+      await executor.execute({
+        type: "batchActions",
+        revision: snap.revision,
+        settleMs: 10,
+        steps: [
+          { action: "input", idx: readmeIdx, text: "\n## Thanks", mode: "append" },
+          { action: "input", idx: richIdx, text: " + appended", mode: "append" },
+        ],
+      });
+
+      expect((document.getElementById("readme") as HTMLTextAreaElement).value).toBe(
+        "Hello world\n## Thanks",
+      );
+      expect(document.getElementById("rich")?.textContent).toBe("Original line + appended");
+
+      // Default replace mode still overwrites existing text
+      await executor.execute({
+        type: "input",
+        index: readmeIdx,
+        revision: snap.revision,
+        value: "Replaced",
+      });
+      expect((document.getElementById("readme") as HTMLTextAreaElement).value).toBe("Replaced");
+    } finally {
+      executor.dispose();
+    }
+  });
 });

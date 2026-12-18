@@ -159,8 +159,10 @@ export class CdpPageController {
   private readonly consoleEntries = new Map<number, StoredConsoleEntry[]>();
   private readonly pageSnapshotSequences = new Map<number, number>();
   private readonly pageCaptureTabs = new Set<number>();
+  private readonly pendingDialogs = new Map<number, { type: string; message: string }>();
   private readonly onDetach: CdpDetachListener = (source, reason) => {
     const state = source.tabId === undefined ? undefined : this.states.get(source.tabId);
+    if (source.tabId !== undefined) this.pendingDialogs.delete(source.tabId);
     if (!state) return;
     if (state.idleTimer) clearTimeout(state.idleTimer);
     state.attached = false;
@@ -208,6 +210,16 @@ export class CdpPageController {
           break;
         }
       }
+    }
+    if (method === "Page.javascriptDialogOpening" && params && typeof params === "object") {
+      const record = params as Record<string, unknown>;
+      this.pendingDialogs.set(source.tabId, {
+        type: typeof record.type === "string" ? record.type : "alert",
+        message: typeof record.message === "string" ? record.message : "",
+      });
+    }
+    if (method === "Page.javascriptDialogClosed") {
+      this.pendingDialogs.delete(source.tabId);
     }
     for (const listener of this.states.get(source.tabId)?.subscribers ?? []) {
       listener(method, params, source);
@@ -257,6 +269,27 @@ export class CdpPageController {
     return state?.attached
       ? { attached: true }
       : { attached: false, ...(state?.reason ? { reason: state.reason } : {}) };
+  }
+
+  async dismissPendingDialog(
+    tabId: number,
+    options: { accept?: boolean } = {},
+  ): Promise<{ dismissed: boolean; type?: string; message?: string }> {
+    const recorded = this.pendingDialogs.get(tabId);
+    let lease: CdpLease | undefined;
+    try {
+      lease = await this.acquire(tabId);
+      await lease.send("Page.handleJavaScriptDialog", { accept: options.accept ?? true });
+      this.pendingDialogs.delete(tabId);
+      return {
+        dismissed: true,
+        ...(recorded ? { type: recorded.type, message: recorded.message } : {}),
+      };
+    } catch {
+      return { dismissed: false };
+    } finally {
+      lease?.release();
+    }
   }
 
   consoleLogs(
@@ -339,6 +372,7 @@ export class CdpPageController {
     this.consoleEntries.clear();
     this.pageSnapshotSequences.clear();
     this.pageCaptureTabs.clear();
+    this.pendingDialogs.clear();
   }
 
   private async ensureAttached(tabId: number): Promise<AttachmentState> {

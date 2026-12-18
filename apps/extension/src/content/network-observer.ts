@@ -867,6 +867,10 @@ export class NetworkObserver {
         const response = await this.target.fetch(nextUrl.toString(), {
           method: "GET",
           credentials: "include",
+          headers: {
+            Accept: "application/json, text/plain, */*",
+            "X-Requested-With": "XMLHttpRequest",
+          },
           ...(signal ? { signal } : {}),
         });
         const status = response.status;

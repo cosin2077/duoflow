@@ -264,4 +264,55 @@ describe("NetworkObserver Network-First read & observed GET replay", () => {
       observer.dispose();
     }
   });
+
+  it("sends JSON Accept and X-Requested-With headers during replayObservedGet for content-negotiated endpoints", async () => {
+    const observer = new NetworkObserver(performance, window, document, undefined, () => false);
+    const origin = window.location.origin;
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      if (
+        headers.get("accept")?.includes("application/json") &&
+        headers.get("x-requested-with") === "XMLHttpRequest"
+      ) {
+        return new Response(JSON.stringify({ results: [{ name: "AI", count: 26 }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("<html><body>Not JSON</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    });
+
+    try {
+      dispatchObservedFetch(
+        {
+          type: "fetch",
+          phase: "response",
+          networkId: "fetch-discourse-tags",
+          method: "GET",
+          url: `${origin}/tags/filter/search?q=&limit=8&categoryId=4`,
+          status: 200,
+          summary: '{"results":[]}',
+          timestamp: Date.now(),
+        },
+        1,
+      );
+
+      const replayed = await observer.replayObservedGet({
+        networkId: "fetch-discourse-tags",
+        queryVariants: [{ q: "ai" }],
+        jsonPath: "results",
+        includeFullMerged: true,
+      });
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(replayed.completedVariants).toBe(1);
+      expect(replayed.variants[0]?.error).toBeUndefined();
+      expect(replayed.fullMerged).toEqual([{ name: "AI", count: 26 }]);
+    } finally {
+      observer.dispose();
+    }
+  });
 });

@@ -342,6 +342,9 @@ export class ToolDispatcher {
       result: ToolExecutionResult,
       context: ToolExecutionContext,
     ) => Promise<ToolExecutionResult>,
+    private readonly onPageToolTimeout?: (
+      tabId: number,
+    ) => Promise<{ dismissed?: boolean; type?: string; message?: string } | undefined>,
   ) {}
 
   async requiresApproval(call: ToolCall, context: DispatchContext): Promise<boolean> {
@@ -776,17 +779,20 @@ export class ToolDispatcher {
         return { ok: false, error: typed.data };
       }
       if (timeout.signal.aborted) {
+        const dialogRecovery =
+          !toolReturned && context.target?.tabId !== undefined && this.onPageToolTimeout
+            ? await this.onPageToolTimeout(context.target.tabId).catch(() => undefined)
+            : undefined;
+        const timeoutMessage = toolReturned
+          ? "工具已返回结果，但结果交付超时；请检查原结果，勿自动重放原操作"
+          : dialogRecovery?.dismissed
+            ? `The tool execution timed out because a native browser dialog (${dialogRecovery.type ?? "beforeunload/confirm/alert"}) was blocking the page; the dialog has now been dismissed—take a fresh page_snapshot or retry.`
+            : call.name === "page_snapshot"
+              ? "The tool execution timed out (page DOM may be heavy or busy; retry page_snapshot with viewportOnly=true or a narrower selector, or use take_screenshot)"
+              : "The tool execution timed out";
         return {
           ok: false,
-          error: domainError(
-            "TOOL_TIMEOUT",
-            toolReturned
-              ? "工具已返回结果，但结果交付超时；请检查原结果，勿自动重放原操作"
-              : call.name === "page_snapshot"
-                ? "The tool execution timed out (page DOM may be heavy or busy; retry page_snapshot with viewportOnly=true or a narrower selector, or use take_screenshot)"
-                : "The tool execution timed out",
-            true,
-          ),
+          error: domainError("TOOL_TIMEOUT", timeoutMessage, true),
           ...(toolReturned
             ? {
                 observation: JSON.stringify({
@@ -796,7 +802,16 @@ export class ToolDispatcher {
                   retryRecommended: false,
                 }),
               }
-            : {}),
+            : dialogRecovery?.dismissed
+              ? {
+                  observation: JSON.stringify({
+                    ok: false,
+                    code: "native_dialog_dismissed",
+                    dialogType: dialogRecovery.type ?? "unknown",
+                    ...(dialogRecovery.message ? { dialogMessage: dialogRecovery.message } : {}),
+                  }),
+                }
+              : {}),
         };
       }
       if (

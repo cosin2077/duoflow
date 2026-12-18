@@ -58,6 +58,11 @@ class FakeDebugger implements CdpDebuggerAdapter {
   removeEventListener(listener: CdpDebuggerEventListener): void {
     this.eventListeners.delete(listener);
   }
+  emitEvent(tabId: number, method: string, params?: Record<string, unknown>): void {
+    for (const listener of this.eventListeners) {
+      listener({ tabId }, method, params);
+    }
+  }
 }
 
 const target = { tabId: 7, frameId: 0, documentId: "doc-7", url: "https://fixture.test/" };
@@ -567,6 +572,66 @@ describe("trusted page input", () => {
       expect(
         keyDowns.some(
           (c) => Array.isArray(c.params?.commands) && c.params.commands.includes("paste"),
+        ),
+      ).toBe(true);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it("supports mode='append' without selectAll, chunks large Input.insertText payloads, and handles beforeunload dialogs", async () => {
+    installPageRpc();
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+    try {
+      // 1. mode="append" when already focused: NO click, NO selectAll, preserves caret!
+      await send(target, {
+        type: "input",
+        index: 3,
+        value: "\n## 致谢",
+        mode: "append",
+      });
+      expect(
+        adapter.commands.some(
+          (c) =>
+            c.method === "Input.dispatchKeyEvent" &&
+            Array.isArray(c.params?.commands) &&
+            c.params.commands.includes("selectAll"),
+        ),
+      ).toBe(false);
+      expect(adapter.commands.some((c) => c.method === "Input.dispatchMouseEvent")).toBe(false);
+      expect(adapter.commands.filter((c) => c.method === "Input.insertText")).toEqual([
+        { method: "Input.insertText", params: { text: "\n## 致谢" } },
+      ]);
+
+      // 2. Large payload (>2000 chars) is chunked into UTF-16-safe Input.insertText slices
+      adapter.commands.length = 0;
+      const longBody = "A".repeat(4500);
+      await send(target, { type: "input", value: longBody });
+      const insertChunks = adapter.commands
+        .filter((c) => c.method === "Input.insertText")
+        .map((c) => String(c.params?.text ?? ""));
+      expect(insertChunks.length).toBe(3);
+      expect(insertChunks.join("")).toBe(longBody);
+
+      // 3. CdpPageController tracks Page.javascriptDialogOpening (including beforeunload) and dismissPendingDialog clears it
+      adapter.commands.length = 0;
+      const lease = await controller.acquire(target.tabId);
+      adapter.emitEvent(target.tabId, "Page.javascriptDialogOpening", {
+        type: "beforeunload",
+        message: "Leave site? Changes you made may not be saved.",
+      });
+      lease.release();
+      const dismissed = await controller.dismissPendingDialog(target.tabId, { accept: true });
+      expect(dismissed).toEqual({
+        dismissed: true,
+        type: "beforeunload",
+        message: "Leave site? Changes you made may not be saved.",
+      });
+      expect(
+        adapter.commands.some(
+          (c) => c.method === "Page.handleJavaScriptDialog" && c.params?.accept === true,
         ),
       ).toBe(true);
     } finally {

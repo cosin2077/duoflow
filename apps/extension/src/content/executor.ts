@@ -1591,6 +1591,7 @@ export class ContentPageExecutor {
     try {
       inputElement(target, command.value, {
         ...(command.allowSensitive === undefined ? {} : { allowSensitive: command.allowSensitive }),
+        ...(command.mode === undefined ? {} : { mode: command.mode }),
       });
     } finally {
       this.hideOperationPointer();
@@ -2929,6 +2930,7 @@ export class ContentPageExecutor {
               ...(step.idx === undefined ? {} : { index: step.idx }),
               ...(stepRevision === undefined ? {} : { revision: stepRevision }),
               value: step.text,
+              ...(step.mode === undefined ? {} : { mode: step.mode }),
               allowSensitive: true,
             });
             let label: string | undefined;

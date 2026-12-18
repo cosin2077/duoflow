@@ -96,6 +96,7 @@ export const InputCommandSchema = z
     index: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
     value: z.string(),
+    mode: z.enum(["replace", "append"]).optional(),
     allowSensitive: z.boolean().optional(),
   })
   .strict();
@@ -805,6 +806,7 @@ export const BatchActionStepSchema = z.discriminatedUnion("action", [
       idx: z.number().int().positive().optional(),
       revision: z.number().int().positive().optional(),
       text: z.string().max(200_000),
+      mode: z.enum(["replace", "append"]).optional(),
       expectValue: z.string().max(500).optional(),
     })
     .strict(),

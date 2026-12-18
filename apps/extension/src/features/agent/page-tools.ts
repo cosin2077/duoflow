@@ -126,6 +126,7 @@ const InputSchema = z.object({
   idx: z.number().int().positive().optional(),
   revision: z.number().int().positive().optional(),
   text: z.string().max(200_000),
+  mode: z.enum(["replace", "append"]).optional(),
 });
 const ModifierSchema = z.enum(["shift", "ctrl", "alt", "meta"]);
 const ClickSchema = IndexedSchema.extend({
@@ -1287,11 +1288,17 @@ export function registerPageTools(
     .register(
       defineTool(
         "input_text",
-        "向页面输入控件写入文本（支持常规输入框、同源富文本 iframe 编辑器如 TinyMCE/CKEditor、登录密码/验证码等表单输入；省略 idx 时直接向当前已聚焦元素或 iframe 光标处插入文本）。同一静态表单的多个独立输入框可在同一轮连续发出多个 input_text 调用并依据返回 readback 确认，无需每填一格就重复 page_snapshot",
+        '向页面输入控件写入文本（支持常规输入框、CodeMirror/富文本与同源 iframe 编辑器、登录密码/验证码等表单输入）。传 idx 时默认 mode="replace"（点击并全选覆盖原有内容）；若要在现有文本末尾或当前光标处续写而不清空原文，请传 mode="append" 或省略 idx。同一静态表单的多个独立输入框可在同一轮连续发出多个 input_text 调用并依据返回 readback 确认，无需每填一格就重复 page_snapshot',
         objectParameters(
           {
             ...(indexedParameters.properties as Record<string, unknown>),
             text: { type: "string" },
+            mode: {
+              type: "string",
+              enum: ["replace", "append"],
+              description:
+                "写入模式：replace（传 idx 时默认，全选覆盖）或 append（保留原文并在当前光标/末尾追加，适合长编辑器续写）",
+            },
           },
           ["text"],
         ),
@@ -1304,6 +1311,7 @@ export function registerPageTools(
           ...(input.idx === undefined ? {} : { index: input.idx }),
           ...(input.revision === undefined ? {} : { revision: input.revision }),
           value: input.text,
+          ...(input.mode === undefined ? {} : { mode: input.mode }),
           allowSensitive: true,
         });
       },
@@ -1425,6 +1433,7 @@ export function registerPageTools(
                   idx: { type: "integer", minimum: 1 },
                   revision: { type: "integer", minimum: 1 },
                   text: { type: "string" },
+                  mode: { type: "string", enum: ["replace", "append"] },
                   expectValue: { type: "string" },
                   value: { type: "string" },
                   values: { type: "array", items: { type: "string" }, minItems: 1 },

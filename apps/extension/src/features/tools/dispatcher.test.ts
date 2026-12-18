@@ -963,6 +963,57 @@ describe("full access policy", () => {
       });
     }
   });
+
+  it("dismisses blocking native dialogs on page tool timeout via onPageToolTimeout and surfaces a clear hint", async () => {
+    const slowTool = ToolDefinitionSchema.parse({
+      name: "page_snapshot",
+      description: "Slow snapshot blocked by beforeunload",
+      parameters: { type: "object", properties: {} },
+      capability: {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "page", timeoutMs: 100, surfaces: ["agent"] },
+    });
+    const registry = new ToolRegistry().register(
+      slowTool,
+      async (_call, ctx) =>
+        await new Promise((_resolve, reject) => {
+          ctx.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    const onPageToolTimeout = vi.fn(async () => ({
+      dismissed: true,
+      type: "beforeunload",
+      message: "Leave site?",
+    }));
+    const dispatcher = new ToolDispatcher(
+      registry,
+      new GrantService(memoryStorage()),
+      undefined,
+      undefined,
+      undefined,
+      onPageToolTimeout,
+    );
+    const res = await dispatcher.dispatch(await callFor(slowTool), {
+      site: "https://github.com/cosin2077/opendive",
+      mode: "autonomous",
+      target: { tabId: 77, frameId: 0, documentId: "doc-77", url: "https://github.com" },
+    });
+    expect(onPageToolTimeout).toHaveBeenCalledWith(77);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe("TOOL_TIMEOUT");
+      expect(res.error.message).toContain("beforeunload");
+      expect(res.error.message).toContain("dismissed");
+    }
+  });
 });
 
 function memoryStorage(): chrome.storage.StorageArea {
