@@ -731,16 +731,20 @@
   border: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-field);
 }
-.wa-chat-shell.is-sidepanel .wa-pending-steer-tray {
-  margin: 0 var(--wa-md) var(--wa-xs);
+.wa-chat-shell .wa-pending-steer-tray {
+  margin: 0 0 var(--wa-xs);
   padding: var(--wa-space-6) var(--wa-space-10);
   border: 1px solid color-mix(in srgb, var(--wa-accent) 24%, transparent);
   border-radius: var(--wa-radius-field);
   background: var(--wa-accent-soft);
   color: var(--wa-ink);
   font-size: var(--wa-font-xs);
+  min-width: 0;
 }
-.wa-chat-shell.is-sidepanel .wa-pending-steer-head {
+.wa-chat-shell.is-sidepanel .wa-pending-steer-tray {
+  margin: 0 var(--wa-md) var(--wa-xs);
+}
+.wa-chat-shell .wa-pending-steer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -748,14 +752,66 @@
   color: var(--wa-accent-strong);
   font-weight: 500;
   line-height: 1.4;
+  min-width: 0;
 }
-.wa-chat-shell.is-sidepanel .wa-pending-steer-title {
+.wa-chat-shell .wa-pending-steer-title {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.wa-chat-shell.is-sidepanel .wa-pending-steer-interrupt {
+.wa-chat-shell .wa-pending-steer-title > svg {
+  flex: none;
+}
+.wa-chat-shell .wa-pending-steer-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--wa-radius-pill);
+  background: color-mix(in srgb, var(--wa-accent) 16%, transparent);
+  color: var(--wa-accent-strong);
+  font-size: var(--wa-font-2xs);
+  font-weight: 600;
+  line-height: 1;
+}
+.wa-chat-shell .wa-pending-steer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.wa-chat-shell .wa-pending-steer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--wa-radius-pill);
+  background: transparent;
+  color: var(--wa-accent-strong);
+  font-family: inherit;
+  font-size: var(--wa-font-2xs);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--wa-dur-fast) var(--wa-ease-out);
+}
+.wa-chat-shell .wa-pending-steer-toggle:hover {
+  background: color-mix(in srgb, var(--wa-accent) 14%, transparent);
+}
+.wa-chat-shell .wa-pending-steer-toggle:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 1px;
+}
+.wa-chat-shell .wa-pending-steer-interrupt {
   flex: none;
   padding: 3px var(--wa-space-10);
   border-radius: var(--wa-radius-pill);
@@ -771,26 +827,47 @@
     background-color var(--wa-dur-fast) var(--wa-ease-out),
     border-color var(--wa-dur-fast) var(--wa-ease-out);
 }
-.wa-chat-shell.is-sidepanel .wa-pending-steer-interrupt:hover {
+.wa-chat-shell .wa-pending-steer-interrupt:hover {
   background: var(--wa-accent);
   border-color: var(--wa-accent);
   color: var(--wa-on-accent);
 }
-.wa-chat-shell.is-sidepanel .wa-pending-steer-interrupt:focus-visible {
+.wa-chat-shell .wa-pending-steer-interrupt:focus-visible {
   outline: var(--wa-focus-ring);
   outline-offset: 1px;
 }
-.wa-chat-shell.is-sidepanel .wa-pending-steer-list {
+.wa-chat-shell .wa-pending-steer-list {
   margin: var(--wa-xs) 0 0;
   padding: 0;
   list-style: none;
-  display: grid;
-  gap: 3px;
+  display: block;
+  max-height: 92px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.wa-chat-shell.is-sidepanel .wa-pending-steer-list li {
+.wa-chat-shell .wa-pending-steer-list li {
   color: var(--wa-ink);
   line-height: 1.45;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-chat-shell .wa-pending-steer-list li + li {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--wa-accent) 14%, transparent);
+}
+.wa-chat-shell .wa-pending-steer-tray.is-expanded .wa-pending-steer-list {
+  max-height: min(28vh, 180px);
+}
+.wa-chat-shell .wa-pending-steer-tray.is-expanded .wa-pending-steer-list li {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+  white-space: pre-wrap;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card {
   padding: var(--wa-sm) var(--wa-sm) var(--wa-sm) var(--wa-md);

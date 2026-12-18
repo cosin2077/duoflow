@@ -357,6 +357,8 @@ export const zhCN = {
   "chat.pendingSteerLabel": "待生效插话",
   "chat.pendingSteerHeading": "已插话 · 下一步生效",
   "chat.pendingSteerInterrupt": "立即打断",
+  "chat.pendingSteerExpand": "展开",
+  "chat.pendingSteerCollapse": "收起",
   "chat.transferringLabel": "正在切换输入位置",
   "chat.transferringNotice": "正在切换输入位置，当前草稿已锁定等待确认…",
 

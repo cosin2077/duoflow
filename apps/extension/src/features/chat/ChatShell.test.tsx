@@ -4394,3 +4394,78 @@ it("hides unsupported edit, regenerate, and fork actions while manual Live is ac
   expect(screen.getAllByRole("button", { name: "重新生成这条回复" }).length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "从这条消息分叉" })).toBeInTheDocument();
 });
+
+it("keeps long pending steer trays compact by default with an expand/collapse toggle and resets when cleared", async () => {
+  const user = userEvent.setup();
+  const shortSteer = [{ id: "steer-short", text: "顺便检查一下标题" }];
+  const longSteer = [
+    {
+      id: "steer-long",
+      text: "那就不找了，帮我发这个吧：请帮我在当前打开的站点新建一个帖子，只填写分类、标签、标题和正文，填完后先不要点击最终发布按钮，等我确认。\n- 分类：开发调优\n- 标签：AI、开源",
+    },
+  ];
+  const onInterruptSteer = vi.fn();
+
+  const { rerender } = render(
+    <DraftChatShell
+      variant="sidepanel"
+      messages={[]}
+      status="running"
+      pendingSteers={shortSteer}
+      onInterruptSteer={onInterruptSteer}
+      onSend={() => undefined}
+    />,
+  );
+
+  const tray = screen.getByRole("status", { name: "待生效插话" });
+  expect(tray).not.toHaveClass("is-expanded");
+  expect(screen.queryByRole("button", { name: "展开" })).toBeNull();
+  expect(screen.getByRole("button", { name: "立即打断" })).toBeInTheDocument();
+
+  rerender(
+    <DraftChatShell
+      variant="sidepanel"
+      messages={[]}
+      status="running"
+      pendingSteers={longSteer}
+      onInterruptSteer={onInterruptSteer}
+      onSend={() => undefined}
+    />,
+  );
+
+  const expandBtn = screen.getByRole("button", { name: "展开" });
+  expect(expandBtn).toHaveAttribute("aria-expanded", "false");
+  expect(tray).not.toHaveClass("is-expanded");
+
+  await user.click(expandBtn);
+  const collapseBtn = screen.getByRole("button", { name: "收起" });
+  expect(collapseBtn).toHaveAttribute("aria-expanded", "true");
+  expect(tray).toHaveClass("is-expanded");
+
+  // Clearing and re-adding a long steer resets back to compact state
+  rerender(
+    <DraftChatShell
+      variant="sidepanel"
+      messages={[]}
+      status="running"
+      pendingSteers={[]}
+      onInterruptSteer={onInterruptSteer}
+      onSend={() => undefined}
+    />,
+  );
+  rerender(
+    <DraftChatShell
+      variant="sidepanel"
+      messages={[]}
+      status="running"
+      pendingSteers={[...longSteer, { id: "steer-2", text: "第二条插话" }]}
+      onInterruptSteer={onInterruptSteer}
+      onSend={() => undefined}
+    />,
+  );
+
+  const reopenedTray = screen.getByRole("status", { name: "待生效插话" });
+  expect(reopenedTray).not.toHaveClass("is-expanded");
+  expect(screen.getByRole("button", { name: "展开" })).toHaveAttribute("aria-expanded", "false");
+  expect(reopenedTray.querySelector(".wa-pending-steer-count")).toHaveTextContent("2");
+});

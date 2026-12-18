@@ -17,6 +17,8 @@ import {
   ArrowRightLeft,
   Bookmark,
   Camera,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Download,
   ExternalLink,
@@ -445,6 +447,24 @@ export function ChatShell({
   const { t } = useI18n();
   const effectiveTitle = title ?? t("chat.currentPage");
   const sidepanel = variant === "sidepanel";
+  const [pendingSteerExpanded, setPendingSteerExpanded] = useState(false);
+  const pendingSteerExpandable = useMemo(() => {
+    if (pendingSteers.length > 2) return true;
+    return pendingSteers.some((item) => {
+      if (item.text.split("\n").length > 2) return true;
+      let weightedLength = 0;
+      for (const ch of item.text) {
+        weightedLength += ch.charCodeAt(0) > 0x7f ? 2 : 1;
+        if (weightedLength > 84) return true;
+      }
+      return false;
+    });
+  }, [pendingSteers]);
+  useEffect(() => {
+    if (pendingSteers.length === 0 || !pendingSteerExpandable) {
+      setPendingSteerExpanded(false);
+    }
+  }, [pendingSteers.length, pendingSteerExpandable]);
   const [chatToasts, setChatToasts] = useState<Toast[]>([]);
   const sidePanelToast = useContext(SidePanelToastContext);
   const sidePanelDismissToast = useContext(SidePanelToastDismissContext);
@@ -1486,7 +1506,7 @@ export function ChatShell({
                 />
                 {pendingSteers.length > 0 && active.includes(status) ? (
                   <div
-                    className="wa-pending-steer-tray"
+                    className={`wa-pending-steer-tray${pendingSteerExpanded ? " is-expanded" : ""}`}
                     role="status"
                     aria-label={t("chat.pendingSteerLabel")}
                   >
@@ -1494,16 +1514,41 @@ export function ChatShell({
                       <span className="wa-pending-steer-title">
                         <Zap aria-hidden="true" size={12} />
                         <span>{t("chat.pendingSteerHeading")}</span>
+                        {pendingSteers.length > 1 ? (
+                          <span className="wa-pending-steer-count">{pendingSteers.length}</span>
+                        ) : null}
                       </span>
-                      {onInterruptSteer && (status === "waiting_model" || status === "running") ? (
-                        <button
-                          type="button"
-                          className="wa-pending-steer-interrupt"
-                          onClick={onInterruptSteer}
-                        >
-                          {t("chat.pendingSteerInterrupt")}
-                        </button>
-                      ) : null}
+                      <span className="wa-pending-steer-actions">
+                        {pendingSteerExpandable ? (
+                          <button
+                            type="button"
+                            className="wa-pending-steer-toggle"
+                            aria-expanded={pendingSteerExpanded}
+                            onClick={() => setPendingSteerExpanded((open) => !open)}
+                          >
+                            <span>
+                              {pendingSteerExpanded
+                                ? t("chat.pendingSteerCollapse")
+                                : t("chat.pendingSteerExpand")}
+                            </span>
+                            {pendingSteerExpanded ? (
+                              <ChevronUp aria-hidden="true" size={12} />
+                            ) : (
+                              <ChevronDown aria-hidden="true" size={12} />
+                            )}
+                          </button>
+                        ) : null}
+                        {onInterruptSteer &&
+                        (status === "waiting_model" || status === "running") ? (
+                          <button
+                            type="button"
+                            className="wa-pending-steer-interrupt"
+                            onClick={onInterruptSteer}
+                          >
+                            {t("chat.pendingSteerInterrupt")}
+                          </button>
+                        ) : null}
+                      </span>
                     </div>
                     <ul className="wa-pending-steer-list">
                       {pendingSteers.map((item) => (
