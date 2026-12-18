@@ -3173,6 +3173,46 @@ export default defineBackground(() => {
           const binding = documents.get(tabId, frameId);
           return binding ? pageTargetFromDocument(binding) : undefined;
         },
+        recoverDocumentTarget: async (tabId, expectedUrl) => {
+          let binding = documents.get(tabId, 0);
+          if (binding && (!expectedUrl || binding.url === expectedUrl)) {
+            return pageTargetFromDocument(binding);
+          }
+          const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+          const rawUrl = tab?.url || tab?.pendingUrl || expectedUrl || "";
+          if (!rawUrl || !/^https?:\/\//iu.test(rawUrl)) return undefined;
+          if (!binding && tab?.status === "complete") {
+            try {
+              const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+              if (frame?.url && /^https?:\/\//iu.test(frame.url)) {
+                await recoverRegisteredDocument({
+                  tabId,
+                  frameId: 0,
+                  ...(frame.documentId === undefined ? {} : { chromeDocumentId: frame.documentId }),
+                  url: frame.url,
+                });
+                binding = documents.get(tabId, 0);
+              }
+            } catch {
+              // Fall through to documents.waitFor below.
+            }
+          }
+          if (
+            !binding ||
+            (tab?.status === "loading" && expectedUrl && binding.url !== expectedUrl)
+          ) {
+            const waitController = new AbortController();
+            const timer = setTimeout(() => waitController.abort(), 4_000);
+            try {
+              binding = await documents.waitFor(tabId, 0, waitController.signal);
+            } catch {
+              binding = documents.get(tabId, 0);
+            } finally {
+              clearTimeout(timer);
+            }
+          }
+          return binding ? pageTargetFromDocument(binding) : undefined;
+        },
         onResearchAnchorsRemoved: (anchors) =>
           clearRemovedResearchAnchors(
             anchors,
@@ -3183,7 +3223,12 @@ export default defineBackground(() => {
         resolveDiscoveredTool: (input, context) => toolDiscovery.resolve(input, context),
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
         onManualLiveStateChange: (state) => {
-          if (state.status === "idle" || state.status === "error") {
+          if (
+            state.status === "idle" ||
+            state.status === "error" ||
+            state.screenMode === "paused" ||
+            state.screenMode === "unbound"
+          ) {
             latestManualLivePreview = undefined;
           }
           broadcastManualLivePort({ type: "live.state", state });
@@ -3199,7 +3244,7 @@ export default defineBackground(() => {
         },
         onManualLiveFramePreview: (dataUrl) => {
           latestManualLivePreview = dataUrl;
-          broadcastManualLivePort({ type: "live.frame.preview", dataUrl });
+          broadcastManualLivePort({ type: "live.frame.preview", dataUrl: dataUrl ?? null });
         },
         visionStreamBridge: {
           registry: visionPluginRegistry,
@@ -5856,7 +5901,7 @@ export default defineBackground(() => {
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url) {
       void workflow
-        .then((wf) => wf.handleTabNavigated(tabId, changeInfo.url, tab.title))
+        .then((wf) => wf.handleTabNavigated(tabId, changeInfo.url, tab.title, tab.active))
         .catch(() => undefined);
       void skillRecordingService
         .recordNavigation({ tabId, url: changeInfo.url })
@@ -5865,7 +5910,7 @@ export default defineBackground(() => {
     if (changeInfo.status === "complete") {
       if (tab.url) {
         void workflow
-          .then((wf) => wf.handleTabNavigated(tabId, tab.url, tab.title))
+          .then((wf) => wf.handleTabNavigated(tabId, tab.url, tab.title, tab.active))
           .catch(() => undefined);
       }
       void skillRecordingService

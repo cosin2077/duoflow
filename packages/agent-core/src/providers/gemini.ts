@@ -98,6 +98,48 @@ function modelText(content: ModelMessage["content"]): string {
     .join("\n");
 }
 
+const GEMINI_UNSUPPORTED_SCHEMA_KEYS = new Set([
+  "additionalProperties",
+  "$defs",
+  "definitions",
+  "default",
+  "const",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "uniqueItems",
+  "minProperties",
+  "maxProperties",
+  "patternProperties",
+]);
+
+function sanitizeGeminiToolSchema(schema: unknown): unknown {
+  const base = sanitizeToolSchema(schema);
+  const stripUnsupported = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(stripUnsupported);
+    if (node === null || typeof node !== "object") return node;
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
+        out.properties = Object.fromEntries(
+          Object.entries(value as Record<string, unknown>).map(([propName, propSchema]) => [
+            propName,
+            stripUnsupported(propSchema),
+          ]),
+        );
+        continue;
+      }
+      if (key === "const" && (typeof value === "string" || typeof value === "number")) {
+        if (!("enum" in out)) out.enum = [String(value)];
+        continue;
+      }
+      if (GEMINI_UNSUPPORTED_SCHEMA_KEYS.has(key)) continue;
+      out[key] = stripUnsupported(value);
+    }
+    return out;
+  };
+  return stripUnsupported(base);
+}
+
 function geminiContents(messages: ModelMessage[]): GeminiContent[] {
   return messages.flatMap((message): GeminiContent[] => {
     if (message.role === "system") return [];
@@ -195,7 +237,7 @@ export class GeminiProvider implements ModelProvider {
                   functionDeclarations: request.tools.map((tool) => ({
                     name: tool.name,
                     description: tool.description,
-                    parameters: sanitizeToolSchema(tool.parameters),
+                    parameters: sanitizeGeminiToolSchema(tool.parameters),
                   })),
                 },
               ]

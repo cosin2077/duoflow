@@ -729,6 +729,7 @@ export interface AgentWorkflowOptions {
   }>;
   getTabInfo?(tabId: number): Promise<{ title?: string; url?: string } | undefined>;
   resolveFallbackDocumentTarget?(tabId: number, frameId: number): PageTarget | undefined;
+  recoverDocumentTarget?(tabId: number, expectedUrl?: string): Promise<PageTarget | undefined>;
   createProvider(profile: ProviderProfile): ModelProvider;
   prepareModelMessages?(
     messages: CanonicalMessage[],
@@ -812,7 +813,7 @@ export interface AgentWorkflowOptions {
   /** Interrupt signal (barge-in) instructing the Side Panel audio player to flush immediately. */
   onManualLiveAudioInterrupt?(): void;
   /** Throttled masked JPEG dataUrl preview for the Live watching stage (never persisted). */
-  onManualLiveFramePreview?(dataUrl: string): void;
+  onManualLiveFramePreview?(dataUrl: string | undefined): void;
   leaseOwner?: string;
   leaseTtlMs?: number;
   now?: () => number;
@@ -1118,6 +1119,102 @@ function traceTargetName(call: Pick<ToolCall, "name" | "arguments">): string | u
   return name || undefined;
 }
 
+function isDefaultLiveConversationTitle(title: string): boolean {
+  const clean = title.trim();
+  return (
+    clean === CONVERSATION_TITLE_DEFAULT ||
+    clean === "Live 实时会话" ||
+    clean === "New Chat" ||
+    clean.length === 0
+  );
+}
+
+function buildLivePriorContextSummary(messages: readonly CanonicalMessage[]): string | undefined {
+  if (messages.length === 0) return undefined;
+  const lines: string[] = [];
+  let charBudget = 2_400;
+  const recent = messages.slice(-14);
+  for (const msg of recent) {
+    if (charBudget <= 0) break;
+    if (msg.role === "user" && msg.content.trim()) {
+      const snippet = msg.content.trim().slice(0, 320);
+      const line = `- User: ${snippet}`;
+      lines.push(line);
+      charBudget -= line.length;
+    } else if (msg.role === "assistant") {
+      const parts: string[] = [];
+      if (msg.content.trim()) {
+        parts.push(msg.content.trim().slice(0, 320));
+      }
+      if (msg.toolCalls?.length) {
+        parts.push(
+          `[tools: ${msg.toolCalls
+            .map((tc) => tc.name)
+            .slice(0, 5)
+            .join(", ")}]`,
+        );
+      }
+      if (parts.length > 0) {
+        const line = `- Assistant: ${parts.join(" ")}`;
+        lines.push(line);
+        charBudget -= line.length;
+      }
+    }
+  }
+  if (lines.length === 0) return undefined;
+  return `## Prior Conversation Context (before entering Live)\nThe user switched this existing conversation into Live mode. Continue seamlessly with this context:\n${lines.join("\n")}`;
+}
+
+function enrichLiveToolError(toolName: string, rawMessage: string): string {
+  const msg = rawMessage.trim();
+  if (/covered by|obscured|intercept|backdrop|overlay/iu.test(msg)) {
+    return `${msg}\nHint: An open menu, dropdown, or modal backdrop is blocking this action. Call press_key({ key: "Escape" }) to dismiss it, then call page_snapshot() before retrying.`;
+  }
+  if (
+    /index.*does not exist|not found in.*snapshot|unknown.*idx|stale.*index|invalid.*index/iu.test(
+      msg,
+    )
+  ) {
+    return `${msg}\nHint: Page element indices changed. Call page_snapshot() now to obtain fresh indices before calling ${toolName} again.`;
+  }
+  if (/target document has been replaced|STALE_TARGET|document.*not registered/iu.test(msg)) {
+    return `${msg}\nHint: The page navigated or reloaded. Wait briefly or call page_snapshot() on the updated page.`;
+  }
+  return msg;
+}
+
+function extractLiveFollowTabFromToolResult(
+  toolName: string,
+  callArgs: Record<string, unknown>,
+  observation: string | undefined,
+): { tabId: number; url?: string; title?: string } | undefined {
+  if (!observation) return undefined;
+  if (toolName !== "browser_tab_open" && toolName !== "switch_tab") return undefined;
+  if (toolName === "browser_tab_open" && callArgs.active === false) return undefined;
+  try {
+    const parsed = JSON.parse(observation) as Record<string, unknown>;
+    if (toolName === "browser_tab_open") {
+      const tab = parsed.tab as Record<string, unknown> | undefined;
+      const tabId = typeof tab?.id === "number" ? tab.id : undefined;
+      if (tabId === undefined) return undefined;
+      return {
+        tabId,
+        ...(typeof tab?.url === "string" ? { url: tab.url } : {}),
+        ...(typeof tab?.title === "string" ? { title: tab.title } : {}),
+      };
+    }
+    const tabId = typeof parsed.tabId === "number" ? parsed.tabId : undefined;
+    if (tabId === undefined) return undefined;
+    return {
+      tabId,
+      ...(typeof parsed.url === "string" ? { url: parsed.url } : {}),
+      ...(typeof parsed.title === "string" ? { title: parsed.title } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export class AgentWorkflow {
   private readonly conversations: ConversationRepository;
   private readonly automation: ConversationAutomationRepository;
@@ -1143,7 +1240,9 @@ export class AgentWorkflow {
   private readonly fileSystem: FileSystemService;
   private liveController: ManualLiveSessionController | undefined;
   private liveStarting = false;
-  private liveStartingScope: { conversationId?: ConversationId; tabId: number } | undefined;
+  private liveStartingScope: { conversationId?: ConversationId; tabId?: number } | undefined;
+  private liveLastObservedTabId: number | undefined;
+  private liveFinalizePromise: Promise<void> | undefined;
   private readonly liveApprovalResolvers = new Map<
     AgentRun["id"],
     (input: { decision: "approve" | "reject"; selection?: ApprovalSelection | undefined }) => void
@@ -4969,14 +5068,16 @@ export class AgentWorkflow {
    * Uses `kind: "programmatic"` so the conversation is not user-frozen if reopened later.
    */
   async handleTabClosed(tabId: number): Promise<void> {
-    if (this.liveController?.isActive() && this.liveController.target.tabId === tabId) {
-      await this.stopManualLive("tab_closed", "标签页已关闭，Live 会话已停止").catch(
-        () => undefined,
-      );
+    if (this.liveController?.isActive() && this.liveController.target?.tabId === tabId) {
+      this.liveController.pauseScreenSharing("tab_closed");
     }
+    const activeLiveRunId = this.liveController?.isActive() ? this.liveController.runId : undefined;
     const runs = await this.options.supervisor.listRuns();
     const orphaned = runs.filter(
-      (run) => run.target?.tabId === tabId && !terminalStatuses.has(run.status),
+      (run) =>
+        run.target?.tabId === tabId &&
+        run.id !== activeLiveRunId &&
+        !terminalStatuses.has(run.status),
     );
     await Promise.all(
       orphaned.map((run) =>
@@ -8245,12 +8346,13 @@ export class AgentWorkflow {
   }
 
   private getActiveManualLiveScope():
-    | { conversationId?: ConversationId; tabId: number }
+    | { conversationId?: ConversationId; tabId?: number }
     | undefined {
     if (this.liveController?.isActive()) {
+      const boundTabId = this.liveController.target?.tabId;
       return {
         conversationId: this.liveController.conversationId,
-        tabId: this.liveController.target.tabId,
+        ...(boundTabId === undefined ? {} : { tabId: boundTabId }),
       };
     }
     if (this.liveStarting && this.liveStartingScope) {
@@ -8261,7 +8363,7 @@ export class AgentWorkflow {
 
   private isManualLiveOccupyingTab(tabId: number, excludeConversationId?: ConversationId): boolean {
     const scope = this.getActiveManualLiveScope();
-    if (!scope || scope.tabId !== tabId) return false;
+    if (!scope || scope.tabId === undefined || scope.tabId !== tabId) return false;
     return excludeConversationId === undefined || scope.conversationId !== excludeConversationId;
   }
 
@@ -8272,7 +8374,7 @@ export class AgentWorkflow {
       conversationId !== undefined &&
       scope.conversationId !== undefined &&
       scope.conversationId === conversationId;
-    const sameTab = tabId !== undefined && scope.tabId === tabId;
+    const sameTab = tabId !== undefined && scope.tabId !== undefined && scope.tabId === tabId;
     if (!sameConversation && !sameTab) return;
     throw domainError(
       "CONVERSATION_BUSY",
@@ -8290,36 +8392,128 @@ export class AgentWorkflow {
       : { ...this.lastManualLiveState };
   }
 
-  async handleTabActivated(tabId: number): Promise<void> {
-    if (this.liveController?.isActive() && this.liveController.target.tabId !== tabId) {
-      await this.stopManualLive("tab_switched", "已切换标签页，Live 会话已自动停止").catch(
-        () => undefined,
-      );
+  private isTabOccupiedByOtherActiveRun(tabId: number, conversationId: ConversationId): boolean {
+    for (const activeRun of this.active.values()) {
+      if (activeRun.conversationId !== conversationId && activeRun.tabId === tabId) {
+        return true;
+      }
     }
+    const owner = this.tabWriteOwners.get(tabId);
+    if (owner && owner.conversationId !== conversationId && this.active.has(owner.runId)) {
+      return true;
+    }
+    return false;
+  }
+
+  private async resolveOrRecoverLiveTarget(
+    tabId: number,
+    expectedUrl?: string,
+  ): Promise<PageTarget | undefined> {
+    const fallback = this.options.resolveFallbackDocumentTarget?.(tabId, 0);
+    if (fallback?.documentId && fallback.url && /^https?:\/\//iu.test(fallback.url)) {
+      return fallback;
+    }
+    if (this.options.recoverDocumentTarget) {
+      const recovered = await this.options
+        .recoverDocumentTarget(tabId, expectedUrl)
+        .catch(() => undefined);
+      if (recovered?.documentId && recovered.url && /^https?:\/\//iu.test(recovered.url)) {
+        return recovered;
+      }
+    }
+    const after = this.options.resolveFallbackDocumentTarget?.(tabId, 0);
+    if (after?.documentId && after.url && /^https?:\/\//iu.test(after.url)) {
+      return after;
+    }
+    return undefined;
+  }
+
+  private async rebindLiveToTarget(nextTarget: PageTarget, nextTitle?: string): Promise<void> {
+    const controller = this.liveController;
+    if (!controller?.isActive()) return;
+    controller.rebindTarget(nextTarget, nextTitle);
+    await this.options.supervisor
+      .transitionWith(
+        controller.runId,
+        "document_rebound",
+        { target: nextTarget, source: "manual-live-follow" },
+        (next) => {
+          const { contextScope: _prevScope, ...rest } = next;
+          return AgentRunSchema.parse({ ...rest, target: nextTarget });
+        },
+      )
+      .catch(() => undefined);
+  }
+
+  async handleTabActivated(tabId: number): Promise<void> {
+    this.liveLastObservedTabId = tabId;
+    const controller = this.liveController;
+    if (!controller?.isActive()) return;
+    if (controller.target?.tabId === tabId && controller.getScreenMode() === "sharing") {
+      return;
+    }
+
+    const tabInfo = await this.lookupTabInfo(tabId).catch(() => undefined);
+    const fallbackTarget = this.options.resolveFallbackDocumentTarget?.(tabId, 0);
+    const effectiveUrl = tabInfo?.url || fallbackTarget?.url;
+    const isHttpUrl = Boolean(effectiveUrl && /^https?:\/\//iu.test(effectiveUrl));
+
+    if (!isHttpUrl) {
+      controller.pauseScreenSharing("protected_page", effectiveUrl, tabInfo?.title);
+      return;
+    }
+    if (this.isTabOccupiedByOtherActiveRun(tabId, controller.conversationId)) {
+      controller.pauseScreenSharing("tab_busy", effectiveUrl, tabInfo?.title);
+      return;
+    }
+
+    const nextTarget =
+      (fallbackTarget?.documentId && fallbackTarget.url && /^https?:\/\//iu.test(fallbackTarget.url)
+        ? fallbackTarget
+        : undefined) ?? (await this.resolveOrRecoverLiveTarget(tabId, effectiveUrl));
+
+    if (!this.liveController?.isActive() || this.liveController !== controller) return;
+    if (this.liveLastObservedTabId !== tabId) return;
+
+    if (nextTarget?.documentId && nextTarget.url && /^https?:\/\//iu.test(nextTarget.url)) {
+      await this.rebindLiveToTarget(nextTarget, tabInfo?.title);
+      return;
+    }
+    // Tab is an http(s) URL still loading or awaiting content-script registration: pause screen
+    // sharing cleanly and auto-upgrade as soon as handleTabNavigated fires on completion.
+    controller.pauseScreenSharing("loading", effectiveUrl, tabInfo?.title);
   }
 
   async handleTabNavigated(
     tabId: number,
     nextUrl: string | undefined,
     nextTitle?: string | undefined,
+    isActive?: boolean | undefined,
   ): Promise<void> {
-    if (!this.liveController?.isActive() || this.liveController.target.tabId !== tabId) return;
+    const controller = this.liveController;
+    if (!controller?.isActive()) return;
+    const isBoundTab = controller.target?.tabId === tabId;
+    const isWaitingActiveTab =
+      !controller.target && (isActive === true || this.liveLastObservedTabId === tabId);
+    if (!isBoundTab && !isWaitingActiveTab) return;
+
     const isHttpUrl = Boolean(nextUrl && /^https?:\/\//iu.test(nextUrl));
     if (!isHttpUrl) {
-      await this.stopManualLive("navigated", "页面已离开普通网页，Live 会话已自动停止").catch(
-        () => undefined,
-      );
+      if (isBoundTab) {
+        controller.pauseScreenSharing("protected_page", nextUrl, nextTitle);
+      }
       return;
     }
-    this.liveController.notifyTabNavigation(nextUrl!, nextTitle);
-    const freshTarget = this.options.resolveFallbackDocumentTarget?.(tabId, 0);
-    if (
-      freshTarget &&
-      freshTarget.documentId &&
-      freshTarget.url &&
-      /^https?:\/\//iu.test(freshTarget.url)
-    ) {
-      this.liveController.rebindTarget(freshTarget, nextTitle);
+    if (!isBoundTab && this.isTabOccupiedByOtherActiveRun(tabId, controller.conversationId)) {
+      return;
+    }
+    if (isBoundTab) {
+      controller.notifyTabNavigation(nextUrl!, nextTitle);
+    }
+    const freshTarget = await this.resolveOrRecoverLiveTarget(tabId, nextUrl);
+    if (!this.liveController?.isActive() || this.liveController !== controller) return;
+    if (freshTarget?.documentId && freshTarget.url && /^https?:\/\//iu.test(freshTarget.url)) {
+      await this.rebindLiveToTarget(freshTarget, nextTitle);
     }
   }
 
@@ -8508,18 +8702,43 @@ export class AgentWorkflow {
   }
 
   async startManualLive(input: {
-    target: PageTarget;
+    target?: PageTarget | undefined;
     conversationId?: ConversationId | undefined;
     runId?: AgentRun["id"] | undefined;
     mode?: RunMode | undefined;
     recommendedMode?: LiveHandoffMode | undefined;
   }): Promise<{ live: ManualLiveStateSnapshot; snapshot: AgentSessionSnapshot }> {
-    const target = PageTargetSchema.parse(input.target);
-    if (!target.documentId) {
+    const parsedTarget = input.target ? PageTargetSchema.parse(input.target) : undefined;
+    if (parsedTarget && !parsedTarget.documentId) {
       throw domainError("STALE_TARGET", "The page document is not registered");
     }
+    const target =
+      parsedTarget?.url && /^https?:\/\//iu.test(parsedTarget.url) ? parsedTarget : undefined;
     if (!this.options.visionStreamBridge) {
       throw domainError("INVALID_CONFIGURATION", "实时视频流服务未就绪");
+    }
+    if (this.liveStarting || this.liveController?.isActive()) {
+      throw domainError("CONVERSATION_BUSY", "Live 会话已在运行中");
+    }
+    // If a conflicting run in `this.active` has already reached a terminal supervisor state
+    // (its `finally` teardown is just releasing the lease), wait briefly for it to finish cleanly.
+    const settlingPromises: Promise<void>[] = [];
+    for (const [activeRunId, activeRun] of this.active) {
+      const matches =
+        (input.runId !== undefined && activeRunId === input.runId) ||
+        (input.conversationId !== undefined && activeRun.conversationId === input.conversationId) ||
+        (target !== undefined && activeRun.tabId !== undefined && activeRun.tabId === target.tabId);
+      if (!matches) continue;
+      const runRecord = await this.options.supervisor.getRun(activeRunId).catch(() => undefined);
+      if (runRecord && terminalStatuses.has(runRecord.status)) {
+        settlingPromises.push(activeRun.promise.catch(() => undefined));
+      }
+    }
+    if (settlingPromises.length > 0) {
+      await Promise.race([
+        Promise.all(settlingPromises),
+        new Promise<void>((resolve) => setTimeout(resolve, 1_500)),
+      ]);
     }
     if (this.liveStarting || this.liveController?.isActive()) {
       throw domainError("CONVERSATION_BUSY", "Live 会话已在运行中");
@@ -8533,10 +8752,14 @@ export class AgentWorkflow {
         ) {
           return true;
         }
-        if (activeRun.tabId !== undefined && activeRun.tabId === target.tabId) return true;
+        if (target && activeRun.tabId !== undefined && activeRun.tabId === target.tabId) {
+          return true;
+        }
       }
-      const tabOwner = this.tabWriteOwners.get(target.tabId);
-      if (tabOwner && this.active.has(tabOwner.runId)) return true;
+      if (target) {
+        const tabOwner = this.tabWriteOwners.get(target.tabId);
+        if (tabOwner && this.active.has(tabOwner.runId)) return true;
+      }
       return false;
     })();
     if (conflictingActiveNormal) {
@@ -8549,11 +8772,60 @@ export class AgentWorkflow {
     this.liveStarting = true;
     this.liveStartingScope = {
       ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
-      tabId: target.tabId,
+      ...(target === undefined ? {} : { tabId: target.tabId }),
     };
+    if (target) {
+      this.liveLastObservedTabId = target.tabId;
+    }
     let leaseConversationId: ConversationId | undefined;
     let createdRunId: AgentRun["id"] | undefined;
     let finalized = false;
+    let liveTitleNamingPromise: Promise<void> | undefined;
+    let liveTitleNamingTriggered = false;
+    const liveTitleAbort = new AbortController();
+
+    const commitLocalLiveTitleFallback = async (
+      runId: AgentRun["id"],
+      convId: ConversationId,
+    ): Promise<void> => {
+      const saved = await this.conversationLease
+        .run(convId, async () => {
+          const latest = await this.conversations.get(convId).catch(() => undefined);
+          if (!latest) return false;
+          if (
+            normalizeConversationTitleSource(
+              latest.conversation.titleSource,
+              latest.conversation.title,
+            ) !== "default"
+          ) {
+            return false;
+          }
+          const firstUser = latest.messages.find((message) => message.role === "user");
+          if (!firstUser) return false;
+          const derived = deriveConversationTitleFromUserText(firstUser.content);
+          if (!derived) return false;
+          const authority = this.durableConversationLease.authority(convId);
+          if (!authority) return false;
+          await this.conversations.save(
+            ConversationSchema.parse({
+              ...latest.conversation,
+              title: derived,
+              titleSource: "auto",
+              updatedAt: this.now(),
+              revision: latest.conversation.revision + 1,
+            }),
+            latest.messages,
+            { lease: authority },
+          );
+          return true;
+        })
+        .catch(() => false);
+      if (saved) {
+        await this.options.supervisor
+          .transition(runId, "transcript_updated", { titleUpdated: true })
+          .catch(() => undefined);
+      }
+    };
 
     const finalizeLiveRun = async (
       runId: AgentRun["id"],
@@ -8568,6 +8840,16 @@ export class AgentWorkflow {
         this.liveApprovalResolvers.delete(runId);
         pendingResolver({ decision: "reject" });
       }
+      // Give any in-flight title summarization a brief grace window before releasing the lease,
+      // and ensure at least a clean derived local title is committed when a user turn occurred.
+      if (liveTitleNamingPromise) {
+        await Promise.race([
+          liveTitleNamingPromise.catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 1_200)),
+        ]);
+      }
+      liveTitleAbort.abort();
+      await commitLocalLiveTitleFallback(runId, convId).catch(() => undefined);
       try {
         const current = await this.options.supervisor.getRun(runId);
         if (current && !terminalStatuses.has(current.status)) {
@@ -8617,7 +8899,7 @@ export class AgentWorkflow {
           ((input.runId !== undefined && candidate.id === input.runId) ||
             (input.conversationId !== undefined &&
               candidate.conversationId === input.conversationId) ||
-            candidate.target?.tabId === target.tabId),
+            (target !== undefined && candidate.target?.tabId === target.tabId)),
       );
       if (busyNormalRun) {
         throw domainError(
@@ -8629,7 +8911,7 @@ export class AgentWorkflow {
         await Promise.all([
           this.options.visionStreamBridge.loadSettings().catch(() => undefined),
           this.options.visionStreamBridge.loadProviderProfiles?.().catch(() => undefined),
-          this.options.loadProviderProfile(undefined, target.url).catch(() => undefined),
+          this.options.loadProviderProfile(undefined, target?.url).catch(() => undefined),
           this.options.loadAgentSettings?.().catch(() => undefined),
         ]);
       const rawNormalizedVisionConfig = normalizeVisionStreamSettings(rawVisionSettings);
@@ -8682,14 +8964,14 @@ export class AgentWorkflow {
       }
       const runId = RunIdSchema.parse(createId("run"));
       createdRunId = runId;
-      const siteOrigin = conversationSiteOrigin(target.url);
+      const siteOrigin = target?.url ? conversationSiteOrigin(target.url) : undefined;
       if (!reuseExisting) {
         const conversationId =
           input.conversationId ?? ConversationIdSchema.parse(createId("conversation"));
         conversation = ConversationSchema.parse({
           id: conversationId,
           currentRunId: runId,
-          title: "Live 实时会话",
+          title: CONVERSATION_TITLE_DEFAULT,
           titleSource: "default",
           ...(siteOrigin === undefined ? {} : { siteOrigin }),
           executionMode:
@@ -8737,7 +9019,7 @@ export class AgentWorkflow {
           fullAccessEnabled,
           source: "user",
           status: "created",
-          target,
+          ...(target === undefined ? { contextScope: "unbound" as const } : { target }),
           providerProfileId: "gemini-live-manual",
           providerModel: visionConfig.duplexModel?.model || "gemini-live-1",
           revision: 0,
@@ -8748,8 +9030,12 @@ export class AgentWorkflow {
       );
       await this.options.supervisor.transition(run.id, "started", { source: "manual-live" });
 
-      const targetUrl = target.url ?? "about:blank";
+      const targetUrl = target?.url ?? "about:blank";
       const runtime = await this.options.loadRuntimeContext?.(targetUrl, target);
+      // Always pass `hasPageTarget = true` when declaring Live's toolset because Gemini Live
+      // Interactions declares tools ONCE at session start — even if Live starts in pure-chat
+      // ("unbound") mode, calling browser_tab_open or switching to a web tab immediately upgrades
+      // Live to screen-sharing where page tools must already be declared!
       const preparedContext = buildRuntimeModelContext(
         conversation!,
         existingMessages,
@@ -8757,7 +9043,7 @@ export class AgentWorkflow {
         this.options.tools,
         runtime,
         this.now(),
-        Boolean(target.documentId),
+        true,
         targetUrl,
       );
       // Gemini Live Interactions API declares tools once at session creation (unlike multi-turn
@@ -8774,32 +9060,42 @@ export class AgentWorkflow {
       const liveTools = preparedContext.tools.filter(
         (tool) => !LIVE_EXCLUDED_TOOL_NAMES.has(tool.name),
       );
+      const priorContextSummary = buildLivePriorContextSummary(existingMessages);
       const liveSystemParts = [
         ...(runtime?.systemPrompt ? [runtime.systemPrompt] : []),
-        ...(isPdfViewerUrl(targetUrl) ? [PDF_RUNTIME_SYSTEM_NOTE] : []),
+        ...(target && isPdfViewerUrl(targetUrl) ? [PDF_RUNTIME_SYSTEM_NOTE] : []),
+        ...(!target
+          ? [
+              "当前 Live 会话以纯对话模式启动（未共享网页画面）。你可以直接通过语音或文字交流，也可使用 web_search / fetch_url / browser_tabs_list / browser_tab_open。只有当会话绑定到普通 HTTP(S) 网页后（例如你调用 browser_tab_open 打开网页或用户切换到普通网页），再使用 page_snapshot / click_element 等页面 DOM 工具。",
+            ]
+          : []),
+        ...(priorContextSummary ? [priorContextSummary] : []),
       ];
-      const systemPrompt =
+      const baseSystemPrompt =
         liveSystemParts.join("\n\n") ||
         (preparedContext.messages.find((message) => message.role === "system")?.content ?? "");
+      const systemPrompt = baseSystemPrompt;
 
       let messages = [...existingMessages];
       const saveMessage = async (message: CanonicalMessage) => {
-        const sanitized = this.options.toolCallProtection?.sanitizeMessage(message) ?? message;
-        const latest = await this.conversations.get(conversationId);
-        const base = latest?.conversation ?? conversation!;
-        const currentMessages = latest ? [...latest.messages] : [...messages];
-        const idx = currentMessages.findIndex((item) => item.id === sanitized.id);
-        if (idx >= 0) currentMessages[idx] = sanitized;
-        else currentMessages.push(sanitized);
-        messages = currentMessages;
-        const nextIds = currentMessages.map((item) => item.id);
-        conversation = ConversationSchema.parse({
-          ...base,
-          messageIds: nextIds,
-          updatedAt: this.now(),
-          revision: base.revision + 1,
+        await this.conversationLease.run(conversationId, async () => {
+          const sanitized = this.options.toolCallProtection?.sanitizeMessage(message) ?? message;
+          const latest = await this.conversations.get(conversationId);
+          const base = latest?.conversation ?? conversation!;
+          const currentMessages = latest ? [...latest.messages] : [...messages];
+          const idx = currentMessages.findIndex((item) => item.id === sanitized.id);
+          if (idx >= 0) currentMessages[idx] = sanitized;
+          else currentMessages.push(sanitized);
+          messages = currentMessages;
+          const nextIds = currentMessages.map((item) => item.id);
+          conversation = ConversationSchema.parse({
+            ...base,
+            messageIds: nextIds,
+            updatedAt: this.now(),
+            revision: base.revision + 1,
+          });
+          await this.conversations.save(conversation, currentMessages);
         });
-        await this.conversations.save(conversation, currentMessages);
       };
       const updateAssistantToolCallStatus = async (
         idempotencyKey: string,
@@ -8832,32 +9128,35 @@ export class AgentWorkflow {
         estimatedPromptTokens?: number;
         latencyMs?: number;
       }) => {
-        const latest = await this.conversations.get(conversationId);
-        if (!latest) return;
-        const stats = latest.conversation.stats ?? {
-          turns: 0,
-          totalTokens: 0,
-        };
-        conversation = ConversationSchema.parse({
-          ...latest.conversation,
-          stats: {
-            ...stats,
-            turns: stats.turns + 1,
-            totalTokens: stats.totalTokens + (patch.usage?.totalTokens ?? 0),
-            ...(patch.estimatedPromptTokens !== undefined
-              ? { lastPromptTokens: patch.estimatedPromptTokens }
-              : {}),
-            ...(patch.latencyMs !== undefined ? { lastLatencyMs: patch.latencyMs } : {}),
-          },
-          updatedAt: this.now(),
-          revision: latest.conversation.revision + 1,
+        await this.conversationLease.run(conversationId, async () => {
+          const latest = await this.conversations.get(conversationId);
+          if (!latest) return;
+          const stats = latest.conversation.stats ?? {
+            turns: 0,
+            totalTokens: 0,
+          };
+          conversation = ConversationSchema.parse({
+            ...latest.conversation,
+            stats: {
+              ...stats,
+              turns: stats.turns + 1,
+              totalTokens: stats.totalTokens + (patch.usage?.totalTokens ?? 0),
+              ...(patch.estimatedPromptTokens !== undefined
+                ? { lastPromptTokens: patch.estimatedPromptTokens }
+                : {}),
+              ...(patch.latencyMs !== undefined ? { lastLatencyMs: patch.latencyMs } : {}),
+            },
+            updatedAt: this.now(),
+            revision: latest.conversation.revision + 1,
+          });
+          await this.conversations.save(conversation, latest.messages);
         });
-        await this.conversations.save(conversation, latest.messages);
       };
 
       const fileReadBudgetState = createToolFileReadBudgetState();
-      const resolveLiveTarget = (): PageTarget => {
+      const resolveLiveTarget = (): PageTarget | undefined => {
         const current = this.liveController?.target ?? target;
+        if (!current) return undefined;
         const fresh = this.options.resolveFallbackDocumentTarget?.(current.tabId, 0);
         if (fresh && fresh.documentId && fresh.url && /^https?:\/\//iu.test(fresh.url)) {
           return fresh;
@@ -8868,7 +9167,7 @@ export class AgentWorkflow {
         const liveTarget = resolveLiveTarget();
         return {
           mode: effectiveMode,
-          site: liveTarget.url ?? targetUrl,
+          site: liveTarget?.url ?? targetUrl,
           ...(conversation!.siteOrigin === undefined
             ? {}
             : { workspaceOrigin: conversation!.siteOrigin }),
@@ -8879,7 +9178,7 @@ export class AgentWorkflow {
           sessionId: conversationId,
           researchMode: false,
           fileReadBudgetState,
-          target: liveTarget,
+          ...(liveTarget === undefined ? {} : { target: liveTarget }),
           signal,
           verifyLease: () => this.verifyOrRecoverConversationLease(conversationId),
           verifyWriteLease: () => this.durableConversationLease.verify(conversationId),
@@ -9037,20 +9336,46 @@ export class AgentWorkflow {
 
         const dispatched = await this.options.dispatchTool(call, context);
         if (dispatched.ok && this.liveController?.isActive()) {
-          const postTarget = this.options.resolveFallbackDocumentTarget?.(
-            this.liveController.target.tabId,
-            0,
+          const followTab = extractLiveFollowTabFromToolResult(
+            call.name,
+            call.arguments,
+            dispatched.observation,
           );
           if (
-            postTarget &&
-            postTarget.documentId &&
-            postTarget.url &&
-            /^https?:\/\//iu.test(postTarget.url) &&
-            (postTarget.documentId !== this.liveController.target.documentId ||
-              postTarget.url !== this.liveController.target.url)
+            followTab &&
+            (!followTab.url || /^https?:\/\//iu.test(followTab.url)) &&
+            !this.isTabOccupiedByOtherActiveRun(followTab.tabId, conversationId)
           ) {
-            const freshTab = await this.lookupTabInfo(postTarget.tabId).catch(() => undefined);
-            this.liveController.rebindTarget(postTarget, freshTab?.title);
+            this.liveLastObservedTabId = followTab.tabId;
+            const nextTarget = await this.resolveOrRecoverLiveTarget(
+              followTab.tabId,
+              followTab.url,
+            );
+            if (nextTarget?.documentId && nextTarget.url && /^https?:\/\//iu.test(nextTarget.url)) {
+              const freshTab = await this.lookupTabInfo(nextTarget.tabId).catch(() => undefined);
+              await this.rebindLiveToTarget(nextTarget, freshTab?.title ?? followTab.title);
+            }
+          } else if (this.liveController.target) {
+            const currentBound = this.liveController.target;
+            let postTarget = this.options.resolveFallbackDocumentTarget?.(currentBound.tabId, 0);
+            if (
+              (!postTarget ||
+                (call.name === "navigate" && postTarget.documentId === currentBound.documentId)) &&
+              (call.name === "navigate" || call.name === "go_back")
+            ) {
+              postTarget = await this.resolveOrRecoverLiveTarget(currentBound.tabId);
+            }
+            if (
+              postTarget &&
+              postTarget.documentId &&
+              postTarget.url &&
+              /^https?:\/\//iu.test(postTarget.url) &&
+              (postTarget.documentId !== currentBound.documentId ||
+                postTarget.url !== currentBound.url)
+            ) {
+              const freshTab = await this.lookupTabInfo(postTarget.tabId).catch(() => undefined);
+              await this.rebindLiveToTarget(postTarget, freshTab?.title);
+            }
           }
         }
         try {
@@ -9077,17 +9402,51 @@ export class AgentWorkflow {
         }
         return {
           ok: false,
-          errorMessage: dispatched.error.message,
+          errorMessage: enrichLiveToolError(call.name, dispatched.error.message),
         };
       };
 
-      const tabInfo = await this.lookupTabInfo(target.tabId).catch(() => undefined);
+      const triggerLiveAutoTitle = () => {
+        if (liveTitleNamingTriggered) return;
+        liveTitleNamingTriggered = true;
+        liveTitleNamingPromise = (async () => {
+          const latest = await this.conversations.get(conversationId).catch(() => undefined);
+          if (!latest) return;
+          if (
+            normalizeConversationTitleSource(
+              latest.conversation.titleSource,
+              latest.conversation.title,
+            ) !== "default"
+          ) {
+            return;
+          }
+          if (!latest.messages.some((message) => message.role === "user")) {
+            liveTitleNamingTriggered = false;
+            return;
+          }
+          if (this.options.autoNameConversations && fallbackProfile) {
+            const snap = await this.getSnapshot(run.id).catch(() => undefined);
+            if (snap) {
+              const provider = this.options.createProvider(fallbackProfile);
+              await this.nameInitialConversation(snap, provider, liveTitleAbort.signal).catch(
+                () => undefined,
+              );
+              return;
+            }
+          }
+          await commitLocalLiveTitleFallback(run.id, conversationId);
+        })();
+      };
+
+      const tabInfo = target
+        ? await this.lookupTabInfo(target.tabId).catch(() => undefined)
+        : undefined;
       const frameSource = this.options.visionStreamBridge.createFrameSource(run.id);
       const controller = new ManualLiveSessionController({
         config: visionConfig,
         ...(providerProfiles ? { profiles: providerProfiles } : {}),
         ...(fallbackProfile ? { fallbackProfile } : {}),
-        target,
+        ...(target ? { target } : {}),
         ...(tabInfo?.title ? { pageTitle: tabInfo.title } : {}),
         runId: run.id,
         conversationId,
@@ -9114,27 +9473,40 @@ export class AgentWorkflow {
         onUserSpeechTranscript: async (spokenText) => {
           const clean = spokenText.trim();
           if (!clean) return;
-          const nowTs = this.now();
-          const latest = await this.conversations.get(conversationId);
-          if (!latest) return;
-          const msg = userMessage(conversationId, clean, nowTs);
-          const nextMessages = [...latest.messages, msg];
-          const nextConversation = ConversationSchema.parse({
-            ...latest.conversation,
-            ...(latest.conversation.title === "Live 实时会话"
-              ? { title: deriveConversationTitleFromUserText(clean) || latest.conversation.title }
-              : {}),
-            messageIds: nextMessages.map((item) => item.id),
-            updatedAt: nowTs,
-            revision: latest.conversation.revision + 1,
+          const saved = await this.conversationLease.run(conversationId, async () => {
+            const nowTs = this.now();
+            const latest = await this.conversations.get(conversationId);
+            if (!latest) return undefined;
+            const msg = userMessage(conversationId, clean, nowTs);
+            const nextMessages = [...latest.messages, msg];
+            const shouldSetFallbackTitle =
+              normalizeConversationTitleSource(
+                latest.conversation.titleSource,
+                latest.conversation.title,
+              ) === "default" && isDefaultLiveConversationTitle(latest.conversation.title);
+            const nextConversation = ConversationSchema.parse({
+              ...latest.conversation,
+              ...(shouldSetFallbackTitle
+                ? { title: deriveConversationTitleFromUserText(clean) || latest.conversation.title }
+                : {}),
+              messageIds: nextMessages.map((item) => item.id),
+              updatedAt: nowTs,
+              revision: latest.conversation.revision + 1,
+            });
+            await this.conversations.save(nextConversation, nextMessages);
+            return { messageId: msg.id, shouldSetFallbackTitle };
           });
-          await this.conversations.save(nextConversation, nextMessages);
+          if (!saved) return;
           await this.options.supervisor
             .transition(run.id, "transcript_updated", {
-              messageId: msg.id,
+              messageId: saved.messageId,
               source: "manual-live-voice",
+              ...(saved.shouldSetFallbackTitle ? { titleUpdated: true } : {}),
             })
             .catch(() => undefined);
+        },
+        onTurnCompleted: () => {
+          triggerLiveAutoTitle();
         },
         onAudioChunk: (chunk) => {
           this.options.onManualLiveAudioChunk?.(chunk);
@@ -9156,12 +9528,17 @@ export class AgentWorkflow {
             this.liveController === controller
           ) {
             this.liveController = undefined;
-            void finalizeLiveRun(
+            const fp = finalizeLiveRun(
               run.id,
               conversationId,
               state.stopReason ?? (state.status === "error" ? "error" : "user_stopped"),
               state.error,
-            );
+            ).finally(() => {
+              if (this.liveFinalizePromise === fp) {
+                this.liveFinalizePromise = undefined;
+              }
+            });
+            this.liveFinalizePromise = fp;
           }
         },
         ...(this.options.visionStreamBridge.createWebSocket
@@ -9226,29 +9603,40 @@ export class AgentWorkflow {
       throw domainError("ABORTED", "Live 会话已结束，请重新点击 Live 开启");
     }
 
-    const now = this.now();
-    const aggregate = await this.conversations.get(controller.conversationId);
-    if (!aggregate) {
-      throw domainError("NOT_FOUND", "Live conversation not found");
-    }
-    const msg = userMessage(controller.conversationId, text, now);
-    const updatedMessages = [...aggregate.messages, msg];
-    const updatedConversation = ConversationSchema.parse({
-      ...aggregate.conversation,
-      ...(aggregate.conversation.title === "Live 实时会话"
-        ? { title: deriveConversationTitleFromUserText(text) || aggregate.conversation.title }
-        : {}),
-      messageIds: updatedMessages.map((item) => item.id),
-      updatedAt: now,
-      revision: aggregate.conversation.revision + 1,
+    const saved = await this.conversationLease.run(controller.conversationId, async () => {
+      const now = this.now();
+      const aggregate = await this.conversations.get(controller.conversationId);
+      if (!aggregate) {
+        throw domainError("NOT_FOUND", "Live conversation not found");
+      }
+      const msg = userMessage(controller.conversationId, text, now);
+      const updatedMessages = [...aggregate.messages, msg];
+      const shouldSetFallbackTitle =
+        normalizeConversationTitleSource(
+          aggregate.conversation.titleSource,
+          aggregate.conversation.title,
+        ) === "default" && isDefaultLiveConversationTitle(aggregate.conversation.title);
+      const updatedConversation = ConversationSchema.parse({
+        ...aggregate.conversation,
+        ...(shouldSetFallbackTitle
+          ? { title: deriveConversationTitleFromUserText(text) || aggregate.conversation.title }
+          : {}),
+        messageIds: updatedMessages.map((item) => item.id),
+        updatedAt: now,
+        revision: aggregate.conversation.revision + 1,
+      });
+      await this.conversations.save(updatedConversation, updatedMessages);
+      return { messageId: msg.id, shouldSetFallbackTitle };
     });
-    await this.conversations.save(updatedConversation, updatedMessages);
     await this.options.supervisor.transition(controller.runId, "transcript_updated", {
-      messageId: msg.id,
+      messageId: saved.messageId,
       source: "manual-live",
+      ...(saved.shouldSetFallbackTitle ? { titleUpdated: true } : {}),
     });
+    const activityDetail =
+      controller.getScreenMode() === "sharing" ? "Live 正在观察画面并回复…" : "Live 正在实时回复…";
     await this.options.supervisor
-      .setActivity(controller.runId, "requesting", "Live 正在观察画面并回复…")
+      .setActivity(controller.runId, "requesting", activityDetail)
       .catch(() => undefined);
 
     const live = await controller.sendText(text);
@@ -9288,6 +9676,9 @@ export class AgentWorkflow {
     const stopped = await controller.stop(reason, errorMessage);
     if (this.liveController === controller) {
       this.liveController = undefined;
+    }
+    if (this.liveFinalizePromise) {
+      await this.liveFinalizePromise.catch(() => undefined);
     }
     return stopped;
   }

@@ -63,6 +63,8 @@ export type ManualLiveStopReason =
   | "error"
   | "disposed";
 
+export type ManualLiveScreenMode = "sharing" | "paused" | "unbound";
+
 export interface ManualLiveStateSnapshot {
   status: ManualLiveStatus;
   sessionId?: string | undefined;
@@ -72,6 +74,8 @@ export interface ManualLiveStateSnapshot {
   documentId?: string | undefined;
   pageUrl?: string | undefined;
   pageTitle?: string | undefined;
+  screenMode?: ManualLiveScreenMode | undefined;
+  screenPauseReason?: string | undefined;
   model?: string | undefined;
   isDuplex?: boolean | undefined;
   supportsTextInput?: boolean | undefined;
@@ -113,7 +117,7 @@ export interface ManualLiveSessionDeps {
   config: VisionStreamSettings;
   profiles?: readonly ProviderProfile[] | undefined;
   fallbackProfile?: ProviderProfile | undefined;
-  target: PageTarget;
+  target?: PageTarget | undefined;
   runId: AgentRun["id"];
   conversationId: ConversationId;
   systemPrompt: string;
@@ -128,10 +132,16 @@ export interface ManualLiveSessionDeps {
   ): Promise<ManualLiveToolOutcome>;
   checkpoint(cp: AgentCheckpoint): Promise<void>;
   onUserSpeechTranscript?: ((text: string) => Promise<void>) | undefined;
+  onTurnCompleted?:
+    | ((info: {
+        turnsCompleted: number;
+        messageId?: CanonicalMessage["id"] | undefined;
+      }) => Promise<void> | void)
+    | undefined;
   onStateChange?: ((state: ManualLiveStateSnapshot) => void) | undefined;
   onAudioChunk?: ((chunk: ManualLiveAudioOutChunk) => void) | undefined;
   onAudioInterrupt?: (() => void) | undefined;
-  onFramePreview?: ((dataUrl: string) => void) | undefined;
+  onFramePreview?: ((dataUrl: string | undefined) => void) | undefined;
   onTurnActivity?:
     | ((phase: "requesting" | "idle", detail?: string) => Promise<void> | void)
     | undefined;
@@ -144,15 +154,22 @@ export interface ManualLiveSessionDeps {
 }
 
 export const MANUAL_LIVE_SYSTEM_PROMPT_ADDENDUM = `## Manual Live Visual Session (Gemini Live)
-- You are DuoFlow, a real-time browser assistant running directly inside the user's own local Chrome browser extension with a live masked visual stream (~1 FPS) of the active browser tab plus real-time text and optional voice.
-- You have real, working, host-authorized browser tools declared in this session (such as navigate, go_back, page_snapshot, get_page_text, click_element, click_at, input_text, press_key, select_option, scroll, open_tab, switch_tab, browser_tabs_list, web_search).
+- You are DuoFlow, a real-time browser assistant running directly inside the user's own local Chrome browser extension with an optional live masked visual stream (~1 FPS) of the active browser tab plus real-time text and optional voice.
+- You have real, working, host-authorized browser tools declared in this session (such as navigate, go_back, page_snapshot, get_page_text, click_element, click_at, input_text, press_key, select_option, scroll, browser_tab_open, switch_tab, browser_tabs_list, web_search, fetch_url).
 - Because you operate locally inside the user's own signed-in browser session under DuoFlow's built-in permission & approval guardrails, whenever the user asks you to go to a URL/website/console/dashboard (including their own account or billing pages), inspect a page, click, fill forms, scroll, or switch/open tabs, actively call the appropriate tool immediately instead of refusing or telling the user to open it manually.
-- Before clicking or typing on a page by element index, call page_snapshot to get current element indices (or use click_at when acting on visual coordinates).
-- After calling navigate or clicking a link that loads a new page, your Live session stays connected and will automatically stream the new page; continue observing and answering the user's request.
+- Pure-chat & cross-tab behavior:
+  - Live works seamlessly both when a regular http(s) webpage is shared and in pure-chat mode (no webpage attached yet, or paused on a protected browser page like chrome://).
+  - Opening a new tab (browser_tab_open), switching tabs (switch_tab), or navigating keeps the Live session connected and automatically follows the active http(s) tab with live screen sharing.
+  - When no http(s) webpage is currently attached, answer directly or use non-page tools (web_search, fetch_url, browser_tabs_list, or browser_tab_open to open a webpage and automatically attach screen sharing). Do NOT call page-DOM tools (page_snapshot, click_element, input_text, etc.) until an http(s) webpage is attached.
+- Reliable page interaction rules (CRITICAL):
+  - NEVER guess an element idx from video frames alone. Always call page_snapshot first — and ALWAYS call page_snapshot again immediately after opening any dropdown, modal, drawer, account switcher, or navigating to a new page before calling click_element/input_text.
+  - If click_element or input_text fails because the element is covered by a backdrop/overlay/menu (e.g. cdk-overlay-backdrop, modal-backdrop, popover), IMMEDIATELY call press_key({ key: "Escape" }) to dismiss the blocking overlay, then call page_snapshot to refresh indices before clicking. NEVER click random nearby indices, and NEVER click destructive actions (Delete / Remove / Revoke) unless explicitly asked by the user.
+  - When you must use click_at (e.g. canvas, map, or non-DOM visual control), ALWAYS pass space: "normalized" with 0..1 relative x/y coordinates rather than guessing raw pixel coordinates.
+  - After navigate, browser_tab_open, or switch_tab, if an immediate page_snapshot returns empty or minimal nodes while the SPA is still rendering, wait briefly or observe the next live frame before calling page_snapshot again.
 - Respond concisely and naturally in the user's language.
 - Never execute tools before the user gives an instruction.
 - Never repeat an identical page write/click/input action for the same user instruction when subsequent video frames arrive; observe the updated screen first and report completion once done.
-- Do not call take_screenshot unless explicitly asked for a raw capture, since you already receive live masked frames.`;
+- Do not call take_screenshot unless explicitly asked for a raw capture, since you already receive live masked frames when screen sharing is active.`;
 
 const DEFAULT_SETUP_TIMEOUT_MS = 15_000;
 const DEFAULT_FRAME_INTERVAL_MS = 1_000;
@@ -288,8 +305,11 @@ export class ManualLiveSessionController {
   readonly runId: AgentRun["id"];
   readonly conversationId: ConversationId;
 
-  private currentTarget: PageTarget;
+  private currentTarget: PageTarget | undefined;
   private pageTitle: string | undefined;
+  private pausedPageUrl: string | undefined;
+  private screenMode: ManualLiveScreenMode = "unbound";
+  private screenPauseReason: string | undefined;
   private readonly deps: ManualLiveSessionDeps;
   private readonly toolMap: Map<string, ToolDefinition>;
   private readonly sessionController = new AbortController();
@@ -349,17 +369,25 @@ export class ManualLiveSessionController {
     this.sessionId = createId("session");
     this.runId = deps.runId;
     this.conversationId = deps.conversationId;
-    this.currentTarget = deps.target;
-    this.pageTitle = deps.pageTitle;
+    const hasHttpTarget = Boolean(
+      deps.target?.documentId && deps.target.url && /^https?:\/\//iu.test(deps.target.url),
+    );
+    this.currentTarget = hasHttpTarget ? deps.target : undefined;
+    this.screenMode = hasHttpTarget ? "sharing" : "unbound";
+    this.pageTitle = hasHttpTarget ? deps.pageTitle : undefined;
     this.toolMap = new Map(deps.tools.map((tool) => [tool.name, tool]));
   }
 
-  get target(): PageTarget {
+  get target(): PageTarget | undefined {
     return this.currentTarget;
   }
 
+  getScreenMode(): ManualLiveScreenMode {
+    return this.screenMode;
+  }
+
   notifyTabNavigation(nextUrl: string, nextTitle?: string): void {
-    if (this.closed) return;
+    if (this.closed || !this.currentTarget) return;
     this.navigationGraceUntil = Math.max(this.navigationGraceUntil, Date.now() + 12_000);
     const urlChanged = this.currentTarget.url !== nextUrl;
     const titleChanged = Boolean(nextTitle && nextTitle !== this.pageTitle);
@@ -378,33 +406,95 @@ export class ManualLiveSessionController {
     }
   }
 
+  /**
+   * Seamlessly binds or rebinds Live screen sharing to ANY regular `http(s)://` tab/document
+   * (including cross-tab switches, newly opened tabs, and upgrading from pure-chat/paused mode).
+   */
   rebindTarget(nextTarget: PageTarget, nextTitle?: string): void {
-    if (this.closed || nextTarget.tabId !== this.currentTarget.tabId) return;
-    const prevDocId = this.currentTarget.documentId;
-    const prevUrl = this.currentTarget.url;
-    const prevTitle = this.pageTitle;
-    this.currentTarget = nextTarget;
-    if (nextTitle) {
-      this.pageTitle = nextTitle;
+    if (this.closed) return;
+    if (!nextTarget.url || !/^https?:\/\//iu.test(nextTarget.url)) {
+      this.pauseScreenSharing("protected_page", nextTarget.url, nextTitle);
+      return;
     }
-    if (nextTarget.documentId && nextTarget.documentId !== prevDocId) {
+    const prevTabId = this.currentTarget?.tabId;
+    const prevDocId = this.currentTarget?.documentId;
+    const prevUrl = this.currentTarget?.url;
+    const prevTitle = this.pageTitle;
+    const prevScreenMode = this.screenMode;
+    const tabChanged = prevTabId !== nextTarget.tabId;
+    const docChanged = nextTarget.documentId !== prevDocId;
+    const urlChanged = nextTarget.url !== prevUrl;
+
+    this.currentTarget = nextTarget;
+    this.pausedPageUrl = undefined;
+    this.screenMode = "sharing";
+    this.screenPauseReason = undefined;
+    if (nextTitle !== undefined) {
+      this.pageTitle = nextTitle;
+    } else if (tabChanged) {
+      this.pageTitle = undefined;
+    }
+
+    const needsStreamRestart =
+      Boolean(nextTarget.documentId) &&
+      (tabChanged || docChanged || prevScreenMode !== "sharing" || !this.frameSub);
+    if (needsStreamRestart) {
       this.navigationGraceUntil = 0;
       this.lastPreviewEmitAt = 0;
-      this.deps.frameSource.invalidate("tab-navigated");
+      if (tabChanged || prevScreenMode !== "sharing") {
+        this.deps.onFramePreview?.(undefined);
+      }
+      this.deps.frameSource.invalidate(tabChanged ? "tab-switched" : "tab-navigated");
       if (this.status === "active") {
         void this.restartContinuousFramePump();
       }
     }
     if (
-      nextTarget.documentId !== prevDocId ||
-      nextTarget.url !== prevUrl ||
-      this.pageTitle !== prevTitle
+      tabChanged ||
+      docChanged ||
+      urlChanged ||
+      this.pageTitle !== prevTitle ||
+      prevScreenMode !== "sharing"
+    ) {
+      this.emitState();
+    }
+  }
+
+  /**
+   * Pauses live screen sharing without disconnecting the Live WebSocket, audio, or text session.
+   * Used when switching to protected pages (`chrome://`, newtab, extension pages), closing the
+   * watched tab, or switching to a tab occupied by another running task.
+   */
+  pauseScreenSharing(reason: string, nextUrl?: string, nextTitle?: string): void {
+    if (this.closed) return;
+    const prevMode = this.screenMode;
+    const prevReason = this.screenPauseReason;
+    const prevUrl = this.currentTarget?.url ?? this.pausedPageUrl;
+    const prevTitle = this.pageTitle;
+
+    this.currentTarget = undefined;
+    this.pausedPageUrl = nextUrl;
+    this.pageTitle = nextTitle;
+    this.screenMode = "paused";
+    this.screenPauseReason = reason;
+    this.navigationGraceUntil = 0;
+    this.lastPreviewEmitAt = 0;
+
+    this.stopContinuousFramePump("screen-paused");
+    this.deps.onFramePreview?.(undefined);
+
+    if (
+      prevMode !== "paused" ||
+      prevReason !== reason ||
+      prevUrl !== nextUrl ||
+      prevTitle !== nextTitle
     ) {
       this.emitState();
     }
   }
 
   private tryRebindCurrentTarget(nextTitle?: string): boolean {
+    if (!this.currentTarget) return false;
     const latest = this.deps.resolveCurrentTarget?.(this.currentTarget.tabId);
     if (
       !latest ||
@@ -427,6 +517,7 @@ export class ManualLiveSessionController {
   }
 
   private ensureCurrentTarget(): boolean {
+    if (!this.currentTarget) return false;
     if (!this.deps.isDocumentCurrent || !this.currentTarget.documentId) {
       return true;
     }
@@ -442,8 +533,24 @@ export class ManualLiveSessionController {
     return false;
   }
 
+  private stopContinuousFramePump(reason: string): void {
+    const prevAbort = this.framePumpAbort;
+    const prevSub = this.frameSub;
+    this.pumpGeneration += 1;
+    this.framePumpAbort = undefined;
+    this.frameSub = undefined;
+    try {
+      prevAbort?.abort(new DOMException(`Frame pump stopped (${reason})`, "AbortError"));
+    } catch {
+      // Ignore abort failures.
+    }
+    void prevSub?.close().catch(() => undefined);
+    this.deps.frameSource.invalidate(reason);
+  }
+
   private async restartContinuousFramePump(): Promise<void> {
-    if (this.closed || this.status !== "active") return;
+    if (this.closed || this.status !== "active" || this.screenMode !== "sharing") return;
+    if (!this.currentTarget?.documentId) return;
     const activeEpoch = this.sessionEpoch;
     const prevAbort = this.framePumpAbort;
     const prevSub = this.frameSub;
@@ -456,7 +563,15 @@ export class ManualLiveSessionController {
       // Ignore abort failures.
     }
     await prevSub?.close().catch(() => undefined);
-    if (this.closed || this.status !== "active" || activeEpoch !== this.sessionEpoch) return;
+    if (
+      this.closed ||
+      this.status !== "active" ||
+      this.screenMode !== "sharing" ||
+      !this.currentTarget?.documentId ||
+      activeEpoch !== this.sessionEpoch
+    ) {
+      return;
+    }
     await this.startContinuousFramePump(activeEpoch, this.frameIntervalMs);
   }
 
@@ -468,15 +583,20 @@ export class ManualLiveSessionController {
         source: row.source === "user" ? "user" : "model",
         text: row.text.trim(),
       }));
+    const activeUrl = this.currentTarget?.url ?? this.pausedPageUrl;
     return {
       status: this.status,
       sessionId: this.sessionId,
       conversationId: this.conversationId,
       runId: this.runId,
-      tabId: this.currentTarget.tabId,
-      documentId: this.currentTarget.documentId,
-      pageUrl: this.currentTarget.url,
+      ...(this.currentTarget?.tabId === undefined ? {} : { tabId: this.currentTarget.tabId }),
+      ...(this.currentTarget?.documentId === undefined
+        ? {}
+        : { documentId: this.currentTarget.documentId }),
+      ...(activeUrl === undefined ? {} : { pageUrl: activeUrl }),
       ...(this.pageTitle ? { pageTitle: this.pageTitle } : {}),
+      screenMode: this.screenMode,
+      ...(this.screenPauseReason ? { screenPauseReason: this.screenPauseReason } : {}),
       model: this.model,
       isDuplex: this.isDuplex,
       supportsTextInput: !this.isDuplex,
@@ -748,7 +868,9 @@ export class ManualLiveSessionController {
       this.status = "active";
       this.turnPhase = "listening";
       this.emitState();
-      await this.startContinuousFramePump(activeEpoch, frameIntervalMs);
+      if (this.screenMode === "sharing" && this.currentTarget?.documentId) {
+        await this.startContinuousFramePump(activeEpoch, frameIntervalMs);
+      }
       return this.getSnapshot();
     } catch (error) {
       const safeMessage = redactSecrets(
@@ -779,10 +901,6 @@ export class ManualLiveSessionController {
         `${GEMINI_LIVE_DUPLEX_1_MODEL} 为全双工语音+看屏模型，不支持中途发送纯文字；请点击下方麦克风直接语音对话，或在设置中切换为 ${GEMINI_LIVE_1_MODEL}。`,
       );
     }
-    if (!this.ensureCurrentTarget()) {
-      await this.stop("navigated", "页面已变化，Live 会话已自动停止");
-      throw domainError("STALE_TARGET", "页面已变化，Live 会话已自动停止");
-    }
 
     // New user instruction begins a new turn: clear per-turn write deduplication map
     // so an intentional repeat request from the user is allowed.
@@ -798,11 +916,16 @@ export class ManualLiveSessionController {
     this.emitState();
 
     let sentPaired = false;
-    if (this.liveSession.pairedInput && this.target.documentId) {
+    if (
+      this.screenMode === "sharing" &&
+      this.liveSession.pairedInput &&
+      this.currentTarget?.documentId &&
+      this.ensureCurrentTarget()
+    ) {
       try {
         const frame = await this.deps.frameSource.captureOnce({
-          tabId: this.target.tabId,
-          documentId: this.target.documentId,
+          tabId: this.currentTarget.tabId,
+          documentId: this.currentTarget.documentId,
           jpegQuality: this.deps.config.jpegQuality,
           signal: this.sessionController.signal,
         });
@@ -910,7 +1033,13 @@ export class ManualLiveSessionController {
     activeEpoch: number,
     frameIntervalMs: number,
   ): Promise<void> {
-    if (!this.deps.frameSource.openStream || !this.currentTarget.documentId || this.closed) {
+    const activeTarget = this.currentTarget;
+    if (
+      !this.deps.frameSource.openStream ||
+      this.screenMode !== "sharing" ||
+      !activeTarget?.documentId ||
+      this.closed
+    ) {
       return;
     }
     const pumpGen = ++this.pumpGeneration;
@@ -925,9 +1054,10 @@ export class ManualLiveSessionController {
       this.frameStreamController.signal.addEventListener("abort", onRootAbort, { once: true });
     }
 
-    const boundDocumentId = this.currentTarget.documentId;
+    const boundTabId = activeTarget.tabId;
+    const boundDocumentId = activeTarget.documentId;
     this.frameSub = await this.deps.frameSource.openStream({
-      tabId: this.currentTarget.tabId,
+      tabId: boundTabId,
       documentId: boundDocumentId,
       maxFps: 1,
       idleFps: 1,
@@ -943,6 +1073,7 @@ export class ManualLiveSessionController {
         for await (const frame of sub) {
           if (
             this.closed ||
+            this.screenMode !== "sharing" ||
             pumpAbort.signal.aborted ||
             this.frameStreamController.signal.aborted ||
             activeEpoch !== this.sessionEpoch ||
@@ -950,11 +1081,15 @@ export class ManualLiveSessionController {
           ) {
             break;
           }
-          if (!this.ensureCurrentTarget()) {
-            void this.stop("navigated", "页面已切换，Live 会话已停止");
+          if (
+            !this.currentTarget ||
+            this.currentTarget.tabId !== boundTabId ||
+            this.currentTarget.documentId !== boundDocumentId
+          ) {
             break;
           }
-          if (this.currentTarget.documentId !== boundDocumentId) {
+          if (!this.ensureCurrentTarget()) {
+            // Do not kill the Live session; let navigation recovery or pauseScreenSharing handle it.
             break;
           }
           if (lastObservedEpoch === 0) lastObservedEpoch = frame.epoch;
@@ -978,16 +1113,19 @@ export class ManualLiveSessionController {
       } catch (err) {
         if (
           !this.closed &&
+          this.screenMode === "sharing" &&
           !pumpAbort.signal.aborted &&
           !this.frameStreamController.signal.aborted &&
           activeEpoch === this.sessionEpoch &&
           pumpGen === this.pumpGeneration
         ) {
           const safe = redactSecrets(
-            err instanceof Error ? err.message : "画面流异常中断，Live 会话已停止",
+            err instanceof Error ? err.message : "画面流异常中断，已暂停看屏",
             this.secrets,
           );
-          void this.stop("disconnected", safe);
+          this.pauseScreenSharing("stream_interrupted", this.currentTarget?.url, this.pageTitle);
+          this.errorMessage = safe;
+          this.emitState();
         }
         return;
       } finally {
@@ -995,6 +1133,7 @@ export class ManualLiveSessionController {
       }
       if (
         this.closed ||
+        this.screenMode !== "sharing" ||
         pumpAbort.signal.aborted ||
         this.frameStreamController.signal.aborted ||
         activeEpoch !== this.sessionEpoch ||
@@ -1007,12 +1146,13 @@ export class ManualLiveSessionController {
       const docStale =
         Boolean(this.deps.isDocumentCurrent) &&
         Boolean(boundDocumentId) &&
-        !this.deps.isDocumentCurrent!(this.currentTarget.tabId, boundDocumentId);
+        !this.deps.isDocumentCurrent!(boundTabId, boundDocumentId);
       if (docStale || Date.now() < this.navigationGraceUntil) {
         const deadline = Math.max(Date.now() + 8_000, this.navigationGraceUntil);
         while (
           Date.now() < deadline &&
           !this.closed &&
+          this.screenMode === "sharing" &&
           !this.frameStreamController.signal.aborted &&
           activeEpoch === this.sessionEpoch &&
           pumpGen === this.pumpGeneration
@@ -1023,16 +1163,17 @@ export class ManualLiveSessionController {
           await new Promise((resolve) => setTimeout(resolve, 250));
         }
       }
-      // If the frame subscription ended unexpectedly while still active, stop instead of
-      // leaving the UI falsely reporting an active Live session with no video feed.
+      // If the frame subscription ended unexpectedly while still in sharing mode, pause screen
+      // sharing cleanly instead of leaving UI falsely claiming frames are streaming or killing WS.
       if (
         !this.closed &&
+        this.screenMode === "sharing" &&
         !pumpAbort.signal.aborted &&
         !this.frameStreamController.signal.aborted &&
         activeEpoch === this.sessionEpoch &&
         pumpGen === this.pumpGeneration
       ) {
-        void this.stop("disconnected", "画面流已中断，Live 会话已自动停止");
+        this.pauseScreenSharing("stream_interrupted", this.currentTarget?.url, this.pageTitle);
       }
     })();
   }
@@ -1121,6 +1262,7 @@ export class ManualLiveSessionController {
       this.emittedToolInTurn = false;
       this.turnPhase = "listening";
 
+      let completedMsgId: CanonicalMessage["id"] | undefined;
       if (content) {
         const doneAt = Date.now();
         const assistantMsg: CanonicalMessage = CanonicalMessageSchema.parse({
@@ -1149,9 +1291,16 @@ export class ManualLiveSessionController {
         });
         this.lastCompletedMessageId = assistantMsg.id;
         this.lastCompletedText = content;
+        completedMsgId = assistantMsg.id;
       }
       await this.deps.onTurnActivity?.("idle");
       this.emitState();
+      void Promise.resolve(
+        this.deps.onTurnCompleted?.({
+          turnsCompleted: this.turnsCompleted,
+          ...(completedMsgId ? { messageId: completedMsgId } : {}),
+        }),
+      ).catch(() => undefined);
     }
   }
 
@@ -1193,16 +1342,25 @@ export class ManualLiveSessionController {
     }
     this.seenWireCallIds.add(wireId);
 
-    // Block late calls if the bound page document drifted to an invalid/non-web page.
-    if (!this.ensureCurrentTarget()) {
-      await this.stop("navigated", "目标页面已切换，已阻止过期工具调用");
-      return;
-    }
-
     const def = this.toolMap.get(name);
     if (!def) {
       if (!this.closed && activeEpoch === this.sessionEpoch) {
         this.liveSession?.respond({ id: wireId, name, args }, { error: "unknown_tool" });
+      }
+      return;
+    }
+
+    // Page-scoped tools require an active http(s) webpage target; browser/web tools (such as
+    // browser_tab_open, switch_tab, browser_tabs_list, web_search, fetch_url) remain available
+    // even in pure-chat ("unbound") or paused-screen-share ("paused") Live sessions.
+    if (def.capability.scope === "page" && !this.ensureCurrentTarget()) {
+      if (!this.closed && activeEpoch === this.sessionEpoch) {
+        this.liveSession?.respond(
+          { id: wireId, name: def.name, args },
+          {
+            error: `no_active_webpage: Live is currently in "${this.screenMode}" mode with no ordinary http(s) webpage attached. Call browser_tab_open({ url }) if browser control is enabled (Live will automatically attach screen sharing to it), ask the user to switch to a regular webpage tab, or answer directly without page DOM tools.`,
+          },
+        );
       }
       return;
     }
@@ -1311,6 +1469,8 @@ export class ManualLiveSessionController {
     if (
       def.name === "navigate" ||
       def.name === "go_back" ||
+      def.name === "browser_tab_open" ||
+      def.name === "switch_tab" ||
       def.name === "click_element" ||
       def.name === "click_at" ||
       def.name === "press_key"

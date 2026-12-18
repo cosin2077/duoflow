@@ -2182,6 +2182,7 @@ export function SidePanelChat({
   const applyIncomingLiveState = useCallback(
     (next: ManualLiveStateSnapshot) => {
       const prevStatus = liveStateRef.current.status;
+      const prevTabId = liveStateRef.current.tabId;
       const prevCompletedId = liveStateRef.current.lastCompletedMessageId;
       setLiveState(next);
       if (next.status === "idle" || next.status === "error") {
@@ -2189,31 +2190,40 @@ export function SidePanelChat({
         setLiveFramePreview(undefined);
         setLiveMicError(undefined);
         setPendingCommittedLiveReply(undefined);
-      } else if (next.streamingText?.trim()) {
-        setPendingCommittedLiveReply(undefined);
-      } else if (
-        next.lastCompletedMessageId &&
-        next.lastCompletedText &&
-        next.lastCompletedMessageId !== prevCompletedId
-      ) {
-        const alreadyPersisted = Boolean(
-          sessionRef.current?.messages.some((m) => m.id === next.lastCompletedMessageId),
-        );
-        if (!alreadyPersisted) {
-          setPendingCommittedLiveReply({
-            messageId: next.lastCompletedMessageId,
-            text: next.lastCompletedText,
-          });
+      } else {
+        if (
+          next.screenMode === "paused" ||
+          next.screenMode === "unbound" ||
+          (prevTabId !== undefined && next.tabId !== prevTabId)
+        ) {
+          setLiveFramePreview(undefined);
         }
-        const liveRunId = next.runId ?? sessionRef.current?.run.id;
-        const refreshSource = activeSource ?? historySource ?? source;
-        if (liveRunId && refreshSource) {
-          void refreshSource
-            .get(liveRunId)
-            .then((fresh) => {
-              if (fresh) applySessionReceiptRef.current(fresh);
-            })
-            .catch(() => undefined);
+        if (next.streamingText?.trim()) {
+          setPendingCommittedLiveReply(undefined);
+        } else if (
+          next.lastCompletedMessageId &&
+          next.lastCompletedText &&
+          next.lastCompletedMessageId !== prevCompletedId
+        ) {
+          const alreadyPersisted = Boolean(
+            sessionRef.current?.messages.some((m) => m.id === next.lastCompletedMessageId),
+          );
+          if (!alreadyPersisted) {
+            setPendingCommittedLiveReply({
+              messageId: next.lastCompletedMessageId,
+              text: next.lastCompletedText,
+            });
+          }
+          const liveRunId = next.runId ?? sessionRef.current?.run.id;
+          const refreshSource = activeSource ?? historySource ?? source;
+          if (liveRunId && refreshSource) {
+            void refreshSource
+              .get(liveRunId)
+              .then((fresh) => {
+                if (fresh) applySessionReceiptRef.current(fresh);
+              })
+              .catch(() => undefined);
+          }
         }
       }
       if (
@@ -2286,8 +2296,8 @@ export function SidePanelChat({
             );
           } else if (msg.type === "live.audio.interrupt") {
             liveAudioPlayerRef.current?.interrupt();
-          } else if (msg.type === "live.frame.preview" && typeof msg.dataUrl === "string") {
-            setLiveFramePreview(msg.dataUrl);
+          } else if (msg.type === "live.frame.preview") {
+            setLiveFramePreview(typeof msg.dataUrl === "string" ? msg.dataUrl : undefined);
           }
         });
         port.onDisconnect.addListener(() => {
@@ -2539,21 +2549,27 @@ export function SidePanelChat({
       setError(undefined);
       setPageNotice();
       const destination = hasChrome && !tabSource ? await resolveLiveBrowsedTab() : browsedTab;
-      if (!destination?.id || !destination.url || unavailablePageHint(destination.url)) {
-        setPageNotice(t("live.pageUnavailable"));
-        return;
-      }
-      const liveSource =
-        !agentSource && hasChrome
-          ? createChromeAgentSource(destination.id)
-          : (source ?? historySource);
+      const hasWebPage = Boolean(
+        attachCurrentPage &&
+          destination?.id !== undefined &&
+          destination.url &&
+          !unavailablePageHint(destination.url),
+      );
+      const liveSource = hasWebPage
+        ? !agentSource && hasChrome
+          ? createChromeAgentSource(destination!.id)
+          : (source ?? historySource)
+        : !agentSource && hasChrome
+          ? createChromeAgentSource(null)
+          : (historySource ?? source);
       if (!liveSource?.startLive) return;
 
       setLiveState({
         status: "connecting",
         conversationId,
-        tabId: destination.id,
-        pageUrl: destination.url,
+        ...(hasWebPage && destination?.id !== undefined ? { tabId: destination.id } : {}),
+        ...(hasWebPage && destination?.url ? { pageUrl: destination.url } : {}),
+        screenMode: hasWebPage ? "sharing" : "unbound",
         framesSent: 0,
         turnsCompleted: 0,
         toolCallsExecuted: 0,
@@ -2596,6 +2612,7 @@ export function SidePanelChat({
   }, [
     activeSource,
     agentSource,
+    attachCurrentPage,
     browsedTab,
     conversationId,
     hasChrome,

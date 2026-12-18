@@ -1,7 +1,9 @@
 import {
   ArrowUp,
   Eye,
+  EyeOff,
   LoaderCircle,
+  MessageCircle,
   Mic,
   MicOff,
   Radio,
@@ -12,7 +14,10 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import type { ManualLiveStateSnapshot } from "../vision-stream/manual-live-session";
+import type {
+  ManualLiveScreenMode,
+  ManualLiveStateSnapshot,
+} from "../vision-stream/manual-live-session";
 
 function formatPageLabel(pageTitle?: string, pageUrl?: string): string {
   if (pageTitle?.trim()) return pageTitle.trim();
@@ -21,6 +26,33 @@ function formatPageLabel(pageTitle?: string, pageUrl?: string): string {
     return new URL(pageUrl).hostname || pageUrl;
   } catch {
     return pageUrl;
+  }
+}
+
+function resolveScreenMode(liveState: ManualLiveStateSnapshot): ManualLiveScreenMode {
+  if (liveState.screenMode) return liveState.screenMode;
+  return liveState.pageUrl && /^https?:\/\//iu.test(liveState.pageUrl) ? "sharing" : "unbound";
+}
+
+function resolvePausedReasonKey(
+  reason?: string,
+):
+  | "live.pausedReasonTabClosed"
+  | "live.pausedReasonTabBusy"
+  | "live.pausedReasonLoading"
+  | "live.pausedReasonStreamInterrupted"
+  | "live.pausedReasonProtected" {
+  switch (reason) {
+    case "tab_closed":
+      return "live.pausedReasonTabClosed";
+    case "tab_busy":
+      return "live.pausedReasonTabBusy";
+    case "loading":
+      return "live.pausedReasonLoading";
+    case "stream_interrupted":
+      return "live.pausedReasonStreamInterrupted";
+    default:
+      return "live.pausedReasonProtected";
   }
 }
 
@@ -38,15 +70,25 @@ export function LiveStageCard({
   const stopping = liveState.status === "stopping";
   const modelName = liveState.model || "gemini-live-1";
   const isDuplex = liveState.isDuplex === true || modelName.includes("duplex");
+  const screenMode = resolveScreenMode(liveState);
   const pageLabel = formatPageLabel(liveState.pageTitle, liveState.pageUrl);
+  const dotModeClass =
+    connecting || stopping
+      ? " is-connecting"
+      : screenMode === "unbound"
+        ? " is-unbound"
+        : screenMode === "paused"
+          ? " is-paused"
+          : "";
 
   return (
     <section
       className="wa-live-stage"
       aria-label={t("live.stageAria")}
       data-live-status={liveState.status}
+      data-live-screen-mode={screenMode}
     >
-      <div className="wa-live-stage-card">
+      <div className={`wa-live-stage-card is-mode-${screenMode}`}>
         <div className="wa-live-stage-head">
           <span
             className={`wa-live-stage-pill${connecting || stopping ? " is-connecting" : ""}`}
@@ -55,14 +97,18 @@ export function LiveStageCard({
             {connecting || stopping ? (
               <LoaderCircle size={13} className="wa-spin" aria-hidden="true" />
             ) : (
-              <span className="wa-live-pulse-dot" aria-hidden="true" />
+              <span className={`wa-live-pulse-dot${dotModeClass}`} aria-hidden="true" />
             )}
             <span>
               {connecting
                 ? t("live.stageConnecting")
                 : stopping
                   ? t("live.stageStopping")
-                  : t("live.stageWatching")}
+                  : screenMode === "unbound"
+                    ? t("live.stagePureChat")
+                    : screenMode === "paused"
+                      ? t("live.stageScreenPaused")
+                      : t("live.stageWatching")}
             </span>
           </span>
           <span className="wa-live-model-badge" title={modelName}>
@@ -70,7 +116,7 @@ export function LiveStageCard({
           </span>
         </div>
 
-        {framePreviewUrl ? (
+        {screenMode === "sharing" && framePreviewUrl ? (
           <div className="wa-live-preview-wrap">
             <img className="wa-live-preview-img" src={framePreviewUrl} alt={t("live.previewAlt")} />
             <div className="wa-live-preview-overlay">
@@ -82,6 +128,26 @@ export function LiveStageCard({
                 <ShieldCheck size={11} aria-hidden="true" />
                 <span>{t("live.maskedBadge")}</span>
               </span>
+            </div>
+          </div>
+        ) : screenMode === "unbound" ? (
+          <div className="wa-live-preview-placeholder is-unbound">
+            <div className="wa-live-orb is-unbound" aria-hidden="true">
+              <MessageCircle size={19} />
+            </div>
+            <div className="wa-live-preview-meta">
+              <strong className="wa-live-page-title">{t("live.pureChatTitle")}</strong>
+              <span>{connecting ? t("live.connectingSub") : t("live.pureChatSub")}</span>
+            </div>
+          </div>
+        ) : screenMode === "paused" ? (
+          <div className="wa-live-preview-placeholder is-paused">
+            <div className="wa-live-orb is-paused" aria-hidden="true">
+              <EyeOff size={19} />
+            </div>
+            <div className="wa-live-preview-meta">
+              <strong className="wa-live-page-title">{t("live.pausedTitle")}</strong>
+              <span>{t(resolvePausedReasonKey(liveState.screenPauseReason))}</span>
             </div>
           </div>
         ) : (
@@ -103,13 +169,19 @@ export function LiveStageCard({
         )}
 
         <p className="wa-live-stage-hint">
-          {isDuplex
-            ? micEnabled
-              ? t("live.duplexHintMicOn")
-              : t("live.duplexHintMicOff")
-            : micEnabled
-              ? t("live.live1HintMicOn")
-              : t("live.live1HintMicOff")}
+          {screenMode === "paused"
+            ? t("live.pausedHint")
+            : isDuplex
+              ? micEnabled
+                ? t("live.duplexHintMicOn")
+                : t("live.duplexHintMicOff")
+              : screenMode === "unbound"
+                ? micEnabled
+                  ? t("live.pureChatHintMicOn")
+                  : t("live.pureChatHintMicOff")
+                : micEnabled
+                  ? t("live.live1HintMicOn")
+                  : t("live.live1HintMicOff")}
         </p>
       </div>
     </section>
@@ -200,8 +272,24 @@ export function LiveComposerDock({
   const modelName = liveState.model || "gemini-live-1";
   const isDuplex = liveState.isDuplex === true || modelName.includes("duplex");
   const supportsText = !isDuplex;
+  const screenMode = resolveScreenMode(liveState);
   const pageLabel = formatPageLabel(liveState.pageTitle, liveState.pageUrl);
   const canSend = active && supportsText && !sendingText && text.trim().length > 0;
+  const dotModeClass =
+    connecting || stopping
+      ? " is-connecting"
+      : screenMode === "unbound"
+        ? " is-unbound"
+        : screenMode === "paused"
+          ? " is-paused"
+          : "";
+  const dockTitleText = connecting
+    ? t("live.barConnecting")
+    : screenMode === "unbound"
+      ? t("live.dockPureChat")
+      : screenMode === "paused"
+        ? t("live.dockPaused")
+        : pageLabel || t("live.stageWatching");
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -231,22 +319,27 @@ export function LiveComposerDock({
 
   return (
     <section
-      className="wa-live-dock"
+      className={`wa-live-dock is-mode-${screenMode}`}
       aria-label={t("live.dockAria")}
       data-live-status={liveState.status}
+      data-live-screen-mode={screenMode}
     >
       <div className="wa-live-dock-head">
-        <span className="wa-live-dock-target" title={pageLabel || liveState.pageUrl || ""}>
-          <span
-            className={`wa-live-pulse-dot${connecting || stopping ? " is-connecting" : ""}`}
-            aria-hidden="true"
-          />
-          <span className="wa-live-dock-page">
-            {connecting ? t("live.barConnecting") : pageLabel || t("live.stageWatching")}
-          </span>
+        <span
+          className="wa-live-dock-target"
+          title={
+            screenMode === "sharing"
+              ? pageLabel || liveState.pageUrl || ""
+              : screenMode === "paused"
+                ? t(resolvePausedReasonKey(liveState.screenPauseReason))
+                : t("live.pureChatSub")
+          }
+        >
+          <span className={`wa-live-pulse-dot${dotModeClass}`} aria-hidden="true" />
+          <span className="wa-live-dock-page">{dockTitleText}</span>
         </span>
         <span className="wa-live-dock-meta">
-          {liveState.framesSent > 0 ? (
+          {screenMode === "sharing" && liveState.framesSent > 0 ? (
             <span className="wa-live-dock-frames">
               {t("live.framesShort", { count: liveState.framesSent })}
             </span>
@@ -298,7 +391,9 @@ export function LiveComposerDock({
                 ? t("live.placeholderConnecting")
                 : micEnabled
                   ? t("live.placeholderActiveMicOn")
-                  : t("live.dockPlaceholder")
+                  : screenMode === "unbound"
+                    ? t("live.dockPlaceholderPureChat")
+                    : t("live.dockPlaceholder")
             }
             onChange={(event) => setText(event.currentTarget.value)}
             onKeyDown={handleKeyDown}

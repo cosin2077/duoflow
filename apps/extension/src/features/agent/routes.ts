@@ -207,7 +207,7 @@ interface AgentRouteWorkflow {
   ): Promise<void>;
   getManualLiveState?(): ManualLiveStateSnapshot;
   startManualLive?(input: {
-    target: NonNullable<StartAgentInput["target"]>;
+    target?: StartAgentInput["target"] | undefined;
     conversationId?: z.infer<typeof ConversationIdSchema> | undefined;
     runId?: AgentRun["id"] | undefined;
     mode?: z.infer<typeof RunModeSchema> | undefined;
@@ -581,7 +581,6 @@ const LIVE_TARGET_TAB_REQUIRED_METHODS = new Set([
   "agent.new",
   "agent.current",
   "agent.queue.run",
-  "agent.live.start",
 ]);
 
 export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
@@ -963,11 +962,17 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             throw domainError("INVALID_CONFIGURATION", "Manual Live is unavailable");
           }
           const input = LiveStartSchema.parse(request.params);
-          const target = await targetForSender(sender, options.documents, options.recoverDocument);
+          let resolvedTarget: StartAgentInput["target"];
+          if (!unboundExtensionRequest) {
+            const candidate = await resolveBestEffortTarget().catch(() => undefined);
+            if (candidate?.documentId && candidate.url && /^https?:\/\//iu.test(candidate.url)) {
+              resolvedTarget = candidate;
+            }
+          }
           return success(
             request,
             await workflow.startManualLive({
-              target,
+              ...(resolvedTarget ? { target: resolvedTarget } : {}),
               ...(input.conversationId ? { conversationId: input.conversationId } : {}),
               ...(input.runId ? { runId: input.runId } : {}),
               ...(input.mode ? { mode: input.mode } : {}),

@@ -1237,8 +1237,30 @@ export const en = {
   "live.stageConnecting": "Connecting Live…",
   "live.stageStopping": "Ending Live…",
   "live.stageWatching": "Watching screen",
+  "live.stagePureChat": "Pure-chat Live",
+  "live.stageScreenPaused": "Screen paused",
   "live.connectingSub": "Opening Gemini Live real-time channel…",
   "live.waitingFrame": "Syncing current page view…",
+  "live.pureChatTitle": "Pure-chat mode · No screen shared",
+  "live.pureChatSub":
+    "Zero video tokens; chat directly or ask me to open any webpage to share screen.",
+  "live.pausedTitle": "Screen sharing paused",
+  "live.pausedReasonProtected":
+    "Browser internal page; screen sharing resumes automatically on any web tab.",
+  "live.pausedReasonTabClosed":
+    "Watched tab closed; switch to any webpage to resume screen sharing.",
+  "live.pausedReasonTabBusy": "This tab is busy with another task; screen sharing paused safely.",
+  "live.pausedReasonLoading": "Loading webpage; live screen sharing will attach automatically…",
+  "live.pausedReasonStreamInterrupted": "Video stream paused; Live voice & chat remain connected.",
+  "live.dockPureChat": "Pure-chat Live · No screen",
+  "live.dockPaused": "Screen paused · Still connected",
+  "live.dockPlaceholderPureChat": "Chat directly, or ask me to open a webpage…",
+  "live.pureChatHintMicOff":
+    "Pure-chat Live (0 video frames). Type below or click Mic to talk; ask me to open any webpage anytime.",
+  "live.pureChatHintMicOn":
+    "Pure-chat voice is live — speak naturally, or ask me to open a webpage anytime.",
+  "live.pausedHint":
+    "Voice & text stay connected; switch back to any webpage to automatically resume screen sharing.",
   "live.previewAlt": "Masked live preview of current page",
   "live.framesBadge": "1 FPS · {count} frames",
   "live.framesShort": "{count}f",

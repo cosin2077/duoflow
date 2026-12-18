@@ -231,6 +231,27 @@ async function waitFor(
   throw new Error(`Timed out waiting for ${label}`);
 }
 
+const TAB_OPEN_TOOL = ToolDefinitionSchema.parse({
+  name: "browser_tab_open",
+  description: "Open a new browser tab",
+  parameters: {
+    type: "object",
+    properties: {
+      url: { type: "string" },
+      active: { type: "boolean" },
+    },
+  },
+  capability: {
+    scope: "browser",
+    effect: "reversible-write",
+    risk: "low",
+    executor: "background",
+    replay: "safe",
+    permissions: [],
+  },
+  runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+});
+
 async function createTestWorkflow(options?: {
   legacyVisionMode?: "off" | "hybrid" | "live";
   visionSettings?: import("@duoflow/contracts").VisionStreamSettings;
@@ -246,6 +267,12 @@ async function createTestWorkflow(options?: {
   currentDocumentIdRef?: { current: string };
   currentUrlRef?: { current: string };
   tools?: import("@duoflow/contracts").ToolDefinition[];
+  autoNameConversations?: boolean;
+  tabRegistry?: Map<
+    number,
+    { target?: import("@duoflow/contracts").PageTarget; title?: string; url?: string }
+  >;
+  onManualLiveFramePreview?: (dataUrl: string | undefined) => void;
 }) {
   const db = new DuoFlowDatabase(`manual-live-test-${crypto.randomUUID()}`);
   const supervisor = await AgentSupervisor.open(db);
@@ -290,6 +317,10 @@ async function createTestWorkflow(options?: {
   const workflow = new AgentWorkflow({
     database: db,
     supervisor,
+    ...(options?.autoNameConversations ? { autoNameConversations: true } : {}),
+    ...(options?.onManualLiveFramePreview
+      ? { onManualLiveFramePreview: options.onManualLiveFramePreview }
+      : {}),
     tools: options?.tools ?? [READ_TOOL, CLICK_TOOL],
     loadProviderProfile: async () => primaryProfile,
     createProvider: (profile) => ({
@@ -313,15 +344,31 @@ async function createTestWorkflow(options?: {
           >,
         }
       : {}),
-    resolveFallbackDocumentTarget: (tabId) =>
-      tabId === 42
+    getTabInfo: async (tabId) => {
+      const entry = options?.tabRegistry?.get(tabId);
+      if (entry) {
+        return {
+          ...(entry.title ? { title: entry.title } : {}),
+          ...(entry.url ? { url: entry.url } : entry.target?.url ? { url: entry.target.url } : {}),
+        };
+      }
+      if (tabId === 42) {
+        return { url: options?.currentUrlRef?.current ?? "https://example.test/app" };
+      }
+      return undefined;
+    },
+    resolveFallbackDocumentTarget: (tabId) => {
+      const entry = options?.tabRegistry?.get(tabId);
+      if (entry) return entry.target;
+      return tabId === 42
         ? PageTargetSchema.parse({
             tabId: 42,
             frameId: 0,
             documentId: currentDocRef.current,
             url: options?.currentUrlRef?.current ?? "https://example.test/app",
           })
-        : undefined,
+        : undefined;
+    },
     visionStreamBridge: {
       registry,
       loadSettings: async () =>
@@ -652,14 +699,21 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     expect(authorizeTool).toHaveBeenCalledTimes(1);
     expect(dispatchTool).toHaveBeenCalledTimes(1);
 
-    // Tab switch cleanup -> immediately stops Live, disposes frameSource, blocks late calls
+    // Switching to an unknown / non-web tab pauses screen sharing instead of killing Live,
+    // and explicit stopManualLive still cleans up sockets and frameSource completely.
     await workflow.handleTabActivated(999);
+    expect(workflow.getManualLiveState().status).toBe("active");
+    expect(workflow.getManualLiveState().screenMode).toBe("paused");
+    expect(workflow.getManualLiveState().screenPauseReason).toBe("protected_page");
+    expect(sockets[0]!.closed).toBe(false);
+
+    await workflow.stopManualLive("user_stopped");
     expect(workflow.getManualLiveState().status).toBe("idle");
-    expect(workflow.getManualLiveState().stopReason).toBe("tab_switched");
+    expect(workflow.getManualLiveState().stopReason).toBe("user_stopped");
     expect(sockets[0]!.closed).toBe(true);
     expect(frameSources[0]?.isDisposed()).toBe(true);
 
-    // Unexpected frame stream termination MUST NOT leave Live stuck in "active"
+    // Unexpected frame stream termination MUST NOT leave UI falsely claiming "sharing"
     const earlyEndHarness = await createTestWorkflow({
       frameSourceFactory: () =>
         createControllableFrameSource({
@@ -668,8 +722,12 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
         }),
     });
     await earlyEndHarness.workflow.startManualLive({ target });
-    await waitFor(() => earlyEndHarness.workflow.getManualLiveState().status === "error");
-    expect(earlyEndHarness.workflow.getManualLiveState().stopReason).toBe("disconnected");
+    await waitFor(() => earlyEndHarness.workflow.getManualLiveState().screenMode === "paused");
+    expect(earlyEndHarness.workflow.getManualLiveState().status).toBe("active");
+    expect(earlyEndHarness.workflow.getManualLiveState().screenPauseReason).toBe(
+      "stream_interrupted",
+    );
+    await earlyEndHarness.workflow.stopManualLive("user_stopped");
   });
 
   it("learnFromDemonstration runs passively read-only with zero browser tools, atomically pairs final frame+prompt, and validates 1-32 step draft without executing/saving/publishing", async () => {
@@ -1177,10 +1235,26 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     expect(completedState.lastCompletedText).toBe("当前赠金余额为 $300.00");
     expect(completedState.streamingText).toBeUndefined();
 
-    // Navigating to a restricted non-http page (chrome://) MUST still stop Live immediately
-    await workflow.handleTabNavigated(42, "chrome://settings");
-    expect(workflow.getManualLiveState().status).toBe("idle");
-    expect(workflow.getManualLiveState().stopReason).toBe("navigated");
+    // Navigating to a restricted non-http page (chrome://) pauses screen sharing without killing Live,
+    // and navigating back to an http(s) page automatically resumes screen sharing.
+    await workflow.handleTabNavigated(42, "chrome://settings", "Settings");
+    expect(workflow.getManualLiveState().status).toBe("active");
+    expect(workflow.getManualLiveState().screenMode).toBe("paused");
+    expect(workflow.getManualLiveState().screenPauseReason).toBe("protected_page");
+    expect(ws.closed).toBe(false);
+
+    docRef.current = "doc_nav_3";
+    urlRef.current = "https://console.cloud.google.com/home";
+    await workflow.handleTabNavigated(
+      42,
+      "https://console.cloud.google.com/home",
+      "Cloud Home",
+      true,
+    );
+    expect(workflow.getManualLiveState().screenMode).toBe("sharing");
+    expect(workflow.getManualLiveState().tabId).toBe(42);
+    expect(workflow.getManualLiveState().pageUrl).toBe("https://console.cloud.google.com/home");
+    await workflow.stopManualLive("user_stopped");
   });
 
   it("allows Live and normal tasks to run independently across different tabs and conversations while keeping same-tab/same-conversation mutually exclusive", async () => {
@@ -1280,5 +1354,307 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
       return a?.status === "completed" && c?.status === "completed";
     });
     expect(workflow.getManualLiveState().status).toBe("idle");
+  });
+
+  it("supports pure-chat unbound Live, auto-attaches on browser_tab_open, follows cross-tab switches, pauses on protected/closed tabs, and auto-summarizes conversation title", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const previews: Array<string | undefined> = [];
+    const tabRegistry = new Map<
+      number,
+      { target?: import("@duoflow/contracts").PageTarget; title?: string; url?: string }
+    >([
+      [
+        77,
+        {
+          target: PageTargetSchema.parse({
+            tabId: 77,
+            frameId: 0,
+            documentId: "doc_tab_77",
+            url: "https://console.example.test/oauth",
+          }),
+          title: "OAuth Console",
+          url: "https://console.example.test/oauth",
+        },
+      ],
+      [
+        88,
+        {
+          target: PageTargetSchema.parse({
+            tabId: 88,
+            frameId: 0,
+            documentId: "doc_tab_88",
+            url: "https://docs.example.test/guide",
+          }),
+          title: "Docs Guide",
+          url: "https://docs.example.test/guide",
+        },
+      ],
+      [99, { url: "chrome://extensions", title: "Extensions" }],
+    ]);
+
+    const dispatchTool = vi.fn(async (call) => {
+      if (call.name === "browser_tab_open") {
+        return {
+          ok: true as const,
+          observation: JSON.stringify({
+            tab: {
+              id: 77,
+              url: "https://console.example.test/oauth",
+              title: "OAuth Console",
+            },
+          }),
+          outputTrust: "trusted-status" as const,
+          durationMs: 8,
+        };
+      }
+      if (call.name === "click_element") {
+        return {
+          ok: false as const,
+          error: {
+            code: "EXECUTION_FAILED",
+            message: "Element is covered by cdk-overlay-backdrop",
+          },
+          durationMs: 5,
+        };
+      }
+      return {
+        ok: true as const,
+        observation: "ok",
+        outputTrust: "page" as const,
+        durationMs: 4,
+      };
+    });
+
+    const providerStream = vi.fn(async function* () {
+      yield { type: "text" as const, delta: "OAuth 控制台排查" };
+      yield {
+        type: "finish" as const,
+        reason: "stop" as const,
+        usage: { inputTokens: 20, outputTokens: 8, totalTokens: 28 },
+      };
+    });
+
+    const { workflow, frameSources } = await createTestWorkflow({
+      sockets,
+      createdBodies,
+      tabRegistry,
+      dispatchTool,
+      providerStream,
+      autoNameConversations: true,
+      tools: [READ_TOOL, CLICK_TOOL, TAB_OPEN_TOOL],
+      onManualLiveFramePreview: (url) => previews.push(url),
+    });
+
+    // 1. Start Live with NO page target -> pure-chat unbound mode, 0 frames sent, page tools still declared!
+    const started = await workflow.startManualLive({});
+    expect(started.live.status).toBe("active");
+    expect(started.live.screenMode).toBe("unbound");
+    expect(started.live.framesSent).toBe(0);
+    expect(started.snapshot.run.contextScope).toBe("unbound");
+    expect(started.snapshot.conversation.title).toBe("新对话");
+    const declaredNames = (
+      (createdBodies[0]?.tools as Array<{ name?: string }> | undefined) ?? []
+    ).map((tool) => tool.name);
+    expect(declaredNames).toContain("browser_tab_open");
+    expect(declaredNames).toContain("click_element");
+    expect(declaredNames).toContain("page_snapshot");
+    expect(frameSources[0]?.frameSource.openStream).not.toHaveBeenCalled();
+
+    // 2. Send a pure-chat Live message (no frame required)
+    const ws = sockets[0]!;
+    await workflow.sendManualLiveMessage({
+      text: "帮我打开 OAuth 控制台并检查客户端配置",
+      conversationId: started.snapshot.conversation.id,
+      runId: started.snapshot.run.id,
+    });
+    // Page-scoped tool while still unbound returns actionable error WITHOUT killing Live
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_unbound_click",
+      name: "click_element",
+      arguments: { index: 1 },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "call_unbound_click"),
+    );
+    const unboundResult = ws.sent.find(
+      (m) => m.event_type === "function_result" && m.call_id === "call_unbound_click",
+    );
+    expect(JSON.stringify(unboundResult?.result)).toContain("no_active_webpage");
+    expect(workflow.getManualLiveState().status).toBe("active");
+
+    // 3. Model calls browser_tab_open -> Live automatically upgrades from unbound -> sharing on Tab 77!
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_open_77",
+      name: "browser_tab_open",
+      arguments: { url: "https://console.example.test/oauth", active: true },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "call_open_77"),
+    );
+    expect(workflow.getManualLiveState().screenMode).toBe("sharing");
+    expect(workflow.getManualLiveState().tabId).toBe(77);
+    expect(workflow.getManualLiveState().pageTitle).toBe("OAuth Console");
+    expect(frameSources[0]?.frameSource.openStream).toHaveBeenCalledTimes(1);
+
+    // 4. Backdrop occlusion error returns actionable Escape + page_snapshot hint
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_backdrop_click",
+      name: "click_element",
+      arguments: { index: 2 },
+    });
+    await waitFor(() =>
+      ws.sent.some(
+        (m) => m.event_type === "function_result" && m.call_id === "call_backdrop_click",
+      ),
+    );
+    const backdropResult = ws.sent.find(
+      (m) => m.event_type === "function_result" && m.call_id === "call_backdrop_click",
+    );
+    expect(JSON.stringify(backdropResult?.result)).toContain("Escape");
+    expect(JSON.stringify(backdropResult?.result)).toContain("page_snapshot");
+
+    // 5. Complete first Live turn -> primary model auto-summarizes conversation title!
+    ws.emitServer({
+      event_type: "output.transcript.start",
+      transcript_id: "t_title",
+      source: "model",
+    });
+    ws.emitServer({
+      event_type: "output.transcript.delta",
+      transcript_id: "t_title",
+      text: "已为你打开 OAuth 控制台。",
+    });
+    ws.emitServer({ event_type: "interaction.status_update", status: "idle" });
+    await waitFor(async () => {
+      const snap = await workflow.getSnapshot(started.snapshot.run.id);
+      return snap?.conversation.title === "OAuth 控制台排查";
+    });
+    const titledSnap = await workflow.getSnapshot(started.snapshot.run.id);
+    expect(titledSnap?.conversation.titleSource).toBe("auto");
+
+    // 6. Cross-tab switch to another http(s) tab (Tab 88) seamlessly rebinds without disconnecting!
+    await workflow.handleTabActivated(88);
+    expect(workflow.getManualLiveState().status).toBe("active");
+    expect(workflow.getManualLiveState().screenMode).toBe("sharing");
+    expect(workflow.getManualLiveState().tabId).toBe(88);
+    expect(workflow.getManualLiveState().pageTitle).toBe("Docs Guide");
+    expect(ws.closed).toBe(false);
+
+    // 7. Switching to chrome://extensions pauses screen sharing cleanly (clears preview)
+    await workflow.handleTabActivated(99);
+    expect(workflow.getManualLiveState().status).toBe("active");
+    expect(workflow.getManualLiveState().screenMode).toBe("paused");
+    expect(workflow.getManualLiveState().screenPauseReason).toBe("protected_page");
+    expect(previews.at(-1)).toBeUndefined();
+
+    // 8. Switching back to Tab 88 resumes screen sharing, and closing Tab 88 pauses instead of killing Live
+    await workflow.handleTabActivated(88);
+    expect(workflow.getManualLiveState().screenMode).toBe("sharing");
+    await workflow.handleTabClosed(88);
+    expect(workflow.getManualLiveState().status).toBe("active");
+    expect(workflow.getManualLiveState().screenMode).toBe("paused");
+    expect(workflow.getManualLiveState().screenPauseReason).toBe("tab_closed");
+    expect(ws.closed).toBe(false);
+
+    await workflow.stopManualLive("user_stopped");
+    expect(workflow.getManualLiveState().status).toBe("idle");
+  });
+
+  it("preserves full context across same-conversation normal -> Live -> normal hybrid flow", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    const createdBodies: Array<Record<string, unknown>> = [];
+    let normalTurn = 0;
+    const seenNormalPrompts: string[] = [];
+
+    const { workflow, supervisor } = await createTestWorkflow({
+      sockets,
+      createdBodies,
+      providerStream: vi.fn(async function* (request: {
+        messages: Array<{ role: string; content: string }>;
+      }) {
+        normalTurn += 1;
+        seenNormalPrompts.push(request.messages.map((m) => `${m.role}:${m.content}`).join("\n"));
+        yield { type: "text" as const, delta: `普通模式回复第 ${normalTurn} 轮` };
+        yield {
+          type: "finish" as const,
+          reason: "stop" as const,
+          usage: { inputTokens: 12, outputTokens: 6, totalTokens: 18 },
+        };
+      }),
+    });
+
+    const target = PageTargetSchema.parse({
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_live_1",
+      url: "https://example.test/app",
+    });
+
+    // 1. Normal mode turn 1
+    const normal1 = await workflow.start({
+      prompt: "我先在普通模式确认一下页面上的产品代号 Alpha-9",
+      target,
+    });
+    await waitFor(async () => (await supervisor.getRun(normal1.run.id))?.status === "completed");
+
+    // 2. Enter Live in the SAME conversation (reusing normal1.run.id) -> prior context injected into Live systemInstruction!
+    const liveStarted = await workflow.startManualLive({
+      target,
+      conversationId: normal1.conversation.id,
+      runId: normal1.run.id,
+    });
+    expect(liveStarted.snapshot.conversation.id).toBe(normal1.conversation.id);
+    const liveSystemInstruction = String(createdBodies[0]?.system_instruction ?? "");
+    expect(liveSystemInstruction).toContain("Prior Conversation Context");
+    expect(liveSystemInstruction).toContain("Alpha-9");
+    expect(liveSystemInstruction).toContain("普通模式回复第 1 轮");
+
+    // 3. Perform a Live turn and complete it
+    await workflow.sendManualLiveMessage({
+      text: "在 Live 里帮我确认一下界面状态",
+      conversationId: normal1.conversation.id,
+      runId: liveStarted.snapshot.run.id,
+    });
+    const ws = sockets[0]!;
+    ws.emitServer({
+      event_type: "output.transcript.start",
+      transcript_id: "t_live_hybrid",
+      source: "model",
+    });
+    ws.emitServer({
+      event_type: "output.transcript.delta",
+      transcript_id: "t_live_hybrid",
+      text: "Live 已看到 Alpha-9 状态正常。",
+    });
+    ws.emitServer({ event_type: "interaction.status_update", status: "idle" });
+    await waitFor(() => Boolean(workflow.getManualLiveState().lastCompletedMessageId));
+
+    // 4. Exit Live cleanly
+    await workflow.stopManualLive("user_stopped");
+    expect(workflow.getManualLiveState().status).toBe("idle");
+
+    // 5. Continue in Normal mode in the SAME conversation -> sees both earlier normal AND Live messages!
+    const normal2 = await workflow.continueDraft(
+      liveStarted.snapshot.run.id,
+      "回到普通模式，总结一下刚才 Live 的发现",
+      target,
+    );
+    await waitFor(async () => (await supervisor.getRun(normal2.run.id))?.status === "completed");
+
+    expect(seenNormalPrompts.at(-1)).toContain("Alpha-9");
+    expect(seenNormalPrompts.at(-1)).toContain("Live 已看到 Alpha-9 状态正常。");
+
+    const finalSnap = await workflow.getSnapshot(normal2.run.id);
+    const rolesAndTexts = (finalSnap?.messages ?? []).map((m) => `${m.role}:${m.content}`);
+    expect(rolesAndTexts).toContain("user:我先在普通模式确认一下页面上的产品代号 Alpha-9");
+    expect(rolesAndTexts).toContain("assistant:普通模式回复第 1 轮");
+    expect(rolesAndTexts).toContain("user:在 Live 里帮我确认一下界面状态");
+    expect(rolesAndTexts).toContain("assistant:Live 已看到 Alpha-9 状态正常。");
+    expect(rolesAndTexts).toContain("user:回到普通模式，总结一下刚才 Live 的发现");
+    expect(rolesAndTexts).toContain("assistant:普通模式回复第 2 轮");
   });
 });

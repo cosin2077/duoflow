@@ -1485,4 +1485,65 @@ describe("model provider adapters", () => {
     }
     expect(geminiBody).not.toContain("protectedArguments");
   });
+
+  it("strips additionalProperties and other OpenAPI-unsupported JSON Schema keywords from Gemini function declarations", async () => {
+    let parsedBody: Record<string, unknown> | undefined;
+    const gemini = new GeminiProvider(profile("gemini"), async (_u, init) => {
+      parsedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return fragmentedResponse('data: {"candidates":[{"finishReason":"STOP"}]}\n\n');
+    });
+    for await (const _e of gemini.stream(
+      {
+        messages: [{ role: "user", content: "open tab" }],
+        tools: [
+          {
+            name: "browser_tab_open",
+            description: "Open a tab",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                url: { type: "string", format: "uri", default: "https://example.com" },
+                nested: {
+                  type: "object",
+                  additionalProperties: false,
+                  properties: { additionalProperties: { type: "boolean" } },
+                },
+              },
+              required: ["url"],
+            },
+            capability: {
+              scope: "browser",
+              effect: "reversible-write",
+              risk: "low",
+              executor: "background",
+              replay: "safe",
+              permissions: [],
+            },
+            runtime: {
+              outputTrust: "trusted-status",
+              timeoutMs: 5_000,
+              surfaces: ["agent"],
+            },
+          },
+        ],
+      },
+      new AbortController().signal,
+    )) {
+      // drain
+    }
+    const tools = parsedBody?.tools as Array<{
+      functionDeclarations: Array<{ parameters: Record<string, unknown> }>;
+    }>;
+    const params = tools[0]?.functionDeclarations[0]?.parameters as Record<string, unknown>;
+    expect(params).not.toHaveProperty("additionalProperties");
+    const props = params.properties as Record<string, Record<string, unknown>>;
+    expect(props.url).not.toHaveProperty("format");
+    expect(props.url).not.toHaveProperty("default");
+    expect(props.nested).not.toHaveProperty("additionalProperties");
+    // Property literally named "additionalProperties" inside `properties` is preserved!
+    expect((props.nested?.properties as Record<string, unknown>)?.additionalProperties).toEqual({
+      type: "boolean",
+    });
+  });
 });
