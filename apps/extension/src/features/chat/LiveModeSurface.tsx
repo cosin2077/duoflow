@@ -236,6 +236,7 @@ export function LiveTurnStreamFooter({
 
 export function LiveComposerDock({
   liveState,
+  framePreviewUrl,
   micEnabled,
   micBusy,
   micLevel,
@@ -250,6 +251,7 @@ export function LiveComposerDock({
   onRequestMicPermission,
 }: {
   liveState: ManualLiveStateSnapshot;
+  framePreviewUrl?: string | undefined;
   micEnabled: boolean;
   micBusy: boolean;
   micLevel: number;
@@ -265,6 +267,7 @@ export function LiveComposerDock({
 }) {
   const { t } = useI18n();
   const [text, setText] = useState("");
+  const [previewExpanded, setPreviewExpanded] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const connecting = liveState.status === "connecting";
   const stopping = liveState.status === "stopping";
@@ -273,6 +276,7 @@ export function LiveComposerDock({
   const isDuplex = liveState.isDuplex === true || modelName.includes("duplex");
   const supportsText = !isDuplex;
   const screenMode = resolveScreenMode(liveState);
+  const hasDockPreview = screenMode === "sharing" && Boolean(framePreviewUrl);
   const pageLabel = formatPageLabel(liveState.pageTitle, liveState.pageUrl);
   const canSend = active && supportsText && !sendingText && text.trim().length > 0;
   const dotModeClass =
@@ -339,7 +343,23 @@ export function LiveComposerDock({
           <span className="wa-live-dock-page">{dockTitleText}</span>
         </span>
         <span className="wa-live-dock-meta">
-          {screenMode === "sharing" && liveState.framesSent > 0 ? (
+          {hasDockPreview ? (
+            <button
+              type="button"
+              className={`wa-live-dock-preview-btn${previewExpanded ? " is-expanded" : ""}`}
+              aria-expanded={previewExpanded}
+              aria-label={
+                previewExpanded ? t("live.dockPreviewToggleHide") : t("live.dockPreviewToggleShow")
+              }
+              title={
+                previewExpanded ? t("live.dockPreviewToggleHide") : t("live.dockPreviewToggleShow")
+              }
+              onClick={() => setPreviewExpanded((prev) => !prev)}
+            >
+              <Eye size={11} aria-hidden="true" />
+              <span>{t("live.framesShort", { count: liveState.framesSent })}</span>
+            </button>
+          ) : screenMode === "sharing" && liveState.framesSent > 0 ? (
             <span className="wa-live-dock-frames">
               {t("live.framesShort", { count: liveState.framesSent })}
             </span>
@@ -349,6 +369,26 @@ export function LiveComposerDock({
           </span>
         </span>
       </div>
+
+      {hasDockPreview && previewExpanded && framePreviewUrl ? (
+        <div className="wa-live-dock-preview" data-testid="live-dock-preview">
+          <img
+            className="wa-live-dock-preview-img"
+            src={framePreviewUrl}
+            alt={t("live.previewAlt")}
+          />
+          <div className="wa-live-preview-overlay">
+            <span className="wa-live-preview-tag">
+              <Eye size={10} aria-hidden="true" />
+              <span>{t("live.dockPreviewLabel")}</span>
+            </span>
+            <span className="wa-live-preview-tag">
+              <ShieldCheck size={10} aria-hidden="true" />
+              <span>{t("live.maskedBadge")}</span>
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       {micError ? (
         <div className="wa-live-mic-error" role="alert">

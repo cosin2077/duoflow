@@ -82,6 +82,7 @@ export interface ManualLiveStateSnapshot {
   turnPhase?: ManualLiveTurnPhase | undefined;
   startedAt?: number | undefined;
   framesSent: number;
+  lastFrameSentAt?: number | undefined;
   turnsCompleted: number;
   toolCallsExecuted: number;
   duplicateToolCallsSkipped: number;
@@ -161,8 +162,11 @@ export const MANUAL_LIVE_SYSTEM_PROMPT_ADDENDUM = `## Manual Live Visual Session
   - Live works seamlessly both when a regular http(s) webpage is shared and in pure-chat mode (no webpage attached yet, or paused on a protected browser page like chrome://).
   - Opening a new tab (browser_tab_open), switching tabs (switch_tab), or navigating keeps the Live session connected and automatically follows the active http(s) tab with live screen sharing.
   - When no http(s) webpage is currently attached, answer directly or use non-page tools (web_search, fetch_url, browser_tabs_list, or browser_tab_open to open a webpage and automatically attach screen sharing). Do NOT call page-DOM tools (page_snapshot, click_element, input_text, etc.) until an http(s) webpage is attached.
-- Reliable page interaction rules (CRITICAL):
+- Reliable page interaction & truthful observation rules (CRITICAL):
+  - NEVER claim you are clicking, scrolling, or navigating in speech/text without actually emitting the tool call in the same turn.
   - NEVER guess an element idx from video frames alone. Always call page_snapshot first — and ALWAYS call page_snapshot again immediately after opening any dropdown, modal, drawer, account switcher, or navigating to a new page before calling click_element/input_text.
+  - When asked to read specific post contents, small text, sidebar cards, comments, or exact values on screen, ALWAYS verify with page_snapshot or get_page_text instead of guessing from compressed video frames or extrapolating from an author's bio/profile. NEVER invent unseen cards, notifications, or OS/app version numbers.
+  - If the user asks to "keep scrolling until I say stop", explain briefly that each scroll call advances one viewport step, execute a scroll call now, and let them say "continue" or ask to read what appeared.
   - If click_element or input_text fails because the element is covered by a backdrop/overlay/menu (e.g. cdk-overlay-backdrop, modal-backdrop, popover), IMMEDIATELY call press_key({ key: "Escape" }) to dismiss the blocking overlay, then call page_snapshot to refresh indices before clicking. NEVER click random nearby indices, and NEVER click destructive actions (Delete / Remove / Revoke) unless explicitly asked by the user.
   - When you must use click_at (e.g. canvas, map, or non-DOM visual control), ALWAYS pass space: "normalized" with 0..1 relative x/y coordinates rather than guessing raw pixel coordinates.
   - After navigate, browser_tab_open, or switch_tab, if an immediate page_snapshot returns empty or minimal nodes while the SPA is still rendering, wait briefly or observe the next live frame before calling page_snapshot again.
@@ -356,6 +360,10 @@ export class ManualLiveSessionController {
   private pumpGeneration = 0;
   private frameIntervalMs = DEFAULT_FRAME_INTERVAL_MS;
   private framePumpAbort: AbortController | undefined;
+  private pendingFrame: MaskedVisionFrame | undefined;
+  private pendingFrameTimer: ReturnType<typeof setTimeout> | undefined;
+  private postActionRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  private freshCaptureInFlight = false;
 
   private liveSession:
     | Awaited<ReturnType<ReturnType<typeof geminiLiveInteractions>["connect"]>>
@@ -533,7 +541,121 @@ export class ManualLiveSessionController {
     return false;
   }
 
+  private clearPendingFrameTimers(): void {
+    this.pendingFrame = undefined;
+    if (this.pendingFrameTimer !== undefined) {
+      clearTimeout(this.pendingFrameTimer);
+      this.pendingFrameTimer = undefined;
+    }
+    if (this.postActionRefreshTimer !== undefined) {
+      clearTimeout(this.postActionRefreshTimer);
+      this.postActionRefreshTimer = undefined;
+    }
+  }
+
+  private async deliverFrame(
+    frame: MaskedVisionFrame,
+    activeEpoch: number,
+    forcePreview = false,
+  ): Promise<boolean> {
+    if (
+      this.closed ||
+      this.screenMode !== "sharing" ||
+      !this.liveSession ||
+      !this.currentTarget ||
+      this.currentTarget.tabId !== frame.tabId ||
+      (this.currentTarget.documentId && frame.documentId !== this.currentTarget.documentId) ||
+      activeEpoch !== this.sessionEpoch
+    ) {
+      return false;
+    }
+    this.pendingFrame = undefined;
+    if (this.pendingFrameTimer !== undefined) {
+      clearTimeout(this.pendingFrameTimer);
+      this.pendingFrameTimer = undefined;
+    }
+    await this.liveSession.video(
+      toPreEncodedOpenDiveFrame(frame, this.frameStreamController.signal),
+    );
+    if (this.closed || activeEpoch !== this.sessionEpoch) return false;
+    this.framesSent += 1;
+    this.lastFrameSentAt = Date.now();
+    this.emitFramePreviewIfDue(frame, forcePreview);
+    this.emitState();
+    return true;
+  }
+
+  private schedulePendingFrameFlush(
+    frame: MaskedVisionFrame,
+    activeEpoch: number,
+    delayMs: number,
+  ): void {
+    this.pendingFrame = frame;
+    if (this.pendingFrameTimer !== undefined) {
+      clearTimeout(this.pendingFrameTimer);
+    }
+    this.pendingFrameTimer = setTimeout(
+      () => {
+        this.pendingFrameTimer = undefined;
+        const queued = this.pendingFrame;
+        this.pendingFrame = undefined;
+        if (!queued || this.closed || activeEpoch !== this.sessionEpoch) return;
+        void this.deliverFrame(queued, activeEpoch, true).catch(() => undefined);
+      },
+      Math.max(20, Math.ceil(delayMs)),
+    );
+  }
+
+  private async triggerFreshFrameCapture(forcePreview = true): Promise<void> {
+    if (
+      this.closed ||
+      this.status !== "active" ||
+      this.screenMode !== "sharing" ||
+      !this.liveSession ||
+      !this.currentTarget?.documentId ||
+      this.freshCaptureInFlight
+    ) {
+      return;
+    }
+    const activeEpoch = this.sessionEpoch;
+    const captureTarget = this.currentTarget;
+    const captureDocumentId = captureTarget.documentId;
+    if (!captureDocumentId) return;
+    this.freshCaptureInFlight = true;
+    try {
+      const frame = await this.deps.frameSource.captureOnce({
+        tabId: captureTarget.tabId,
+        documentId: captureDocumentId,
+        jpegQuality: this.deps.config.jpegQuality,
+        signal: this.sessionController.signal,
+      });
+      if (!frame || this.closed || activeEpoch !== this.sessionEpoch) return;
+      await this.deliverFrame(frame, activeEpoch, forcePreview);
+    } catch {
+      // Best-effort refresh; continuous pump remains active.
+    } finally {
+      this.freshCaptureInFlight = false;
+    }
+  }
+
+  private schedulePostActionFrameRefresh(doneAt: number, activeEpoch: number): void {
+    if (this.closed || this.screenMode !== "sharing" || !this.currentTarget?.documentId) return;
+    if (this.postActionRefreshTimer !== undefined) {
+      clearTimeout(this.postActionRefreshTimer);
+    }
+    this.postActionRefreshTimer = setTimeout(() => {
+      this.postActionRefreshTimer = undefined;
+      if (this.closed || activeEpoch !== this.sessionEpoch || this.screenMode !== "sharing") {
+        return;
+      }
+      if (this.lastFrameSentAt < doneAt) {
+        void this.triggerFreshFrameCapture(true);
+      }
+    }, 450);
+  }
+
   private stopContinuousFramePump(reason: string): void {
+    this.clearPendingFrameTimers();
     const prevAbort = this.framePumpAbort;
     const prevSub = this.frameSub;
     this.pumpGeneration += 1;
@@ -549,6 +671,7 @@ export class ManualLiveSessionController {
   }
 
   private async restartContinuousFramePump(): Promise<void> {
+    this.clearPendingFrameTimers();
     if (this.closed || this.status !== "active" || this.screenMode !== "sharing") return;
     if (!this.currentTarget?.documentId) return;
     const activeEpoch = this.sessionEpoch;
@@ -603,6 +726,7 @@ export class ManualLiveSessionController {
       turnPhase: this.turnPhase,
       startedAt: this.startedAt,
       framesSent: this.framesSent,
+      ...(this.lastFrameSentAt > 0 ? { lastFrameSentAt: this.lastFrameSentAt } : {}),
       turnsCompleted: this.turnsCompleted,
       toolCallsExecuted: this.toolCallsExecuted,
       duplicateToolCallsSkipped: this.duplicateToolCallsSkipped,
@@ -646,10 +770,10 @@ export class ManualLiveSessionController {
     }, 70 - elapsed);
   }
 
-  private emitFramePreviewIfDue(frame: MaskedVisionFrame): void {
+  private emitFramePreviewIfDue(frame: MaskedVisionFrame, force = false): void {
     if (!this.deps.onFramePreview || !frame.dataBase64) return;
     const now = Date.now();
-    if (this.lastPreviewEmitAt > 0 && now - this.lastPreviewEmitAt < 1_500) return;
+    if (!force && this.lastPreviewEmitAt > 0 && now - this.lastPreviewEmitAt < 1_000) return;
     this.lastPreviewEmitAt = now;
     this.deps.onFramePreview(`data:${frame.mediaType || "image/jpeg"};base64,${frame.dataBase64}`);
   }
@@ -666,6 +790,9 @@ export class ManualLiveSessionController {
       this.seenWriteSignaturesInTurn.clear();
       this.emittedToolInTurn = false;
       this.lastTurnStartedAt = Date.now();
+      if (this.screenMode === "sharing" && Date.now() - this.lastFrameSentAt > 1_200) {
+        void this.triggerFreshFrameCapture(true);
+      }
     } else if (!this.microphoneEnabled && prev) {
       this.endAudio();
     }
@@ -998,6 +1125,7 @@ export class ManualLiveSessionController {
   }
 
   private async cleanupResources(): Promise<void> {
+    this.clearPendingFrameTimers();
     this.pumpGeneration += 1;
     try {
       this.framePumpAbort?.abort(new DOMException("Live session stopped", "AbortError"));
@@ -1097,18 +1225,24 @@ export class ManualLiveSessionController {
           lastObservedEpoch = frame.epoch;
 
           const now = Date.now();
-          if (now < this.selfActionCooldownUntil && !frame.salient) continue;
-          if (this.lastFrameSentAt > 0 && now - this.lastFrameSentAt < minGapMs) continue;
+          const cooldownWait =
+            !frame.salient && now < this.selfActionCooldownUntil
+              ? this.selfActionCooldownUntil - now
+              : 0;
+          const gapWait =
+            this.lastFrameSentAt > 0 && now - this.lastFrameSentAt < minGapMs
+              ? minGapMs - (now - this.lastFrameSentAt)
+              : 0;
+          const deferMs = Math.max(cooldownWait, gapWait);
+          if (deferMs > 0) {
+            // Never drop a post-action / throttled frame: buffer the latest frame and flush it
+            // immediately once cooldown & min-gap elapse so Gemini never stays stuck on stale pixels.
+            this.schedulePendingFrameFlush(frame, activeEpoch, deferMs);
+            continue;
+          }
 
           if (!this.liveSession || this.closed || activeEpoch !== this.sessionEpoch) break;
-          await this.liveSession.video(
-            toPreEncodedOpenDiveFrame(frame, this.frameStreamController.signal),
-          );
-          if (this.closed || activeEpoch !== this.sessionEpoch) break;
-          this.framesSent += 1;
-          this.lastFrameSentAt = Date.now();
-          this.emitFramePreviewIfDue(frame);
-          this.emitState();
+          await this.deliverFrame(frame, activeEpoch, this.framesSent === 0);
         }
       } catch (err) {
         if (
@@ -1205,11 +1339,19 @@ export class ManualLiveSessionController {
     }
 
     if (event.type === "transcript") {
+      const startingUtterance = this.liveUserTranscript.trim().length === 0;
       if (this.turnSeq === 0) {
         this.turnSeq = 1;
         this.seenWriteSignaturesInTurn.clear();
       }
       this.liveUserTranscript += event.text;
+      if (
+        startingUtterance &&
+        this.screenMode === "sharing" &&
+        Date.now() - this.lastFrameSentAt > 1_500
+      ) {
+        void this.triggerFreshFrameCapture(true);
+      }
       this.scheduleDeltaEmit();
       return;
     }
@@ -1542,6 +1684,18 @@ export class ManualLiveSessionController {
     });
 
     this.emitState();
+
+    // Schedule a settled post-action visual refresh for page-mutating / scroll / navigation tools
+    // so the model always sees the exact final viewport even if smooth scroll finishes after cooldown.
+    if (
+      outcome.ok &&
+      (def.capability.effect !== "read" ||
+        def.name === "scroll" ||
+        def.name === "navigate" ||
+        def.name === "go_back")
+    ) {
+      this.schedulePostActionFrameRefresh(doneAt, activeEpoch);
+    }
 
     // Never send a late function_result after stop, disconnect, or epoch change.
     if (

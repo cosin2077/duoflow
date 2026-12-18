@@ -2052,21 +2052,65 @@ export class ContentPageExecutor {
                 command.direction,
                 explicitStepY,
               );
-            } else if (command.direction === "top") {
-              view?.scrollTo({ top: 0, behavior: scrollBehavior });
-            } else if (command.direction === "bottom") {
-              view?.scrollTo({
-                top: docEl.scrollHeight,
-                behavior: scrollBehavior,
-              });
-            } else if (command.direction) {
-              const amount = explicitStepY ?? Math.round((view?.innerHeight ?? 0) * 0.8);
-              view?.scrollBy({
-                top: command.direction === "up" ? -amount : amount,
-                behavior: scrollBehavior,
-              });
             } else {
-              view?.scrollBy({ left: command.x, top: command.y, behavior: scrollBehavior });
+              const beforeTop = Math.round(view?.scrollY ?? docEl.scrollTop ?? 0);
+              const viewportH = view?.innerHeight || docEl.clientHeight || 0;
+              const maxTop = Math.max(0, Math.round(docEl.scrollHeight - viewportH));
+              if (command.direction === "top") {
+                view?.scrollTo({ top: 0, behavior: scrollBehavior });
+              } else if (command.direction === "bottom") {
+                view?.scrollTo({
+                  top: docEl.scrollHeight,
+                  behavior: scrollBehavior,
+                });
+              } else if (command.direction) {
+                const amount = explicitStepY ?? Math.round((view?.innerHeight ?? 0) * 0.8);
+                view?.scrollBy({
+                  top: command.direction === "up" ? -amount : amount,
+                  behavior: scrollBehavior,
+                });
+              } else {
+                view?.scrollBy({ left: command.x, top: command.y, behavior: scrollBehavior });
+              }
+              if (docScrollable && view) {
+                let afterTop = Math.round(view.scrollY ?? docEl.scrollTop ?? 0);
+                if (
+                  scrollBehavior === "smooth" &&
+                  this.document.visibilityState !== "hidden" &&
+                  !signal?.aborted
+                ) {
+                  let lastMeasured = afterTop;
+                  let stagnantCount = 0;
+                  for (let step = 0; step < 6 && !signal?.aborted; step += 1) {
+                    await new Promise<void>((resolve) => setTimeout(resolve, 45));
+                    const nextMeasured = Math.round(view.scrollY ?? docEl.scrollTop ?? 0);
+                    if (nextMeasured === lastMeasured) {
+                      stagnantCount += 1;
+                      if (nextMeasured !== beforeTop || stagnantCount >= 2) {
+                        afterTop = nextMeasured;
+                        break;
+                      }
+                    } else {
+                      stagnantCount = 0;
+                      lastMeasured = nextMeasured;
+                      afterTop = nextMeasured;
+                    }
+                  }
+                }
+                const refreshedMaxTop = Math.max(
+                  0,
+                  Math.round(docEl.scrollHeight - (view.innerHeight || docEl.clientHeight || 0)),
+                );
+                containerReceipt = {
+                  target: "window",
+                  moved: Math.abs(afterTop - beforeTop) > 1,
+                  scrollTop: afterTop,
+                  maxScrollTop: refreshedMaxTop || maxTop,
+                  atTop: afterTop <= 1,
+                  atBottom:
+                    (refreshedMaxTop || maxTop) > 0 && afterTop >= (refreshedMaxTop || maxTop) - 1,
+                };
+              }
             }
           }
         }

@@ -19,6 +19,7 @@ import {
   SUBMIT_DEMONSTRATION_TOOL_NAME,
 } from "./adapters/opendive/demo-learning";
 import type { LiveWebSocketLike } from "./adapters/opendive/live-runner";
+import { createHostVisionFrameSource } from "./host-frame-guard";
 import { ManualLiveSessionController } from "./manual-live-session";
 import { createVisionPluginRegistry } from "./registry";
 import { createVisionStreamRunSession } from "./run-bridge";
@@ -1656,5 +1657,147 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     expect(rolesAndTexts).toContain("assistant:Live 已看到 Alpha-9 状态正常。");
     expect(rolesAndTexts).toContain("user:回到普通模式，总结一下刚才 Live 的发现");
     expect(rolesAndTexts).toContain("assistant:普通模式回复第 2 轮");
+  });
+
+  it("flushes cooldown-deferred post-action frames instead of dropping them, refreshes on voice utterance, and serializes resetStream before startTabStream", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const controllable = createControllableFrameSource();
+    const capturedFrames: string[] = [];
+    let captureCounter = 100;
+    controllable.frameSource.captureOnce = vi.fn(async () => {
+      captureCounter += 1;
+      const tag = `fresh-capture-${captureCounter}`;
+      capturedFrames.push(tag);
+      return createFakeFrame(captureCounter, { dataBase64: btoa(tag) });
+    });
+
+    const controller = new ManualLiveSessionController({
+      config: VisionStreamSettingsSchema.parse({
+        mode: "off",
+        provider: "opendive",
+        duplexModel: {
+          source: "standalone",
+          apiKey: "AIzaSyFrameQueueTestKey",
+          baseUrl: "",
+          model: "gemini-live-1",
+        },
+      }),
+      target: PageTargetSchema.parse({
+        tabId: 42,
+        frameId: 0,
+        documentId: "doc_live_1",
+        url: "https://x.com/CatChen",
+      }),
+      runId: createId("run"),
+      conversationId: createId("conversation"),
+      systemPrompt: "Test system prompt",
+      tools: [CLICK_TOOL],
+      frameSource: controllable.frameSource,
+      dispatchToolCall: async () => ({
+        ok: true,
+        observation: '{"clicked":true}',
+        observationTrust: "page",
+      }),
+      checkpoint: async () => undefined,
+      createWebSocket: () => {
+        const ws = new FakeLiveSocket();
+        sockets.push(ws);
+        queueMicrotask(() => ws.open());
+        return ws;
+      },
+      fetch: createFakeInteractionsFetch(createdBodies),
+      frameIntervalMs: 60,
+      selfActionCooldownMs: 140,
+    });
+
+    await controller.start();
+    const ws = sockets[0]!;
+    controllable.pushFrame(createFakeFrame(1, { dataBase64: btoa("before-scroll") }));
+    await waitFor(() => controller.getSnapshot().framesSent === 1);
+
+    // Send a turn & execute a mutating tool (sets 140ms selfActionCooldownUntil)
+    await controller.sendText("向下滚动");
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "call_scroll_like",
+      name: "click_element",
+      arguments: { index: 1 },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "call_scroll_like"),
+    );
+
+    // Push a non-salient post-action frame RIGHT INSIDE the cooldown window -> MUST be buffered
+    // and flushed right after cooldown expires (never silently dropped!).
+    const postActionFrame: MaskedVisionFrame = createFakeFrame(2, {
+      dataBase64: btoa("after-scroll-post-action"),
+      salient: false,
+      changedAreaRatio: 0.03,
+    });
+    controllable.pushFrame(postActionFrame);
+    await waitFor(
+      () =>
+        ws.sent.some(
+          (m) =>
+            m.event_type === "input.video.append" && m.data === btoa("after-scroll-post-action"),
+        ),
+      1_000,
+      "deferred post-action frame flushed after cooldown",
+    );
+
+    // Verify anti-hallucination prompt rules are included in system_instruction
+    const sysInstruction = String(createdBodies[0]?.system_instruction ?? "");
+    expect(sysInstruction).toContain("NEVER claim you are clicking, scrolling");
+    expect(sysInstruction).toContain("NEVER invent unseen cards");
+
+    await controller.stop("user_stopped");
+
+    // Verify HostVisionFrameSource serializes resetStream BEFORE startTabStream (no race)
+    const messageOrder: string[] = [];
+    let releaseReset!: () => void;
+    const resetBarrier = new Promise<void>((resolve) => {
+      releaseReset = resolve;
+    });
+    const frameGuard = createHostVisionFrameSource("vision:race-test", {
+      offscreenCoordinator: { acquire: async () => async () => undefined },
+      sendOffscreenMessage: async (msg) => {
+        messageOrder.push(msg.type);
+        if (msg.type === "duoflow.offscreen.vision.resetStream") {
+          await resetBarrier;
+          messageOrder.push("resetStream:done");
+          return { ok: true };
+        }
+        return { ok: true, frame: null };
+      },
+      querySensitiveMasks: async () => ({
+        viewportWidth: 1280,
+        viewportHeight: 720,
+        masks: [],
+      }),
+      captureTabImage: async () => null,
+      getTabMediaStreamId: async () => "stream-id-123",
+    });
+
+    frameGuard.invalidate("tab-switched");
+    const openPromise = frameGuard.openStream!({
+      tabId: 42,
+      documentId: "doc_new",
+      maxFps: 1,
+      idleFps: 1,
+      jpegQuality: 65,
+      maxWidth: 1280,
+      signal: new AbortController().signal,
+    });
+    // Wait a tick: startTabStream MUST NOT run until resetStream completes!
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(messageOrder).toEqual(["duoflow.offscreen.vision.resetStream"]);
+    releaseReset();
+    const sub = await openPromise;
+    await sub.close();
+    expect(messageOrder.indexOf("resetStream:done")).toBeLessThan(
+      messageOrder.indexOf("duoflow.offscreen.vision.startTabStream"),
+    );
+    await frameGuard.dispose?.();
   });
 });

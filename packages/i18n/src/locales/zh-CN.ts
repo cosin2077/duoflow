@@ -1193,6 +1193,9 @@ export const zhCN = {
   "live.previewAlt": "当前页面实时隐私遮罩画面",
   "live.framesBadge": "1 FPS · 已同步 {count} 帧",
   "live.framesShort": "{count} 帧",
+  "live.dockPreviewToggleShow": "展开查看传给模型的最新画面",
+  "live.dockPreviewToggleHide": "收起模型实时画面预览",
+  "live.dockPreviewLabel": "模型当前所见画面",
   "live.maskedBadge": "隐私遮罩",
   "live.live1HintMicOff":
     "可直接输入文字提问，或点击下方「开麦」实时语音沟通；需要操作页面时会自动调用宿主工具。",

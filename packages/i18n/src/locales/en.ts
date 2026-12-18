@@ -1264,6 +1264,9 @@ export const en = {
   "live.previewAlt": "Masked live preview of current page",
   "live.framesBadge": "1 FPS · {count} frames",
   "live.framesShort": "{count}f",
+  "live.dockPreviewToggleShow": "Show latest frame sent to the model",
+  "live.dockPreviewToggleHide": "Hide live model frame preview",
+  "live.dockPreviewLabel": "Latest frame sent to model",
   "live.maskedBadge": "Masked",
   "live.live1HintMicOff":
     "Type below or click Mic to talk in real time; host page tools run when you ask.",

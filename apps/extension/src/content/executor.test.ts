@@ -3613,4 +3613,60 @@ describe("ContentPageExecutor", () => {
       executor.dispose();
     }
   });
+
+  it("returns displacement receipt (moved/scrollTop/maxScrollTop/atBottom) for scrollable main-document scroll", async () => {
+    const executor = new ContentPageExecutor(document, "document-main-scroll");
+    const origScrollHeight = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      "scrollHeight",
+    );
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const origScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    let currentY = 0;
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      configurable: true,
+      get: () => 2400,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      get: () => 800,
+    });
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => currentY,
+    });
+    const scrollBySpy = vi.spyOn(window, "scrollBy").mockImplementation((arg: unknown) => {
+      const top =
+        typeof arg === "object" && arg !== null && "top" in arg
+          ? Number((arg as { top?: number }).top ?? 0)
+          : 0;
+      currentY = Math.max(0, Math.min(1600, currentY + top));
+    });
+    try {
+      const receipt = await executor.execute({ type: "scroll", direction: "down", y: 600 });
+      expect(receipt).toMatchObject({
+        scrolled: true,
+        target: "window",
+        moved: true,
+        scrollTop: 600,
+        maxScrollTop: 1600,
+        atTop: false,
+        atBottom: false,
+      });
+    } finally {
+      scrollBySpy.mockRestore();
+      if (origScrollHeight) {
+        Object.defineProperty(document.documentElement, "scrollHeight", origScrollHeight);
+      } else {
+        Reflect.deleteProperty(document.documentElement, "scrollHeight");
+      }
+      if (origInnerHeight) {
+        Object.defineProperty(window, "innerHeight", origInnerHeight);
+      }
+      if (origScrollY) {
+        Object.defineProperty(window, "scrollY", origScrollY);
+      }
+      executor.dispose();
+    }
+  });
 });

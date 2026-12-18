@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../platform/i18n/I18nContext";
 import type { ManualLiveStateSnapshot } from "../vision-stream/manual-live-session";
@@ -100,6 +100,7 @@ describe("LiveModeSurface screenMode states", () => {
         />
         <LiveComposerDock
           liveState={state}
+          framePreviewUrl="data:image/jpeg;base64,abc"
           micEnabled={false}
           micBusy={false}
           micLevel={0}
@@ -117,6 +118,15 @@ describe("LiveModeSurface screenMode states", () => {
     expect(screen.getByText("实时看屏中")).toBeTruthy();
     expect(screen.getByText("1 FPS · 已同步 7 帧")).toBeTruthy();
     expect(screen.getByText("OAuth Console")).toBeTruthy();
-    expect(screen.getByText("7 帧")).toBeTruthy();
+    const toggleBtn = screen.getByRole("button", { name: "展开查看传给模型的最新画面" });
+    expect(toggleBtn.textContent).toContain("7 帧");
+    expect(screen.queryByTestId("live-dock-preview")).toBeNull();
+
+    fireEvent.click(toggleBtn);
+    expect(screen.getByTestId("live-dock-preview")).toBeTruthy();
+    expect(screen.getByText("模型当前所见画面")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "收起模型实时画面预览" }));
+    expect(screen.queryByTestId("live-dock-preview")).toBeNull();
   });
 });

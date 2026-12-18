@@ -120,10 +120,26 @@ export function createHostVisionFrameSource(
   let epoch = 1;
   let lastBoundKey: string | undefined;
   let disposed = false;
+  // Serialize `resetStream` calls so an unawaited `invalidate()` can never arrive AFTER a
+  // subsequent `startTabStream` or `processFrame` and silently kill the freshly started stream.
+  let pendingReset: Promise<void> = Promise.resolve();
   // Session-scoped Offscreen lease: acquired lazily on first capture/stream and released only
   // when the session disposes so OpenDive's 256x144 diff baseline persists across turns.
   let sessionOffscreenRelease: (() => Promise<void>) | undefined;
   let sessionOffscreenAcquire: Promise<void> | undefined;
+
+  const enqueueResetStream = (): void => {
+    pendingReset = pendingReset
+      .then(() =>
+        deps
+          .sendOffscreenMessage({
+            type: "duoflow.offscreen.vision.resetStream",
+            streamId,
+          })
+          .catch(() => undefined),
+      )
+      .then(() => undefined);
+  };
 
   const ensureOffscreenLease = async (): Promise<void> => {
     if (disposed) return;
@@ -161,12 +177,7 @@ export function createHostVisionFrameSource(
     if (lastBoundKey !== undefined && lastBoundKey !== key) {
       epoch += 1;
       if (sessionOffscreenRelease) {
-        void deps
-          .sendOffscreenMessage({
-            type: "duoflow.offscreen.vision.resetStream",
-            streamId,
-          })
-          .catch(() => undefined);
+        enqueueResetStream();
       }
     }
     lastBoundKey = key;
@@ -179,6 +190,8 @@ export function createHostVisionFrameSource(
       return null;
     }
     const captureEpoch = ensureDocumentEpoch(req.tabId, req.documentId);
+    await pendingReset;
+    if (disposed || req.signal.aborted || captureEpoch !== epoch) return null;
     const maskInfo = await deps.querySensitiveMasks(req.tabId, req.documentId).catch(() => null);
     // Fail-closed: if we cannot query sensitive masks from the bound document, do not emit raw pixels.
     if (!maskInfo) return null;
@@ -251,6 +264,7 @@ export function createHostVisionFrameSource(
     spec: VisionStreamOpenSpec,
   ): Promise<VisionFrameSubscription> => {
     const startEpoch = ensureDocumentEpoch(spec.tabId, spec.documentId);
+    await pendingReset;
     const intervalMs = Math.max(150, Math.round(1000 / Math.max(1, spec.maxFps)));
     const idleIntervalMs = Math.max(500, Math.round(1000 / Math.max(1, spec.idleFps)));
 
@@ -258,19 +272,25 @@ export function createHostVisionFrameSource(
     let offscreenRelease: (() => Promise<void>) | undefined;
     let usingTabCapture = false;
     let lastPolledFrameId = 0;
+    let tabCaptureStartedAt = 0;
+    let emittedCount = 0;
 
     // Prefer tabCapture when available and not colliding with active skill recording.
     const canTryTabCapture =
-      Boolean(deps.getTabMediaStreamId) && !deps.isTabRecordingActive?.(spec.tabId);
+      Boolean(deps.getTabMediaStreamId) &&
+      !deps.isTabRecordingActive?.(spec.tabId) &&
+      !spec.signal.aborted &&
+      startEpoch === epoch;
     if (canTryTabCapture && deps.getTabMediaStreamId) {
       try {
         const mediaStreamId = await deps.getTabMediaStreamId(spec.tabId);
-        if (mediaStreamId && !spec.signal.aborted) {
+        if (mediaStreamId && !spec.signal.aborted && startEpoch === epoch) {
           offscreenRelease = await deps.offscreenCoordinator.acquire();
           const initialMasks = await deps
             .querySensitiveMasks(spec.tabId, spec.documentId)
             .catch(() => null);
-          if (initialMasks) {
+          if (initialMasks && !spec.signal.aborted && startEpoch === epoch) {
+            await pendingReset;
             await deps.sendOffscreenMessage({
               type: "duoflow.offscreen.vision.startTabStream",
               streamId,
@@ -283,6 +303,7 @@ export function createHostVisionFrameSource(
               maxWidth: spec.maxWidth,
             });
             usingTabCapture = true;
+            tabCaptureStartedAt = Date.now();
           } else {
             await offscreenRelease();
             offscreenRelease = undefined;
@@ -304,6 +325,23 @@ export function createHostVisionFrameSource(
         }
       }
     }
+
+    const stopTabCaptureFallback = async () => {
+      if (usingTabCapture) {
+        usingTabCapture = false;
+        await deps
+          .sendOffscreenMessage({
+            type: "duoflow.offscreen.vision.stopTabStream",
+            streamId,
+          })
+          .catch(() => undefined);
+      }
+      if (offscreenRelease) {
+        const rel = offscreenRelease;
+        offscreenRelease = undefined;
+        await rel().catch(() => undefined);
+      }
+    };
 
     const close = async () => {
       if (closed) return;
@@ -377,6 +415,23 @@ export function createHostVisionFrameSource(
                 ...(polled.frame.changedRect ? { changedRect: polled.frame.changedRect } : {}),
                 salient: polled.frame.salient,
               };
+            } else if (
+              lastPolledFrameId === 0 &&
+              tabCaptureStartedAt > 0 &&
+              Date.now() - tabCaptureStartedAt >= 3_000
+            ) {
+              // Silent tabCapture stall (e.g. Offscreen video track stalled or stopped): fall back
+              // to captureVisibleTab / CDP screenshot polling instead of starving the Live session.
+              await stopTabCaptureFallback();
+              const fallbackCaptured = await captureOnce({
+                tabId: spec.tabId,
+                documentId: spec.documentId,
+                jpegQuality: spec.jpegQuality,
+                signal: spec.signal,
+              });
+              if (fallbackCaptured) {
+                nextFrame = fallbackCaptured;
+              }
             }
           } else {
             const captured = await captureOnce({
@@ -385,13 +440,17 @@ export function createHostVisionFrameSource(
               jpegQuality: spec.jpegQuality,
               signal: spec.signal,
             });
-            if (captured && (captured.frameId === 1 || captured.changedAreaRatio > 0)) {
+            if (
+              captured &&
+              (emittedCount === 0 || captured.frameId === 1 || captured.changedAreaRatio > 0)
+            ) {
               nextFrame = captured;
             }
           }
 
           if (nextFrame && startEpoch === epoch && !closed && !spec.signal.aborted) {
             lastActiveAt = Date.now();
+            emittedCount += 1;
             yield nextFrame;
           }
           const delay = Date.now() - lastActiveAt < 2_000 ? intervalMs : idleIntervalMs;
@@ -434,14 +493,7 @@ export function createHostVisionFrameSource(
         void dispose();
         return;
       }
-      if (sessionOffscreenRelease) {
-        void deps
-          .sendOffscreenMessage({
-            type: "duoflow.offscreen.vision.resetStream",
-            streamId,
-          })
-          .catch(() => undefined);
-      }
+      enqueueResetStream();
     },
     dispose,
   };
