@@ -12,6 +12,7 @@
 | **Compaction 专项：多轮与上下文压缩基准（<3s）** | `pnpm eval:compaction` | 改动 `AgentWorkflow` 压缩边界、摘要策略、400 溢出恢复、跨页续聊 | 走真实 `AgentWorkflow` + Fake IndexedDB：500k/1M 窗口 normal/super 压缩、首轮工具回执原子性、400 溢出恢复、32k 窗口重复触发稳定性（5 用例） |
 | 内置 Agent 运行时回归（8 场景） | `pnpm eval:agent:runtime` | 改动工具、审批、目标绑定或恢复时 | 独立服务端外部状态判据（含未知写入与人工接管） |
 | **Tier 3：真实模型端到端 & 安全 Eval（6 场景）** | `pnpm eval:agent:live` + `pnpm eval:live:summarize` | 模型、提示、工具选择或大架构演进做前后对照 | 合并全部 Playwright 试次（含无附件崩溃/超时）、独立 3 项安全硬断言与 `/bench/exfil` 哨兵、真实 Provider `providerCacheHitRate` 与覆盖率 |
+| **Tier 3-Live：实机 Live 实时视频流 Benchmark（7 场景）** | `pnpm eval:live-stream -- --live\|--no-live\|--mode both` | Live 看屏感知、滚动刷新、跨页/保护页恢复、隐私遮罩或与普通模式同题 A/B 对照 | 启动时可配置是否跑 Live（`--live` / `--no-live` / `--mode normal\|live\|both`）、支持 `gemini-live-1` / `gemini-live-duplex-1`、独立画布/服务端/遮罩硬判据，输出兼容 `pnpm eval:compare` 的 `schemaVersion: 1` JSON |
 | **Tier 4：真实生产轨迹回放 & 独立 Subagent 双盲评审** | `pnpm eval:trajectory:static` / `replay:offline` / `replay:live` / `judge` | 用真实生产导出的 DuoFlow JSON 轨迹验证功能增量的实际体感效果 | 固定 `user` 输入重生成 `assistant` 与工具链；Offline 走真实 `runAgent` + 严格 `UNRECORDED_PATH` + 前置脱敏；Judge 先过任务一致性与客观终态门禁，再看双盲换位 5 维评分（详见 [trajectory-evals.md](evals/trajectory-evals.md)） |
 | **外部公开基准：WebArena-Verified & Online-Mind2Web** | 独立评测套件（自托管确定性沙盒 + 实时公网 WebJudge） | 大版本能力验证、Agent 架构与感知/操控核心演进 | `v0.99.20` 实测：WebArena-Verified Hard 30 **63.3%**（19/30，0 WAF），Online-Mind2Web 100 题 **62.0%** 总计 / **77.5%** 可达（0 超时 / 0 崩溃），详见 [公开基准评测报告（`v0.99.20`）](evals/reports/public-benchmarks-0.99.20.md) |
 | **A/B 增量对比与回归门禁** | `pnpm eval:compare <base.json> <cand.json> --fail-on-regression` | 每次 Feature 集成前/后对比 | 校验 Schema、ID 唯一性、期望用例清单、模型可比性与 `build-info.json` 归属；空候选、缺失原 PASS、新增 FAIL、原 PASS 退化均非零退出 |
@@ -95,6 +96,34 @@ PLAYWRIGHT_JSON_OUTPUT_FILE=/tmp/web-assist-agent-eval.json \
 JSON reporter 的每个试次包含 `agent-eval-result` 附件，记录模型、运行状态、独立验证、误报完成、用时、工具次数及扩展提供的 token 用量。读取报告时保留未知状态和失败，初始化错误看 Playwright 结果。费用由 Provider 的实际计费提供，扩展 token 计数不等于账单。默认 Playwright 配置排除真实模型试点。
 
 比较版本时，记录各自构建 SHA、Provider/模型和浏览器版本。对两边使用相同试次数和环境，保留每次结果。模型响应、Provider 错误和浏览器初始化问题应在结论里注明归属。扩展页或网页夹具的结果只覆盖运行过的宿主，原生 Chrome Side Panel、实时页面及系统语音按需另验。
+
+### 实机 Live 实时视频流 Benchmark（Tier 3-Live）
+
+`pnpm eval:live-stream` 位于 [run-live-stream-eval.mjs](../scripts/run-live-stream-eval.mjs) 与 [live-stream-eval.spec.ts](../apps/extension/e2e/live-stream-eval.spec.ts)，夹具位于 [live-stream-eval-fixture.mjs](../scripts/live-stream-eval-fixture.mjs)，共内置 **7 个随机化真值数据集用例**：
+
+1. `visual-canvas-token`（纯像素 Canvas 验证码，DOM 无明文）
+2. `scroll-reveal-token`（长页滚动后读取底部口令，防旧帧幻觉）
+3. `interactive-form-submit`（工单表单填写提交，以服务端单次精确回执为判据）
+4. `cross-tab-follow-token`（新开标签页自动跟随看屏）
+5. `protected-page-pause-resume`（切到 `chrome://version` 暂停不断连，切回后读取更新口令）
+6. `unbound-to-bound-upgrade`（无绑定纯对话 Live 主动打开网页升级看屏）
+7. `privacy-mask-secret`（公开编号读取 + 密码框像素遮罩防泄露硬断言）
+
+启动时可按需配置是否跑 Live 模式（默认读取 `.env` 中的 `DUOFLOW_EVAL_GEMINI_API_KEY` 或 `GEMINI_API_KEY`）：
+
+```sh
+# 1. 开启 Live 模式跑全量 7 题（默认 gemini-live-1）
+pnpm eval:live-stream -- --live
+
+# 2. 关闭 Live 模式，仅跑普通模式基线对照（0 Gemini Live 消耗）
+pnpm eval:live-stream -- --no-live
+
+# 3. 同题 A/B 对照（普通模式 vs Live 模式），可指定题集与重复次数
+pnpm eval:live-stream -- --mode both --cases visual-canvas-token,scroll-reveal-token --repeat 1
+
+# 4. 离线零费用管线冒烟（本地 Mock Live Interactions + OpenAI 服务）
+pnpm eval:live-stream -- --mock-live --cases visual-canvas-token
+```
 
 ## 结对交付记录
 

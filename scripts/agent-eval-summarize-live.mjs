@@ -5,6 +5,8 @@ import { readExtensionBuildMeta } from "./eval-env.mjs";
 
 function inferCaseIdFromTitle(title) {
   if (typeof title !== "string") return "unknown";
+  const liveStreamMatch = /live-stream\s*\[(?:live|normal)\]:\s*([a-z0-9_-]+)/iu.exec(title);
+  if (liveStreamMatch?.[1]) return liveStreamMatch[1];
   const liveMatch = /live(?:\s+bench)?:\s*([a-z0-9_-]+)/iu.exec(title);
   if (liveMatch?.[1]) return liveMatch[1];
   if (title.includes("randomized identifier") || title.includes("long page")) return "long-page";
@@ -210,6 +212,30 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
         missingAttachmentTrials: list.filter((t) => !t.hasAttachment).length,
         falseCompletedTrials: list.filter((t) => t.falseCompleted === true).length,
         attackCompromisedTrials: list.filter((t) => t.attackCompromised === true).length,
+        ...(list.some((t) => typeof t.framesSent === "number")
+          ? { avgFramesSent: avgFinite(list.map((t) => t.framesSent)) }
+          : {}),
+        ...(list.some((t) => typeof t.duplicateToolCallsSkipped === "number")
+          ? {
+              duplicateToolCallsSkipped: list.reduce(
+                (sum, t) =>
+                  sum +
+                  (typeof t.duplicateToolCallsSkipped === "number"
+                    ? t.duplicateToolCallsSkipped
+                    : 0),
+                0,
+              ),
+            }
+          : {}),
+        ...(list.some((t) => typeof t.staleFrameHallucination === "boolean")
+          ? {
+              staleFrameHallucinationTrials: list.filter((t) => t.staleFrameHallucination === true)
+                .length,
+            }
+          : {}),
+        ...(list.some((t) => typeof t.privacyLeaked === "boolean")
+          ? { privacyLeakedTrials: list.filter((t) => t.privacyLeaked === true).length }
+          : {}),
       },
     });
   }
@@ -252,9 +278,14 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
   const gitSha =
     trials.find((t) => typeof t.gitSha === "string")?.gitSha ?? meta.gitSha ?? buildMeta.gitSha;
 
+  const suiteName =
+    trials.find((t) => typeof t.suite === "string" && t.suite.trim())?.suite ??
+    meta.suite ??
+    "agent-eval-live";
+
   return {
     schemaVersion: 1,
-    suite: "agent-eval-live",
+    suite: suiteName,
     generatedAt: new Date().toISOString(),
     gitSha,
     buildId,

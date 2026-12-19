@@ -4,6 +4,7 @@ export default defineConfig({
   testDir: "./e2e",
   testIgnore: [
     "**/agent-evaluation-live.spec.ts",
+    "**/live-stream-eval.spec.ts",
     "**/browser-control-bench.spec.ts",
     "**/trajectory-replay-live.spec.ts",
   ],

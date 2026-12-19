@@ -226,7 +226,12 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     await mkdir(downloadsPath);
     const processEnvironment = Object.fromEntries(
       Object.entries(process.env).flatMap(([name, value]) =>
-        value === undefined || name === "DUOFLOW_EVAL_API_KEY" || name === "ANYSEARCH_API_KEY"
+        value === undefined ||
+        name === "DUOFLOW_EVAL_API_KEY" ||
+        name === "DUOFLOW_EVAL_GEMINI_API_KEY" ||
+        name === "GEMINI_API_KEY" ||
+        name === "GOOGLE_API_KEY" ||
+        name === "ANYSEARCH_API_KEY"
           ? []
           : [[name, value]],
       ),
@@ -253,8 +258,9 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       await writeFile(manifestPath, JSON.stringify(manifest));
     }
     const customExecutable = process.env.DUOFLOW_E2E_CHROMIUM_EXECUTABLE?.trim();
+    const isHeadless = process.env.DUOFLOW_E2E_HEADED !== "1";
     const context = await chromium.launchPersistentContext(profile, {
-      headless: process.env.DUOFLOW_E2E_HEADED !== "1",
+      headless: isHeadless,
       ...(customExecutable ? { executablePath: customExecutable } : { channel: "chromium" }),
       locale: "zh-CN",
       downloadsPath,
@@ -267,6 +273,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       ],
       env: { ...processEnvironment, HOME: nativeHome, LANGUAGE: "zh_CN:zh" },
       args: [
+        ...(customExecutable && isHeadless ? ["--headless=new"] : []),
         `--disable-extensions-except=${extensionPath}`,
         `--load-extension=${extensionPath}`,
         "--lang=zh-CN",
