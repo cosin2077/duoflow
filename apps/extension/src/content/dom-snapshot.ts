@@ -1146,6 +1146,16 @@ function formatOutlineControl(node: SnapshotNode, isNew: boolean, element?: Elem
     parts.push(`placeholder=${JSON.stringify(clipOutlineText(node.placeholder, 60))}`);
   }
   const states: string[] = [];
+  if (
+    node.tag === "input" &&
+    (node.type === "file" ||
+      node.type === "date" ||
+      node.type === "time" ||
+      node.type === "datetime-local" ||
+      node.type === "password")
+  ) {
+    states.push(node.type);
+  }
   if (node.checked === true) states.push("checked");
   else if (node.checked === false) states.push("unchecked");
   else if (node.checked === "mixed") states.push("mixed");

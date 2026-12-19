@@ -205,15 +205,16 @@ describe("DuoFlow Agent-Core Quantitative Micro-Benchmark (Tier 2)", () => {
         id: "tool-schema-surface-and-consistency",
         phase: "P0",
         category: "tools",
+        // Aligned with tool-partition.test.ts upper bound (<= 38 direct core tools)
         passed:
           mismatchedBrowserControlNames.length === 0 &&
           staleCoreAliases.length === 0 &&
-          directToolCount <= 35,
+          directToolCount <= 38,
         elapsedMs: Math.round(performance.now() - started),
         error:
           staleCoreAliases.length > 0
             ? `Mismatched tool names in CORE_DIRECT_TOOL_NAMES: ${staleCoreAliases.join(", ")} (directToolCount=${directToolCount})`
-            : directToolCount > 35
+            : directToolCount > 38
               ? `Direct tool surface too wide: ${directToolCount} tools (~${estimatedToolSchemaTokens} schema tokens/turn)`
               : null,
         metrics: {
@@ -258,15 +259,27 @@ describe("DuoFlow Agent-Core Quantitative Micro-Benchmark (Tier 2)", () => {
         document.title = prevTitle;
         document.body.innerHTML = prevBody;
       }
-      const serialized = JSON.stringify(snapshot);
+      // Mirror page-tools.ts wire projection: when reading-order outline is present,
+      // `nodes` is omitted from the model-facing observation so density reflects actual model payload.
+      const modelPayload =
+        typeof snapshot.outline === "string" && snapshot.outline.length > 0
+          ? (() => {
+              const { nodes: _omitted, ...compact } = snapshot;
+              return { ...compact, nodeCount: snapshot.nodes.length };
+            })()
+          : snapshot;
+      const serialized = JSON.stringify(modelPayload);
       const bytes = new TextEncoder().encode(serialized).byteLength;
       const tokens = estimateTextTokens(serialized);
       const bytesPerNode =
         snapshot.nodes.length > 0 ? Math.round(bytes / snapshot.nodes.length) : 0;
-      const hasBottomModalButton = snapshot.nodes.some((n) =>
-        n.name.includes("Confirm Portal Order"),
-      );
-      const hasHiddenFileInput = snapshot.nodes.some((n) => n.tag === "input" && n.type === "file");
+      const outlineText = snapshot.outline ?? "";
+      const hasBottomModalButton =
+        snapshot.nodes.some((n) => n.name.includes("Confirm Portal Order")) &&
+        (!outlineText || outlineText.includes("Confirm Portal Order"));
+      const hasHiddenFileInput =
+        snapshot.nodes.some((n) => n.tag === "input" && n.type === "file") &&
+        (!outlineText || outlineText.includes("(file)"));
 
       cases.push({
         id: "snapshot-density-and-recall",
@@ -286,6 +299,7 @@ describe("DuoFlow Agent-Core Quantitative Micro-Benchmark (Tier 2)", () => {
           bytesPerNode,
           hasBottomModalButton,
           hasHiddenFileInput,
+          usesOutlineWireProjection: Boolean(outlineText),
         },
       });
     }

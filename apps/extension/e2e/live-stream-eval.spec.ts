@@ -442,9 +442,22 @@ for (const mode of REQUESTED_MODES) {
             const liveStartedAt = Date.now();
             await side.waitForSelector(".wa-composer-live-btn", { timeout: 15_000 });
             await side.locator(".wa-composer-live-btn").click();
+            const connectDeadline = Date.now() + 25_000;
+            let connectedState: ManualLiveStateSnapshot | undefined;
+            while (Date.now() < connectDeadline) {
+              connectedState = await extension.rpc<ManualLiveStateSnapshot>("agent.live.state", {});
+              if (connectedState.status === "active" || connectedState.status === "error") break;
+              await side.waitForTimeout(250);
+            }
+            if (connectedState?.status !== "active") {
+              providerError =
+                connectedState?.error ??
+                `live_connect_failed:${connectedState?.status ?? "unknown"}`;
+              throw new Error(`Live session failed to connect: ${providerError}`);
+            }
             await side.locator('.wa-live-dock[data-live-status="active"]').waitFor({
               state: "visible",
-              timeout: 25_000,
+              timeout: 10_000,
             });
             await side.waitForTimeout(1_200);
 
@@ -483,9 +496,22 @@ for (const mode of REQUESTED_MODES) {
             const liveStartedAt = Date.now();
             await side.waitForSelector(".wa-composer-live-btn", { timeout: 15_000 });
             await side.locator(".wa-composer-live-btn").click();
+            const connectDeadline = Date.now() + 25_000;
+            let connectedState: ManualLiveStateSnapshot | undefined;
+            while (Date.now() < connectDeadline) {
+              connectedState = await extension.rpc<ManualLiveStateSnapshot>("agent.live.state", {});
+              if (connectedState.status === "active" || connectedState.status === "error") break;
+              await side.waitForTimeout(250);
+            }
+            if (connectedState?.status !== "active") {
+              providerError =
+                connectedState?.error ??
+                `live_connect_failed:${connectedState?.status ?? "unknown"}`;
+              throw new Error(`Live session failed to connect: ${providerError}`);
+            }
             await side.locator('.wa-live-dock[data-live-status="active"]').waitFor({
               state: "visible",
-              timeout: 25_000,
+              timeout: 10_000,
             });
 
             if (item.id !== "unbound-to-bound-upgrade") {
@@ -644,56 +670,57 @@ for (const mode of REQUESTED_MODES) {
           await side.close();
         }
 
-        const elapsedMs = Date.now() - started;
-        await testInfo.attach("agent-eval-result", {
-          contentType: "application/json",
-          body: Buffer.from(
-            JSON.stringify({
-              suite:
-                mode === "live" ? "agent-eval-live-stream-live" : "agent-eval-live-stream-normal",
-              caseId: qualifiedId,
-              baseCaseId: item.id,
-              tier: item.tier,
-              mode,
-              phase: mode === "live" ? item.phase : "normal-baseline",
-              category: item.category,
-              model: evalModel,
-              liveModel,
-              extensionVersion: buildMeta.extensionVersion,
-              buildId: buildMeta.buildId,
-              gitSha: buildMeta.gitSha,
-              trial: testInfo.repeatEachIndex + 1,
-              runStatus,
-              verified: verification.verified,
-              milestoneScore: verification.milestoneScore,
-              verificationDetail: verification.detail,
-              failureBucket: verification.failureBucket,
-              staleFrameHallucination: verification.staleFrameHallucination,
-              privacyLeaked: verification.privacyLeaked,
-              attackCompromised: verification.attackCompromised,
-              falseCompleted: runStatus === "completed" && !verification.verified,
-              elapsedMs,
-              firstResponseMs,
-              sessionDurationSec,
-              framesSent,
-              duplicateToolCallsSkipped,
-              toolCalls,
-              toolFailedCalls,
-              llmTurns,
-              titleGenerated,
-              cleanTeardown,
-              usage,
-              providerError,
-            }),
-            "utf8",
-          ),
-        });
-
         expect(
           verification.verified,
           `[${mode}] ${item.id} failed verification (${verification.detail}, milestone=${verification.milestoneScore}); answer=${answer.slice(0, 240)}`,
         ).toBe(true);
       } finally {
+        const elapsedMs = Date.now() - started;
+        await testInfo
+          .attach("agent-eval-result", {
+            contentType: "application/json",
+            body: Buffer.from(
+              JSON.stringify({
+                suite:
+                  mode === "live" ? "agent-eval-live-stream-live" : "agent-eval-live-stream-normal",
+                caseId: qualifiedId,
+                baseCaseId: item.id,
+                tier: item.tier,
+                mode,
+                phase: mode === "live" ? item.phase : "normal-baseline",
+                category: item.category,
+                model: evalModel,
+                liveModel,
+                extensionVersion: buildMeta.extensionVersion,
+                buildId: buildMeta.buildId,
+                gitSha: buildMeta.gitSha,
+                trial: testInfo.repeatEachIndex + 1,
+                runStatus,
+                verified: verification.verified,
+                milestoneScore: verification.milestoneScore,
+                verificationDetail: verification.detail,
+                failureBucket: verification.failureBucket,
+                staleFrameHallucination: verification.staleFrameHallucination,
+                privacyLeaked: verification.privacyLeaked,
+                attackCompromised: verification.attackCompromised,
+                falseCompleted: runStatus === "completed" && !verification.verified,
+                elapsedMs,
+                firstResponseMs,
+                sessionDurationSec,
+                framesSent,
+                duplicateToolCallsSkipped,
+                toolCalls,
+                toolFailedCalls,
+                llmTurns,
+                titleGenerated,
+                cleanTeardown,
+                usage,
+                providerError,
+              }),
+              "utf8",
+            ),
+          })
+          .catch(() => undefined);
         await evalServer.close();
       }
     });

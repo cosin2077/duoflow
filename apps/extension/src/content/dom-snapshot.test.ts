@@ -531,4 +531,25 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     expect(snapshot.outline).toContain('checkbox "Toggle Todo Buy milk" = "on" (unchecked)');
     expect(snapshot.outline).toContain('checkbox "Walk dog" = "on" (checked)');
   });
+
+  it("annotates special native input types (file, date, time, password) in the reading-order outline", () => {
+    document.body.innerHTML = `
+      <form>
+        <label for="f-up">Upload Document</label>
+        <input id="f-up" type="file" style="display:none" />
+        <label for="f-date">Due Date</label>
+        <input id="f-date" type="date" />
+        <label for="f-time">Due Time</label>
+        <input id="f-time" type="time" />
+        <label for="f-pw">Passcode</label>
+        <input id="f-pw" type="password" />
+      </form>
+    `;
+    const { snapshot } = createDomSnapshot(document, "doc_special_inputs", 1);
+    const outline = snapshot.outline ?? "";
+    expect(outline).toContain('button "Upload Document" (file)');
+    expect(outline).toContain('textbox "Due Date" (date)');
+    expect(outline).toContain('textbox "Due Time" (time)');
+    expect(outline).toContain('textbox "Passcode" = "[redacted]" (password)');
+  });
 });

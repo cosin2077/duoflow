@@ -1,5 +1,6 @@
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
@@ -42,20 +43,28 @@ const EVAL_ENV_KEYS = [
 ];
 
 /**
- * Loads eval-related keys from the repository root `.env` without overwriting
- * existing shell environment variables.
+ * Loads eval-related keys from the repository root `.env` (and falls back to
+ * `~/.env` for keys still unset) without overwriting existing shell env vars.
  * @param {string} [rootDir]
  */
 export function loadLocalEvalEnv(rootDir = REPO_ROOT) {
-  const envPath = resolve(rootDir, ".env");
-  if (!existsSync(envPath)) return {};
-  const parsed = parseEnv(readFileSync(envPath, "utf8"));
+  const candidates = [resolve(rootDir, ".env")];
+  const homeEnv = resolve(homedir(), ".env");
+  if (homeEnv !== candidates[0]) candidates.push(homeEnv);
   const loaded = {};
-  for (const key of EVAL_ENV_KEYS) {
-    const val = parsed[key];
-    if (process.env[key] === undefined && val !== undefined) {
-      process.env[key] = val;
-      loaded[key] = true;
+  for (const envPath of candidates) {
+    if (!existsSync(envPath)) continue;
+    const parsed = parseEnv(readFileSync(envPath, "utf8"));
+    for (const key of EVAL_ENV_KEYS) {
+      const val = parsed[key];
+      if (
+        (!process.env[key] || process.env[key].trim() === "") &&
+        val !== undefined &&
+        val.trim() !== ""
+      ) {
+        process.env[key] = val;
+        loaded[key] = true;
+      }
     }
   }
   return loaded;

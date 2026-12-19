@@ -100,11 +100,84 @@ function extractNodesFromPreview(
   return nodes;
 }
 
+function parseOutlineNodes(
+  outline: string,
+): Array<{ index?: number; tag?: string; role?: string; name?: string; type?: string }> {
+  const nodes: Array<{
+    index?: number;
+    tag?: string;
+    role?: string;
+    name?: string;
+    type?: string;
+  }> = [];
+  // Matches reading-order outline control tokens, e.g.:
+  //   [1] textbox "Email" = "[redacted]" (password)
+  //   *[4] combobox "Country" options: Germany | France
+  //   [2] button "Attach Receipt" (file)
+  const tokenPattern =
+    /\*?\[(\d+)\]\s+([a-zA-Z0-9_-]+)(?:\s+"([^"]*)")?((?:(?!\*?\[\d+\]\s+)[^\n])*)/gu;
+  for (const match of outline.matchAll(tokenPattern)) {
+    const index = Number(match[1]);
+    const role = (match[2] ?? "").toLowerCase();
+    const name = match[3] ?? "";
+    const tail = match[4] ?? "";
+    const parenMatch = /\(([^)]+)\)/u.exec(tail);
+    const stateSet = new Set(
+      (parenMatch?.[1] ?? "")
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const hasOptions = /\boptions:/u.test(tail);
+
+    let tag = role;
+    let type = "";
+    if (stateSet.has("file")) {
+      tag = "input";
+      type = "file";
+    } else if (stateSet.has("password")) {
+      tag = "input";
+      type = "password";
+    } else if (stateSet.has("date")) {
+      tag = "input";
+      type = "date";
+    } else if (stateSet.has("time")) {
+      tag = "input";
+      type = "time";
+    } else if (stateSet.has("datetime-local")) {
+      tag = "input";
+      type = "datetime-local";
+    } else if (role === "slider") {
+      tag = "input";
+      type = "range";
+    } else if (role === "combobox" && hasOptions) {
+      tag = "select";
+    } else if (role === "listbox" && hasOptions) {
+      tag = "select";
+    } else if (role === "textbox" || role === "searchbox" || role === "spinbutton") {
+      tag = "input";
+      type = "text";
+    } else if (role === "checkbox" || role === "radio") {
+      tag = "input";
+      type = role;
+    } else if (role === "button") {
+      tag = "button";
+    } else if (role === "link") {
+      tag = "a";
+    }
+    nodes.push({ index, tag, role, name, type });
+  }
+  return nodes;
+}
+
 function extractNodes(
   snapshotData: unknown,
 ): Array<{ index?: number; tag?: string; role?: string; name?: string; type?: string }> {
   if (snapshotData && typeof snapshotData === "object") {
     const record = snapshotData as Record<string, unknown>;
+    if (typeof record.outline === "string" && record.outline.length > 0) {
+      return parseOutlineNodes(record.outline);
+    }
     if (Array.isArray(record.nodes)) {
       return record.nodes as Array<{
         index?: number;
@@ -115,7 +188,9 @@ function extractNodes(
       }>;
     }
     if (record.resultType === "file" && typeof record.preview === "string") {
-      return extractNodesFromPreview(record.preview);
+      const fromJson = extractNodesFromPreview(record.preview);
+      if (fromJson.length > 0) return fromJson;
+      return parseOutlineNodes(record.preview);
     }
     for (const value of Object.values(record)) {
       if (value && typeof value === "object") {
@@ -133,10 +208,14 @@ function measureSnapshotPayload(
 ): { bytes: number; tokens: number } | null {
   if (data && typeof data === "object") {
     const record = data as Record<string, unknown>;
+    if (typeof record.outline === "string" && record.outline.length > 0) {
+      const bytes = Buffer.byteLength(raw, "utf8");
+      return { bytes, tokens: estimateTokens(raw) };
+    }
     if (
       record.resultType === "file" &&
       typeof record.preview === "string" &&
-      record.preview.includes('"nodes"')
+      (record.preview.includes('"nodes"') || record.preview.includes('"outline"'))
     ) {
       const bytes =
         typeof record.sizeBytes === "number" && record.sizeBytes > 0
@@ -149,7 +228,7 @@ function measureSnapshotPayload(
       return { bytes, tokens: estimateTokens(raw) };
     }
   }
-  if (raw.includes('"nodes"')) {
+  if (raw.includes('"nodes"') || raw.includes('"outline"')) {
     const bytes = Buffer.byteLength(raw, "utf8");
     return { bytes, tokens: estimateTokens(raw) };
   }
