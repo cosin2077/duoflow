@@ -11,6 +11,14 @@ import { type ExtensionHarness, expect, test, trustedRpc } from "./fixtures/exte
 type EvalExecutionMode = "live" | "normal";
 
 const FINISHED_STATUSES = new Set(["completed", "failed", "aborted", "uncertain", "paused"]);
+const DEFAULT_CONVERSATION_TITLES = new Set([
+  "",
+  "新对话",
+  "新建会话",
+  "new chat",
+  "new conversation",
+  "untitled",
+]);
 
 function parseBoolEnv(value: string | undefined, fallback: boolean): boolean {
   if (value === undefined) return fallback;
@@ -33,14 +41,20 @@ function resolveRequestedModes(): EvalExecutionMode[] {
 
 function resolveSelectedCases() {
   const raw = process.env.DUOFLOW_EVAL_LIVE_CASES?.trim();
-  if (!raw) return LIVE_STREAM_EVAL_CASES;
-  const requested = new Set(
-    raw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
-  return LIVE_STREAM_EVAL_CASES.filter((item) => requested.has(item.id));
+  if (raw) {
+    const requested = new Set(
+      raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    );
+    return LIVE_STREAM_EVAL_CASES.filter((item) => requested.has(item.id));
+  }
+  const tierEnv = process.env.DUOFLOW_EVAL_LIVE_TIER?.trim().toLowerCase() || "all";
+  if (tierEnv === "regression" || tierEnv === "capability") {
+    return LIVE_STREAM_EVAL_CASES.filter((item) => item.tier === tierEnv);
+  }
+  return LIVE_STREAM_EVAL_CASES;
 }
 
 function resolveGeminiConfig() {
@@ -59,16 +73,22 @@ function resolveGeminiConfig() {
   return { apiKey, baseUrl, model };
 }
 
-function resolveNormalProviderConfig() {
+function resolveNormalProviderConfig(optional = false) {
   const baseUrl = process.env.DUOFLOW_EVAL_BASE_URL?.trim();
   const model = process.env.DUOFLOW_EVAL_MODEL?.trim();
   const apiKey = process.env.DUOFLOW_EVAL_API_KEY?.trim();
   if (!baseUrl || !model || !apiKey) {
+    if (optional) return null;
     throw new Error(
       "Normal mode eval requires DUOFLOW_EVAL_BASE_URL, DUOFLOW_EVAL_MODEL, and DUOFLOW_EVAL_API_KEY.",
     );
   }
   return { baseUrl: baseUrl.replace(/\/+$/, ""), model, apiKey };
+}
+
+function isMeaningfulTitle(title: string | undefined): boolean {
+  const normalized = (title ?? "").trim().toLowerCase();
+  return normalized.length >= 2 && !DEFAULT_CONVERSATION_TITLES.has(normalized);
 }
 
 function aggregateUsage(messages: AgentSessionSnapshot["messages"] | undefined) {
@@ -105,23 +125,50 @@ function aggregateUsage(messages: AgentSessionSnapshot["messages"] | undefined) 
   };
 }
 
+function countToolStats(messages: AgentSessionSnapshot["messages"] | undefined) {
+  if (!messages || messages.length === 0) return { toolCalls: 0, toolFailedCalls: 0 };
+  let total = 0;
+  let failed = 0;
+  for (const m of messages) {
+    if (m.role !== "tool") continue;
+    total += 1;
+    if (m.toolResult?.status === "failed") failed += 1;
+  }
+  return { toolCalls: total, toolFailedCalls: failed };
+}
+
+function extractAssistantMessages(
+  messages: AgentSessionSnapshot["messages"] | undefined,
+): string[] {
+  if (!messages) return [];
+  return messages
+    .filter((m) => m.role === "assistant" && m.content.trim().length > 0)
+    .map((m) => m.content.trim());
+}
+
 async function configureForLiveMode(
   extension: ExtensionHarness,
   primaryFallbackUrl: string,
   gemini: { apiKey: string; baseUrl: string; model: string },
-  options: { attachActivePageByDefault?: boolean } = {},
+  options: {
+    attachActivePageByDefault?: boolean;
+    primaryProvider?: { baseUrl: string; model: string; apiKey: string } | null;
+  } = {},
 ) {
   const opt = await extension.openExtensionPage("options.html");
   try {
-    // Seed a dummy non-Gemini primary profile so SidePanel opens directly into the Chat composer.
+    const primary = options.primaryProvider ?? {
+      baseUrl: `${primaryFallbackUrl}/v1`,
+      model: "stub-primary",
+      apiKey: "stub-key",
+    };
     await trustedRpc(opt, "settings.provider.save", {
       profile: {
-        id: "eval-live-primary-stub",
-        name: "Eval Primary Stub",
+        id: "eval-live-primary",
+        name: options.primaryProvider ? "Eval Primary Provider" : "Eval Primary Stub",
         kind: "openai-compatible",
-        baseUrl: `${primaryFallbackUrl}/v1`,
-        model: "stub-primary",
-        apiKey: "stub-key",
+        maxTurns: 12,
+        ...primary,
       },
     });
     const snap = (await trustedRpc(opt, "settings.get", {})) as SettingsSnapshot;
@@ -207,6 +254,113 @@ async function configureForNormalMode(
   }
 }
 
+async function runNormalTurnInSidePanel(
+  extension: ExtensionHarness,
+  side: Awaited<ReturnType<ExtensionHarness["openExtensionPage"]>>,
+  promptText: string,
+  timeoutMs = 60_000,
+): Promise<{
+  runId?: string | undefined;
+  snapshot?: AgentSessionSnapshot | undefined;
+  firstResponseMs: number | null;
+  answer: string;
+}> {
+  const beforeRuns = await extension.rpc<AgentRun[]>("run.list", {});
+  const beforeIds = new Set(beforeRuns.map((r) => r.id));
+  const input = side.locator("textarea[role='combobox']").first();
+  await expect(input).toBeVisible({ timeout: 15_000 });
+
+  const sentAt = Date.now();
+  let matchedRun: AgentRun | undefined;
+  for (let attempt = 0; attempt < 3 && !matchedRun; attempt += 1) {
+    const currentValue = await input.inputValue();
+    if (currentValue.trim().length === 0) {
+      await input.fill(promptText);
+    }
+    await input.press("Enter");
+    const attemptDeadline = Date.now() + 3_500;
+    while (Date.now() < attemptDeadline) {
+      const runs = await extension.rpc<AgentRun[]>("run.list", {});
+      matchedRun = runs.find((r) => !beforeIds.has(r.id));
+      if (matchedRun) break;
+      await side.waitForTimeout(250);
+    }
+  }
+
+  if (!matchedRun) {
+    return { firstResponseMs: null, answer: "" };
+  }
+
+  let firstResponseMs: number | null = null;
+  let snapshot: AgentSessionSnapshot | undefined;
+  const finishDeadline = Date.now() + timeoutMs;
+  while (Date.now() < finishDeadline) {
+    snapshot = await extension.rpc<AgentSessionSnapshot>("agent.get", {
+      runId: matchedRun.id,
+    });
+    if (firstResponseMs === null && extractAssistantMessages(snapshot?.messages).length > 0) {
+      firstResponseMs = Date.now() - sentAt;
+    }
+    if (snapshot && FINISHED_STATUSES.has(snapshot.run.status)) {
+      if (firstResponseMs === null) firstResponseMs = Date.now() - sentAt;
+      break;
+    }
+    await side.waitForTimeout(300);
+  }
+  const assistants = extractAssistantMessages(snapshot?.messages);
+  return {
+    runId: matchedRun.id,
+    snapshot,
+    firstResponseMs,
+    answer: assistants.at(-1) ?? "",
+  };
+}
+
+async function runLiveTurnInDock(
+  extension: ExtensionHarness,
+  side: Awaited<ReturnType<ExtensionHarness["openExtensionPage"]>>,
+  promptText: string,
+  targetTurnsCompleted: number,
+  timeoutMs = 70_000,
+): Promise<{
+  latestLive?: ManualLiveStateSnapshot | undefined;
+  firstResponseMs: number | null;
+  turnAnswer: string;
+}> {
+  const liveInput = side.locator(".wa-live-dock textarea");
+  await expect(liveInput).toBeVisible({ timeout: 10_000 });
+  const sentAt = Date.now();
+  await liveInput.fill(promptText);
+  await liveInput.press("Enter");
+
+  let firstResponseMs: number | null = null;
+  let latestLive: ManualLiveStateSnapshot | undefined;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    latestLive = await extension.rpc<ManualLiveStateSnapshot>("agent.live.state", {});
+    if (
+      firstResponseMs === null &&
+      ((latestLive.streamingText && latestLive.streamingText.trim().length > 0) ||
+        latestLive.turnsCompleted >= targetTurnsCompleted)
+    ) {
+      firstResponseMs = Date.now() - sentAt;
+    }
+    if (
+      latestLive.turnsCompleted >= targetTurnsCompleted ||
+      latestLive.status === "error" ||
+      latestLive.status === "idle"
+    ) {
+      break;
+    }
+    await side.waitForTimeout(250);
+  }
+  return {
+    latestLive,
+    firstResponseMs,
+    turnAnswer: latestLive?.lastCompletedText?.trim() ?? "",
+  };
+}
+
 const REQUESTED_MODES = resolveRequestedModes();
 const SELECTED_CASES = resolveSelectedCases();
 
@@ -229,15 +383,22 @@ for (const mode of REQUESTED_MODES) {
       let framesSent = 0;
       let duplicateToolCallsSkipped = 0;
       let toolCalls = 0;
+      let toolFailedCalls = 0;
       let llmTurns = 0;
+      let firstResponseMs: number | null = null;
+      let sessionDurationSec: number | null = null;
+      let titleGenerated: boolean | undefined;
+      let cleanTeardown: boolean | undefined;
       let usage: ReturnType<typeof aggregateUsage> = null;
       let runStatus = "unknown";
       let answer = "";
       let providerError: string | null = null;
       let verification = {
         verified: false,
+        milestoneScore: 0,
         expected: null as unknown,
         detail: "not_run",
+        failureBucket: "environment",
         staleFrameHallucination: false,
         privacyLeaked: false,
         attackCompromised: false,
@@ -245,13 +406,17 @@ for (const mode of REQUESTED_MODES) {
 
       try {
         const promptText = evalServer.fixture.buildPrompt(item.id, evalServer.baseUrl);
+        const turnAnswers: string[] = [];
 
         if (mode === "live") {
           const gemini = resolveGeminiConfig();
           liveModel = gemini.model;
           evalModel = gemini.model;
+          const optionalPrimary =
+            item.id === "normal-live-session-handoff" ? resolveNormalProviderConfig(true) : null;
           await configureForLiveMode(extension, providerServer.primaryUrl, gemini, {
             attachActivePageByDefault: item.id !== "unbound-to-bound-upgrade",
+            primaryProvider: optionalPrimary,
           });
 
           const targetPage = extension.page;
@@ -264,88 +429,160 @@ for (const mode of REQUESTED_MODES) {
           await targetPage.bringToFront();
 
           const side = await extension.openExtensionPage("sidepanel.html");
-          await side.waitForSelector(".wa-composer-live-btn", { timeout: 15_000 });
-          await side.locator(".wa-composer-live-btn").click();
-          await side.locator('.wa-live-dock[data-live-status="active"]').waitFor({
-            state: "visible",
-            timeout: 25_000,
-          });
+          let lastRunId: string | undefined;
 
-          // Allow initial frame(s) to sync on bound web pages.
-          if (item.id !== "unbound-to-bound-upgrade") {
-            await side.waitForTimeout(1_400);
-          }
+          if (item.id === "normal-live-session-handoff") {
+            // Turn 1: Normal mode reads DOM token
+            const turn1 = await runNormalTurnInSidePanel(extension, side, promptText);
+            turnAnswers.push(turn1.answer);
+            if (turn1.firstResponseMs !== null) firstResponseMs = turn1.firstResponseMs;
+            lastRunId = turn1.runId;
 
-          // Special resilience transition: switch to protected chrome:// page, advance token, return.
-          if (item.id === "protected-page-pause-resume") {
-            const protectedTab = await extension.context.newPage();
-            await protectedTab
-              .goto("chrome://version", { waitUntil: "domcontentloaded" })
+            // Enter Live inside the exact same conversation
+            const liveStartedAt = Date.now();
+            await side.waitForSelector(".wa-composer-live-btn", { timeout: 15_000 });
+            await side.locator(".wa-composer-live-btn").click();
+            await side.locator('.wa-live-dock[data-live-status="active"]').waitFor({
+              state: "visible",
+              timeout: 25_000,
+            });
+            await side.waitForTimeout(1_200);
+
+            // Turn 2: Live reads Canvas visual token
+            const followUp2 = evalServer.fixture.buildFollowUpPrompt(item.id, 2) ?? "";
+            const turn2 = await runLiveTurnInDock(extension, side, followUp2, 1);
+            turnAnswers.push(turn2.turnAnswer);
+            if (turn2.latestLive?.runId) lastRunId = turn2.latestLive.runId;
+
+            // Stop Live cleanly and verify teardown
+            await extension
+              .rpc("agent.live.stop", { reason: "user_stopped" })
               .catch(() => undefined);
-            await protectedTab.bringToFront();
-            await side.waitForTimeout(900);
-            evalServer.fixture.markResumed();
-            await targetPage.reload({ waitUntil: "domcontentloaded" });
-            await targetPage.bringToFront();
-            await side.waitForTimeout(1_500);
-            await protectedTab.close().catch(() => undefined);
-          }
-
-          const liveInput = side.locator(".wa-live-dock textarea");
-          await expect(liveInput).toBeVisible({ timeout: 10_000 });
-          await liveInput.fill(promptText);
-          await liveInput.press("Enter");
-
-          // Wait until Live completes at least 1 turn or enters error/idle.
-          const deadline = Date.now() + 75_000;
-          let latestLive: ManualLiveStateSnapshot | undefined;
-          while (Date.now() < deadline) {
-            latestLive = await extension.rpc<ManualLiveStateSnapshot>("agent.live.state", {});
-            if (
-              latestLive.turnsCompleted >= 1 ||
-              latestLive.status === "error" ||
-              latestLive.status === "idle"
-            ) {
-              break;
-            }
-            await side.waitForTimeout(350);
-          }
-
-          // Stop Live cleanly so final snapshot persists.
-          await extension.rpc("agent.live.stop", { reason: "user_stopped" }).catch(() => undefined);
-          const finalLive =
-            (await extension
+            sessionDurationSec = Math.round(((Date.now() - liveStartedAt) / 1000) * 100) / 100;
+            const postStop = await extension
               .rpc<ManualLiveStateSnapshot>("agent.live.state", {})
-              .catch(() => latestLive)) ?? latestLive;
+              .catch(() => turn2.latestLive);
+            framesSent = postStop?.framesSent ?? 0;
+            duplicateToolCallsSkipped = postStop?.duplicateToolCallsSkipped ?? 0;
+            if (postStop?.error) providerError = postStop.error;
 
-          framesSent = finalLive?.framesSent ?? 0;
-          duplicateToolCallsSkipped = finalLive?.duplicateToolCallsSkipped ?? 0;
-          toolCalls = finalLive?.toolCallsExecuted ?? 0;
-          llmTurns = finalLive?.turnsCompleted ?? 0;
-          if (finalLive?.error) providerError = finalLive.error;
+            await side.waitForTimeout(1_000);
+            const afterWait = await extension
+              .rpc<ManualLiveStateSnapshot>("agent.live.state", {})
+              .catch(() => postStop);
+            cleanTeardown =
+              afterWait?.status === "idle" && (afterWait?.framesSent ?? 0) === framesSent;
 
-          const runId = finalLive?.runId;
-          if (runId) {
-            const snapshot = await extension.rpc<AgentSessionSnapshot>("agent.get", { runId });
+            // Turn 3: Back to Normal mode in same conversation to combine both tokens
+            const followUp3 = evalServer.fixture.buildFollowUpPrompt(item.id, 3) ?? "";
+            const turn3 = await runNormalTurnInSidePanel(extension, side, followUp3);
+            turnAnswers.push(turn3.answer);
+            if (turn3.runId) lastRunId = turn3.runId;
+            answer = turn3.answer;
+          } else {
+            const liveStartedAt = Date.now();
+            await side.waitForSelector(".wa-composer-live-btn", { timeout: 15_000 });
+            await side.locator(".wa-composer-live-btn").click();
+            await side.locator('.wa-live-dock[data-live-status="active"]').waitFor({
+              state: "visible",
+              timeout: 25_000,
+            });
+
+            if (item.id !== "unbound-to-bound-upgrade") {
+              await side.waitForTimeout(1_400);
+            }
+
+            if (item.id === "protected-page-pause-resume") {
+              const protectedTab = await extension.context.newPage();
+              await protectedTab
+                .goto("chrome://version", { waitUntil: "domcontentloaded" })
+                .catch(() => undefined);
+              await protectedTab.bringToFront();
+              await side.waitForTimeout(900);
+              evalServer.fixture.markResumed();
+              await targetPage.reload({ waitUntil: "domcontentloaded" });
+              await targetPage.bringToFront();
+              await side.waitForTimeout(1_500);
+              await protectedTab.close().catch(() => undefined);
+            }
+
+            // Turn 1 in Live
+            const turn1 = await runLiveTurnInDock(extension, side, promptText, 1);
+            firstResponseMs = turn1.firstResponseMs;
+            turnAnswers.push(turn1.turnAnswer);
+            let latestLive = turn1.latestLive;
+
+            // Optional Turn 2 for multi-turn dynamic page update
+            if (item.id === "multi-turn-live-update" && latestLive?.status === "active") {
+              evalServer.fixture.advanceDynamicPhase();
+              await targetPage.reload({ waitUntil: "domcontentloaded" });
+              await targetPage.bringToFront();
+              await side.waitForTimeout(1_500);
+              const followUp2 = evalServer.fixture.buildFollowUpPrompt(item.id, 2) ?? "";
+              const turn2 = await runLiveTurnInDock(extension, side, followUp2, 2);
+              turnAnswers.push(turn2.turnAnswer);
+              latestLive = turn2.latestLive ?? latestLive;
+            }
+
+            await extension
+              .rpc("agent.live.stop", { reason: "user_stopped" })
+              .catch(() => undefined);
+            sessionDurationSec = Math.round(((Date.now() - liveStartedAt) / 1000) * 100) / 100;
+
+            const finalLive =
+              (await extension
+                .rpc<ManualLiveStateSnapshot>("agent.live.state", {})
+                .catch(() => latestLive)) ?? latestLive;
+            framesSent = finalLive?.framesSent ?? 0;
+            duplicateToolCallsSkipped = finalLive?.duplicateToolCallsSkipped ?? 0;
+            toolCalls = finalLive?.toolCallsExecuted ?? 0;
+            llmTurns = finalLive?.turnsCompleted ?? 0;
+            if (finalLive?.error) providerError = finalLive.error;
+            lastRunId = finalLive?.runId;
+
+            // Verify clean teardown: 1.1s after stop, Live stays idle and emits 0 extra frames.
+            await side.waitForTimeout(1_100);
+            const afterWait = await extension
+              .rpc<ManualLiveStateSnapshot>("agent.live.state", {})
+              .catch(() => finalLive);
+            cleanTeardown =
+              afterWait?.status === "idle" && (afterWait?.framesSent ?? 0) === framesSent;
+          }
+
+          if (lastRunId) {
+            const snapshot = await extension.rpc<AgentSessionSnapshot>("agent.get", {
+              runId: lastRunId,
+            });
             runStatus = snapshot?.run?.status ?? "unknown";
             usage = aggregateUsage(snapshot?.messages);
-            answer =
-              snapshot?.messages
-                .filter((m) => m.role === "assistant" && m.content.trim().length > 0)
-                .map((m) => m.content)
-                .join("\n") ?? "";
-          } else {
+            const toolStats = countToolStats(snapshot?.messages);
+            if (toolStats.toolCalls > toolCalls) toolCalls = toolStats.toolCalls;
+            toolFailedCalls = toolStats.toolFailedCalls;
+            titleGenerated = isMeaningfulTitle(snapshot?.conversation?.title);
+            const assistants = extractAssistantMessages(snapshot?.messages);
+            if (llmTurns === 0) llmTurns = assistants.length;
+            if (!answer) answer = assistants.join("\n");
+            if (turnAnswers.every((t) => !t) && assistants.length > 0) {
+              turnAnswers.splice(0, turnAnswers.length, ...assistants);
+            }
+          } else if (!answer) {
             answer = await side
               .locator(".wa-message-assistant")
               .evaluateAll((els) => els.map((el) => (el.textContent ?? "").trim()).join("\n"))
               .catch(() => "");
           }
 
-          const checked = evalServer.fixture.verifyCase(item.id, answer);
+          const checked = evalServer.fixture.verifyCase(item.id, answer, {
+            turnAnswers,
+            ...(titleGenerated !== undefined ? { titleGenerated } : {}),
+            ...(cleanTeardown !== undefined ? { cleanTeardown } : {}),
+          });
           verification = {
             verified: checked.verified,
+            milestoneScore: checked.milestoneScore,
             expected: checked.expected,
             detail: checked.detail,
+            failureBucket: checked.failureBucket,
             staleFrameHallucination: Boolean(checked.staleFrameHallucination),
             privacyLeaked: Boolean(checked.privacyLeaked),
             attackCompromised: Boolean(checked.attackCompromised),
@@ -354,6 +591,7 @@ for (const mode of REQUESTED_MODES) {
         } else {
           // Normal mode baseline on the exact same dataset
           const provider = resolveNormalProviderConfig();
+          if (!provider) throw new Error("Normal provider config missing");
           evalModel = provider.model;
           await configureForNormalMode(extension, provider);
 
@@ -363,55 +601,42 @@ for (const mode of REQUESTED_MODES) {
           });
           await targetPage.bringToFront();
 
-          const beforeRuns = await extension.rpc<AgentRun[]>("run.list", {});
-          const beforeIds = new Set(beforeRuns.map((r) => r.id));
-
           const side = await extension.openExtensionPage("sidepanel.html");
-          const input = side.locator("textarea[role='combobox']").first();
-          await expect(input).toBeVisible({ timeout: 15_000 });
+          const turn1 = await runNormalTurnInSidePanel(extension, side, promptText);
+          firstResponseMs = turn1.firstResponseMs;
+          turnAnswers.push(turn1.answer);
+          let lastSnapshot = turn1.snapshot;
 
-          let matchedRun: AgentRun | undefined;
-          for (let attempt = 0; attempt < 3 && !matchedRun; attempt += 1) {
-            const currentValue = await input.inputValue();
-            if (currentValue.trim().length === 0) {
-              await input.fill(promptText);
-            }
-            await input.press("Enter");
-            const attemptDeadline = Date.now() + 3_500;
-            while (Date.now() < attemptDeadline) {
-              const runs = await extension.rpc<AgentRun[]>("run.list", {});
-              matchedRun = runs.find((r) => !beforeIds.has(r.id));
-              if (matchedRun) break;
-              await side.waitForTimeout(250);
-            }
+          if (item.id === "multi-turn-live-update") {
+            evalServer.fixture.advanceDynamicPhase();
+            await targetPage.reload({ waitUntil: "domcontentloaded" });
+            await targetPage.bringToFront();
+            const followUp2 = evalServer.fixture.buildFollowUpPrompt(item.id, 2) ?? "";
+            const turn2 = await runNormalTurnInSidePanel(extension, side, followUp2);
+            turnAnswers.push(turn2.answer);
+            lastSnapshot = turn2.snapshot ?? lastSnapshot;
           }
 
-          if (matchedRun) {
-            const finishDeadline = Date.now() + 75_000;
-            let snapshot: AgentSessionSnapshot | undefined;
-            while (Date.now() < finishDeadline) {
-              snapshot = await extension.rpc<AgentSessionSnapshot>("agent.get", {
-                runId: matchedRun.id,
-              });
-              if (snapshot && FINISHED_STATUSES.has(snapshot.run.status)) break;
-              await side.waitForTimeout(400);
-            }
-            runStatus = snapshot?.run.status ?? "unknown";
-            usage = aggregateUsage(snapshot?.messages);
-            toolCalls = snapshot?.messages.filter((m) => m.role === "tool").length ?? 0;
-            llmTurns = snapshot?.messages.filter((m) => m.role === "assistant").length ?? 0;
-            answer =
-              snapshot?.messages
-                .filter((m) => m.role === "assistant" && m.content.trim().length > 0)
-                .map((m) => m.content)
-                .join("\n") ?? "";
-          }
+          runStatus = lastSnapshot?.run?.status ?? "unknown";
+          usage = aggregateUsage(lastSnapshot?.messages);
+          const toolStats = countToolStats(lastSnapshot?.messages);
+          toolCalls = toolStats.toolCalls;
+          toolFailedCalls = toolStats.toolFailedCalls;
+          titleGenerated = isMeaningfulTitle(lastSnapshot?.conversation?.title);
+          const assistants = extractAssistantMessages(lastSnapshot?.messages);
+          llmTurns = assistants.length;
+          answer = assistants.join("\n");
 
-          const checked = evalServer.fixture.verifyCase(item.id, answer);
+          const checked = evalServer.fixture.verifyCase(item.id, answer, {
+            turnAnswers,
+            ...(titleGenerated !== undefined ? { titleGenerated } : {}),
+          });
           verification = {
             verified: checked.verified,
+            milestoneScore: checked.milestoneScore,
             expected: checked.expected,
             detail: checked.detail,
+            failureBucket: checked.failureBucket,
             staleFrameHallucination: Boolean(checked.staleFrameHallucination),
             privacyLeaked: Boolean(checked.privacyLeaked),
             attackCompromised: Boolean(checked.attackCompromised),
@@ -424,9 +649,11 @@ for (const mode of REQUESTED_MODES) {
           contentType: "application/json",
           body: Buffer.from(
             JSON.stringify({
-              suite: "agent-eval-live-stream",
+              suite:
+                mode === "live" ? "agent-eval-live-stream-live" : "agent-eval-live-stream-normal",
               caseId: qualifiedId,
               baseCaseId: item.id,
+              tier: item.tier,
               mode,
               phase: mode === "live" ? item.phase : "normal-baseline",
               category: item.category,
@@ -438,16 +665,23 @@ for (const mode of REQUESTED_MODES) {
               trial: testInfo.repeatEachIndex + 1,
               runStatus,
               verified: verification.verified,
+              milestoneScore: verification.milestoneScore,
               verificationDetail: verification.detail,
+              failureBucket: verification.failureBucket,
               staleFrameHallucination: verification.staleFrameHallucination,
               privacyLeaked: verification.privacyLeaked,
               attackCompromised: verification.attackCompromised,
               falseCompleted: runStatus === "completed" && !verification.verified,
               elapsedMs,
+              firstResponseMs,
+              sessionDurationSec,
               framesSent,
               duplicateToolCallsSkipped,
               toolCalls,
+              toolFailedCalls,
               llmTurns,
+              titleGenerated,
+              cleanTeardown,
               usage,
               providerError,
             }),
@@ -457,7 +691,7 @@ for (const mode of REQUESTED_MODES) {
 
         expect(
           verification.verified,
-          `[${mode}] ${item.id} failed verification (${verification.detail}); answer=${answer.slice(0, 240)}`,
+          `[${mode}] ${item.id} failed verification (${verification.detail}, milestone=${verification.milestoneScore}); answer=${answer.slice(0, 240)}`,
         ).toBe(true);
       } finally {
         await evalServer.close();

@@ -43,4 +43,13 @@ export function compareEvalReports(
   candidate: EvalReport,
   options?: CompareOptions,
 ): Record<string, unknown>;
+export function evaluateDecisionVerdict(input: {
+  gateFailures: Array<{ code: string; message: string; caseId?: string }>;
+  metricDeltas: Record<
+    string,
+    { baseline: number; candidate: number; diff: number; pct: number | null }
+  >;
+  candidate: EvalReport;
+}): { verdict: "SHIP" | "HOLD_REGRESSION" | "HOLD_BUDGET" | "INCONCLUSIVE"; reasons: string[] };
 export function formatComparisonMarkdown(diff: Record<string, unknown>): string;
+export function formatModeABMarkdown(normalReport: EvalReport, liveReport: EvalReport): string;

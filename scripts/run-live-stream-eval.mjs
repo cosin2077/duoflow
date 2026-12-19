@@ -1,95 +1,143 @@
-#!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
-import process from "node:process";
+import { basename, dirname, extname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-
+import { formatModeABMarkdown } from "./agent-eval-compare.mjs";
 import { aggregateLiveEvalResults, collectPlaywrightTrials } from "./agent-eval-summarize-live.mjs";
 import { loadLocalEvalEnv } from "./eval-env.mjs";
-import { LIVE_STREAM_EVAL_CASE_IDS } from "./live-stream-eval-fixture.mjs";
+import { appendEvalLedgerEntry } from "./eval-ledger.mjs";
+import {
+  CAPABILITY_CASE_IDS,
+  LIVE_STREAM_EVAL_CASE_IDS,
+  REGRESSION_CASE_IDS,
+} from "./live-stream-eval-fixture.mjs";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = resolve(__dirname, "..");
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export function parseLiveStreamEvalArgs(argv) {
-  const options = {
-    live: null,
-    mode: null,
-    model: null,
-    cases: null,
-    repeat: 1,
-    out: "test-results/live-stream-eval-summary.json",
-    mockLive: false,
-    headed: false,
-    help: false,
-  };
+function parseBool(value, fallback) {
+  if (value === undefined || value === null || value === "") return fallback;
+  const normalized = String(value).trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(normalized)) return true;
+  if (["0", "false", "no", "off"].includes(normalized)) return false;
+  return fallback;
+}
+
+/**
+ * Parses CLI flags + env defaults for `pnpm eval:live-stream`.
+ * Supports toggling Live mode at launch via `--live`, `--no-live`, `--mode live|normal|both`,
+ * and dataset tier filtering via `--tier regression|capability|all`.
+ */
+export function parseLiveStreamEvalArgs(argv = [], env = process.env) {
+  let mode = env.DUOFLOW_EVAL_LIVE_MODE?.trim().toLowerCase() || null;
+  let runLive = parseBool(env.DUOFLOW_EVAL_LIVE_STREAM, true);
+  let tier = env.DUOFLOW_EVAL_LIVE_TIER?.trim().toLowerCase() || "all";
+  let model = env.DUOFLOW_EVAL_LIVE_MODEL?.trim() || null;
+  let cases = env.DUOFLOW_EVAL_LIVE_CASES?.trim()
+    ? env.DUOFLOW_EVAL_LIVE_CASES.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : null;
+  let repeat = 1;
+  let out = "test-results/live-stream-eval-summary.json";
+  let mockLive = false;
+  let headed = false;
+  let recordLedger = false;
+  let ledgerLabel = null;
+  let help = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--") continue;
-    if (arg === "--help" || arg === "-h") options.help = true;
-    else if (arg === "--live") options.live = true;
-    else if (arg === "--no-live") options.live = false;
-    else if (arg === "--mock-live") options.mockLive = true;
-    else if (arg === "--headed") options.headed = true;
-    else if (arg === "--mode" && argv[i + 1]) {
+    if (arg === "--help" || arg === "-h") {
+      help = true;
+    } else if (arg === "--live") {
+      runLive = true;
+      if (!mode || mode === "normal") mode = "live";
+    } else if (arg === "--no-live") {
+      runLive = false;
+      mode = "normal";
+    } else if (arg === "--mode" && argv[i + 1]) {
       const m = argv[++i].trim().toLowerCase();
       if (!["live", "normal", "both"].includes(m)) {
-        throw new Error(`Invalid --mode '${m}'. Expected one of: live, normal, both`);
+        throw new Error(`Invalid --mode '${m}'. Expected one of: live, normal, both.`);
       }
-      options.mode = m;
+      mode = m;
+      runLive = m !== "normal";
+    } else if (arg === "--tier" && argv[i + 1]) {
+      const t = argv[++i].trim().toLowerCase();
+      if (!["regression", "capability", "all"].includes(t)) {
+        throw new Error(`Invalid --tier '${t}'. Expected one of: regression, capability, all.`);
+      }
+      tier = t;
     } else if (arg === "--model" && argv[i + 1]) {
-      options.model = argv[++i].trim();
+      model = argv[++i].trim();
     } else if (arg === "--cases" && argv[i + 1]) {
-      options.cases = argv[++i]
+      cases = argv[++i]
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
     } else if (arg === "--repeat" && argv[i + 1]) {
-      const n = Number.parseInt(argv[++i], 10);
-      if (!Number.isFinite(n) || n < 1) {
-        throw new Error("--repeat must be a positive integer");
+      const n = Number(argv[++i]);
+      if (!Number.isInteger(n) || n < 1 || n > 20) {
+        throw new Error(`Invalid --repeat '${n}'. Expected integer 1..20.`);
       }
-      options.repeat = n;
+      repeat = n;
     } else if (arg === "--out" && argv[i + 1]) {
-      options.out = argv[++i].trim();
+      out = argv[++i].trim();
+    } else if (arg === "--mock-live") {
+      mockLive = true;
+    } else if (arg === "--headed") {
+      headed = true;
+    } else if (arg === "--ledger") {
+      recordLedger = true;
+    } else if (arg === "--label" && argv[i + 1]) {
+      ledgerLabel = argv[++i].trim();
     } else {
-      throw new Error(`Unknown option: ${arg}`);
+      throw new Error(`Unknown option '${arg}'. Run with --help for usage.`);
     }
   }
 
-  // Validate case IDs early if provided
-  if (options.cases) {
-    const valid = new Set(LIVE_STREAM_EVAL_CASE_IDS);
-    const unknown = options.cases.filter((id) => !valid.has(id));
+  if (cases) {
+    const unknown = cases.filter((id) => !LIVE_STREAM_EVAL_CASE_IDS.includes(id));
     if (unknown.length > 0) {
       throw new Error(
-        `Unknown case id(s): ${unknown.join(", ")}. Available: ${LIVE_STREAM_EVAL_CASE_IDS.join(", ")}`,
+        `Unknown case(s): ${unknown.join(", ")}. Available: ${LIVE_STREAM_EVAL_CASE_IDS.join(", ")}`,
       );
     }
   }
 
-  // Resolve effective mode from --mode / --live / --no-live / env
-  const resolvedMode =
-    options.mode ??
-    (options.live === true
-      ? "live"
-      : options.live === false
-        ? "normal"
-        : process.env.DUOFLOW_EVAL_LIVE_MODE?.trim().toLowerCase() ||
-          (process.env.DUOFLOW_EVAL_LIVE_STREAM?.trim().toLowerCase() === "0" ||
-          process.env.DUOFLOW_EVAL_LIVE_STREAM?.trim().toLowerCase() === "false"
-            ? "normal"
-            : "live"));
-
+  const resolvedMode = mode ?? (runLive ? "live" : "normal");
   return {
-    ...options,
     resolvedMode,
-    runLive: resolvedMode === "live" || resolvedMode === "both",
-    runNormal: resolvedMode === "normal" || resolvedMode === "both",
+    runLive: resolvedMode !== "normal",
+    tier,
+    model,
+    cases,
+    repeat,
+    out,
+    mockLive,
+    headed,
+    recordLedger,
+    ledgerLabel,
+    help,
+  };
+}
+
+/**
+ * Derives split report paths when `--mode both` is executed so each mode produces
+ * a clean single-provenance `schemaVersion: 1` JSON compatible with `eval:compare`,
+ * plus a Markdown Normal-vs-Live A/B report.
+ */
+export function resolveSplitOutputPaths(outPath) {
+  const dir = dirname(outPath);
+  const ext = extname(outPath) || ".json";
+  const stem = basename(outPath, ext);
+  return {
+    normalPath: resolve(dir, `${stem}.normal${ext}`),
+    livePath: resolve(dir, `${stem}.live${ext}`),
+    abMarkdownPath: resolve(dir, `${stem}.ab.md`),
   };
 }
 
@@ -233,6 +281,7 @@ async function startOfflineMockEvalServer() {
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
   });
   wss.on("connection", (ws) => {
+    let turnCount = 0;
     ws.on("message", (raw) => {
       let msg;
       try {
@@ -245,11 +294,12 @@ async function startOfflineMockEvalServer() {
         return;
       }
       if (msg.event_type === "input" && Array.isArray(msg.content)) {
+        turnCount += 1;
         ws.send(
           JSON.stringify({
             event_type: "output.transcript.delta",
             source: "model",
-            text: "Mock Live offline reply (pipeline smoke).",
+            text: `Mock Live offline reply turn ${turnCount} (pipeline smoke).`,
           }),
         );
         setTimeout(() => {
@@ -275,7 +325,7 @@ async function startOfflineMockEvalServer() {
 }
 
 function printHelp() {
-  console.log(`DuoFlow Live Stream Agent Eval (Real Browser + Real LLM Benchmark)
+  console.log(`DuoFlow Live Stream Agent Eval (Real Browser + Real LLM Benchmark — 16 Cases)
 
 Usage:
   pnpm eval:live-stream -- [options]
@@ -283,24 +333,23 @@ Usage:
 Startup Mode Options (configure whether to run Live mode):
   --live                 Run Live video-stream mode (default)
   --no-live              Skip Live mode; run Normal mode baseline only (0 Gemini Live spend)
-  --mode <mode>          Explicit mode: live | normal | both (same-dataset A/B)
+  --mode <mode>          Explicit mode: live | normal | both (auto-splits normal.json + live.json + ab.md)
   --model <id>           Live model ID (default: gemini-live-1; also supports gemini-live-duplex-1)
 
-Dataset & Output Options:
-  --cases <id1,id2>      Run a subset of cases (${LIVE_STREAM_EVAL_CASE_IDS.join(", ")})
-  --repeat <n>           Repeat each case N times (default: 1)
+Dataset Tier & Selection Options:
+  --tier <tier>          Dataset tier: regression (${REGRESSION_CASE_IDS.length}) | capability (${CAPABILITY_CASE_IDS.length}) | all (${LIVE_STREAM_EVAL_CASE_IDS.length}, default)
+  --cases <id1,id2>      Explicit comma-separated case IDs (overrides --tier)
+  --repeat <n>           Repeat each case N times (default: 1; use 3 for pass^3 stability)
   --out <path>           Summary JSON report path (default: test-results/live-stream-eval-summary.json)
+  --ledger               Append resulting single-provenance report(s) to docs/evals/ledger.jsonl
+  --label <text>         Optional label when recording to ledger
   --mock-live            Use local zero-token mock Live & OpenAI servers (pipeline smoke only)
   --headed               Run Chromium with visible UI
   --help, -h             Show this help
 
-Environment variables (loaded from shell or repo .env):
-  DUOFLOW_EVAL_LIVE_STREAM=1|0
-  DUOFLOW_EVAL_LIVE_MODE=live|normal|both
-  DUOFLOW_EVAL_LIVE_MODEL=gemini-live-1
-  DUOFLOW_EVAL_GEMINI_API_KEY (or GEMINI_API_KEY / GOOGLE_API_KEY)
-  DUOFLOW_EVAL_GEMINI_BASE_URL (optional)
-  DUOFLOW_EVAL_BASE_URL / DUOFLOW_EVAL_MODEL / DUOFLOW_EVAL_API_KEY (for --no-live / --mode normal|both)
+Available Cases:
+  Regression (${REGRESSION_CASE_IDS.length}): ${REGRESSION_CASE_IDS.join(", ")}
+  Capability (${CAPABILITY_CASE_IDS.length}): ${CAPABILITY_CASE_IDS.join(", ")}
 `);
 }
 
@@ -316,6 +365,7 @@ async function main() {
   const env = { ...process.env };
   env.DUOFLOW_EVAL_LIVE_MODE = parsed.resolvedMode;
   env.DUOFLOW_EVAL_LIVE_STREAM = parsed.runLive ? "1" : "0";
+  env.DUOFLOW_EVAL_LIVE_TIER = parsed.tier;
   if (parsed.model) env.DUOFLOW_EVAL_LIVE_MODEL = parsed.model;
   if (parsed.cases) env.DUOFLOW_EVAL_LIVE_CASES = parsed.cases.join(",");
   if (parsed.headed) env.DUOFLOW_E2E_HEADED = "1";
@@ -351,7 +401,7 @@ async function main() {
     ];
 
     console.log(
-      `[eval:live-stream] mode=${parsed.resolvedMode} runLive=${parsed.runLive} model=${env.DUOFLOW_EVAL_LIVE_MODEL ?? "gemini-live-1"} cases=${parsed.cases?.join(",") ?? "all(7)"} repeat=${parsed.repeat}${parsed.mockLive ? " (mock-live)" : ""}`,
+      `[eval:live-stream] mode=${parsed.resolvedMode} runLive=${parsed.runLive} tier=${parsed.tier} model=${env.DUOFLOW_EVAL_LIVE_MODEL ?? "gemini-live-1"} cases=${parsed.cases?.join(",") ?? `tier:${parsed.tier}`} repeat=${parsed.repeat}${parsed.mockLive ? " (mock-live)" : ""}`,
     );
 
     const exitCode = await new Promise((resolveExit) => {
@@ -366,11 +416,80 @@ async function main() {
     if (existsSync(rawJsonPath)) {
       const raw = JSON.parse(readFileSync(rawJsonPath, "utf8"));
       const trials = collectPlaywrightTrials(raw);
-      const report = aggregateLiveEvalResults(trials, { suite: "agent-eval-live-stream" });
-      writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-      console.log(
-        `[eval:live-stream] Summary: ${report.summary.passed}/${report.summary.total} passed (passRate=${(report.summary.passRate * 100).toFixed(1)}%, trials=${report.summary.totalTrials}) -> ${outPath}`,
-      );
+
+      if (parsed.resolvedMode === "both") {
+        // Normalize caseIds back to baseCaseId within each single-mode report so each
+        // split JSON is clean, single-provenance, and directly comparable via `eval:compare`.
+        const normalTrials = trials
+          .filter((t) => t.mode === "normal")
+          .map((t) => ({
+            ...t,
+            caseId: t.baseCaseId ?? String(t.caseId).replace(/__normal$/u, ""),
+          }));
+        const liveTrials = trials
+          .filter((t) => t.mode === "live")
+          .map((t) => ({ ...t, caseId: t.baseCaseId ?? String(t.caseId).replace(/__live$/u, "") }));
+
+        const normalReport = aggregateLiveEvalResults(normalTrials, {
+          suite: "agent-eval-live-stream-normal",
+        });
+        const liveReport = aggregateLiveEvalResults(liveTrials, {
+          suite: "agent-eval-live-stream-live",
+        });
+        const combinedReport = aggregateLiveEvalResults(trials, {
+          suite: "agent-eval-live-stream",
+        });
+
+        const splitPaths = resolveSplitOutputPaths(outPath);
+        writeFileSync(splitPaths.normalPath, `${JSON.stringify(normalReport, null, 2)}\n`, "utf8");
+        writeFileSync(splitPaths.livePath, `${JSON.stringify(liveReport, null, 2)}\n`, "utf8");
+        writeFileSync(
+          splitPaths.abMarkdownPath,
+          formatModeABMarkdown(normalReport, liveReport),
+          "utf8",
+        );
+        writeFileSync(
+          outPath,
+          `${JSON.stringify(
+            {
+              ...combinedReport,
+              splitReports: {
+                normal: splitPaths.normalPath,
+                live: splitPaths.livePath,
+                abMarkdown: splitPaths.abMarkdownPath,
+              },
+            },
+            null,
+            2,
+          )}\n`,
+          "utf8",
+        );
+
+        console.log(
+          `[eval:live-stream] Split reports written:\n` +
+            `  Normal: ${normalReport.summary.passed}/${normalReport.summary.total} (mean=${(normalReport.summary.meanTrialPassRate * 100).toFixed(1)}%) -> ${splitPaths.normalPath}\n` +
+            `  Live:   ${liveReport.summary.passed}/${liveReport.summary.total} (mean=${(liveReport.summary.meanTrialPassRate * 100).toFixed(1)}%) -> ${splitPaths.livePath}\n` +
+            `  A/B MD: ${splitPaths.abMarkdownPath}`,
+        );
+
+        if (parsed.recordLedger) {
+          appendEvalLedgerEntry(normalReport, { label: parsed.ledgerLabel ?? "both:normal" });
+          appendEvalLedgerEntry(liveReport, { label: parsed.ledgerLabel ?? "both:live" });
+        }
+      } else {
+        const suiteName =
+          parsed.resolvedMode === "live"
+            ? "agent-eval-live-stream-live"
+            : "agent-eval-live-stream-normal";
+        const report = aggregateLiveEvalResults(trials, { suite: suiteName });
+        writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+        console.log(
+          `[eval:live-stream] Summary (${suiteName}): ${report.summary.passed}/${report.summary.total} passed (pass^k=${(report.summary.passRate * 100).toFixed(1)}%, mean=${(report.summary.meanTrialPassRate * 100).toFixed(1)}%, trials=${report.summary.totalTrials}) -> ${outPath}`,
+        );
+        if (parsed.recordLedger) {
+          appendEvalLedgerEntry(report, { label: parsed.ledgerLabel ?? parsed.resolvedMode });
+        }
+      }
     }
 
     process.exitCode = exitCode;

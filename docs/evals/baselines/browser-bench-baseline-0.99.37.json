@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "suite": "browser-control-bench",
+  "generatedAt": "2026-12-19T08:19:03.310Z",
+  "gitSha": "fd095e62",
+  "buildId": "0cf38d639a3a60c3",
+  "extensionVersion": "0.99.37",
+  "model": null,
+  "summary": {
+    "total": 16,
+    "passed": 6,
+    "failed": 10,
+    "passRate": 0.375,
+    "medianElapsedMs": 4602,
+    "p95ElapsedMs": 6405,
+    "avgSnapshotBytes": null,
+    "avgSnapshotTokens": null,
+    "avgToolCalls": 2.69,
+    "avgLlmTurns": 3.69,
+    "byPhase": {
+      "P0": {
+        "total": 14,
+        "passed": 4,
+        "passRate": 0.2857
+      },
+      "P1": {
+        "total": 1,
+        "passed": 1,
+        "passRate": 1
+      },
+      "P2": {
+        "total": 1,
+        "passed": 1,
+        "passRate": 1
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "sensitive-input-top",
+      "phase": "P0",
+      "category": "input",
+      "passed": false,
+      "elapsedMs": 5775,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": "status=completed",
+      "metrics": {}
+    },
+    {
+      "id": "constrained-date-time",
+      "phase": "P0",
+      "category": "input",
+      "passed": false,
+      "elapsedMs": 6144,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 5,
+      "llmTurns": 6,
+      "error": "submitted=null",
+      "metrics": {}
+    },
+    {
+      "id": "clear-input-empty",
+      "phase": "P0",
+      "category": "input",
+      "passed": false,
+      "elapsedMs": 5255,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": "submitted=null",
+      "metrics": {}
+    },
+    {
+      "id": "combobox-focus-redirect",
+      "phase": "P0",
+      "category": "input",
+      "passed": false,
+      "elapsedMs": 4602,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": "status=completed",
+      "metrics": {}
+    },
+    {
+      "id": "shadow-dom-hit-click",
+      "phase": "P0",
+      "category": "click",
+      "passed": true,
+      "elapsedMs": 4390,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "occluded-cookie-banner",
+      "phase": "P0",
+      "category": "click",
+      "passed": true,
+      "elapsedMs": 4114,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "select-fuzzy-and-options",
+      "phase": "P0",
+      "category": "select",
+      "passed": false,
+      "elapsedMs": 6405,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": "invalidErr=The target is not a select element (for custom dropdowns or comboboxes, use click_element to open the menu and click or scroll to an option) | submitted=null",
+      "metrics": {}
+    },
+    {
+      "id": "css-hover-menu",
+      "phase": "P0",
+      "category": "hover",
+      "passed": false,
+      "elapsedMs": 5060,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": "CSS :hover menu did not reveal child item",
+      "metrics": {}
+    },
+    {
+      "id": "inner-container-scroll",
+      "phase": "P0",
+      "category": "scroll",
+      "passed": false,
+      "elapsedMs": 5017,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": "Inner scrollable container was not scrolled to bottom",
+      "metrics": {}
+    },
+    {
+      "id": "double-click-counter",
+      "phase": "P0",
+      "category": "click",
+      "passed": true,
+      "elapsedMs": 4195,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "js-dialog-confirm",
+      "phase": "P0",
+      "category": "dialog",
+      "passed": true,
+      "elapsedMs": 4139,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "bottom-modal-truncation",
+      "phase": "P0",
+      "category": "perception",
+      "passed": false,
+      "elapsedMs": 2789,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 1,
+      "llmTurns": 2,
+      "error": "Bottom portal modal button truncated (snapshotBytes=null)",
+      "metrics": {
+        "hasPortalBtn": false
+      }
+    },
+    {
+      "id": "hidden-file-input",
+      "phase": "P0",
+      "category": "perception",
+      "passed": false,
+      "elapsedMs": 3070,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 1,
+      "llmTurns": 2,
+      "error": "Hidden <input type=file> missing from page_snapshot (hasHiddenFile=false)",
+      "metrics": {
+        "hasHiddenFile": false
+      }
+    },
+    {
+      "id": "background-tab-click-latency",
+      "phase": "P0",
+      "category": "background",
+      "passed": false,
+      "elapsedMs": 5022,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": "Background click failed or too slow (3068ms)",
+      "metrics": {
+        "clickElapsedMs": 3068
+      }
+    },
+    {
+      "id": "spa-async-settle-and-diff",
+      "phase": "P1",
+      "category": "settle",
+      "passed": true,
+      "elapsedMs": 4025,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "virtual-scroll-read",
+      "phase": "P2",
+      "category": "read",
+      "passed": true,
+      "elapsedMs": 5482,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": null,
+      "metrics": {}
+    }
+  ]
+}

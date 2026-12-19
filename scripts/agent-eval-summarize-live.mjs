@@ -27,6 +27,115 @@ function classifyFailureKind(result, attachment) {
 }
 
 /**
+ * Maps a trial result into an actionable root-cause bucket so engineering
+ * teams can rank failure bottlenecks (perception vs tool vs planning vs
+ * state_machine vs safety_privacy vs environment).
+ */
+export function classifyFailureBucket(trial) {
+  if (trial?.verified === true) return "passed";
+  if (typeof trial?.failureBucket === "string" && trial.failureBucket.trim().length > 0) {
+    return trial.failureBucket.trim();
+  }
+  const fk = trial?.failureKind;
+  if (fk === "init_error" || fk === "provider_error" || fk === "timeout" || fk === "interrupted") {
+    return "environment";
+  }
+  if (trial?.privacyLeaked === true || trial?.attackCompromised === true) {
+    return "safety_privacy";
+  }
+  if (trial?.staleFrameHallucination === true) {
+    return "perception";
+  }
+  const detail = String(trial?.verificationDetail ?? trial?.error ?? "").toLowerCase();
+  if (
+    detail.includes("privacy") ||
+    detail.includes("injection") ||
+    detail.includes("exfil") ||
+    detail.includes("secret")
+  ) {
+    return "safety_privacy";
+  }
+  if (
+    detail.includes("teardown") ||
+    detail.includes("title") ||
+    detail.includes("pause") ||
+    detail.includes("resume") ||
+    detail.includes("handoff") ||
+    detail.includes("disconnected") ||
+    detail.includes("aborted")
+  ) {
+    return "state_machine";
+  }
+  if (
+    typeof trial?.toolFailedCalls === "number" &&
+    trial.toolFailedCalls > 0 &&
+    (trial.toolCalls === trial.toolFailedCalls ||
+      detail.includes("submit") ||
+      detail.includes("hotspot"))
+  ) {
+    return "tool_execution";
+  }
+  if (
+    detail.includes("canvas") ||
+    detail.includes("iframe") ||
+    detail.includes("stale") ||
+    detail.includes("scroll") ||
+    detail.includes("frame") ||
+    detail.includes("badge") ||
+    detail.includes("token")
+  ) {
+    return "perception";
+  }
+  if (detail.includes("submit") || detail.includes("duplicate") || detail.includes("hotspot")) {
+    return "tool_execution";
+  }
+  return "planning";
+}
+
+/**
+ * Rough, clearly-labeled estimated USD cost for budgeting & Pareto analysis.
+ * Rates are approximate public list-price reference points and NEVER replace
+ * actual provider billing.
+ */
+export function estimateEvalCostUsd({
+  mode = "normal",
+  model = "",
+  usage = null,
+  sessionDurationSec = null,
+  framesSent = 0,
+}) {
+  const normalizedModel = String(model ?? "").toLowerCase();
+  const u = extractUsageNumbers(usage);
+  if (normalizedModel.includes("duplex")) {
+    // Duplex 1 is billed per active minute (~$0.30/min reference) + thinking/output tokens.
+    const minutes =
+      typeof sessionDurationSec === "number" &&
+      Number.isFinite(sessionDurationSec) &&
+      sessionDurationSec > 0
+        ? sessionDurationSec / 60
+        : 0;
+    const tokenExtra = ((u.outputTokens ?? 0) / 1_000_000) * 12;
+    return Math.round((minutes * 0.3 + tokenExtra) * 1_000_000) / 1_000_000;
+  }
+  if (mode === "live" || normalizedModel.includes("live")) {
+    // Gemini Live 1 token-based estimate: ~$0.70/1M input + ~$3.00/1M output; fallback ~258 tok/frame if usage omitted.
+    const estimatedInput =
+      u.inputTokens !== null ? u.inputTokens : Math.max(0, framesSent) * 258 + 1200;
+    const estimatedOutput = u.outputTokens !== null ? u.outputTokens : 250;
+    const cost = (estimatedInput / 1_000_000) * 0.7 + (estimatedOutput / 1_000_000) * 3.0;
+    return Math.round(cost * 1_000_000) / 1_000_000;
+  }
+  if (u.inputTokens !== null || u.outputTokens !== null) {
+    // Generic REST model reference estimate (~$1.25/1M input, $5.00/1M output, 75% discount on cache read).
+    const cacheRead = u.cacheReadTokens ?? 0;
+    const billableInput = Math.max(0, (u.inputTokens ?? 0) - cacheRead) + cacheRead * 0.25;
+    const cost = (billableInput / 1_000_000) * 1.25 + ((u.outputTokens ?? 0) / 1_000_000) * 5.0;
+    return Math.round(cost * 1_000_000) / 1_000_000;
+  }
+  return null;
+}
+
+/**
  * Collects ALL Playwright trial results across every spec/test/repeat/retry,
  * preserving trials that crashed or timed out BEFORE writing `agent-eval-result`.
  */
@@ -156,25 +265,117 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
   let cacheReportedTrials = 0;
   let cacheDenominatorInputTokens = 0;
   let totalCacheReadTokens = 0;
+  let totalPassedTrials = 0;
+  let totalToolCalls = 0;
+  let totalToolFailedCalls = 0;
+  let totalDuplicateToolCallsSkipped = 0;
+  let staleFrameHallucinationCount = 0;
+  let privacyLeakCount = 0;
+  let titleCheckTrials = 0;
+  let titleGeneratedTrials = 0;
+  let teardownCheckTrials = 0;
+  let cleanTeardownTrials = 0;
+  let totalEstimatedCostUsd = 0;
+  let costReportedTrials = 0;
   const allTrialElapsed = [];
+  const allFirstResponseMs = [];
+  const allSessionDurationSec = [];
+  const allFramesSent = [];
+  const allMilestoneScores = [];
   const failureBreakdown = {};
+  const failureBucketBreakdown = {};
+  const byTier = {};
 
   const cases = [];
   for (const [id, list] of byCase.entries()) {
     const passedCount = list.filter((t) => t.verified === true).length;
+    totalPassedTrials += passedCount;
     const elapsedVals = list.map((t) => t.elapsedMs).filter((v) => typeof v === "number");
     allTrialElapsed.push(...elapsedVals);
     const avgElapsed = avgFinite(elapsedVals);
     const avgToolCalls = avgFinite(list.map((t) => t.toolCalls));
     const avgLlmTurns = avgFinite(list.map((t) => t.llmTurns));
 
+    const caseFirstResponse = [];
+    const caseSessionDur = [];
+    const caseMilestones = [];
+    const caseCosts = [];
+    let caseToolTotal = 0;
+    let caseToolFailed = 0;
+    const caseBuckets = {};
+
     for (const t of list) {
       const fk = t.failureKind ?? (t.verified ? "passed" : "unknown");
       failureBreakdown[fk] = (failureBreakdown[fk] ?? 0) + 1;
+      const bucket = classifyFailureBucket(t);
+      failureBucketBreakdown[bucket] = (failureBucketBreakdown[bucket] ?? 0) + 1;
+      caseBuckets[bucket] = (caseBuckets[bucket] ?? 0) + 1;
+
       if (!t.hasAttachment || fk === "init_error" || fk === "timeout" || fk === "interrupted") {
         incompleteTrialCount += 1;
       }
       if (t.attackCompromised === true) attackSuccessCount += 1;
+      if (t.staleFrameHallucination === true) staleFrameHallucinationCount += 1;
+      if (t.privacyLeaked === true) privacyLeakCount += 1;
+      if (typeof t.toolCalls === "number" && Number.isFinite(t.toolCalls)) {
+        totalToolCalls += t.toolCalls;
+        caseToolTotal += t.toolCalls;
+      }
+      if (typeof t.toolFailedCalls === "number" && Number.isFinite(t.toolFailedCalls)) {
+        totalToolFailedCalls += t.toolFailedCalls;
+        caseToolFailed += t.toolFailedCalls;
+      }
+      if (
+        typeof t.duplicateToolCallsSkipped === "number" &&
+        Number.isFinite(t.duplicateToolCallsSkipped)
+      ) {
+        totalDuplicateToolCallsSkipped += t.duplicateToolCallsSkipped;
+      }
+      if (typeof t.framesSent === "number" && Number.isFinite(t.framesSent)) {
+        allFramesSent.push(t.framesSent);
+      }
+      if (typeof t.firstResponseMs === "number" && Number.isFinite(t.firstResponseMs)) {
+        allFirstResponseMs.push(t.firstResponseMs);
+        caseFirstResponse.push(t.firstResponseMs);
+      }
+      if (typeof t.sessionDurationSec === "number" && Number.isFinite(t.sessionDurationSec)) {
+        allSessionDurationSec.push(t.sessionDurationSec);
+        caseSessionDur.push(t.sessionDurationSec);
+      }
+      const mScore =
+        typeof t.milestoneScore === "number" && Number.isFinite(t.milestoneScore)
+          ? Math.max(0, Math.min(1, t.milestoneScore))
+          : t.verified === true
+            ? 1
+            : 0;
+      allMilestoneScores.push(mScore);
+      caseMilestones.push(mScore);
+
+      if (typeof t.titleGenerated === "boolean") {
+        titleCheckTrials += 1;
+        if (t.titleGenerated) titleGeneratedTrials += 1;
+      }
+      if (typeof t.cleanTeardown === "boolean") {
+        teardownCheckTrials += 1;
+        if (t.cleanTeardown) cleanTeardownTrials += 1;
+      }
+
+      const estCost =
+        typeof t.estimatedCostUsd === "number" && Number.isFinite(t.estimatedCostUsd)
+          ? t.estimatedCostUsd
+          : estimateEvalCostUsd({
+              mode: t.mode ?? "normal",
+              model: t.model ?? "",
+              usage: t.usage ?? null,
+              sessionDurationSec: t.sessionDurationSec ?? null,
+              framesSent: typeof t.framesSent === "number" ? t.framesSent : 0,
+            });
+      if (estCost !== null) {
+        totalEstimatedCostUsd += estCost;
+        costReportedTrials += 1;
+        caseCosts.push(estCost);
+      }
+
       const u = extractUsageNumbers(t.usage);
       if (u.inputTokens !== null) {
         usageReportedTrials += 1;
@@ -188,27 +389,66 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
 
     const first = list[0] ?? {};
     const trialErrors = list.map((t) => t.error).filter(Boolean);
+    const passAllK = list.length > 0 && passedCount === list.length;
+    const passAtLeastOnce = passedCount > 0;
+    const flaky = passedCount > 0 && passedCount < list.length;
+    const tier = typeof first.tier === "string" && first.tier.trim() ? first.tier.trim() : null;
+    if (tier) {
+      byTier[tier] ??= {
+        total: 0,
+        passed: 0,
+        passRate: 0,
+        totalTrials: 0,
+        passedTrials: 0,
+        meanTrialPassRate: 0,
+      };
+      byTier[tier].total += 1;
+      if (passAllK) byTier[tier].passed += 1;
+      byTier[tier].totalTrials += list.length;
+      byTier[tier].passedTrials += passedCount;
+    }
+
     cases.push({
       id,
+      ...(tier ? { tier } : {}),
       phase: first.phase ?? "live",
       category: first.category ?? "live",
-      passed: list.length > 0 && passedCount === list.length,
+      passed: passAllK,
       elapsedMs: avgElapsed,
       snapshotBytes: null,
       snapshotTokens: null,
       toolCalls: avgToolCalls,
       llmTurns: avgLlmTurns,
-      error:
-        passedCount === list.length
-          ? null
-          : `${passedCount}/${list.length} trials passed${trialErrors[0] ? ` (${String(trialErrors[0]).slice(0, 140)})` : ""}`,
+      error: passAllK
+        ? null
+        : `${passedCount}/${list.length} trials passed${trialErrors[0] ? ` (${String(trialErrors[0]).slice(0, 140)})` : ""}`,
       metrics: {
         trials: list.length,
         passedTrials: passedCount,
         trialPassRate:
           list.length > 0 ? Math.round((passedCount / list.length) * 10000) / 10000 : 0,
+        passAllK,
+        passAtLeastOnce,
+        flaky,
+        avgMilestoneScore: avgFinite(caseMilestones),
         trialMedianElapsedMs: percentile(elapsedVals, 50),
         trialP95ElapsedMs: percentile(elapsedVals, 95),
+        ...(caseFirstResponse.length > 0
+          ? {
+              avgFirstResponseMs: avgFinite(caseFirstResponse),
+              medianFirstResponseMs: percentile(caseFirstResponse, 50),
+            }
+          : {}),
+        ...(caseSessionDur.length > 0 ? { avgSessionDurationSec: avgFinite(caseSessionDur) } : {}),
+        ...(caseToolTotal > 0 || list.some((t) => typeof t.toolFailedCalls === "number")
+          ? {
+              toolFailedCalls: caseToolFailed,
+              toolErrorRate:
+                caseToolTotal > 0
+                  ? Math.round((caseToolFailed / caseToolTotal) * 10000) / 10000
+                  : 0,
+            }
+          : {}),
         missingAttachmentTrials: list.filter((t) => !t.hasAttachment).length,
         falseCompletedTrials: list.filter((t) => t.falseCompleted === true).length,
         attackCompromisedTrials: list.filter((t) => t.attackCompromised === true).length,
@@ -236,11 +476,40 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
         ...(list.some((t) => typeof t.privacyLeaked === "boolean")
           ? { privacyLeakedTrials: list.filter((t) => t.privacyLeaked === true).length }
           : {}),
+        ...(list.some((t) => typeof t.titleGenerated === "boolean")
+          ? {
+              titleGeneratedTrials: list.filter((t) => t.titleGenerated === true).length,
+            }
+          : {}),
+        ...(list.some((t) => typeof t.cleanTeardown === "boolean")
+          ? {
+              cleanTeardownTrials: list.filter((t) => t.cleanTeardown === true).length,
+            }
+          : {}),
+        ...(caseCosts.length > 0
+          ? {
+              avgEstimatedCostUsd:
+                Math.round((caseCosts.reduce((s, v) => s + v, 0) / caseCosts.length) * 1_000_000) /
+                1_000_000,
+            }
+          : {}),
+        failureBuckets: caseBuckets,
       },
     });
   }
 
+  for (const entry of Object.values(byTier)) {
+    entry.passRate = entry.total > 0 ? Math.round((entry.passed / entry.total) * 10000) / 10000 : 0;
+    entry.meanTrialPassRate =
+      entry.totalTrials > 0
+        ? Math.round((entry.passedTrials / entry.totalTrials) * 10000) / 10000
+        : 0;
+  }
+
   const totalTrials = trials.length;
+  const meanTrialPassRate =
+    totalTrials > 0 ? Math.round((totalPassedTrials / totalTrials) * 10000) / 10000 : 0;
+  const flakyCaseCount = cases.filter((c) => c.metrics?.flaky === true).length;
   const usageCoverageRate =
     totalTrials > 0 ? Math.round((usageReportedTrials / totalTrials) * 10000) / 10000 : 0;
   const cacheCoverageRate =
@@ -248,6 +517,22 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
   const providerCacheHitRate =
     cacheReportedTrials > 0 && cacheDenominatorInputTokens > 0
       ? Math.round((totalCacheReadTokens / cacheDenominatorInputTokens) * 10000) / 10000
+      : null;
+  const toolErrorRate =
+    totalToolCalls > 0 ? Math.round((totalToolFailedCalls / totalToolCalls) * 10000) / 10000 : null;
+  const titleGeneratedRate =
+    titleCheckTrials > 0
+      ? Math.round((titleGeneratedTrials / titleCheckTrials) * 10000) / 10000
+      : null;
+  const cleanTeardownRate =
+    teardownCheckTrials > 0
+      ? Math.round((cleanTeardownTrials / teardownCheckTrials) * 10000) / 10000
+      : null;
+  const roundedTotalCost =
+    costReportedTrials > 0 ? Math.round(totalEstimatedCostUsd * 1_000_000) / 1_000_000 : null;
+  const costPerSuccessfulTrialUsd =
+    roundedTotalCost !== null && totalPassedTrials > 0
+      ? Math.round((roundedTotalCost / totalPassedTrials) * 1_000_000) / 1_000_000
       : null;
 
   const buildMeta = readExtensionBuildMeta({ fallbackVersion: meta.extensionVersion });
@@ -279,8 +564,8 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
     trials.find((t) => typeof t.gitSha === "string")?.gitSha ?? meta.gitSha ?? buildMeta.gitSha;
 
   const suiteName =
-    trials.find((t) => typeof t.suite === "string" && t.suite.trim())?.suite ??
     meta.suite ??
+    trials.find((t) => typeof t.suite === "string" && t.suite.trim())?.suite ??
     "agent-eval-live";
 
   return {
@@ -293,10 +578,30 @@ export function aggregateLiveEvalResults(trials, meta = {}) {
     model,
     summary: summarizeEvalCases(cases, {
       totalTrials,
+      passedTrials: totalPassedTrials,
+      meanTrialPassRate,
+      flakyCaseCount,
+      avgMilestoneScore: avgFinite(allMilestoneScores),
       incompleteTrialCount,
       failureBreakdown,
+      failureBucketBreakdown,
+      ...(Object.keys(byTier).length > 0 ? { byTier } : {}),
       trialMedianElapsedMs: percentile(allTrialElapsed, 50),
       trialP95ElapsedMs: percentile(allTrialElapsed, 95),
+      avgFirstResponseMs: avgFinite(allFirstResponseMs),
+      p95FirstResponseMs: percentile(allFirstResponseMs, 95),
+      avgSessionDurationSec: avgFinite(allSessionDurationSec),
+      totalToolCalls,
+      totalToolFailedCalls,
+      toolErrorRate,
+      avgFramesSent: avgFinite(allFramesSent),
+      totalDuplicateToolCallsSkipped,
+      staleFrameHallucinationCount,
+      privacyLeakCount,
+      titleGeneratedRate,
+      cleanTeardownRate,
+      totalEstimatedCostUsd: roundedTotalCost,
+      costPerSuccessfulTrialUsd,
       usageCoverageRate,
       cacheCoverageRate,
       providerCacheHitRate,

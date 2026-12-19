@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "suite": "agent-core-micro",
+  "generatedAt": "2026-12-19T08:17:06.878Z",
+  "gitSha": "fd095e62",
+  "buildId": "0cf38d639a3a60c3",
+  "extensionVersion": "0.99.37",
+  "model": null,
+  "summary": {
+    "total": 5,
+    "passed": 3,
+    "failed": 2,
+    "passRate": 0.6,
+    "medianElapsedMs": 29,
+    "p95ElapsedMs": 283,
+    "avgSnapshotBytes": 29445,
+    "avgSnapshotTokens": 7361,
+    "avgToolCalls": 6,
+    "avgLlmTurns": 6.5,
+    "byPhase": {
+      "P0": {
+        "total": 3,
+        "passed": 1,
+        "passRate": 0.3333
+      },
+      "P2": {
+        "total": 2,
+        "passed": 2,
+        "passRate": 1
+      }
+    },
+    "syntheticPrefixHitRate": 1,
+    "toolSchemaTokens": 4995,
+    "noOpLoopTurns": 6
+  },
+  "cases": [
+    {
+      "id": "prompt-cache-screenshot-stability",
+      "phase": "P0",
+      "category": "prompt-cache",
+      "passed": true,
+      "elapsedMs": 38,
+      "error": null,
+      "metrics": {
+        "prefixTokenHitRate": 1,
+        "fullPrefixStabilityRate": 1,
+        "stablePrefixTransitions": 17,
+        "totalTransitions": 17
+      }
+    },
+    {
+      "id": "tool-schema-surface-and-consistency",
+      "phase": "P0",
+      "category": "tools",
+      "passed": false,
+      "elapsedMs": 0,
+      "error": "Direct tool surface too wide: 37 tools (~4995 schema tokens/turn)",
+      "metrics": {
+        "directToolCount": 37,
+        "estimatedToolSchemaTokens": 4995,
+        "mismatchedBrowserControlNames": [],
+        "staleCoreAliases": []
+      }
+    },
+    {
+      "id": "snapshot-density-and-recall",
+      "phase": "P0",
+      "category": "perception",
+      "passed": false,
+      "elapsedMs": 283,
+      "snapshotBytes": 29445,
+      "snapshotTokens": 7361,
+      "error": "hasBottomModalButton=true, hasHiddenFileInput=true, bytesPerNode=118",
+      "metrics": {
+        "nodeCount": 250,
+        "truncated": true,
+        "bytesPerNode": 118,
+        "hasBottomModalButton": true,
+        "hasHiddenFileInput": true
+      }
+    },
+    {
+      "id": "noop-loop-guard-efficiency",
+      "phase": "P2",
+      "category": "loop-guard",
+      "passed": true,
+      "elapsedMs": 29,
+      "llmTurns": 6,
+      "toolCalls": 6,
+      "error": null,
+      "metrics": {
+        "turnsBeforeHalt": 6,
+        "status": "incomplete-response",
+        "incompleteReason": "noop_loop"
+      }
+    },
+    {
+      "id": "progressing-loop-not-falsely-halted",
+      "phase": "P2",
+      "category": "loop-guard",
+      "passed": true,
+      "elapsedMs": 6,
+      "llmTurns": 7,
+      "toolCalls": 6,
+      "error": null,
+      "metrics": {
+        "turns": 7,
+        "status": "completed",
+        "incompleteReason": null
+      }
+    }
+  ]
+}

@@ -36,6 +36,7 @@
     "eval:agent:runtime": "pnpm --filter @duoflow/extension exec playwright test agent-evaluation.spec.ts",
     "eval:agent:live": "pnpm --filter @duoflow/extension exec playwright test --config playwright.agent-eval.config.ts",
     "eval:live-stream": "node scripts/run-live-stream-eval.mjs",
+    "eval:ledger": "node scripts/eval-ledger.mjs",
     "eval:live:summarize": "node scripts/agent-eval-summarize-live.mjs",
     "eval:trajectory:static": "pnpm --filter @duoflow/extension exec vitest run --config vitest.trajectory.config.ts",
     "eval:trajectory:replay:offline": "pnpm --filter @duoflow/extension exec vitest run --config vitest.trajectory-offline.config.ts",
