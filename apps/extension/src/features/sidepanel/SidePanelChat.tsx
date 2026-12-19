@@ -2889,7 +2889,7 @@ export function SidePanelChat({
           isManualLiveEngaged ? (
             <LiveComposerDock
               liveState={liveState}
-              framePreviewUrl={liveFramePreview}
+              framePreviewUrl={messages.length > 0 ? liveFramePreview : undefined}
               micEnabled={liveMicEnabled}
               micBusy={liveMicBusy}
               micLevel={liveMicLevel}

@@ -225,13 +225,13 @@
 }
 
 .wa-settings-options .wa-settings-about-facts a {
-  color: var(--wa-accent);
+  color: var(--wa-settings-accent);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .wa-settings-options .wa-settings-about-facts a:hover {
-  color: var(--wa-accent-strong);
+  color: light-dark(#3730a3, #c7d2fe);
 }
 
 .wa-settings-options .wa-settings-about-facts a:focus-visible {

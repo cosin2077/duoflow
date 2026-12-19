@@ -272,7 +272,7 @@ export function SidePanelQuickSettings({
           <SettingsRow
             title={t("settings.permissions.duplexModelTitle")}
             description={t("settings.permissions.duplexModelName") + " · " + duplexResolved.model}
-            onClick={openSettingsAt("agent")}
+            onClick={openSettingsAt("live")}
           />
           {profile ? (
             <SettingsRow

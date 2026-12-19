@@ -126,6 +126,9 @@ export function useSettingsController({
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() =>
     resolveSettingsCategory(initialCategory, surface),
   );
+  const [permissionAvailabilityLoaded, setPermissionAvailabilityLoaded] = useState(
+    () => surface === "sidepanel" || settingsSource.loadPermissionAvailability === undefined,
+  );
   const [permissionAvailability, setPermissionAvailability] = useState<PermissionAvailability>(
     settingsSource.loadPermissionAvailability
       ? {
@@ -248,9 +251,16 @@ export function useSettingsController({
       void settingsSource
         .loadPermissionAvailability?.()
         .then((availability) => {
-          if (active && current === revision) setPermissionAvailability(availability);
+          if (active && current === revision) {
+            setPermissionAvailability(availability);
+            setPermissionAvailabilityLoaded(true);
+          }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (active && current === revision) {
+            setPermissionAvailabilityLoaded(true);
+          }
+        });
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") loadAvailability();
@@ -266,6 +276,7 @@ export function useSettingsController({
   }, [settingsSource, surface]);
 
   useEffect(() => {
+    if (!settingsLoaded || !permissionAvailabilityLoaded) return;
     const flow = settingsFlow.current;
     if (!flow) return;
     const check = () => setHasInvalidSettings(Boolean(flow.querySelector('[aria-invalid="true"]')));
@@ -273,7 +284,7 @@ export function useSettingsController({
     observer.observe(flow, { subtree: true, attributes: true, attributeFilter: ["aria-invalid"] });
     check();
     return () => observer.disconnect();
-  }, [settingsFlow]);
+  }, [permissionAvailabilityLoaded, settingsFlow, settingsLoaded]);
 
   const save = (
     optimistic: SettingsSnapshot,
@@ -692,6 +703,7 @@ export function useSettingsController({
     toasts,
     setToasts,
     permissionAvailability,
+    permissionAvailabilityLoaded,
     closeConfirmation,
     setCloseConfirmation,
     closePreferenceError,

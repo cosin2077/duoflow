@@ -688,7 +688,7 @@ export const zhCN = {
   "settings.quick.duplexVision": "实时视频流模型（Live）",
   "settings.quick.liveReady": "已就绪 · {model}（仅在输入框手动点击 Live 开启）",
   "settings.quick.liveDisabled": "已关闭 · 侧栏隐藏 Live 入口（已保存密钥保留，不影响普通模式）",
-  "settings.quick.liveUnconfigured": "未配置 · 点击前往填写 Gemini API Key（普通模式不受影响）",
+  "settings.quick.liveUnconfigured": "未配置 · 请在下方填写 Gemini API Key（普通模式不受影响）",
   "settings.quick.contextAndOutput": "上下文与输出上限",
   "settings.quick.contextOutputWithMax": "{context} 上下文 · {maxOutput} 最大输出",
   "settings.quick.contextOutputDefault": "{context} 上下文 · 默认最大输出",

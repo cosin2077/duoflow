@@ -159,6 +159,7 @@ export function SettingsView({
     toasts,
     setToasts,
     permissionAvailability,
+    permissionAvailabilityLoaded,
     closeConfirmation,
     setCloseConfirmation,
     closePreferenceError,
@@ -237,12 +238,14 @@ export function SettingsView({
     }
   }, [settingsLoaded, settings.services.server.url, settings.services.drive.clientId]);
 
+  const optionsHydrated = settingsLoaded && permissionAvailabilityLoaded;
+
   // Synchronize section/unit visibility from the declarative `SETTINGS_SECTION_META` registry so
   // all 19 sections remain queryable/searchable in DOM order while non-active categories and
   // advanced units stay hidden from view and accessibility trees.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Loading and restoring settings remounts section nodes.
   useLayoutEffect(() => {
-    if (surface === "sidepanel") return;
+    if (surface === "sidepanel" || !optionsHydrated) return;
     const flow = settingsFlow.current;
     if (!flow) return;
     let categoryAdvancedCount = 0;
@@ -283,13 +286,13 @@ export function SettingsView({
     setActiveAdvancedCount((prev) =>
       prev === categoryAdvancedCount ? prev : categoryAdvancedCount,
     );
-  }, [activeCategory, formResetRevision, settingsLoaded, showAdvanced, surface]);
+  }, [activeCategory, formResetRevision, optionsHydrated, showAdvanced, surface]);
 
   useEffect(() => {
     const flow = settingsFlow.current;
     if (
       !flow ||
-      !settingsLoaded ||
+      !optionsHydrated ||
       (!initialCategory && !initialSection && !initialExtensionSection && !initialElementId)
     ) {
       return;
@@ -312,7 +315,7 @@ export function SettingsView({
     initialElementId,
     initialExtensionSection,
     initialSection,
-    settingsLoaded,
+    optionsHydrated,
     surface,
   ]);
 
@@ -977,16 +980,20 @@ export function SettingsView({
                     openServer: () => setServerOpen(true),
                     openDrive: () => setDriveOpen(true),
                   })}
-                  summary={buildOptionsSummary({
-                    settings,
-                    profile,
-                    t,
-                    executionModeLabel,
-                    navigateToCategory,
-                    jumpToSection: jumpToSettingsSection,
-                  })}
+                  summary={
+                    optionsHydrated
+                      ? buildOptionsSummary({
+                          settings,
+                          profile,
+                          t,
+                          executionModeLabel,
+                          navigateToCategory,
+                          jumpToSection: jumpToSettingsSection,
+                        })
+                      : []
+                  }
                 >
-                  {optionsContent}
+                  {optionsHydrated ? optionsContent : null}
                 </OptionsSettingsLayout>
               )}
               <ToastViewport
