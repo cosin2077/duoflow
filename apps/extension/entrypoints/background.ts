@@ -5867,11 +5867,10 @@ export default defineBackground(() => {
     void chrome.tabs
       .get(tabId)
       .then(async (tab) => {
-        const micPermPrefix = chrome.runtime.getURL("options.html");
+        const ownExtensionPrefix = chrome.runtime.getURL("");
         const candidateUrl = tab.pendingUrl || tab.url || "";
-        const isMicPermissionPopup =
-          candidateUrl.startsWith(micPermPrefix) && candidateUrl.includes("micPermission=1");
-        if (!isMicPermissionPopup) {
+        const isOwnExtensionPage = candidateUrl.startsWith(ownExtensionPrefix);
+        if (!isOwnExtensionPage) {
           void workflow.then((wf) => wf.handleTabActivated(tabId)).catch(() => undefined);
         }
         if (tab.url && /^https?:\/\//iu.test(tab.url)) {

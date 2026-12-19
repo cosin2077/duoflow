@@ -1392,6 +1392,8 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
         },
       ],
       [99, { url: "chrome://extensions", title: "Extensions" }],
+      [101, { url: "chrome-extension://duoflow-self/sidepanel.html", title: "DuoFlow" }],
+      [102, { url: "chrome-extension://duoflow-self/options.html", title: "DuoFlow Settings" }],
     ]);
 
     const dispatchTool = vi.fn(async (call) => {
@@ -1544,6 +1546,15 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     expect(workflow.getManualLiveState().tabId).toBe(88);
     expect(workflow.getManualLiveState().pageTitle).toBe("Docs Guide");
     expect(ws.closed).toBe(false);
+
+    // 6b. Focusing DuoFlow's own extension pages (SidePanel tab / Options) must NOT pause or unbind Tab 88!
+    await workflow.handleTabActivated(101);
+    expect(workflow.getManualLiveState().status).toBe("active");
+    expect(workflow.getManualLiveState().screenMode).toBe("sharing");
+    expect(workflow.getManualLiveState().tabId).toBe(88);
+    await workflow.handleTabActivated(102);
+    expect(workflow.getManualLiveState().screenMode).toBe("sharing");
+    expect(workflow.getManualLiveState().tabId).toBe(88);
 
     // 7. Switching to chrome://extensions pauses screen sharing cleanly (clears preview)
     await workflow.handleTabActivated(99);

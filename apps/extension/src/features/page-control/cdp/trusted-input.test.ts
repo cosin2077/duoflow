@@ -638,4 +638,57 @@ describe("trusted page input", () => {
       controller.dispose();
     }
   });
+
+  it("skips pointerCue and observeClickDiff IPC round-trips when clicking on a hidden background tab", async () => {
+    const seenCommands: string[] = [];
+    const rpc = vi.fn(
+      async (_tabId: number, request: { id: string; params: { command: { type: string } } }) => {
+        const cmd = request.params.command;
+        seenCommands.push(cmd.type);
+        if (cmd.type === "getElementRect") {
+          return {
+            version: 1,
+            id: request.id,
+            ok: true,
+            value: {
+              viewportX: 20,
+              viewportY: 40,
+              width: 120,
+              height: 36,
+              editable: false,
+              backgroundTab: true,
+            },
+          };
+        }
+        return { version: 1, id: request.id, ok: true, value: { ok: true } };
+      },
+    );
+    vi.stubGlobal("chrome", { tabs: { sendMessage: rpc } });
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+    try {
+      const res = await send(target, {
+        type: "click",
+        index: 1,
+        button: "left",
+        clickCount: 1,
+        modifiers: [],
+      });
+      expect(res).toMatchObject({
+        clicked: true,
+        backgroundTab: true,
+        inputTrust: "trusted",
+      });
+      expect(seenCommands).not.toContain("pointerCue");
+      expect(seenCommands).not.toContain("observeClickDiff");
+      expect(
+        adapter.commands.some(
+          (c) => c.method === "Input.dispatchMouseEvent" && c.params?.type === "mousePressed",
+        ),
+      ).toBe(true);
+    } finally {
+      controller.dispose();
+    }
+  });
 });

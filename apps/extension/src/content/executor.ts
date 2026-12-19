@@ -1333,6 +1333,8 @@ export class ContentPageExecutor {
     effect?: PointerEffect,
     detail?: string,
   ): void {
+    // Hidden background tabs cannot display visual pointer animations; skip DOM overlay work & reflows.
+    if (this.document.visibilityState === "hidden") return;
     if (!this.operationPointerEnabled) {
       const rect = element.getBoundingClientRect();
       const view = this.document.defaultView;
@@ -1407,10 +1409,12 @@ export class ContentPageExecutor {
       let stableFrames = 0;
       let animationFrame: number | undefined;
       let timeout: number | undefined;
+      let rafStallTimer: number | undefined;
       let settled = false;
       const cleanup = () => {
         if (animationFrame !== undefined) view.cancelAnimationFrame(animationFrame);
         if (timeout !== undefined) view.clearTimeout(timeout);
+        if (rafStallTimer !== undefined) view.clearTimeout(rafStallTimer);
         signal.removeEventListener("abort", onAbort);
       };
       const finish = () => {
@@ -1418,6 +1422,16 @@ export class ContentPageExecutor {
         settled = true;
         cleanup();
         resolve();
+      };
+      const finishOnRafStall = () => {
+        if (settled) return;
+        if (!target.isConnected) {
+          settled = true;
+          cleanup();
+          reject(new PageControlError("STALE_TARGET", "点击前页面目标已失效"));
+          return;
+        }
+        finish();
       };
       const onAbort = () => {
         if (settled) return;
@@ -1427,6 +1441,10 @@ export class ContentPageExecutor {
       };
       const sample = () => {
         animationFrame = undefined;
+        if (rafStallTimer !== undefined) {
+          view.clearTimeout(rafStallTimer);
+          rafStallTimer = undefined;
+        }
         if (signal.aborted) {
           onAbort();
           return;
@@ -1455,6 +1473,7 @@ export class ContentPageExecutor {
           finish();
           return;
         }
+        rafStallTimer = view.setTimeout(finishOnRafStall, 150);
         animationFrame = view.requestAnimationFrame(sample);
       };
       signal.addEventListener("abort", onAbort, { once: true });
@@ -1463,6 +1482,9 @@ export class ContentPageExecutor {
         return;
       }
       timeout = view.setTimeout(finish, 2500);
+      // Chrome pauses rAF in occluded/background windows even when visibilityState === "visible";
+      // bail out quickly if rAF stops ticking instead of blocking 2.5s per click/scroll.
+      rafStallTimer = view.setTimeout(finishOnRafStall, 150);
       animationFrame = view.requestAnimationFrame(sample);
     });
   }
@@ -1999,8 +2021,22 @@ export class ContentPageExecutor {
             this.showOperationPointer(innerTarget, "滚动");
           } else {
             if ("scrollIntoView" in element && typeof element.scrollIntoView === "function") {
-              element.scrollIntoView({ block: "center", inline: "center" });
-              await this.waitForScrollTargetStable(element, operationSignal);
+              const beforeRect = element.getBoundingClientRect();
+              const vw = view?.innerWidth || docEl.clientWidth || 0;
+              const vh = view?.innerHeight || docEl.clientHeight || 0;
+              const alreadyInViewport =
+                vw > 0 &&
+                vh > 0 &&
+                beforeRect.width > 0 &&
+                beforeRect.height > 0 &&
+                beforeRect.top >= 0 &&
+                beforeRect.left >= 0 &&
+                beforeRect.bottom <= vh &&
+                beforeRect.right <= vw;
+              if (!alreadyInViewport) {
+                element.scrollIntoView({ block: "center", inline: "center" });
+                await this.waitForScrollTargetStable(element, operationSignal);
+              }
             }
             this.showOperationPointer(element, "滚动");
           }
@@ -2173,6 +2209,18 @@ export class ContentPageExecutor {
         }
         const hitPoint = resolveUnobstructedHitPoint(this.document, element, rect);
         const view = this.document.defaultView;
+        const docEl = this.document.documentElement;
+        const vw = view?.innerWidth || docEl?.clientWidth || 0;
+        const vh = view?.innerHeight || docEl?.clientHeight || 0;
+        const inViewport =
+          vw > 0 &&
+          vh > 0 &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.top >= 0 &&
+          rect.left >= 0 &&
+          rect.bottom <= vh &&
+          rect.right <= vw;
         return {
           x: rect.left + (view?.scrollX ?? 0),
           y: rect.top + (view?.scrollY ?? 0),
@@ -2181,6 +2229,7 @@ export class ContentPageExecutor {
           width: rect.width,
           height: rect.height,
           ...(hitPoint ? { hitX: hitPoint.x, hitY: hitPoint.y } : {}),
+          ...(inViewport ? { inViewport: true } : {}),
           disabled:
             ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
             element.matches(":disabled") ||
@@ -2196,6 +2245,7 @@ export class ContentPageExecutor {
               element.type.toLowerCase(),
             ),
           combobox: element.getAttribute("role") === "combobox",
+          ...(this.document.visibilityState === "hidden" ? { backgroundTab: true } : {}),
         };
       }
       case "pointerCue": {
@@ -2207,6 +2257,9 @@ export class ContentPageExecutor {
         if (command.scriptPhase === "end") {
           this.finishScriptPointerObserver(command.action);
           return { shown: true };
+        }
+        if (this.document.visibilityState === "hidden") {
+          return { shown: false, backgroundTab: true };
         }
         const pointer = this.getOperationPointer();
         if (command.index !== undefined) {
@@ -2458,6 +2511,11 @@ export class ContentPageExecutor {
         if (command.phase === "collect") {
           this.humanTakeoverGuard?.endSuppression(350);
           this.operationPointer?.root.removeAttribute("data-passthrough");
+          if (this.document.visibilityState === "hidden") {
+            this.pendingClickDiff?.dispose();
+            this.pendingClickDiff = undefined;
+            return { added: [] };
+          }
           const active = this.pendingClickDiff;
           if (!active) return { added: [] };
           return formatClickDiff(await active.collect(command.settleMs));

@@ -8446,17 +8446,42 @@ export class AgentWorkflow {
       .catch(() => undefined);
   }
 
+  private isOwnExtensionPageUrl(url: string | undefined): boolean {
+    if (!url || !url.startsWith("chrome-extension://")) return false;
+    const runtimeId =
+      typeof chrome !== "undefined" && typeof chrome.runtime?.id === "string"
+        ? chrome.runtime.id
+        : "";
+    if (runtimeId) {
+      return url.startsWith(`chrome-extension://${runtimeId}/`);
+    }
+    return /^chrome-extension:\/\/[^/]+\/(?:sidepanel|options|welcome|attachment-preview)\.html(?:[?#]|$)/iu.test(
+      url,
+    );
+  }
+
   async handleTabActivated(tabId: number): Promise<void> {
-    this.liveLastObservedTabId = tabId;
     const controller = this.liveController;
-    if (!controller?.isActive()) return;
+    if (!controller?.isActive()) {
+      this.liveLastObservedTabId = tabId;
+      return;
+    }
     if (controller.target?.tabId === tabId && controller.getScreenMode() === "sharing") {
+      this.liveLastObservedTabId = tabId;
       return;
     }
 
     const tabInfo = await this.lookupTabInfo(tabId).catch(() => undefined);
     const fallbackTarget = this.options.resolveFallbackDocumentTarget?.(tabId, 0);
     const effectiveUrl = tabInfo?.url || fallbackTarget?.url;
+
+    // Focusing DuoFlow's own extension surfaces (e.g. Options, SidePanel tab, Welcome, Attachment preview)
+    // must NOT unbind or pause the active web tab being shared in Live mode.
+    if (this.isOwnExtensionPageUrl(effectiveUrl)) {
+      return;
+    }
+
+    this.liveLastObservedTabId = tabId;
     const isHttpUrl = Boolean(effectiveUrl && /^https?:\/\//iu.test(effectiveUrl));
 
     if (!isHttpUrl) {

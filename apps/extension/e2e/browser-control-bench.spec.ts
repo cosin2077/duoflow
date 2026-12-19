@@ -362,16 +362,20 @@ async function runScriptedCase(params: {
     let finalStatus = "timeout";
 
     while (Date.now() < deadline) {
-      const runs = await extension.rpc<Array<{ id: string; status: string }>>("run.list", {});
+      const runs = (await trustedRpc(controlPage, "run.list", {})) as Array<{
+        id: string;
+        status: string;
+      }>;
       const run = runs.find((candidate) => candidate.id === runId);
       if (run) {
-        const pending = await extension
-          .rpc<unknown>("agent.approval.get", { runId })
-          .catch(() => null);
+        const pending = await trustedRpc(controlPage, "agent.approval.get", { runId }).catch(
+          () => null,
+        );
         if (pending) {
-          await extension
-            .rpc("agent.approval.resolve", { runId, decision: "approve" })
-            .catch(() => {});
+          await trustedRpc(controlPage, "agent.approval.resolve", {
+            runId,
+            decision: "approve",
+          }).catch(() => {});
         }
         if (["completed", "failed", "aborted", "uncertain"].includes(run.status)) {
           finalStatus = run.status;

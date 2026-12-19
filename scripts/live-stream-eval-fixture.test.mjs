@@ -205,3 +205,18 @@ test("createLiveStreamEvalFixture generates unique randomized tokens per instanc
   assert.notEqual(a.tokens.secretPassword, b.tokens.secretPassword);
   assert.notEqual(a.tokens.iframeToken, b.tokens.iframeToken);
 });
+
+test("verifyCase tolerates Live ASR spoken hyphen/spacing while rejecting wrong characters", () => {
+  const fx = createLiveStreamEvalFixture({ crossTabToken: "TAB-8Z5FY8" });
+  assert.equal(
+    fx.verifyCase(
+      "cross-tab-follow-token",
+      "目标页 B 已打开，上面的完整验证码是 TAB 减 8 Z 5 FY 8。",
+    ).verified,
+    true,
+  );
+  assert.equal(
+    fx.verifyCase("cross-tab-follow-token", "目标页 B 的验证码是 TAB 减 8 Z 5 FY 9。").verified,
+    false,
+  );
+});

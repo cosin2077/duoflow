@@ -321,17 +321,26 @@ async function runLiveTurnInDock(
   side: Awaited<ReturnType<ExtensionHarness["openExtensionPage"]>>,
   promptText: string,
   targetTurnsCompleted: number,
-  timeoutMs = 70_000,
+  options: {
+    targetPage?: Awaited<ReturnType<ExtensionHarness["openExtensionPage"]>>;
+    timeoutMs?: number;
+  } = {},
 ): Promise<{
   latestLive?: ManualLiveStateSnapshot | undefined;
   firstResponseMs: number | null;
   turnAnswer: string;
 }> {
+  const timeoutMs = options.timeoutMs ?? 70_000;
   const liveInput = side.locator(".wa-live-dock textarea");
   await expect(liveInput).toBeVisible({ timeout: 10_000 });
   const sentAt = Date.now();
   await liveInput.fill(promptText);
   await liveInput.press("Enter");
+  // In real Chrome native Side Panel, the webpage tab stays foreground & visible for live screen capture
+  // after submitting a prompt; restore targetPage to front here because the E2E harness opens sidepanel.html as a tab.
+  if (options.targetPage) {
+    await options.targetPage.bringToFront().catch(() => undefined);
+  }
 
   let firstResponseMs: number | null = null;
   let latestLive: ManualLiveStateSnapshot | undefined;
@@ -463,7 +472,7 @@ for (const mode of REQUESTED_MODES) {
 
             // Turn 2: Live reads Canvas visual token
             const followUp2 = evalServer.fixture.buildFollowUpPrompt(item.id, 2) ?? "";
-            const turn2 = await runLiveTurnInDock(extension, side, followUp2, 1);
+            const turn2 = await runLiveTurnInDock(extension, side, followUp2, 1, { targetPage });
             turnAnswers.push(turn2.turnAnswer);
             if (turn2.latestLive?.runId) lastRunId = turn2.latestLive.runId;
 
@@ -533,7 +542,9 @@ for (const mode of REQUESTED_MODES) {
             }
 
             // Turn 1 in Live
-            const turn1 = await runLiveTurnInDock(extension, side, promptText, 1);
+            const turn1 = await runLiveTurnInDock(extension, side, promptText, 1, {
+              ...(item.id !== "unbound-to-bound-upgrade" ? { targetPage } : {}),
+            });
             firstResponseMs = turn1.firstResponseMs;
             turnAnswers.push(turn1.turnAnswer);
             let latestLive = turn1.latestLive;
@@ -545,7 +556,7 @@ for (const mode of REQUESTED_MODES) {
               await targetPage.bringToFront();
               await side.waitForTimeout(1_500);
               const followUp2 = evalServer.fixture.buildFollowUpPrompt(item.id, 2) ?? "";
-              const turn2 = await runLiveTurnInDock(extension, side, followUp2, 2);
+              const turn2 = await runLiveTurnInDock(extension, side, followUp2, 2, { targetPage });
               turnAnswers.push(turn2.turnAnswer);
               latestLive = turn2.latestLive ?? latestLive;
             }

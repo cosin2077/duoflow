@@ -22,6 +22,8 @@ interface ElementRect {
   editable: boolean;
   constrainedInput?: boolean;
   combobox?: boolean;
+  backgroundTab?: boolean;
+  inViewport?: boolean;
 }
 
 function hitPointForRect(rect: ElementRect): { x: number; y: number } {
@@ -103,6 +105,8 @@ function parseRect(value: unknown): ElementRect {
     editable: record.editable === true,
     constrainedInput: record.constrainedInput === true,
     combobox: record.combobox === true,
+    backgroundTab: record.backgroundTab === true,
+    inViewport: record.inViewport === true,
   };
 }
 
@@ -112,20 +116,31 @@ async function elementRect(
   revision?: number,
   pointerAction?: "点击" | "输入" | "按键" | "悬停",
 ): Promise<ElementRect> {
+  const readRect = async () =>
+    contentClient(target).call("page.execute", {
+      documentId: target.documentId,
+      command: {
+        type: "getElementRect",
+        index,
+        ...(pointerAction === undefined ? {} : { pointerAction }),
+        ...(revision === undefined ? {} : { revision }),
+      },
+    });
+  let rect: ElementRect | undefined;
+  try {
+    const initial = parseRect(await readRect());
+    if (initial.inViewport && initial.width > 0 && initial.height > 0) {
+      return initial;
+    }
+    rect = initial;
+  } catch {
+    // Element may be offscreen or zero-sized before scrollIntoView; fall through to scroll.
+  }
   await contentClient(target).call("page.execute", {
     documentId: target.documentId,
     command: { type: "scroll", index, ...(revision === undefined ? {} : { revision }) },
   });
-  const result = await contentClient(target).call("page.execute", {
-    documentId: target.documentId,
-    command: {
-      type: "getElementRect",
-      index,
-      ...(pointerAction === undefined ? {} : { pointerAction }),
-      ...(revision === undefined ? {} : { revision }),
-    },
-  });
-  const rect = parseRect(result);
+  rect = parseRect(await readRect());
   if (rect.width <= 0 || rect.height <= 0) {
     throw domainError("NOT_FOUND", "The page element is not visible");
   }
@@ -742,22 +757,27 @@ export function createTrustedPageCommandSender(
           undefined,
           signal,
         );
-        await sendPointerCue(
-          target,
-          {
-            type: "pointerCue",
-            index: command.index,
-            ...(command.revision === undefined ? {} : { revision: command.revision }),
-            action: clickAction,
-            effect: clickEffect,
-            pulse: true,
-            dwell: true,
-          },
-          signal,
-        );
-        // Start DOM mutation observer BEFORE dispatching the click so synchronous click-handler
-        // updates are captured alongside async updates.
-        const clickDiffStarted = await startClickDiff(target, command.index, command.revision);
+        const isBackgroundTab = rect.backgroundTab === true;
+        if (!isBackgroundTab) {
+          await sendPointerCue(
+            target,
+            {
+              type: "pointerCue",
+              index: command.index,
+              ...(command.revision === undefined ? {} : { revision: command.revision }),
+              action: clickAction,
+              effect: clickEffect,
+              pulse: true,
+              dwell: true,
+            },
+            signal,
+          );
+        }
+        // Start DOM mutation observer BEFORE dispatching the click on foreground tabs;
+        // background tabs skip pointerCue + observeClickDiff to avoid 3 throttled serial IPCs.
+        const clickDiffStarted = isBackgroundTab
+          ? false
+          : await startClickDiff(target, command.index, command.revision);
         const clickPoint = hitPointForRect(rect);
         const result = await dispatchTrustedClick(
           lease,
@@ -771,11 +791,14 @@ export function createTrustedPageCommandSender(
           },
           signal,
         );
-        const domDiff = await collectClickDiff(target, clickDiffStarted);
+        const domDiff = isBackgroundTab
+          ? undefined
+          : await collectClickDiff(target, clickDiffStarted);
         return {
           clicked: true,
           verified: "trusted-input-submitted",
           ...result,
+          ...(isBackgroundTab ? { backgroundTab: true } : {}),
           ...(domDiff ? { domDiff } : {}),
         };
       }

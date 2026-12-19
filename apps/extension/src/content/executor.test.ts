@@ -342,6 +342,33 @@ describe("ContentPageExecutor", () => {
     },
   );
 
+  it("resolves scroll stability within 150ms when requestAnimationFrame is stalled in an occluded/background tab", async () => {
+    vi.useFakeTimers();
+    const button = document.createElement("button");
+    button.textContent = "Occluded Click Target";
+    button.scrollIntoView = vi.fn();
+    document.body.append(button);
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    const executor = new ContentPageExecutor(document, "doc-raf-stall");
+    try {
+      const snapshot = executor.snapshot();
+      const idx = snapshot.nodes.find((n) => n.name === "Occluded Click Target")?.index ?? 1;
+      let resolved = false;
+      const op = executor
+        .execute({ type: "scroll", index: idx, revision: snapshot.revision })
+        .then(() => {
+          resolved = true;
+        });
+      await vi.advanceTimersByTimeAsync(160);
+      await op;
+      expect(resolved).toBe(true);
+    } finally {
+      executor.dispose();
+      raf.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("traverses open shadow roots and marks frame boundaries", () => {
     const host = document.createElement("section");
     const shadow = host.attachShadow({ mode: "open" });
