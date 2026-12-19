@@ -149,6 +149,8 @@ export interface ChatShellProps {
     | ((templates: import("@duoflow/contracts").StarterTemplate[]) => Promise<void>)
     | undefined;
   onOpenSettings?: (() => void) | undefined;
+  onOpenLiveSettings?: (() => void) | undefined;
+  onDismissError?: (() => void) | undefined;
   onConnectModel?: (() => void) | undefined;
   onManageStarterTemplates?: (() => void) | undefined;
   onDismissPage?: ((trigger: HTMLButtonElement) => void) | undefined;
@@ -203,6 +205,7 @@ export interface ChatShellProps {
   liveDock?: ReactNode;
   onToggleLive?: (() => void) | undefined;
   liveStatus?: ComposerProps["liveStatus"];
+  liveConfigured?: boolean | undefined;
   onTestRunSkill?:
     | ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => void)
     | undefined;
@@ -342,6 +345,8 @@ export function ChatShell({
   onFocusBackgroundTabTask,
   onStopBackgroundTabTask,
   onOpenSettings,
+  onOpenLiveSettings,
+  onDismissError,
   onConnectModel,
   onManageStarterTemplates,
   onDismissPage,
@@ -385,6 +390,7 @@ export function ChatShell({
   liveDock,
   onToggleLive,
   liveStatus,
+  liveConfigured,
   onTestRunSkill,
   onPublishSkill,
   onRepairSkill,
@@ -1349,7 +1355,11 @@ export function ChatShell({
         <RunErrorBar
           error={error}
           onOpenSettings={onOpenSettings}
-          onDismiss={() => setDismissedErrorKey(errorKey)}
+          onOpenLiveSettings={onOpenLiveSettings}
+          onDismiss={() => {
+            setDismissedErrorKey(errorKey);
+            onDismissError?.();
+          }}
         />
       ) : null}
 
@@ -1584,6 +1594,7 @@ export function ChatShell({
                   variant={sidepanel ? "sidepanel" : "page"}
                   onToggleLive={onToggleLive}
                   liveStatus={liveStatus}
+                  liveConfigured={liveConfigured}
                   onLoadArtifact={onLoadArtifact}
                   permission={permission}
                   modelControl={modelControl}

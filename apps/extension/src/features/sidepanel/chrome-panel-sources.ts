@@ -24,6 +24,8 @@ export const chromePanelReadiness = {
       attachActivePageByDefault: readiness.attachActivePageByDefault,
       showUsageStats: readiness.showUsageStats,
       liveVideoEnabled: readiness.liveVideoEnabled,
+      liveConfigured: readiness.liveConfigured,
+      liveReadinessReason: readiness.liveReadinessReason,
       maxTurns: readiness.maxTurns,
       contextWindow: readiness.contextWindow,
       compactTimeoutSec: readiness.compactTimeoutSec,

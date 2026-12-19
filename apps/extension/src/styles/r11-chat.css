@@ -1154,6 +1154,11 @@
 .wa-chat-shell.is-sidepanel .wa-message-scroll:has(.wa-conversation-empty-state) {
   padding: 0;
 }
+.wa-chat-shell.is-sidepanel > .wa-agent-error {
+  width: auto;
+  max-width: none;
+  margin: var(--wa-sm) var(--wa-md);
+}
 .wa-chat-shell.is-sidepanel .wa-chat-composer-slot {
   position: relative;
   width: 100%;
@@ -1173,6 +1178,11 @@
   .wa-chat-shell.is-sidepanel .wa-chat-composer-slot {
     width: 100%;
     max-width: var(--wa-reading-width);
+    margin-inline: auto;
+  }
+  .wa-chat-shell.is-sidepanel > .wa-agent-error {
+    width: min(calc(100% - var(--wa-md) * 2), calc(var(--wa-reading-width) - var(--wa-md) * 2));
+    max-width: none;
     margin-inline: auto;
   }
 }

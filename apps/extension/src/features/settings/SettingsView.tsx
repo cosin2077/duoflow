@@ -97,6 +97,8 @@ export function SettingsView({
   initialTrajectoryConversationId,
   initialTrajectoryManagerOpen = false,
   initialExtensionSection,
+  initialElementId,
+  initialShowAdvanced,
   onClose,
   onOpenFullSettings,
   onAskAgentConfig,
@@ -112,6 +114,8 @@ export function SettingsView({
   initialTrajectoryConversationId?: string;
   initialTrajectoryManagerOpen?: boolean;
   initialExtensionSection?: "tools";
+  initialElementId?: string;
+  initialShowAdvanced?: boolean;
   onClose?: () => void;
   onOpenFullSettings?: (focus: OptionsFocus) => void | Promise<void>;
   onAskAgentConfig?: (prompt: string) => void;
@@ -125,6 +129,8 @@ export function SettingsView({
     initialSiteContext,
     initialTrajectoryManagerOpen,
     initialExtensionSection,
+    initialElementId,
+    initialShowAdvanced,
     onClose,
     settingsFlow,
   });
@@ -284,19 +290,31 @@ export function SettingsView({
     if (
       !flow ||
       !settingsLoaded ||
-      (!initialCategory && !initialSection && !initialExtensionSection)
+      (!initialCategory && !initialSection && !initialExtensionSection && !initialElementId)
     ) {
       return;
     }
-    const target = initialExtensionSection
-      ? flow.querySelector<HTMLElement>("#wa-extension-tools")
-      : flow.querySelector<HTMLElement>(
-          `[data-settings-section="${initialSection ?? initialCategory}"]`,
-        );
+    const target = initialElementId
+      ? flow.querySelector<HTMLElement>(`#${initialElementId}`)
+      : initialExtensionSection
+        ? flow.querySelector<HTMLElement>("#wa-extension-tools")
+        : flow.querySelector<HTMLElement>(
+            `[data-settings-section="${initialSection ?? initialCategory}"]`,
+          );
     if (surface !== "sidepanel" && typeof target?.scrollIntoView === "function") {
-      target.scrollIntoView({ block: "start", behavior: "instant" });
+      target.scrollIntoView({
+        block: initialElementId ? "center" : "start",
+        behavior: "instant",
+      });
     }
-  }, [initialCategory, initialExtensionSection, initialSection, settingsLoaded, surface]);
+  }, [
+    initialCategory,
+    initialElementId,
+    initialExtensionSection,
+    initialSection,
+    settingsLoaded,
+    surface,
+  ]);
 
   const { t, locale } = useI18n();
   const isZh = locale.toLowerCase().startsWith("zh");

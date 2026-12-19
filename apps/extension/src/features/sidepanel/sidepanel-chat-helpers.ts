@@ -400,7 +400,10 @@ export function errorText(error: unknown, fallback: string, t?: TranslateFn): st
       : "原执行页面已关闭或不可用，输入已保留。切换到任意网页后重新发送即可继续。";
   if (/sender document is not registered|STALE_TARGET/i.test(message))
     return `${PAGE_CONTEXT_ERROR.summary}。${PAGE_CONTEXT_ERROR.hint}输入已保留。`;
-  if (/no active provider|配置.*模型/i.test(message))
+  const isLiveConfigMessage = /实时视频流|Gemini Live|Live\s*(模式|会话|Interactions)/iu.test(
+    message,
+  );
+  if (!isLiveConfigMessage && /no active provider|配置.*模型/i.test(message))
     return t ? t("errors.noActiveProvider") : "尚未配置模型，请先在设置中填写 API。";
   if (/no pending approval exists/i.test(message))
     return t ? t("errors.noPendingApproval") : "该权限请求已失效或已处理";

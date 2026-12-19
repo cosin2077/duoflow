@@ -132,6 +132,8 @@ export interface SidePanelChatProps {
       attachActivePageByDefault?: boolean;
       showUsageStats?: boolean;
       liveVideoEnabled?: boolean | undefined;
+      liveConfigured?: boolean | undefined;
+      liveReadinessReason?: "disabled" | "missing_api_key" | "unsupported_model" | undefined;
       maxTurns?: number;
       contextWindow?: number;
       compactTimeoutSec?: number;
@@ -185,7 +187,7 @@ export function SidePanelChat({
         | undefined,
     ) => void
   >(() => undefined);
-  const openOptions = (focus: "model" | "starter-templates") => {
+  const openOptions = (focus: "model" | "starter-templates" | "live") => {
     void chromeExtensionSource.openSettings({ focus }).catch(() => {
       toastPush.current?.({ kind: "error", title: t("chat.error.openSettings") });
     });
@@ -230,6 +232,8 @@ export function SidePanelChat({
     inheritedExecutionMode,
     showUsageStats,
     liveVideoEnabled,
+    liveConfigured,
+    liveReadinessReason,
     usageLimits,
     providerConfigured,
     defaultModel,
@@ -2520,6 +2524,16 @@ export function SidePanelChat({
     });
   }, []);
 
+  const liveUnconfiguredErrorMessage = useCallback(() => {
+    if (liveReadinessReason === "unsupported_model") {
+      return t("live.errorUnsupportedModel");
+    }
+    if (liveReadinessReason === "disabled") {
+      return t("live.errorDisabled");
+    }
+    return t("live.errorMissingApiKey");
+  }, [liveReadinessReason, t]);
+
   const handleToggleLive = useCallback(() => {
     void (async () => {
       const currentLive = liveStateRef.current;
@@ -2543,6 +2557,12 @@ export function SidePanelChat({
           setError(errorText(cause, t("chat.error.stop"), t));
           setLiveState((prev) => ({ ...prev, status: "idle" }));
         }
+        return;
+      }
+
+      if (liveConfigured === false) {
+        setPageNotice();
+        setError(liveUnconfiguredErrorMessage());
         return;
       }
 
@@ -2617,6 +2637,8 @@ export function SidePanelChat({
     conversationId,
     hasChrome,
     historySource,
+    liveConfigured,
+    liveUnconfiguredErrorMessage,
     rememberRun,
     replaceHistoryEntry,
     resolveLiveBrowsedTab,
@@ -2639,6 +2661,16 @@ export function SidePanelChat({
         }));
         return;
       }
+      if (liveConfigured === false) {
+        const message = liveUnconfiguredErrorMessage();
+        setError(message);
+        setLiveHandoffCardStates((prev) => ({
+          ...prev,
+          [proposal.proposalId]: { status: "pending", error: message },
+        }));
+        return;
+      }
+
       setError(undefined);
       setPageNotice();
       setLiveHandoffCardStates((prev) => ({
@@ -2785,6 +2817,8 @@ export function SidePanelChat({
       handleToggleLiveMic,
       hasChrome,
       historySource,
+      liveConfigured,
+      liveUnconfiguredErrorMessage,
       rememberRun,
       replaceHistoryEntry,
       resolveLiveBrowsedTab,
@@ -2873,6 +2907,7 @@ export function SidePanelChat({
         }
         onToggleLive={liveVideoEnabled || isManualLiveEngaged ? handleToggleLive : undefined}
         liveStatus={isManualLiveEngaged ? liveState.status : "idle"}
+        liveConfigured={liveConfigured}
         liveHandoffCardStates={liveHandoffCardStates}
         onAcceptLiveHandoff={handleAcceptLiveHandoff}
         onDeclineLiveHandoff={handleDeclineLiveHandoff}
@@ -2929,6 +2964,7 @@ export function SidePanelChat({
         messages={messages}
         status={session?.run.status ?? "created"}
         {...(error === undefined ? {} : { error })}
+        onDismissError={() => setError(undefined)}
         pendingApproval={pendingApproval}
         approvalError={approvalError}
         allowConversationApproval={approvalView !== undefined}
@@ -3172,6 +3208,7 @@ export function SidePanelChat({
           setSession(snapshot);
         }}
         onOpenSettings={onOpenSettings}
+        onOpenLiveSettings={hasChrome ? () => openOptions("live") : onOpenSettings}
         onConnectModel={hasChrome ? () => openOptions("model") : undefined}
         onOpenTasks={onOpenTasks}
         onOpenClips={onOpenClips}

@@ -2138,6 +2138,7 @@
 }
 .wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot,
 .wa-chat-shell:not(.is-sidepanel) .wa-message-list,
+.wa-chat-shell:not(.is-sidepanel) > .wa-agent-error,
 .wa-chat-shell:not(.is-sidepanel) > .wa-activity-bar,
 .wa-chat-shell:not(.is-sidepanel) > .wa-conversation-progress {
   width: min(calc(100% - 32px), var(--wa-reading-width));
@@ -2176,6 +2177,7 @@
   .wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot,
   .wa-chat-shell:not(.is-sidepanel) .wa-message-list,
   .wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state,
+  .wa-chat-shell:not(.is-sidepanel) > .wa-agent-error,
   .wa-chat-shell:not(.is-sidepanel) > .wa-activity-bar,
   .wa-chat-shell:not(.is-sidepanel) > .wa-conversation-progress {
     width: calc(100% - 24px);

@@ -43,6 +43,17 @@ describe("sidepanel-chat-helpers", () => {
     expect(errorText(conflict, "fallback")).toContain("同步最新状态");
   });
 
+  it("preserves Live Gemini API key errors instead of collapsing them to generic noActiveProvider", () => {
+    const liveErr = new Error(
+      "未配置 Google Gemini API Key，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」填写有效凭据后再开启 Live。",
+    );
+    expect(errorText(liveErr, "fallback")).toContain("未配置 Google Gemini API Key");
+    expect(errorText(liveErr, "fallback")).not.toContain("尚未配置模型");
+
+    const normalErr = new Error("No active provider configured");
+    expect(errorText(normalErr, "fallback")).toContain("尚未配置模型");
+  });
+
   it("builds send environment with selection metadata and caps references", () => {
     const env = buildSendEnvironment(undefined, [
       {

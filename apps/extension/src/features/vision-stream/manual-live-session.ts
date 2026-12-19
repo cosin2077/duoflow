@@ -35,7 +35,7 @@ import {
 import type { ProviderEvent } from "@opendive/stream/session";
 import { resolveLiveInteractionsUrls } from "@opendive/stream/sidecar";
 
-import { resolveDuplexVisionCredentials } from "./adapters/opendive/duplex-config";
+import { checkManualLiveReadiness } from "./adapters/opendive/duplex-config";
 import {
   isLiveDuplexModel,
   isLiveInteractionsModel,
@@ -848,38 +848,32 @@ export class ManualLiveSessionController {
       return this.getSnapshot();
     }
 
-    if (this.deps.config.duplexModel?.enabled === false) {
-      throw domainError(
-        "INVALID_CONFIGURATION",
-        "实时视频流模型已关闭，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」或快捷设置中启用后再开启 Live。",
-      );
-    }
-
-    const resolved = resolveDuplexVisionCredentials(
+    const readiness = checkManualLiveReadiness(
       this.deps.config,
       this.deps.profiles,
       this.deps.fallbackProfile,
     );
-    const normalizedProvider = resolved.provider.trim().toLowerCase();
-    if (
-      !resolved.apiKey ||
-      (normalizedProvider !== "gemini" &&
-        normalizedProvider !== "google" &&
-        normalizedProvider !== "google-gemini")
-    ) {
+    if (!readiness.ready) {
+      if (readiness.reason === "disabled") {
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "实时视频流模型已关闭，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」或快捷设置中启用后再开启 Live。",
+        );
+      }
+      if (readiness.reason === "unsupported_model") {
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          `模型「${readiness.model}」不支持 Gemini Live Interactions API，请改用 ${GEMINI_LIVE_1_MODEL} 或 ${GEMINI_LIVE_DUPLEX_1_MODEL}。`,
+        );
+      }
       throw domainError(
         "INVALID_CONFIGURATION",
-        "未配置 Google Gemini API Key，请先在「设置 → 权限与能力 → 实时视频流模型配置」填写有效凭据后再开启 Live。",
+        "未配置 Google Gemini API Key，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」填写有效凭据后再开启 Live。",
       );
     }
 
-    const normalizedModel = normalizeGeminiModelId(resolved.model || GEMINI_LIVE_1_MODEL);
-    if (!isLiveInteractionsModel(normalizedModel)) {
-      throw domainError(
-        "INVALID_CONFIGURATION",
-        `模型「${normalizedModel}」不支持 Gemini Live Interactions API，请改用 ${GEMINI_LIVE_1_MODEL} 或 ${GEMINI_LIVE_DUPLEX_1_MODEL}。`,
-      );
-    }
+    const resolved = readiness.resolved;
+    const normalizedModel = normalizeGeminiModelId(readiness.model || GEMINI_LIVE_1_MODEL);
 
     this.model = normalizedModel;
     this.isDuplex = isLiveDuplexModel(normalizedModel);

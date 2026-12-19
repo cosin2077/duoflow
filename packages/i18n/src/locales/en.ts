@@ -396,6 +396,7 @@ export const en = {
   "chat.recoveryResume": "Resume task",
   "chat.errorDismiss": "Dismiss error",
   "chat.errorOpenModelSettings": "Open model settings",
+  "chat.errorOpenLiveSettings": "Open Live settings",
   "chat.errorShowDetail": "Details",
   "chat.errorHideDetail": "Hide details",
 
@@ -1310,6 +1311,10 @@ export const en = {
   "live.barStop": "Stop Live",
   "live.pageUnavailable":
     "Live mode requires a regular web page; switch to a web tab and try again",
+  "live.buttonAriaNeedConfig": "Start Live (configure Google Gemini API Key first)",
+  "live.errorMissingApiKey": "Live mode requires a Google Gemini API Key",
+  "live.errorUnsupportedModel": "Selected Live model does not support Gemini Live Interactions API",
+  "live.errorDisabled": "Live video stream model is disabled",
   "live.stoppedNotice": "Live session stopped",
   "live.handoff.cardAria": "Live mode handoff confirmation card",
   "live.handoff.titleLive": "Switch to Live Vision Mode",

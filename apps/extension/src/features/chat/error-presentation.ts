@@ -7,6 +7,8 @@ export interface PresentedError {
   hint?: string;
   detail: string;
   settingsRelated: boolean;
+  settingsTarget?: "model" | "live";
+  hideDetail?: boolean;
 }
 
 export const PAGE_CONTEXT_ERROR = {
@@ -23,6 +25,39 @@ export const PAGE_CONTEXT_ERROR = {
  * network (for example the run-failure guidance) must keep passing through verbatim, which is
  * why the broader `/网络/` rule remains in RULES below.
  */
+const LIVE_CONFIG_RULES: Array<{
+  test: RegExp;
+  summary: string;
+  hint: string;
+  enSummary: string;
+  enHint: string;
+}> = [
+  {
+    test: /未配置\s*Google\s*Gemini\s*API\s*Key|Live\s*模式尚未配置\s*Google\s*Gemini\s*API\s*Key|Live\s+mode\s+requires\s+a\s+Google\s+Gemini\s+API\s+Key/iu,
+    summary: "Live 模式尚未配置 Google Gemini API Key",
+    hint: "请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」填写 Google Gemini API Key 或复用已有 Gemini 凭据。",
+    enSummary: "Live mode requires a Google Gemini API Key",
+    enHint:
+      "Add a Google Gemini API Key or reuse an existing Gemini profile in Settings → Agent & Safety → Live Video Stream Model.",
+  },
+  {
+    test: /实时视频流模型已关闭|Live\s+video\s+stream\s+model\s+is\s+disabled/iu,
+    summary: "实时视频流模型已关闭",
+    hint: "请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」或快捷设置中启用后再开启 Live。",
+    enSummary: "Live video stream model is disabled",
+    enHint:
+      "Enable Live Video Stream Model in Settings → Agent & Safety or Quick Settings before starting Live.",
+  },
+  {
+    test: /不支持\s*Gemini\s*Live\s*Interactions\s*API|Live\s*模式当前.*模型不受支持|does\s+not\s+support\s+Gemini\s+Live\s+Interactions\s+API/iu,
+    summary: "Live 模式当前所选模型不受支持",
+    hint: "请在「设置 → Agent 安全护栏 → 实时视频流模型配置」中选择 gemini-live-1 或 gemini-live-duplex-1。",
+    enSummary: "Selected Live model is not supported",
+    enHint:
+      "Choose gemini-live-1 or gemini-live-duplex-1 in Settings → Agent & Safety → Live Video Stream Model.",
+  },
+];
+
 const TRANSPORT_RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: boolean }> =
   [
     {
@@ -109,10 +144,11 @@ const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: bo
 
 const PREFIX = /^(请求失败|模型请求失败|Agent 运行失败)[：:]\s*/u;
 
-export function presentError(raw: string | undefined): PresentedError {
+export function presentError(raw: string | undefined, locale?: string): PresentedError {
   const detail = String(raw ?? "")
     .replace(PREFIX, "")
     .trim();
+  const isEnglish = Boolean(locale && !locale.toLowerCase().startsWith("zh"));
   if (/the run is not active|the run is not available/iu.test(detail))
     return {
       summary: "任务状态已更新",
@@ -120,6 +156,17 @@ export function presentError(raw: string | undefined): PresentedError {
       detail,
       settingsRelated: false,
     };
+  for (const rule of LIVE_CONFIG_RULES) {
+    if (rule.test.test(detail))
+      return {
+        summary: isEnglish ? rule.enSummary : rule.summary,
+        hint: isEnglish ? rule.enHint : rule.hint,
+        detail,
+        settingsRelated: true,
+        settingsTarget: "live",
+        hideDetail: true,
+      };
+  }
   for (const rule of TRANSPORT_RULES) {
     if (rule.test.test(detail))
       return {

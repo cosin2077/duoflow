@@ -110,6 +110,7 @@ import {
   type DispatchResult,
 } from "../tools/dispatcher";
 import { projectExtensionCallArguments } from "../tools/extension-call-protection";
+import { checkManualLiveReadiness } from "../vision-stream/adapters/opendive/duplex-config";
 import {
   isManualLiveConfigured,
   LIVE_HANDOFF_SYSTEM_PROMPT_NOTE,
@@ -8942,6 +8943,31 @@ export class AgentWorkflow {
               },
             }
           : rawNormalizedVisionConfig;
+      // Validate Live credentials/model BEFORE creating any Conversation, Run, or durable lease
+      // so missing API keys fail immediately without leaving orphaned failed runs in history.
+      const liveReadiness = checkManualLiveReadiness(
+        visionConfig,
+        providerProfiles,
+        fallbackProfile,
+      );
+      if (!liveReadiness.ready) {
+        if (liveReadiness.reason === "disabled") {
+          throw domainError(
+            "INVALID_CONFIGURATION",
+            "实时视频流模型已关闭，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」或快捷设置中启用后再开启 Live。",
+          );
+        }
+        if (liveReadiness.reason === "unsupported_model") {
+          throw domainError(
+            "INVALID_CONFIGURATION",
+            `模型「${liveReadiness.model}」不支持 Gemini Live Interactions API，请改用 gemini-live-1 或 gemini-live-duplex-1。`,
+          );
+        }
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "未配置 Google Gemini API Key，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」填写有效凭据后再开启 Live。",
+        );
+      }
       const agentSettings = AgentBehaviorSettingsSchema.parse({
         ...defaultAgentSettings,
         ...rawAgentSettings,

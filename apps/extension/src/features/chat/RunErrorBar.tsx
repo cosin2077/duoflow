@@ -11,17 +11,22 @@ import { presentError } from "./error-presentation";
 export function RunErrorBar({
   error,
   onOpenSettings,
+  onOpenLiveSettings,
   onDismiss,
 }: {
   error: string;
   onOpenSettings?: (() => void) | undefined;
+  onOpenLiveSettings?: (() => void) | undefined;
   onDismiss: () => void;
 }) {
-  const { t } = useI18n();
-  const presented = presentError(error);
+  const { t, locale } = useI18n();
+  const presented = presentError(error, locale);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const showDetail = presented.detail.length > 0 && presented.detail !== presented.summary;
-  const showSettings = onOpenSettings !== undefined && presented.settingsRelated;
+  const showDetail =
+    !presented.hideDetail && presented.detail.length > 0 && presented.detail !== presented.summary;
+  const isLiveSettings = presented.settingsTarget === "live";
+  const settingsHandler = isLiveSettings ? (onOpenLiveSettings ?? onOpenSettings) : onOpenSettings;
+  const showSettings = settingsHandler !== undefined && presented.settingsRelated;
   return (
     <div className="wa-agent-error has-card" role="alert">
       <div className="wa-error-card">
@@ -38,8 +43,10 @@ export function RunErrorBar({
         {showSettings || showDetail ? (
           <div className="wa-error-actions">
             {showSettings ? (
-              <button type="button" onClick={onOpenSettings}>
-                {t("chat.errorOpenModelSettings")}
+              <button type="button" onClick={settingsHandler}>
+                {isLiveSettings
+                  ? t("chat.errorOpenLiveSettings")
+                  : t("chat.errorOpenModelSettings")}
               </button>
             ) : null}
             {showDetail ? (

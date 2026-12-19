@@ -20,6 +20,10 @@ export function useSidePanelReadiness({
   const [inheritedExecutionMode, setInheritedExecutionMode] = useState<RunMode>();
   const [showUsageStats, setShowUsageStats] = useState(false);
   const [liveVideoEnabled, setLiveVideoEnabled] = useState(true);
+  const [liveConfigured, setLiveConfigured] = useState<boolean>();
+  const [liveReadinessReason, setLiveReadinessReason] = useState<
+    "disabled" | "missing_api_key" | "unsupported_model"
+  >();
   const [usageLimits, setUsageLimits] = useState(DEFAULT_USAGE_LIMITS);
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [defaultModel, setDefaultModel] = useState<string>();
@@ -65,6 +69,8 @@ export function useSidePanelReadiness({
         }
         setShowUsageStats(settings.showUsageStats ?? false);
         setLiveVideoEnabled(settings.liveVideoEnabled !== false);
+        setLiveConfigured(settings.liveConfigured);
+        setLiveReadinessReason(settings.liveReadinessReason);
         setUsageLimits({
           maxTurns: settings.maxTurns ?? DEFAULT_USAGE_LIMITS.maxTurns,
           contextWindow: settings.contextWindow ?? DEFAULT_USAGE_LIMITS.contextWindow,
@@ -82,6 +88,8 @@ export function useSidePanelReadiness({
     inheritedExecutionMode,
     showUsageStats,
     liveVideoEnabled,
+    liveConfigured,
+    liveReadinessReason,
     usageLimits,
     providerConfigured,
     defaultModel,

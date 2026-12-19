@@ -75,6 +75,8 @@ export function useSettingsController({
   initialSiteContext,
   initialTrajectoryManagerOpen,
   initialExtensionSection,
+  initialElementId,
+  initialShowAdvanced,
   onClose,
   settingsFlow,
 }: {
@@ -85,6 +87,8 @@ export function useSettingsController({
   initialSiteContext?: SettingsContext | undefined;
   initialTrajectoryManagerOpen: boolean;
   initialExtensionSection?: "tools" | undefined;
+  initialElementId?: string | undefined;
+  initialShowAdvanced?: boolean | undefined;
   onClose?: (() => void) | undefined;
   settingsFlow: RefObject<HTMLDivElement | null>;
 }) {
@@ -114,6 +118,8 @@ export function useSettingsController({
   const openAdvancedOnEntry =
     Boolean(initialTrajectoryManagerOpen) ||
     Boolean(initialExtensionSection) ||
+    Boolean(initialShowAdvanced) ||
+    Boolean(initialElementId) ||
     (initialSection !== undefined && isAdvancedSettingsSection(initialSection));
   const [showAdvanced, setShowAdvanced] = useState(openAdvancedOnEntry);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);

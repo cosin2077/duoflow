@@ -15,6 +15,40 @@ export interface ResolvedDuplexVisionCredentials {
   profileName?: string;
 }
 
+export type ManualLiveReadinessReason = "disabled" | "missing_api_key" | "unsupported_model";
+
+export interface ManualLiveReadinessResult {
+  ready: boolean;
+  reason?: ManualLiveReadinessReason;
+  model: string;
+  resolved: ResolvedDuplexVisionCredentials;
+}
+
+export function checkManualLiveReadiness(
+  config: VisionStreamSettings,
+  profiles?: readonly ProviderProfile[],
+  fallbackProfile?: ProviderProfile,
+): ManualLiveReadinessResult {
+  const resolved = resolveDuplexVisionCredentials(config, profiles, fallbackProfile);
+  const normalizedModel = (resolved.model || GEMINI_LIVE_1_MODEL).trim().replace(/^models\//iu, "");
+  if (config.duplexModel?.enabled === false) {
+    return { ready: false, reason: "disabled", model: normalizedModel, resolved };
+  }
+  const normalizedProvider = resolved.provider.trim().toLowerCase();
+  if (
+    !resolved.apiKey ||
+    (normalizedProvider !== "gemini" &&
+      normalizedProvider !== "google" &&
+      normalizedProvider !== "google-gemini")
+  ) {
+    return { ready: false, reason: "missing_api_key", model: normalizedModel, resolved };
+  }
+  if (!/^gemini-live-/iu.test(normalizedModel)) {
+    return { ready: false, reason: "unsupported_model", model: normalizedModel, resolved };
+  }
+  return { ready: true, model: normalizedModel, resolved };
+}
+
 /**
  * Resolve effective Google Gemini credentials for OpenDive's Duplex Video Stream Model
  * without requiring the user to switch their primary chat model.

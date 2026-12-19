@@ -143,7 +143,11 @@ function DuplexVideoStreamModelPanel({
         : t("settings.permissions.duplexModelNeedsAttention");
 
   return (
-    <div className="wa-duplex-vision-card" data-settings-level="advanced">
+    <div
+      id="wa-duplex-vision-config"
+      className="wa-duplex-vision-card"
+      data-settings-level="advanced"
+    >
       <div className="wa-duplex-vision-head">
         <strong>{t("settings.permissions.duplexModelTitle")}</strong>
         <span

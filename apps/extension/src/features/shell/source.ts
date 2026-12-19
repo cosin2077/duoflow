@@ -31,6 +31,8 @@ const ReadinessSchema = z
     holdToExplainEnabled: z.boolean().optional(),
     showUsageStats: z.boolean(),
     liveVideoEnabled: z.boolean().optional(),
+    liveConfigured: z.boolean().optional(),
+    liveReadinessReason: z.enum(["disabled", "missing_api_key", "unsupported_model"]).optional(),
     agentOperationPointerPace: z.enum(["normal", "demo"]).optional(),
     maxTurns: z.number().int().positive(),
     contextWindow: z.number().int().nonnegative(),

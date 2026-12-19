@@ -284,6 +284,7 @@ import { ObservationCoordinator } from "../src/features/trajectory/observation-c
 import { instrumentModelProvider } from "../src/features/trajectory/provider";
 import { TrajectoryRecorder } from "../src/features/trajectory/recorder";
 import {
+  checkManualLiveReadiness,
   createHostVisionFrameSource,
   createTabImageCapturerWithCdpFallback,
   createVisionPluginRegistry,
@@ -3983,6 +3984,17 @@ export default defineBackground(() => {
                 showUsageStats: snapshot.capabilities.showUsageStats,
                 liveVideoEnabled:
                   snapshot.capabilities.visionStream?.duplexModel?.enabled !== false,
+                ...(() => {
+                  const liveReadiness = checkManualLiveReadiness(
+                    normalizeVisionStreamSettings(snapshot.capabilities.visionStream),
+                    snapshot.providers.profiles,
+                    activeProfile,
+                  );
+                  return {
+                    liveConfigured: liveReadiness.ready,
+                    ...(liveReadiness.reason ? { liveReadinessReason: liveReadiness.reason } : {}),
+                  };
+                })(),
                 maxTurns: activeProfile?.maxTurns ?? 2_000,
                 contextWindow: activeProfile?.contextWindow ?? 1_000_000,
                 compactTimeoutSec: snapshot.agent.compactTimeoutSec,
@@ -5162,6 +5174,17 @@ export default defineBackground(() => {
           siteOverride?.holdToExplainEnabled ?? snapshot.agent.holdToExplainEnabled,
         showUsageStats: snapshot.capabilities.showUsageStats,
         liveVideoEnabled: snapshot.capabilities.visionStream?.duplexModel?.enabled !== false,
+        ...(() => {
+          const liveReadiness = checkManualLiveReadiness(
+            normalizeVisionStreamSettings(snapshot.capabilities.visionStream),
+            snapshot.providers.profiles,
+            activeProfile,
+          );
+          return {
+            liveConfigured: liveReadiness.ready,
+            ...(liveReadiness.reason ? { liveReadinessReason: liveReadiness.reason } : {}),
+          };
+        })(),
         agentOperationPointerPace: snapshot.capabilities.agentOperationPointerPace,
         maxTurns: activeProfile?.maxTurns ?? 2_000,
         contextWindow: activeProfile?.contextWindow ?? 1_000_000,

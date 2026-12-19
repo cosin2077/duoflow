@@ -82,4 +82,35 @@ describe("presentError", () => {
       });
     }
   });
+
+  it("classifies Live configuration errors with settingsTarget='live' instead of generic model settings", () => {
+    expect(
+      presentError(
+        "未配置 Google Gemini API Key，请先在「设置 → Agent 安全护栏 → 实时视频流模型配置」填写有效凭据后再开启 Live。",
+      ),
+    ).toMatchObject({
+      summary: "Live 模式尚未配置 Google Gemini API Key",
+      settingsRelated: true,
+      settingsTarget: "live",
+    });
+    expect(presentError("Live 模式尚未配置 Google Gemini API Key")).toMatchObject({
+      summary: "Live 模式尚未配置 Google Gemini API Key",
+      settingsRelated: true,
+      settingsTarget: "live",
+    });
+    expect(presentError("实时视频流模型已关闭")).toMatchObject({
+      summary: "实时视频流模型已关闭",
+      settingsRelated: true,
+      settingsTarget: "live",
+    });
+    expect(
+      presentError(
+        "模型「gemini-2.5-flash」不支持 Gemini Live Interactions API，请改用 gemini-live-1 或 gemini-live-duplex-1。",
+      ),
+    ).toMatchObject({
+      summary: "Live 模式当前所选模型不受支持",
+      settingsRelated: true,
+      settingsTarget: "live",
+    });
+  });
 });

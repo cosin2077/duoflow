@@ -130,6 +130,7 @@ export interface ComposerProps {
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
   onToggleLive?: (() => void) | undefined;
   liveStatus?: "idle" | "connecting" | "active" | "stopping" | "error" | undefined;
+  liveConfigured?: boolean | undefined;
   /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
 }
@@ -173,6 +174,7 @@ function ComposerSession({
   onExport,
   onToggleLive,
   liveStatus = "idle",
+  liveConfigured,
   variant = "page",
 }: ComposerProps) {
   const { t } = useI18n();
@@ -1065,10 +1067,18 @@ function ComposerSession({
               className={`wa-composer-live-btn${liveActive || liveConnecting ? " is-live-active" : ""}`}
               data-live-status={liveStatus}
               title={
-                liveActive || liveConnecting ? t("live.buttonAriaStop") : t("live.buttonAriaStart")
+                liveActive || liveConnecting
+                  ? t("live.buttonAriaStop")
+                  : liveConfigured === false
+                    ? t("live.buttonAriaNeedConfig")
+                    : t("live.buttonAriaStart")
               }
               aria-label={
-                liveActive || liveConnecting ? t("live.buttonAriaStop") : t("live.buttonAriaStart")
+                liveActive || liveConnecting
+                  ? t("live.buttonAriaStop")
+                  : liveConfigured === false
+                    ? t("live.buttonAriaNeedConfig")
+                    : t("live.buttonAriaStart")
               }
               aria-pressed={liveActive || liveConnecting}
               disabled={disabled || liveStopping || compacting || (!liveEngaged && active)}

@@ -1800,4 +1800,25 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     );
     await frameGuard.dispose?.();
   });
+
+  it("rejects startManualLive immediately before creating any Conversation or Run when Google Gemini API Key is missing", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    const harness = await createTestWorkflow({
+      geminiKey: "",
+      sockets,
+    });
+    const target = PageTargetSchema.parse({
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_live_1",
+      url: "https://example.test/app",
+    });
+
+    await expect(harness.workflow.startManualLive({ target })).rejects.toThrow(
+      /未配置 Google Gemini API Key/u,
+    );
+    expect(sockets).toHaveLength(0);
+    expect(await harness.supervisor.listRuns()).toHaveLength(0);
+    expect(harness.workflow.getManualLiveState().status).toBe("idle");
+  });
 });

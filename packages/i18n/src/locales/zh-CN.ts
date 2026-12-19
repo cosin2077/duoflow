@@ -369,6 +369,7 @@ export const zhCN = {
   "chat.recoveryResume": "继续任务",
   "chat.errorDismiss": "关闭错误提示",
   "chat.errorOpenModelSettings": "打开模型设置",
+  "chat.errorOpenLiveSettings": "打开 Live 设置",
   "chat.errorShowDetail": "详情",
   "chat.errorHideDetail": "收起详情",
 
@@ -1236,6 +1237,10 @@ export const zhCN = {
   "live.barMicOff": "麦克风未开启",
   "live.barStop": "停止 Live",
   "live.pageUnavailable": "当前页面不支持开启 Live，请切换到普通网页后再试",
+  "live.buttonAriaNeedConfig": "开启 Live（需先配置 Google Gemini API Key）",
+  "live.errorMissingApiKey": "Live 模式尚未配置 Google Gemini API Key",
+  "live.errorUnsupportedModel": "Live 模式当前所选模型不受支持",
+  "live.errorDisabled": "实时视频流模型已关闭",
   "live.stoppedNotice": "Live 实时会话已停止",
   "live.handoff.cardAria": "Live 实时视频流交接确认卡片",
   "live.handoff.titleLive": "切换到 Live 实时看屏",

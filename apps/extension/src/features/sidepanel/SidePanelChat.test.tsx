@@ -3217,4 +3217,51 @@ describe("SidePanelChat P1 agent-centric flows", () => {
       (globalThis as { chrome?: unknown }).chrome = prevChrome;
     }
   });
+
+  it("prompts immediately with Live settings shortcut without connecting when Live API key is not configured", async () => {
+    const user = userEvent.setup();
+    const startLive = vi.fn();
+    const onOpenSettings = vi.fn();
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ startLive })}
+        onOpenSettings={onOpenSettings}
+        readinessSource={{
+          async load() {
+            return {
+              status: { providerConfigured: true },
+              liveVideoEnabled: true,
+              liveConfigured: false,
+              liveReadinessReason: "missing_api_key",
+            };
+          },
+        }}
+      />,
+    );
+
+    const liveButton = await screen.findByRole("button", {
+      name: "开启 Live（需先配置 Google Gemini API Key）",
+    });
+    await user.click(liveButton);
+
+    expect(startLive).not.toHaveBeenCalled();
+    expect(liveButton).toHaveAttribute("data-live-status", "idle");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Live 模式尚未配置 Google Gemini API Key");
+    expect(alert).not.toHaveTextContent("尚未配置模型");
+
+    const openLiveBtn = within(alert).getByRole("button", { name: "打开 Live 设置" });
+    await user.click(openLiveBtn);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    // Dismissing and clicking Live again immediately re-shows the prompt
+    await user.click(within(alert).getByRole("button", { name: "关闭错误提示" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    await user.click(liveButton);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Live 模式尚未配置 Google Gemini API Key",
+    );
+    expect(startLive).not.toHaveBeenCalled();
+  });
 });

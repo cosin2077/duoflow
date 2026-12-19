@@ -103,11 +103,19 @@ export interface OptionsFocusTarget {
   initialSection?: SettingsSectionId;
   initialExtensionSection?: "tools";
   initialTrajectoryManagerOpen?: boolean;
+  initialElementId?: string;
+  initialShowAdvanced?: boolean;
 }
 
 const OPTIONS_FOCUS_MAP: Partial<Record<OptionsFocus, OptionsFocusTarget>> = {
   model: { initialCategory: "model", initialSection: "provider" },
   agent: { initialCategory: "agent", initialSection: "capabilities" },
+  live: {
+    initialCategory: "agent",
+    initialSection: "capabilities",
+    initialElementId: "wa-duplex-vision-config",
+    initialShowAdvanced: true,
+  },
   commands: { initialCategory: "extensions", initialSection: "slash-commands" },
   "starter-templates": { initialCategory: "extensions", initialSection: "starter-templates" },
   general: { initialCategory: "services", initialSection: "extension-state" },

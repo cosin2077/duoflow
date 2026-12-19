@@ -72,6 +72,9 @@ export {
   SUBMIT_DEMONSTRATION_TOOL_NAME,
 } from "./demo-learning";
 export {
+  checkManualLiveReadiness,
+  type ManualLiveReadinessReason,
+  type ManualLiveReadinessResult,
   type ResolvedDuplexVisionCredentials,
   resolveDuplexVisionCredentials,
   validateDuoFlowDuplexVision,
