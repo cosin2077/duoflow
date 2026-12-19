@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 
@@ -85,12 +86,16 @@ test("startFixtureServer serves fixture pages and OpenAI-compatible mock complet
   }
 });
 
-test("ux-bigbang and func-bigbang SKILL.md files exist with valid frontmatter", () => {
-  for (const name of ["ux-bigbang", "func-bigbang"]) {
-    const skillPath = resolve(REPO_ROOT, ".agents/skills", name, "SKILL.md");
-    assert.equal(existsSync(skillPath), true, `missing ${skillPath}`);
-    const content = readFileSync(skillPath, "utf8");
-    assert.match(content, new RegExp(`^---\\nname: ${name}\\ndescription: `, "u"));
-    assert.match(content, /scripts\/lib\/bigbang-probe\.mjs/u);
+test("project verification commands work without installed agent skills", () => {
+  const { scripts } = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf8"));
+  for (const kind of ["ux", "func"]) {
+    const entry = `scripts/${kind}-bigbang.mjs`;
+    assert.equal(scripts[`verify:${kind}`], `node ${entry}`);
+    const help = execFileSync(process.execPath, [entry, "--help"], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+    });
+    assert.ok(help.includes(entry));
+    assert.match(help, /--replay/u);
   }
 });
