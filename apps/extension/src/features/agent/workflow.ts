@@ -9689,9 +9689,31 @@ export class AgentWorkflow {
 
       this.liveController = controller;
       const liveState = await controller.start();
+      if (liveState.status === "idle") {
+        if (this.liveController === controller) {
+          this.liveController = undefined;
+        }
+        if (this.liveFinalizePromise) {
+          await this.liveFinalizePromise.catch(() => undefined);
+        } else if (createdRunId && leaseConversationId) {
+          await finalizeLiveRun(
+            createdRunId,
+            leaseConversationId,
+            liveState.stopReason ?? "user_stopped",
+          );
+        }
+      }
       const snapshot = await this.requireSnapshot(run.id);
       return { live: liveState, snapshot };
     } catch (error) {
+      const latestLiveState = this.liveController?.getSnapshot() ?? this.lastManualLiveState;
+      const isCleanUserStop =
+        latestLiveState?.stopReason === "user_stopped" ||
+        (error instanceof DOMException && error.name === "AbortError") ||
+        (typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          (error as { code?: unknown }).code === "ABORTED");
       if (this.liveController?.runId === createdRunId) {
         this.liveController = undefined;
       }
@@ -9699,11 +9721,23 @@ export class AgentWorkflow {
         await finalizeLiveRun(
           createdRunId,
           leaseConversationId,
-          "error",
-          error instanceof Error ? error.message : String(error),
+          isCleanUserStop ? "user_stopped" : "error",
+          isCleanUserStop ? undefined : error instanceof Error ? error.message : String(error),
         );
       } else if (leaseConversationId) {
         await this.durableConversationLease.release(leaseConversationId).catch(() => false);
+      }
+      if (isCleanUserStop && createdRunId) {
+        const snapshot = await this.requireSnapshot(createdRunId);
+        return {
+          live: {
+            ...(latestLiveState ?? this.getManualLiveState()),
+            status: "idle",
+            stopReason: "user_stopped",
+            error: undefined,
+          },
+          snapshot,
+        };
       }
       throw error;
     } finally {

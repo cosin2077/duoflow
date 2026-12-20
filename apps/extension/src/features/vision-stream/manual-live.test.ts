@@ -274,6 +274,7 @@ async function createTestWorkflow(options?: {
     { target?: import("@duoflow/contracts").PageTarget; title?: string; url?: string }
   >;
   onManualLiveFramePreview?: (dataUrl: string | undefined) => void;
+  fetch?: typeof fetch;
 }) {
   const db = new DuoFlowDatabase(`manual-live-test-${crypto.randomUUID()}`);
   const supervisor = await AgentSupervisor.open(db);
@@ -291,7 +292,7 @@ async function createTestWorkflow(options?: {
 
   const sockets = options?.sockets ?? [];
   const createdBodies = options?.createdBodies ?? [];
-  const fakeFetch = createFakeInteractionsFetch(createdBodies);
+  const fakeFetch = options?.fetch ?? createFakeInteractionsFetch(createdBodies);
   const dispatchTool =
     options?.dispatchTool ??
     vi.fn(async (call) => ({
@@ -1831,5 +1832,54 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     expect(sockets).toHaveLength(0);
     expect(await harness.supervisor.listRuns()).toHaveLength(0);
     expect(harness.workflow.getManualLiveState().status).toBe("idle");
+  });
+
+  it("stops cleanly without throwing 'Live session stopped' or failing the run when user stops Live while connecting", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    let fetchStarted!: () => void;
+    const fetchStartedPromise = new Promise<void>((resolve) => {
+      fetchStarted = resolve;
+    });
+    const hangingFetch: typeof fetch = (_url, init) => {
+      fetchStarted();
+      return new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) {
+          reject(signal.reason ?? new DOMException("Live session stopped", "AbortError"));
+          return;
+        }
+        signal?.addEventListener(
+          "abort",
+          () => reject(signal.reason ?? new DOMException("Live session stopped", "AbortError")),
+          { once: true },
+        );
+      });
+    };
+    const harness = await createTestWorkflow({
+      sockets,
+      fetch: hangingFetch,
+    });
+    const target = PageTargetSchema.parse({
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_live_connecting",
+      url: "https://example.test/app",
+    });
+
+    const startPromise = harness.workflow.startManualLive({ target });
+    await fetchStartedPromise;
+
+    const stopped = await harness.workflow.stopManualLive("user_stopped");
+    expect(stopped.status).toBe("idle");
+    expect(stopped.stopReason).toBe("user_stopped");
+    expect(stopped.error).toBeUndefined();
+
+    const result = await startPromise;
+    expect(result.live.status).toBe("idle");
+    expect(result.live.stopReason).toBe("user_stopped");
+    expect(result.live.error).toBeUndefined();
+    expect(result.snapshot.run.status).toBe("completed");
+    expect(result.snapshot.run.taskError).toBeUndefined();
+    expect(harness.workflow.getManualLiveState().error).toBeUndefined();
   });
 });

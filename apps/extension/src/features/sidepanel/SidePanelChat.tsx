@@ -151,6 +151,29 @@ export interface SidePanelChatProps {
   onToastReady?: ChatShellProps["onToastReady"];
 }
 
+function isLiveUserStopAbortError(cause: unknown): boolean {
+  if (cause instanceof DOMException && cause.name === "AbortError") return true;
+  if (typeof cause === "object" && cause !== null) {
+    if ("code" in cause && (cause as { code?: unknown }).code === "ABORTED") return true;
+    if (
+      "message" in cause &&
+      typeof (cause as { message?: unknown }).message === "string" &&
+      /^(Live session stopped|Live 会话已(关闭|取消|结束))/iu.test(
+        (cause as { message: string }).message.trim(),
+      )
+    ) {
+      return true;
+    }
+  }
+  if (
+    typeof cause === "string" &&
+    /^(Live session stopped|Live 会话已(关闭|取消|结束))/iu.test(cause.trim())
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function SidePanelChat({
   agentSource,
   draftSource,
@@ -1510,7 +1533,9 @@ export function SidePanelChat({
             .catch(() => draftController.load(draft.conversationId).catch(() => undefined));
           return true;
         } catch (cause) {
-          setError(errorText(cause, t("chat.error.draftTaskCreate"), t));
+          if (!isLiveUserStopAbortError(cause)) {
+            setError(errorText(cause, t("chat.error.draftTaskCreate"), t));
+          }
           if (liveSource.getLiveState) {
             void liveSource
               .getLiveState()
@@ -2234,7 +2259,7 @@ export function SidePanelChat({
         (prevStatus === "active" || prevStatus === "connecting" || prevStatus === "stopping") &&
         (next.status === "idle" || next.status === "error")
       ) {
-        if (next.error) {
+        if (next.status === "error" && next.error && next.stopReason !== "user_stopped") {
           setError(next.error);
         }
         const stoppedRunId = next.runId ?? sessionRef.current?.run.id;
@@ -2371,7 +2396,9 @@ export function SidePanelChat({
         replaceHistoryEntry(result.snapshot);
         return true;
       } catch (cause) {
-        setError(errorText(cause, t("chat.error.draftTaskCreate"), t));
+        if (!isLiveUserStopAbortError(cause)) {
+          setError(errorText(cause, t("chat.error.draftTaskCreate"), t));
+        }
         if (liveSource.getLiveState) {
           void liveSource
             .getLiveState()
@@ -2616,6 +2643,20 @@ export function SidePanelChat({
         );
         replaceHistoryEntry(started.snapshot);
       } catch (cause) {
+        if (
+          isLiveUserStopAbortError(cause) ||
+          liveStateRef.current.status === "stopping" ||
+          liveStateRef.current.status === "idle"
+        ) {
+          setError(undefined);
+          setLiveState((prev) => ({
+            ...prev,
+            status: "idle",
+            stopReason: "user_stopped",
+            error: undefined,
+          }));
+          return;
+        }
         const message = errorText(cause, t("chat.error.draftTaskCreate"), t);
         setError(message);
         setLiveState({
@@ -2762,6 +2803,13 @@ export function SidePanelChat({
           started.snapshot.conversation.id,
         );
         replaceHistoryEntry(started.snapshot);
+        if (started.live.status !== "active") {
+          setLiveHandoffCardStates((prev) => ({
+            ...prev,
+            [proposal.proposalId]: { status: "pending" },
+          }));
+          return;
+        }
         setLiveHandoffCardStates((prev) => ({
           ...prev,
           [proposal.proposalId]: { status: "accepted" },
@@ -2789,6 +2837,24 @@ export function SidePanelChat({
           }
         }
       } catch (cause) {
+        if (
+          isLiveUserStopAbortError(cause) ||
+          liveStateRef.current.status === "stopping" ||
+          liveStateRef.current.status === "idle"
+        ) {
+          setError(undefined);
+          setLiveHandoffCardStates((prev) => ({
+            ...prev,
+            [proposal.proposalId]: { status: "pending" },
+          }));
+          setLiveState((prev) => ({
+            ...prev,
+            status: "idle",
+            stopReason: "user_stopped",
+            error: undefined,
+          }));
+          return;
+        }
         const message = errorText(cause, t("chat.error.draftTaskCreate"), t);
         setLiveHandoffCardStates((prev) => ({
           ...prev,

@@ -924,6 +924,10 @@ export class ManualLiveSessionController {
       this.secrets = [resolved.apiKey, created.authToken];
 
       if (this.closed || this.sessionController.signal.aborted) {
+        await this.cleanupResources();
+        if (this.stopReason !== "error" && this.stopReason !== "disconnected") {
+          return this.getSnapshot();
+        }
         throw domainError("ABORTED", "Live 会话已取消");
       }
 
@@ -969,6 +973,13 @@ export class ManualLiveSessionController {
         this.eventChain = this.eventChain
           .then(() => this.handleProviderEvent(event, activeEpoch))
           .catch((err) => {
+            if (
+              this.closed ||
+              this.sessionController.signal.aborted ||
+              activeEpoch !== this.sessionEpoch
+            ) {
+              return;
+            }
             const safe = redactSecrets(
               err instanceof Error ? err.message : String(err),
               this.secrets,
@@ -983,6 +994,9 @@ export class ManualLiveSessionController {
         activeEpoch !== this.sessionEpoch
       ) {
         await this.cleanupResources();
+        if (this.stopReason !== "error" && this.stopReason !== "disconnected") {
+          return this.getSnapshot();
+        }
         throw domainError("ABORTED", "Live 会话已取消");
       }
 
@@ -994,6 +1008,14 @@ export class ManualLiveSessionController {
       }
       return this.getSnapshot();
     } catch (error) {
+      if (
+        (this.closed || this.sessionController.signal.aborted) &&
+        this.stopReason !== "error" &&
+        this.stopReason !== "disconnected"
+      ) {
+        await this.cleanupResources();
+        return this.getSnapshot();
+      }
       const safeMessage = redactSecrets(
         error instanceof Error ? error.message : "Live 连接失败",
         this.secrets,
@@ -1105,8 +1127,12 @@ export class ManualLiveSessionController {
     }
     this.status = "stopping";
     this.stopReason = reason;
-    if (errorMessage) {
-      this.errorMessage = redactSecrets(errorMessage, this.secrets);
+    if (reason === "error" || reason === "disconnected") {
+      if (errorMessage) {
+        this.errorMessage = redactSecrets(errorMessage, this.secrets);
+      }
+    } else {
+      this.errorMessage = undefined;
     }
     this.deps.onAudioInterrupt?.();
     this.emitState();
