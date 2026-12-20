@@ -25,6 +25,7 @@ const ReadinessSchema = z
     miniAnswerExpanded: z.boolean().optional(),
     miniHudOpen: z.boolean().optional(),
     fabEnabled: z.boolean().optional(),
+    selectionToolbarEnabled: z.boolean().optional(),
     attachActivePageByDefault: z.boolean().optional(),
     starterTemplates: StarterTemplatesSchema.optional(),
     extensionEnabled: z.boolean().optional(),

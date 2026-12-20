@@ -14,6 +14,7 @@ import type { SelectionSpeechState, SelectionState } from "./overlay-helpers";
 
 export interface UseSelectionAndHoldOptions {
   extensionEnabled: boolean;
+  selectionToolbarEnabled: boolean;
   holdToExplainEnabled: boolean;
   hostSelectionBySite: ShortcutSettings["hostSelectionBySite"];
   captureActiveRef: RefObject<boolean>;
@@ -30,6 +31,7 @@ export interface UseSelectionAndHoldOptions {
 
 export function useSelectionAndHold({
   extensionEnabled,
+  selectionToolbarEnabled,
   holdToExplainEnabled,
   hostSelectionBySite,
   captureActiveRef,
@@ -41,10 +43,11 @@ export function useSelectionAndHold({
   const [holdArmed, setHoldArmed] = useState(false);
   const [selectionSpeech, setSelectionSpeech] = useState<SelectionSpeechState>();
 
-  // Selection toolbar tracking (respects per-site hostSelectionBySite).
+  // Selection toolbar tracking (respects global selectionToolbarEnabled and per-site hostSelectionBySite).
   useEffect(() => {
     const selectionBlocked =
       !extensionEnabled ||
+      !selectionToolbarEnabled ||
       (typeof location !== "undefined" && Boolean(hostSelectionBySite[location.host]));
     if (selectionBlocked) {
       setSelection(undefined);
@@ -180,7 +183,7 @@ export function useSelectionAndHold({
       document.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("selectionchange", onSelectionChange);
     };
-  }, [extensionEnabled, hostSelectionBySite]);
+  }, [extensionEnabled, hostSelectionBySite, selectionToolbarEnabled]);
 
   const dismissSelection = useCallback(() => {
     selectionRef.current = undefined;

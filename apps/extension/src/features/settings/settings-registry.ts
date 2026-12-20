@@ -427,8 +427,8 @@ export function buildOptionsSearchItems({
     {
       id: "fab-and-enable",
       label: isZh
-        ? "扩展开关、悬浮按钮与默认附带当前页"
-        : "Extension toggle, page button & attach page",
+        ? "扩展开关、悬浮按钮、划词面板与默认附带当前页"
+        : "Extension toggle, page button, selection toolbar & attach page",
       categoryLabel: t("settings.cat.services"),
       keywords: [
         "enable",
@@ -436,11 +436,16 @@ export function buildOptionsSearchItems({
         "fab",
         "floating",
         "status button",
+        "selection",
+        "selection toolbar",
         "attach page",
         "启用",
         "暂停",
         "悬浮按钮",
         "状态按钮",
+        "划词",
+        "划词操作面板",
+        "选区",
         "附带当前页",
       ],
       onSelect: () => jumpToSection("services", "extension-state"),

@@ -878,6 +878,7 @@ describe("shared contracts", () => {
       miniAnswerExpanded: true,
       miniHudOpen: true,
       fabEnabled: true,
+      selectionToolbarEnabled: true,
       attachActivePageByDefault: true,
       pageNetworkHookEnabled: true,
       excludedSitePatterns: [

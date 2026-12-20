@@ -82,6 +82,9 @@ export const en = {
   "settings.general.fabDesc":
     "Show a compact status badge on pages to open the side panel in one click",
   "settings.general.fabDescPaused": "Paused while Enable {product} is off",
+  "settings.general.selectionToolbar": "Show selection toolbar",
+  "settings.general.selectionToolbarDesc":
+    "Show the floating highlight, note, translate/explain, ask Agent, and read-aloud toolbar when selecting text on web pages",
   "settings.general.attachPage": "Attach current page by default",
   "settings.general.attachPageDesc":
     "Include the active webpage context when sending from the side panel",
@@ -1483,6 +1486,15 @@ export const en = {
   "selection.explain": "Explain",
   "selection.askAgent": "Ask Agent",
   "selection.speak": "Read aloud",
+  "selection.disableToolbarAria": "Disable selection toolbar",
+  "selection.disableConfirmTitle": "Disable selection toolbar?",
+  "selection.disableConfirmDesc":
+    "When disabled, selecting text on web pages will no longer pop up the action toolbar.\n\nTo turn it back on later, open Side Panel Settings → General → General preferences → Show selection toolbar, or Extension Settings → General & Data → General preferences → Show selection toolbar.",
+  "selection.disableConfirmAction": "Disable",
+  "selection.disableConfirmCancel": "Keep enabled",
+  "selection.disabledToast":
+    "Selection toolbar disabled. Re-enable anytime in Side Panel Settings → General.",
+  "selection.disableFailedToast": "Failed to save selection toolbar setting; please try again.",
   "xlate.translation": "Translation",
   "xlate.definition": "Definition",
   "xlate.close": "Close {label}",

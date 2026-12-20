@@ -37,6 +37,7 @@ const SITE_KEYS = new Set([
 const SAFE_KEYS = new Set([
   "uiLocale",
   "fabEnabled",
+  "selectionToolbarEnabled",
   "attachActivePageByDefault",
   "runningSendMode",
   "model",

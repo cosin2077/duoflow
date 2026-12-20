@@ -77,4 +77,26 @@ it("gives every toolbar button an accessible name", () => {
     expect(button).not.toHaveAttribute("title");
     expect(button).not.toHaveAttribute("data-tip");
   }
+  expect(screen.queryByRole("button", { name: "关闭划词操作面板" })).not.toBeInTheDocument();
+});
+
+it("renders the hover-revealed disable button when onRequestDisable is provided", async () => {
+  const onRequestDisable = vi.fn();
+  render(
+    <SelectionToolbar
+      text="Plain English selection"
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+      onRequestDisable={onRequestDisable}
+    />,
+  );
+
+  const disableBtn = screen.getByRole("button", { name: "关闭划词操作面板" });
+  expect(disableBtn).toHaveClass("wa-sel-bar-disable");
+  disableBtn.click();
+  expect(onRequestDisable).toHaveBeenCalledTimes(1);
 });

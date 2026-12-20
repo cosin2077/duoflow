@@ -80,6 +80,44 @@ it("toggles the global Web Assist injection switch from settings", async () => {
   const fabSwitch = screen.getByRole("switch", { name: "显示页内状态浮标" });
   expect(fabSwitch).toBeDisabled();
   expect(fabSwitch).not.toBeChecked();
+  const selectionSwitch = screen.getByRole("switch", { name: "显示划词操作面板" });
+  expect(selectionSwitch).toBeDisabled();
+  expect(selectionSwitch).not.toBeChecked();
+});
+
+it("toggles selectionToolbarEnabled in both full settings and side panel quick settings", async () => {
+  const initial = snapshot();
+  initial.agent.extensionEnabled = true;
+  initial.agent.selectionToolbarEnabled = true;
+  const source = sourceFor(initial);
+  const user = userEvent.setup();
+
+  const view = render(<SettingsView settingsSource={source} surface="sidepanel" />);
+  await user.click(screen.getByRole("button", { name: "通用" }));
+  const quickSwitch = await screen.findByRole("switch", { name: "显示划词操作面板" });
+  expect(quickSwitch).toBeChecked();
+  await user.click(quickSwitch);
+  await waitFor(() =>
+    expect(source.saveAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ selectionToolbarEnabled: false }),
+    ),
+  );
+  view.unmount();
+
+  const disabledInitial = snapshot();
+  disabledInitial.agent.extensionEnabled = true;
+  disabledInitial.agent.selectionToolbarEnabled = false;
+  const fullSource = sourceFor(disabledInitial);
+  render(<SettingsView settingsSource={fullSource} />);
+  await user.click(screen.getByRole("button", { name: "通用与数据管理" }));
+  const fullSwitch = await screen.findByRole("switch", { name: "显示划词操作面板" });
+  await waitFor(() => expect(fullSwitch).not.toBeChecked());
+  await user.click(fullSwitch);
+  await waitFor(() =>
+    expect(fullSource.saveAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ selectionToolbarEnabled: true }),
+    ),
+  );
 });
 
 it("places the global enable switch in general settings", async () => {

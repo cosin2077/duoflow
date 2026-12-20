@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ShellCommandDetail, subscribeShellCommands } from "../content/shell-command-bus";
 import type { OperationPointerSessionSource } from "../features/agent/operation-pointer-state";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
@@ -30,6 +30,7 @@ import { useI18n } from "../platform/i18n/I18nContext";
 import { type OpenSidePanelResult, requestOpenSidePanel } from "../platform/open-side-panel";
 import { normalizeSelectionText, readHostPageSelection } from "../platform/page-selection";
 import type { SidePanelIntent } from "../platform/side-panel-intent";
+import { AlertDialog } from "../platform/ui/Dialog";
 import { pageUiStateFor } from "../platform/ui/page-ui-state";
 import sharedStyles from "../styles/overlay-shared.css?inline";
 import {
@@ -84,6 +85,7 @@ export function PageOverlayApp({
   const extSource = extensionSource ?? (hasChrome ? chromeExtensionSource : undefined);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const [confirmDisableToolbarOpen, setConfirmDisableToolbarOpen] = useState(false);
   const pageUiState = useMemo(() => pageUiStateFor(document), []);
   const isPageHidden = useCallback(() => pageUiState.snapshot(), [pageUiState]);
 
@@ -134,13 +136,15 @@ export function PageOverlayApp({
 
   const selectionCtrl = useSelectionAndHold({
     extensionEnabled: shell.extensionEnabled,
+    selectionToolbarEnabled: shell.selectionToolbarEnabled,
     holdToExplainEnabled: shell.holdToExplainEnabled,
     hostSelectionBySite: shell.shortcuts.hostSelectionBySite,
     captureActiveRef: captureCtrl.captureActiveRef,
     hasBlockingModal: Boolean(
       researchCtrl.editingAnnotation ||
         researchCtrl.managingAnnotationId ||
-        captureCtrl.captureFrame,
+        captureCtrl.captureFrame ||
+        confirmDisableToolbarOpen,
     ),
     runTranslation: researchCtrl.runTranslation,
   });
@@ -337,8 +341,32 @@ export function PageOverlayApp({
             speechPlayback.toggle(next.id, next.text);
           }}
           onDismiss={selectionCtrl.dismissSelection}
+          onRequestDisable={() => {
+            selectionCtrl.dismissSelection();
+            setConfirmDisableToolbarOpen(true);
+          }}
         />
       ) : null}
+
+      <AlertDialog
+        open={confirmDisableToolbarOpen}
+        title={t("selection.disableConfirmTitle")}
+        description={t("selection.disableConfirmDesc")}
+        confirmLabel={t("selection.disableConfirmAction")}
+        cancelLabel={t("selection.disableConfirmCancel")}
+        tone="primary"
+        onCancel={() => setConfirmDisableToolbarOpen(false)}
+        onConfirm={() => {
+          setConfirmDisableToolbarOpen(false);
+          void shell.disableSelectionToolbar().then((saved) => {
+            shell.pushPageToast(
+              saved ? "info" : "error",
+              saved ? t("selection.disabledToast") : t("selection.disableFailedToast"),
+              "selection-toolbar-toggle",
+            );
+          });
+        }}
+      />
 
       {selectionSpeech && speechPlayback.state?.id === selectionSpeech.id ? (
         <SelectionBar

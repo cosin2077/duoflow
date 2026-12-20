@@ -5002,6 +5002,65 @@ mark.wa-research-text.is-pending {
   height: 12px;
   flex: none;
 }
+.wa-sel-bar .wa-sel-bar-disable {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0;
+  border: 1px solid var(--wa-line);
+  border-radius: 999px;
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink-soft);
+  box-shadow: var(--wa-shadow-sm);
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.84);
+  transition:
+    opacity 120ms ease,
+    transform 120ms var(--wa-ease-out),
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+.wa-sel-bar .wa-sel-bar-disable::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+}
+.wa-sel-bar .wa-sel-bar-disable svg {
+  width: 11px;
+  height: 11px;
+}
+.wa-sel-bar:hover .wa-sel-bar-disable,
+.wa-sel-bar:focus-within .wa-sel-bar-disable,
+.wa-sel-bar .wa-sel-bar-disable:hover,
+.wa-sel-bar .wa-sel-bar-disable:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+.wa-sel-bar .wa-sel-bar-disable:hover,
+.wa-sel-bar .wa-sel-bar-disable:focus-visible {
+  background: var(--wa-paper-muted);
+  border-color: var(--wa-line-strong, var(--wa-line));
+  color: var(--wa-ink);
+}
+.wa-sel-bar .wa-sel-bar-disable:active {
+  transform: scale(0.92);
+}
+@media (hover: none) {
+  .wa-sel-bar .wa-sel-bar-disable {
+    opacity: 0.92;
+    pointer-events: auto;
+    transform: scale(1);
+  }
+}
 .wa-selection-speech-text {
   max-width: min(14rem, 42vw);
   padding-inline: var(--wa-xs);

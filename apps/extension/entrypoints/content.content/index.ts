@@ -105,12 +105,22 @@ export default defineContentScript({
         ) {
           installedExecutor.executor.setOperationPointerPace(message.agentOperationPointerPace);
         }
-        const detail: { extensionEnabled?: boolean; fabEnabled?: boolean } = {};
+        const detail: {
+          extensionEnabled?: boolean;
+          fabEnabled?: boolean;
+          selectionToolbarEnabled?: boolean;
+        } = {};
         if ("extensionEnabled" in message && typeof message.extensionEnabled === "boolean") {
           detail.extensionEnabled = message.extensionEnabled;
         }
         if ("fabEnabled" in message && typeof message.fabEnabled === "boolean") {
           detail.fabEnabled = message.fabEnabled;
+        }
+        if (
+          "selectionToolbarEnabled" in message &&
+          typeof message.selectionToolbarEnabled === "boolean"
+        ) {
+          detail.selectionToolbarEnabled = message.selectionToolbarEnabled;
         }
         window.dispatchEvent(new CustomEvent("__wa_sc", { detail }));
         return;

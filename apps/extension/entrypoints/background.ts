@@ -4069,6 +4069,7 @@ export default defineBackground(() => {
                 miniAnswerExpanded: snapshot.agent.miniAnswerExpanded,
                 miniHudOpen: snapshot.agent.miniHudOpen,
                 fabEnabled: snapshot.agent.fabEnabled,
+                selectionToolbarEnabled: snapshot.agent.selectionToolbarEnabled,
                 attachActivePageByDefault: snapshot.agent.attachActivePageByDefault,
                 extensionEnabled: snapshot.agent.extensionEnabled,
                 holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
@@ -4526,6 +4527,7 @@ export default defineBackground(() => {
                         type: "duoflow.settings.changed",
                         extensionEnabled: snapshot.agent.extensionEnabled,
                         fabEnabled: snapshot.agent.fabEnabled,
+                        selectionToolbarEnabled: snapshot.agent.selectionToolbarEnabled,
                         agentOperationPointerEnabled:
                           snapshot.capabilities.agentOperationPointerEnabled,
                         agentOperationPointerPace: snapshot.capabilities.agentOperationPointerPace,

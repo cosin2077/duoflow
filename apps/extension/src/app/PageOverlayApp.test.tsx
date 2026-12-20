@@ -9,7 +9,7 @@ import {
   ResearchAnchorRecordSchema,
   SettingsSnapshotSchema,
 } from "@duoflow/contracts";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { publishShellCommand } from "../content/shell-command-bus";
@@ -18,7 +18,11 @@ import type { ArtifactSource } from "../features/artifacts/source";
 import type { ScreenshotCaptureSource } from "../features/capture/source";
 import type { ResearchSource } from "../features/research/source";
 import { createTextQuote } from "../features/research/text-quote";
-import { type PublicSettingsSource, projectPublicSettings } from "../features/settings/public";
+import {
+  applyPublicSettingsPatch,
+  type PublicSettingsSource,
+  projectPublicSettings,
+} from "../features/settings/public";
 import type { OpenSidePanelResult } from "../platform/open-side-panel";
 import type { SidePanelIntent } from "../platform/side-panel-intent";
 import { PageOverlayApp } from "./PageOverlayApp";
@@ -93,19 +97,26 @@ function createResearchSource(overrides: Partial<ResearchSource> = {}): Research
 }
 
 function createPublicSettingsSource(
-  agentOverrides: { extensionEnabled?: boolean; fabEnabled?: boolean } = {},
+  agentOverrides: {
+    extensionEnabled?: boolean;
+    fabEnabled?: boolean;
+    selectionToolbarEnabled?: boolean;
+  } = {},
 ): PublicSettingsSource {
-  const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
-  const projected = projectPublicSettings({
-    ...base,
+  let snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+  snapshot = {
+    ...snapshot,
     agent: {
-      ...base.agent,
+      ...snapshot.agent,
       ...agentOverrides,
     },
-  });
+  };
   return {
-    load: vi.fn(async () => projected),
-    patch: vi.fn(async () => projected),
+    load: vi.fn(async () => projectPublicSettings(snapshot)),
+    patch: vi.fn(async (patch) => {
+      snapshot = applyPublicSettingsPatch(snapshot, patch);
+      return projectPublicSettings(snapshot);
+    }),
   };
 }
 
@@ -259,6 +270,95 @@ describe("PageOverlayApp", () => {
         context: { kind: "selection", text: "重点选区", prefix: "前置", suffix: "后置" },
       }),
     );
+  });
+
+  it("asks for confirmation with re-enable guidance before disabling SelectionToolbar and respects re-enable events", async () => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "前置 重点选区 后置";
+    document.body.append(paragraph);
+    const selectText = () => {
+      const textNode = paragraph.firstChild as Text;
+      const range = document.createRange();
+      range.setStart(textNode, 3);
+      range.setEnd(textNode, 7);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+      fireEvent.pointerUp(document);
+    };
+
+    const publicSettings = createPublicSettingsSource({ selectionToolbarEnabled: true });
+    render(
+      <PageOverlayApp
+        agentSource={createAgentSource()}
+        researchSource={createResearchSource()}
+        publicSettingsSource={publicSettings}
+      />,
+    );
+
+    selectText();
+    const disableBtn = await screen.findByRole("button", { name: "关闭划词操作面板" });
+    await userEvent.click(disableBtn);
+
+    const dialog = await screen.findByRole("alertdialog", { name: "关闭划词操作面板？" });
+    expect(dialog).toHaveTextContent("侧边栏设置 → 通用 → 通用偏好 → 显示划词操作面板");
+    expect(dialog).toHaveTextContent("扩展设置 → 通用与数据管理 → 通用偏好 → 显示划词操作面板");
+
+    // Cancelling keeps selectionToolbarEnabled untouched.
+    await userEvent.click(within(dialog).getByRole("button", { name: "暂不关闭" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(publicSettings.patch).not.toHaveBeenCalled();
+
+    // Selecting again still shows the toolbar; confirming disables and persists it.
+    selectText();
+    await userEvent.click(await screen.findByRole("button", { name: "关闭划词操作面板" }));
+    const confirmDialog = await screen.findByRole("alertdialog", { name: "关闭划词操作面板？" });
+    await userEvent.click(within(confirmDialog).getByRole("button", { name: "确认关闭" }));
+
+    await waitFor(() =>
+      expect(publicSettings.patch).toHaveBeenCalledWith({
+        agent: { selectionToolbarEnabled: false },
+      }),
+    );
+    expect(
+      await screen.findByText("已关闭划词操作面板，可在「侧边栏设置 → 通用」随时重新开启"),
+    ).toBeInTheDocument();
+
+    // Selecting text while disabled no longer opens the toolbar.
+    selectText();
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+
+    // Re-enabling via settings broadcast immediately restores the toolbar.
+    await publicSettings.patch({ agent: { selectionToolbarEnabled: true } });
+    window.dispatchEvent(new CustomEvent("__wa_sc", { detail: { selectionToolbarEnabled: true } }));
+    await waitFor(() => {
+      selectText();
+      expect(screen.getByRole("toolbar")).toBeInTheDocument();
+    });
+  });
+
+  it("does not pop up SelectionToolbar when selectionToolbarEnabled starts false", async () => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "前置 重点选区 后置";
+    document.body.append(paragraph);
+    const publicSettings = createPublicSettingsSource({ selectionToolbarEnabled: false });
+    render(
+      <PageOverlayApp
+        agentSource={createAgentSource()}
+        researchSource={createResearchSource()}
+        publicSettingsSource={publicSettings}
+      />,
+    );
+
+    await waitFor(() => expect(publicSettings.load).toHaveBeenCalled());
+    const textNode = paragraph.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(textNode, 3);
+    range.setEnd(textNode, 7);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    fireEvent.pointerUp(document);
+
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
   });
 
   it("translates selection in-page and promotes follow-up discussion to Side Panel", async () => {

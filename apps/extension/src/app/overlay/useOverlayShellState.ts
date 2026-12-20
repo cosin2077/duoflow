@@ -46,6 +46,7 @@ export function useOverlayShellState({
 }: UseOverlayShellStateOptions) {
   const [extensionEnabled, setExtensionEnabled] = useState(true);
   const [fabEnabled, setFabEnabled] = useState(true);
+  const [selectionToolbarEnabled, setSelectionToolbarEnabled] = useState(true);
   const [holdToExplainEnabled, setHoldToExplainEnabled] = useState(true);
   const [shortcuts, setShortcuts] = useState<ShortcutSettings>(DEFAULT_SHORTCUTS);
   const [launcher, setLauncher] = useState<LauncherPosition>(() =>
@@ -97,6 +98,7 @@ export function useOverlayShellState({
       const loaded = await settings.load();
       setExtensionEnabled(loaded.agent.extensionEnabled);
       setFabEnabled(loaded.agent.fabEnabled);
+      setSelectionToolbarEnabled(loaded.agent.selectionToolbarEnabled);
       setShortcuts((current) => ({ ...current, ...loaded.shortcuts }));
       if (loaded.pageLayout.launcher) {
         const vp = viewport();
@@ -119,12 +121,19 @@ export function useOverlayShellState({
     void loadSettings();
     const onChanged = (event: Event) => {
       if (event instanceof CustomEvent && event.detail && typeof event.detail === "object") {
-        const detail = event.detail as { extensionEnabled?: unknown; fabEnabled?: unknown };
+        const detail = event.detail as {
+          extensionEnabled?: unknown;
+          fabEnabled?: unknown;
+          selectionToolbarEnabled?: unknown;
+        };
         if (typeof detail.extensionEnabled === "boolean") {
           setExtensionEnabled(detail.extensionEnabled);
         }
         if (typeof detail.fabEnabled === "boolean") {
           setFabEnabled(detail.fabEnabled);
+        }
+        if (typeof detail.selectionToolbarEnabled === "boolean") {
+          setSelectionToolbarEnabled(detail.selectionToolbarEnabled);
         }
       }
       void loadSettings();
@@ -363,9 +372,25 @@ export function useOverlayShellState({
     [settings],
   );
 
+  const disableSelectionToolbar = useCallback(async () => {
+    setSelectionToolbarEnabled(false);
+    if (!settings?.patch) return true;
+    try {
+      await settings.patch({ agent: { selectionToolbarEnabled: false } });
+      window.dispatchEvent(
+        new CustomEvent("__wa_sc", { detail: { selectionToolbarEnabled: false } }),
+      );
+      return true;
+    } catch {
+      setSelectionToolbarEnabled(true);
+      return false;
+    }
+  }, [settings]);
+
   return {
     extensionEnabled,
     fabEnabled,
+    selectionToolbarEnabled,
     holdToExplainEnabled,
     shortcuts,
     launcher,
@@ -377,5 +402,6 @@ export function useOverlayShellState({
     clearPageToasts,
     triggerOpenSidePanel,
     saveLauncherPosition,
+    disableSelectionToolbar,
   };
 }

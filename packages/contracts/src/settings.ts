@@ -236,6 +236,7 @@ export const AgentBehaviorSettingsSchema = z
     // Page surfaces only. The side panel stays available so the extension can be turned back on.
     extensionEnabled: z.boolean().default(true),
     fabEnabled: z.boolean().default(true),
+    selectionToolbarEnabled: z.boolean().default(true),
     attachActivePageByDefault: z.boolean().default(true),
     // Enabled by default (excluded sites are skipped) so network_log can inspect fetch/XHR bodies;
     // users can turn it off to rely solely on zero-trace background chrome.webRequest metadata.
@@ -518,6 +519,7 @@ export const SettingsSnapshotSchema = z
       autoTabGroup: true,
       extensionEnabled: true,
       fabEnabled: true,
+      selectionToolbarEnabled: true,
       attachActivePageByDefault: true,
       pageNetworkHookEnabled: true,
       excludedSitePatterns: [...DEFAULT_EXCLUDED_SITE_PATTERNS],

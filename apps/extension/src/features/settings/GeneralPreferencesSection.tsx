@@ -117,6 +117,18 @@ export function GeneralPreferenceSwitches({
         disabled={!settingsLoaded || !settings.agent.extensionEnabled}
         onChange={(fabEnabled) => onSaveChatPreference({ fabEnabled })}
       />
+      <SettingsSwitchRow
+        id="wa-selection-toolbar-enabled"
+        label={t("settings.general.selectionToolbar")}
+        description={
+          settings.agent.extensionEnabled
+            ? t("settings.general.selectionToolbarDesc")
+            : t("settings.general.fabDescPaused", { product: PRODUCT_NAME })
+        }
+        checked={settings.agent.extensionEnabled && settings.agent.selectionToolbarEnabled}
+        disabled={!settingsLoaded || !settings.agent.extensionEnabled}
+        onChange={(selectionToolbarEnabled) => onSaveChatPreference({ selectionToolbarEnabled })}
+      />
     </>
   );
 }

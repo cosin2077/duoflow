@@ -22,6 +22,7 @@ const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
   starterTemplates: true,
   extensionEnabled: true,
   fabEnabled: true,
+  selectionToolbarEnabled: true,
   attachActivePageByDefault: true,
   settingsDensity: true,
   desktopNotifications: true,
@@ -74,6 +75,9 @@ const PublicAgentPatchSchema = z
     starterTemplates: PublicAgentSettingsSchema.shape.starterTemplates.unwrap().optional(),
     extensionEnabled: PublicAgentSettingsSchema.shape.extensionEnabled.unwrap().optional(),
     fabEnabled: PublicAgentSettingsSchema.shape.fabEnabled.unwrap().optional(),
+    selectionToolbarEnabled: PublicAgentSettingsSchema.shape.selectionToolbarEnabled
+      .unwrap()
+      .optional(),
     attachActivePageByDefault: PublicAgentSettingsSchema.shape.attachActivePageByDefault
       .unwrap()
       .optional(),
@@ -171,6 +175,7 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
       starterTemplates: settings.agent.starterTemplates,
       extensionEnabled: settings.agent.extensionEnabled,
       fabEnabled: settings.agent.fabEnabled,
+      selectionToolbarEnabled: settings.agent.selectionToolbarEnabled,
       attachActivePageByDefault: settings.agent.attachActivePageByDefault,
       settingsDensity: settings.agent.settingsDensity,
       desktopNotifications: settings.agent.desktopNotifications,

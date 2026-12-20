@@ -1,4 +1,12 @@
-import { Globe, Highlighter, MessageCircle, MessageSquare, Sparkles, Volume2 } from "lucide-react";
+import {
+  Globe,
+  Highlighter,
+  MessageCircle,
+  MessageSquare,
+  Sparkles,
+  Volume2,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { stickyTopHeaderClearance } from "./research-card";
@@ -24,6 +32,7 @@ export interface SelectionToolbarProps {
   onAsk(): void;
   onSpeak(): void;
   onDismiss?(): void;
+  onRequestDisable?(): void;
 }
 
 /** 选区的第一块可见矩形（视口坐标）；跨行选区取首行，工具条贴首行不会跑出屏幕。 */
@@ -250,6 +259,7 @@ export function SelectionToolbar({
   onAsk,
   onSpeak,
   onDismiss,
+  onRequestDisable,
 }: SelectionToolbarProps) {
   const { t } = useI18n();
   // 中文选区不会得到译文，只输出释义，按钮与结果标题都必须如实标注。
@@ -287,6 +297,20 @@ export function SelectionToolbar({
         <button type="button" onClick={onSpeak}>
           <Volume2 size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>{t("selection.speak")}</span>
+        </button>
+      ) : null}
+      {onRequestDisable ? (
+        <button
+          type="button"
+          className="wa-sel-bar-disable"
+          aria-label={t("selection.disableToolbarAria")}
+          title={t("selection.disableToolbarAria")}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRequestDisable();
+          }}
+        >
+          <X size={11} strokeWidth={2.25} aria-hidden="true" />
         </button>
       ) : null}
     </SelectionBar>
