@@ -3475,6 +3475,12 @@ summary:focus-visible,
 .wa-service-disclosure[open] > summary::after {
   content: "收起";
 }
+.wa-service-disclosure:lang(en) > summary::after {
+  content: "Expand";
+}
+.wa-service-disclosure[open]:lang(en) > summary::after {
+  content: "Collapse";
+}
 .wa-dot,
 .wa-save-dot {
   width: 0.55rem;

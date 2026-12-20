@@ -695,7 +695,7 @@ export function buildOptionsSearchItems({
     },
     {
       id: "google-drive",
-      label: isZh ? "Google Drive 云备份" : "Google Drive backup",
+      label: isZh ? "Google Drive 网盘备份" : "Google Drive Backup",
       categoryLabel: integrationsLabel,
       keywords: ["drive", "google drive", "oauth", "client id", "谷歌", "云盘", "网盘"],
       onSelect: () => {

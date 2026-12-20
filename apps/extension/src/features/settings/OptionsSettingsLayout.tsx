@@ -170,6 +170,9 @@ export function OptionsSettingsLayout(props: {
       const candidates = container.querySelectorAll<HTMLElement>(DOM_SEARCH_ITEM_SELECTOR);
       for (const element of candidates) {
         if (results.length >= 12) break;
+        if (element.matches(".wa-service-box") && element.closest(".wa-service-disclosure")) {
+          continue;
+        }
         const cleanText = extractCleanElementText(element);
         if (!cleanText) continue;
         const lowerText = cleanText.toLowerCase();

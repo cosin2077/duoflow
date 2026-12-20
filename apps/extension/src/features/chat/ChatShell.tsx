@@ -1329,6 +1329,28 @@ export function ChatShell({
         providerNotConfigured={providerNotConfigured}
         onEmptyPrompt={sendStarterPrompt}
       />
+      {!providerNotConfigured && showCompactStarters && !(editorDisabled && !editorTransferring) ? (
+        <div className="wa-compact-starters">
+          {welcomeTemplates.map((template, index) => {
+            const visual = starterTemplateVisual(template.label, template.prompt, index, t);
+            const TemplateIcon = visual.icon;
+            const identity = JSON.stringify([template.label, template.prompt]);
+            const occurrence = welcomeTemplateOccurrences.get(identity) ?? 0;
+            welcomeTemplateOccurrences.set(identity, occurrence + 1);
+            return (
+              <button
+                key={JSON.stringify([identity, occurrence])}
+                type="button"
+                aria-label={visual.accessibleName}
+                onClick={() => sendStarterPrompt(visual.displayPrompt)}
+              >
+                <TemplateIcon size={15} aria-hidden="true" />
+                <span>{visual.displayLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {/* R3-A/Q3: no separate "已停止" divider. Stop semantics live in the assistant trace chip
           (and RunList); when a stop happens before any output the composer simply re-enables. */}
       {recoveryPending ? (
@@ -1463,28 +1485,6 @@ export function ChatShell({
           </section>
         ) : null}
         <div hidden={providerNotConfigured}>
-          {showCompactStarters && !(editorDisabled && !editorTransferring) ? (
-            <div className="wa-compact-starters">
-              {welcomeTemplates.map((template, index) => {
-                const visual = starterTemplateVisual(template.label, template.prompt, index, t);
-                const TemplateIcon = visual.icon;
-                const identity = JSON.stringify([template.label, template.prompt]);
-                const occurrence = welcomeTemplateOccurrences.get(identity) ?? 0;
-                welcomeTemplateOccurrences.set(identity, occurrence + 1);
-                return (
-                  <button
-                    key={JSON.stringify([identity, occurrence])}
-                    type="button"
-                    aria-label={visual.accessibleName}
-                    onClick={() => sendStarterPrompt(visual.displayPrompt)}
-                  >
-                    <TemplateIcon size={15} aria-hidden="true" />
-                    <span>{visual.displayLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
           {isManualLiveMode && liveDock ? (
             <div className="wa-chat-live-dock-slot">{liveDock}</div>
           ) : (

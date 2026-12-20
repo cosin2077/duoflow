@@ -56,9 +56,10 @@ export function useOverlayShellState({
   const [statusSummary, setStatusSummary] = useState<AgentStatusSummary>();
   const [toasts, setToasts] = useState<PageToast[]>([]);
 
-  const pushPageToast = useCallback((kind: PageToast["kind"], title: string) => {
+  const pushPageToast = useCallback((kind: PageToast["kind"], title: string, key?: string) => {
     const toast: PageToast = {
       id: `page:${crypto.randomUUID()}`,
+      ...(key ? { key } : {}),
       kind,
       title,
     };

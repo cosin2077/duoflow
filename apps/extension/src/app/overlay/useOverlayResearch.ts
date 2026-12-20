@@ -38,7 +38,7 @@ export interface UseOverlayResearchOptions {
   research: ResearchSource;
   shortcuts: ShortcutSettings;
   speechPlayback: ReturnType<typeof useSpeechPlayback>;
-  pushPageToast: (kind: PageToast["kind"], title: string) => void;
+  pushPageToast: (kind: PageToast["kind"], title: string, key?: string) => void;
   triggerOpenSidePanel: (intent?: SidePanelIntent, stagedNotice?: string) => Promise<boolean>;
 }
 
@@ -143,7 +143,11 @@ export function useOverlayResearch({
       const shortText =
         card.selectedText.length > 16 ? `${card.selectedText.slice(0, 16)}…` : card.selectedText;
       const actionLabel = card.kind === "explanation" ? "解释" : "翻译";
-      pushPageToast("info", `正在后台${actionLabel}「${shortText}」，可点击虚线下划线查看进度`);
+      pushPageToast(
+        "info",
+        `正在后台${actionLabel}「${shortText}」，可点击虚线下划线查看进度`,
+        `research-bg:${card.requestId}`,
+      );
     },
     [pushPageToast],
   );
@@ -495,7 +499,11 @@ export function useOverlayResearch({
               .then(() => refreshResearchData())
               .then(() => {
                 if (!cardStillViewingThis) {
-                  pushPageToast("info", `已完成「${shortText}」的${actionLabel}，点击下划线查看`);
+                  pushPageToast(
+                    "success",
+                    `已完成「${shortText}」的${actionLabel}，点击下划线查看`,
+                    `research-bg:${requestId}`,
+                  );
                 }
               })
               .catch(() => undefined)
@@ -553,7 +561,11 @@ export function useOverlayResearch({
               })
               .then(() => {
                 if (!cardStillViewingThis) {
-                  pushPageToast("info", `已完成「${shortText}」的${actionLabel}，点击下划线查看`);
+                  pushPageToast(
+                    "success",
+                    `已完成「${shortText}」的${actionLabel}，点击下划线查看`,
+                    `research-bg:${requestId}`,
+                  );
                 }
               })
               .catch(() => undefined)
@@ -579,7 +591,11 @@ export function useOverlayResearch({
               : list,
           );
           if (activeTranslationRequestIdRef.current !== requestId) {
-            pushPageToast("error", `「${shortText}」${actionLabel}失败，点击下划线重试`);
+            pushPageToast(
+              "error",
+              `「${shortText}」${actionLabel}失败，点击下划线重试`,
+              `research-bg:${requestId}`,
+            );
             return;
           }
           setTranslationCard((current) =>

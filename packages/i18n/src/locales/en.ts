@@ -727,7 +727,7 @@ export const en = {
   "settings.quick.liveDisabled":
     "Disabled · Live button hidden in side panel (API key preserved; normal mode unaffected)",
   "settings.quick.liveUnconfigured":
-    "Not configured · Add a Gemini API key below (normal mode unaffected)",
+    "Not configured · Configure a Gemini API key below (normal mode unaffected)",
   "settings.quick.contextAndOutput": "Context & output limits",
   "settings.quick.contextOutputWithMax": "{context} context · {maxOutput} max output",
   "settings.quick.contextOutputDefault": "{context} context · default max output",

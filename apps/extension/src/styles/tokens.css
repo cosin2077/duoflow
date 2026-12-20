@@ -4706,6 +4706,9 @@ mark.wa-research-text.is-pending {
   --wa-research-width: var(--wa-research-available-width, calc(100vw - 1rem));
   --wa-research-height: var(--wa-research-available-height, calc(100dvh - 1rem));
 }
+.wa-root .wa-research-card:focus {
+  outline: none;
+}
 .wa-root .wa-research-card > .wa-research-card-header {
   display: flex;
   flex: none;

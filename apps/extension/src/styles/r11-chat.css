@@ -2933,6 +2933,9 @@
       padding: 0 var(--wa-md) var(--wa-space-8) 0;
       mask-image: linear-gradient(to right, #000 88%, transparent 100%);
     }
+    .wa-chat-shell.is-sidepanel.has-compact-starters > .wa-compact-starters {
+      padding: var(--wa-xs) var(--wa-md) var(--wa-space-8);
+    }
     .wa-chat-shell.has-compact-starters .wa-compact-starters::-webkit-scrollbar {
       display: none;
     }
@@ -2965,8 +2968,8 @@
       padding-block: var(--wa-md);
     }
     .wa-chat-shell.is-sidepanel.has-compact-starters .wa-conversation-empty-state {
-      justify-content: center;
-      padding-bottom: var(--wa-sm);
+      justify-content: flex-end;
+      padding-bottom: var(--wa-xs);
     }
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-welcome-title,
     .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-empty-hint {
@@ -3292,8 +3295,17 @@
 
 /* Protect 320px narrow sidepanel composer: Model selector, permission pill & Send button fit cleanly. */
 @media (max-width: 350px) {
+  .wa-chat-shell.is-sidepanel
+    .wa-composer
+    .wa-composer-card
+    .wa-composer-input-wrap
+    textarea::placeholder {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-composer-toolbar {
-    gap: var(--wa-xs);
+    gap: var(--wa-space-2);
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-composer-actions {
     gap: var(--wa-space-2);
@@ -3304,17 +3316,25 @@
     min-width: var(--wa-size-tool);
     padding: 0;
   }
-  /* At 320px narrow sidepanel, defer the low-frequency Teach shortcut to /record so Model + Permission fit without truncation. */
+  /* At 320px narrow sidepanel, defer the low-frequency Teach shortcut to /record so Model + Live + Permission fit without truncation. */
   .wa-chat-shell.is-sidepanel
     .wa-composer
     .wa-composer-card
     .wa-composer-teach-btn:not(.is-recording) {
     display: none;
   }
+  .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-composer-live-btn {
+    padding: 0 var(--wa-space-6);
+    gap: var(--wa-xs);
+  }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control {
     flex: 0 1 auto;
-    min-width: 64px;
-    max-width: 92px;
+    min-width: 52px;
+    max-width: 84px;
+  }
+  .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control .wa-model-trigger {
+    padding: 0 var(--wa-space-6);
+    gap: var(--wa-space-2);
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-permission-control {
     flex: 0 1 auto;
@@ -3340,8 +3360,16 @@
     min-width: 0;
     max-width: 100%;
     padding: 0 var(--wa-space-6);
-    gap: var(--wa-xs);
+    gap: var(--wa-space-2);
     overflow: hidden;
+  }
+  .wa-chat-shell.is-sidepanel
+    .wa-composer
+    .wa-composer-card
+    .wa-permission-control
+    .wa-more-button
+    > svg:first-child {
+    display: none;
   }
   .wa-chat-shell.is-sidepanel
     .wa-composer
