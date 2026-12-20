@@ -40,7 +40,7 @@ const ListSchema = z.object({ window_id: TabIdSchema.optional() }).strict();
 const OpenSchema = z
   .object({
     url: z.url().optional(),
-    active: z.boolean().default(true),
+    active: z.boolean().default(false),
     window_id: TabIdSchema.optional(),
   })
   .strict();
@@ -228,10 +228,15 @@ export function registerBrowserControlTools(
     .register(
       defineTool(
         "browser_tab_open",
-        "原生打开 HTTP(S) 网页或本地 file:// 文件；不支持受保护浏览器页面、扩展页、javascript: 或 data: 地址。注意：新开标签页不会自动改变当前绑定目标；如需亲自操作或查看该标签页而不破坏原页面状态，调用 switch_tab({ tab_id }) 切过去并在完成后切回原 tab_id；如需在后台并行派发独立子任务则用 open_tab，跨源请求请直接用 fetch_url",
+        "原生打开 HTTP(S) 网页或本地 file:// 文件；不支持受保护浏览器页面、扩展页、javascript: 或 data: 地址。默认 active=false 在后台静默打开，不抢占用户当前浏览焦点（仅用户明确要求切到前台查看时才传 active=true）。注意：若当前会话尚未绑定网页，打开普通 HTTP(S) 网页后会自动后台绑定并解锁页面工具；若已绑定其他网页，新开标签页不会自动改变当前绑定目标，如需切换操作目标请调用 switch_tab({ tab_id })（默认后台静默绑定，不抢焦点）；如需后台并行派发独立子任务则用 open_tab，跨源请求请直接用 fetch_url",
         objectParameters({
           url: { type: "string" },
-          active: { type: "boolean", default: true },
+          active: {
+            type: "boolean",
+            default: false,
+            description:
+              "是否立即切到前台（默认 false，后台静默打开不抢占用户当前焦点；仅用户明确要求展示时传 true）",
+          },
           window_id: { type: "integer", minimum: 0 },
         }),
         browserWrite,
@@ -252,7 +257,7 @@ export function registerBrowserControlTools(
     .register(
       defineTool(
         "browser_tab_update",
-        `激活、刷新、复制、移动、固定、静音或丢弃精确标签页（${updateActionRequirementsDescription}）`,
+        `激活、刷新、复制、移动、固定、静音或丢弃精确标签页（${updateActionRequirementsDescription}）。注意：action="activate" 仅将标签页切到用户前台展示（会抢占用户当前焦点）且不会改变 Agent 绑定的操作目标；如只是为了后台读取或操作该标签页，请使用 switch_tab 而不要调用 activate`,
         updateParameters,
         browserWrite,
       ),

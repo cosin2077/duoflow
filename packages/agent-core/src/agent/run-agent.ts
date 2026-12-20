@@ -941,6 +941,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const samePathNavCounts = new Map<string, number>();
   let toolErrorStreakKey = "";
   let toolErrorStreakCount = 0;
+  const seenSuccessKeys = new Set<string>();
   let consecutiveUnknownToolTurns = 0;
   const verifyAuthority = async () => {
     if (options.verifyAuthority && !(await options.verifyAuthority())) {
@@ -1830,10 +1831,24 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
               }),
             );
           }
-          repeatedFailureKey = "";
-          repeatedFailureCount = 0;
-          countedFailureKeyThisTurn = "";
-          if (!META_ONLY_TOOLS.has(call.name)) {
+          const isFocusOnlyCall =
+            call.name === "browser_tab_update" &&
+            typeof call.arguments === "object" &&
+            call.arguments !== null &&
+            (call.arguments as { action?: unknown }).action === "activate";
+          const successKey = JSON.stringify({
+            name: call.name,
+            arguments: call.arguments,
+            observation: String(result.observation ?? "").slice(0, 1024),
+          });
+          const isRepeatedIdenticalSuccess = seenSuccessKeys.has(successKey);
+          if (seenSuccessKeys.size < 256) seenSuccessKeys.add(successKey);
+          if (!isFocusOnlyCall) {
+            repeatedFailureKey = "";
+            repeatedFailureCount = 0;
+            countedFailureKeyThisTurn = "";
+          }
+          if (!META_ONLY_TOOLS.has(call.name) && !isFocusOnlyCall && !isRepeatedIdenticalSuccess) {
             toolErrorStreakKey = "";
             toolErrorStreakCount = 0;
             countedErrorStreakKeyThisTurn = "";

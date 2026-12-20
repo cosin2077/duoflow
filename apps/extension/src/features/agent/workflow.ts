@@ -603,13 +603,11 @@ const UNBOUND_EXCLUDED_TOOLS = new Set([
   "manage_skill_recording",
   "manage_page_automations",
   "cross_page",
-  "open_tab",
-  "switch_tab",
   "manage_cookies",
   "browser_capture_visible",
 ]);
 const UNBOUND_RUNTIME_SYSTEM_NOTE =
-  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），网页读写、导航、截图与 DOM/脚本操作工具已自动停用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。切勿声称已读取、看到或关联当前页面。若用户要求查看、截图或操作当前网页，直接提醒用户在输入框中输入「@」关联目标页面或切换到普通网页即可，不要声称自己没有截图或网页能力。";
+  "当前对话未绑定普通网页（纯对话或浏览器受限页模式），当前页读写、导航、截图与 DOM/脚本操作工具暂未启用；请直接回答问题，或使用搜索、文件工作区、记忆与已启用的外部工具。切勿声称已读取、看到或关联当前页面。若用户要求打开特定网页并在该页操作/起草内容，或要求操作某个已打开的普通网页标签页，可调用 browser_tab_open（默认 active: false 在后台打开，不打断用户当前浏览）或 browser_tabs_list + switch_tab 绑定目标 HTTP(S) 标签页，绑定成功后下一轮将自动解锁页面读写、截图与 DOM/脚本工具；若用户仅泛指查看/截图/操作“当前页面”，再提醒用户在输入框中输入「@」关联目标页面或切换到普通网页即可，不要声称自己没有截图或网页能力。";
 const PDF_RUNTIME_SYSTEM_NOTE =
   "当前对话绑定的是 Chrome 内置 PDF 文档，已启用原生 PDF 读取支持：请优先调用 get_page_text（支持 cursor 分页或 textRef='pdf:page:N' 读取任意页正文）、page_snapshot（查看总页数、目录与当前页概要）或 resolve_text（全文搜索定位页码）；如需查看图表、公式或扫描页，请调用 take_screenshot。PDF 阅读器不支持 DOM 点击、表单输入与页面脚本注入。";
 
@@ -731,6 +729,11 @@ export interface AgentWorkflowOptions {
   getTabInfo?(tabId: number): Promise<{ title?: string; url?: string } | undefined>;
   resolveFallbackDocumentTarget?(tabId: number, frameId: number): PageTarget | undefined;
   recoverDocumentTarget?(tabId: number, expectedUrl?: string): Promise<PageTarget | undefined>;
+  bindUnboundTab?(
+    runId: AgentRun["id"],
+    tabId: number,
+    signal?: AbortSignal,
+  ): Promise<{ tabId: number; documentId: string; url: string; title?: string } | undefined>;
   createProvider(profile: ProviderProfile): ModelProvider;
   prepareModelMessages?(
     messages: CanonicalMessage[],
@@ -6085,6 +6088,90 @@ export class AgentWorkflow {
         throw error;
       }
       result = { ...result, durationMs: Math.max(0, this.now() - startedAt) };
+      if (result.ok && call.name === "browser_tab_open" && result.observation) {
+        const current = await currentRun();
+        if (!current.target?.documentId) {
+          try {
+            const parsed = JSON.parse(result.observation) as Record<string, unknown>;
+            const openedTab =
+              parsed.tab && typeof parsed.tab === "object"
+                ? (parsed.tab as Record<string, unknown>)
+                : undefined;
+            const openedTabId =
+              typeof openedTab?.id === "number" && Number.isInteger(openedTab.id)
+                ? openedTab.id
+                : undefined;
+            const openedUrl = typeof openedTab?.url === "string" ? openedTab.url : undefined;
+            const isInjectable =
+              openedTab?.targetClass === "injectable" ||
+              (openedUrl !== undefined && /^https?:\/\//iu.test(openedUrl));
+            if (openedTabId !== undefined && isInjectable) {
+              let boundTarget:
+                | { tabId: number; documentId: string; url: string; title?: string }
+                | undefined;
+              if (this.options.bindUnboundTab) {
+                boundTarget = await this.options
+                  .bindUnboundTab(run.id, openedTabId, active.controller.signal)
+                  .catch(() => undefined);
+              } else if (this.options.recoverDocumentTarget) {
+                const recovered = await this.options
+                  .recoverDocumentTarget(openedTabId, openedUrl)
+                  .catch(() => undefined);
+                if (recovered?.documentId && recovered.url) {
+                  await this.options.supervisor.transitionWith(
+                    run.id,
+                    "document_rebound",
+                    { target: recovered, source: "tab-open-auto-bind" },
+                    (next) => {
+                      const { contextScope: _prevScope, ...rest } = next;
+                      return AgentRunSchema.parse({ ...rest, target: recovered });
+                    },
+                  );
+                  boundTarget = {
+                    tabId: recovered.tabId,
+                    documentId: recovered.documentId,
+                    url: recovered.url,
+                  };
+                }
+              }
+              if (boundTarget) {
+                run = await currentRun();
+                active.tabId = boundTarget.tabId;
+                this.setTabAutoDiscardable(boundTarget.tabId, false);
+                this.tabWriteOwners.set(boundTarget.tabId, {
+                  runId: run.id,
+                  conversationId: run.conversationId,
+                });
+                result = {
+                  ...result,
+                  observation: JSON.stringify({
+                    ...parsed,
+                    bound: true,
+                    boundDocumentId: boundTarget.documentId,
+                    note: "当前会话原未绑定网页，已在后台自动绑定到该新标签页；下一轮已解锁 page_snapshot / click_element / input_text / run_js / take_screenshot 等页面工具，无需再调用 switch_tab 或 browser_tab_update(activate)。",
+                  }),
+                };
+              }
+            }
+          } catch {
+            // Preserve the original browser_tab_open observation if parsing or auto-bind fails.
+          }
+        }
+      } else if (result.ok && call.name === "switch_tab") {
+        const previousTabId = active.tabId;
+        run = await currentRun();
+        const nextTabId = run.target?.tabId;
+        if (nextTabId !== undefined && nextTabId !== previousTabId) {
+          active.tabId = nextTabId;
+          this.setTabAutoDiscardable(nextTabId, false);
+          if (
+            previousTabId !== undefined &&
+            !(await this.findActiveRunOnTab(previousTabId, run.conversationId))
+          ) {
+            this.setTabAutoDiscardable(previousTabId, true);
+          }
+        }
+      }
       if (call.name !== REQUEST_LIVE_HANDOFF_TOOL_NAME) {
         const handoffState = this.getOrCreateLiveHandoffState(run.conversationId);
         updateLiveHandoffMetricsFromToolResult(

@@ -533,6 +533,88 @@ describe("runAgent", () => {
     ).toBe(true);
   });
 
+  it("does not let interleaved browser_tab_update(activate) calls reset the repeated tool error streak", async () => {
+    const skillTool = {
+      ...snapshotTool,
+      name: "run_skill_guide",
+      description: "Run skill guide",
+    };
+    const activateTool = {
+      ...snapshotTool,
+      name: "browser_tab_update",
+      description: "Update tab",
+    };
+    const rounds: ModelEvent[][] = [
+      [
+        { type: "tool-call", id: "s1", name: "run_skill_guide", arguments: { name: "xhs-1" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "tool-call", id: "s2", name: "run_skill_guide", arguments: { name: "xhs-2" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        {
+          type: "tool-call",
+          id: "a1",
+          name: "browser_tab_update",
+          arguments: { action: "activate", tab_id: 99 },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "tool-call", id: "s3", name: "run_skill_guide", arguments: { name: "xhs-3" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        {
+          type: "tool-call",
+          id: "a2",
+          name: "browser_tab_update",
+          arguments: { action: "activate", tab_id: 99 },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "tool-call", id: "s4", name: "run_skill_guide", arguments: { name: "xhs-4" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "tool-call", id: "s5", name: "run_skill_guide", arguments: { name: "xhs-5" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "tool-call", id: "s6", name: "run_skill_guide", arguments: { name: "xhs-6" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+    ];
+    const provider = new FixtureProvider(rounds);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [skillTool, activateTool],
+      provider,
+      dispatcher: {
+        async dispatch(call) {
+          if (call.name === "browser_tab_update") {
+            return { ok: true, observation: '{"tab":{"id":99,"active":true}}' };
+          }
+          return {
+            ok: false,
+            error: domainError("NOT_FOUND", `Skill guide ${String(call.arguments.name)} not found`),
+          };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result).toMatchObject({
+      status: "incomplete-response",
+      incompleteReason: "no_progress",
+      toolCalls: 7,
+    });
+    expect(provider.requests).toHaveLength(7);
+  });
+
   it("nudges at 3 and stops at 5 same-tool same-error-code failures even with varying args and interleaved meta calls", async () => {
     const metaTool = {
       ...snapshotTool,

@@ -126,7 +126,14 @@ describe("browser control tools", () => {
       ?.execute(call("browser_tab_open", { url: "https://example.com/x" }), {
         site: "https://example.com",
       });
-    expect(native.open).toHaveBeenCalledWith({ url: "https://example.com/x", active: true });
+    expect(native.open).toHaveBeenCalledWith({ url: "https://example.com/x", active: false });
+
+    await tools
+      .get("browser_tab_open")
+      ?.execute(call("browser_tab_open", { url: "https://example.com/fg", active: true }), {
+        site: "https://example.com",
+      });
+    expect(native.open).toHaveBeenLastCalledWith({ url: "https://example.com/fg", active: true });
   });
 
   it("groups and ungroups tabs via browser_tab_group and tolerates cross-action optional fields", async () => {

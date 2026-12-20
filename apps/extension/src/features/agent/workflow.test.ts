@@ -20,6 +20,7 @@ import {
   ProviderProfileSchema,
   QueuedInstructionSchema,
   ResearchAnchorRecordSchema,
+  type RunId,
   type ToolCall,
   ToolCallSchema,
   ToolDefinitionSchema,
@@ -10674,6 +10675,8 @@ describe("AgentWorkflow", () => {
       tool("cross_page", "browser", "background"),
       tool("browser_capture_visible", "browser", "background"),
       tool("manage_cookies", "browser", "background"),
+      tool("switch_tab", "browser", "background"),
+      tool("open_tab", "browser", "background"),
       tool("ask_user", "local", "background"),
       tool("web_search", "network", "background"),
       tool("manage_memory", "local", "background"),
@@ -10683,6 +10686,8 @@ describe("AgentWorkflow", () => {
       tools.map((t) => t.name),
     );
     expect(filterToolsForContextScope(tools, false).map((t) => t.name)).toEqual([
+      "switch_tab",
+      "open_tab",
       "ask_user",
       "web_search",
       "manage_memory",
@@ -10846,6 +10851,185 @@ describe("AgentWorkflow", () => {
     );
     await workflow.waitForIdle(restarted.run.id);
     expect((await workflow.getSnapshot(restarted.run.id))?.run.status).toBe("completed");
+  });
+
+  it("auto-binds an unbound run after browser_tab_open and unlocks page tools on the next round", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const seenRequests: Array<{ toolNames: string[]; systemText: string }> = [];
+    const pageTool = ToolDefinitionSchema.parse({
+      name: "page_snapshot",
+      description: "Read current page DOM",
+      parameters: { type: "object", properties: {} },
+      capability: {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
+    });
+    const openTabTool = ToolDefinitionSchema.parse({
+      name: "browser_tab_open",
+      description: "Open a tab",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string" },
+          active: { type: "boolean", default: false },
+        },
+      },
+      capability: {
+        scope: "browser",
+        effect: "reversible-write",
+        risk: "low",
+        executor: "background",
+        replay: "never",
+        permissions: ["tabs"],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 30_000, surfaces: ["agent"] },
+    });
+    const switchTabTool = ToolDefinitionSchema.parse({
+      name: "switch_tab",
+      description: "Switch bound tab",
+      parameters: { type: "object", properties: { tab_id: { type: "integer" } } },
+      capability: {
+        scope: "browser",
+        effect: "reversible-write",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: ["tabs"],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 30_000, surfaces: ["agent"] },
+    });
+    const newTarget = {
+      ...target(),
+      tabId: 901,
+      documentId: "doc-xhs-1",
+      url: "https://creator.xiaohongshu.com/publish/publish",
+    };
+    let round = 0;
+    const provider: ModelProvider = {
+      profile,
+      async *stream(request) {
+        round += 1;
+        seenRequests.push({
+          toolNames: request.tools.map((t) => t.name),
+          systemText: request.messages
+            .filter((m) => m.role === "system")
+            .map((m) => m.content)
+            .join("\n"),
+        });
+        if (round === 1) {
+          yield {
+            type: "tool-call",
+            id: "call_open_xhs",
+            name: "browser_tab_open",
+            arguments: { url: newTarget.url, active: false },
+          };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        if (round === 2) {
+          yield {
+            type: "tool-call",
+            id: "call_snap_xhs",
+            name: "page_snapshot",
+            arguments: {},
+          };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        yield { type: "text", delta: "已在后台绑定并读取小红书发布页。" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const bindUnboundTab = vi.fn(async (runId: RunId, tabId: number) => {
+      expect(tabId).toBe(newTarget.tabId);
+      await supervisor.transitionWith(
+        runId,
+        "document_rebound",
+        { target: newTarget, source: "tab-switch" },
+        (next) => {
+          const { contextScope: _prevScope, ...rest } = next;
+          return AgentRunSchema.parse({ ...rest, target: newTarget });
+        },
+      );
+      return {
+        tabId: newTarget.tabId,
+        documentId: newTarget.documentId,
+        url: newTarget.url,
+        title: "小红书创作服务平台",
+      };
+    });
+    const dispatchTool = vi.fn(async (call: ToolCall) => {
+      if (call.name === "browser_tab_open") {
+        return {
+          ok: true as const,
+          outputTrust: "trusted-status" as const,
+          observation: JSON.stringify({
+            tab: {
+              id: newTarget.tabId,
+              windowId: 1,
+              index: 5,
+              active: false,
+              pinned: false,
+              muted: false,
+              discarded: false,
+              groupId: -1,
+              url: newTarget.url,
+              title: "小红书创作服务平台",
+              targetClass: "injectable",
+            },
+          }),
+        };
+      }
+      if (call.name === "page_snapshot") {
+        return {
+          ok: true as const,
+          outputTrust: "page" as const,
+          observation: '{"outline":"[1] textbox \\"标题\\""}',
+        };
+      }
+      return { ok: false as const, error: domainError("NOT_FOUND", "unexpected tool") };
+    });
+
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider,
+      tools: [pageTool, openTabTool, switchTabTool],
+      bindUnboundTab,
+      dispatchTool,
+    });
+
+    const started = await workflow.start({ prompt: "后台打开小红书发布页并起草文案" });
+    await workflow.waitForIdle(started.run.id);
+    const done = await workflow.getSnapshot(started.run.id);
+
+    expect(done?.run.status).toBe("completed");
+    expect(done?.run.contextScope).toBeUndefined();
+    expect(done?.run.target).toMatchObject({
+      tabId: newTarget.tabId,
+      documentId: newTarget.documentId,
+      url: newTarget.url,
+    });
+    expect(bindUnboundTab).toHaveBeenCalledTimes(1);
+    expect(seenRequests).toHaveLength(3);
+    // Round 1: unbound — page_snapshot excluded, browser_tab_open & switch_tab available
+    expect(seenRequests[0]?.toolNames).toEqual(["browser_tab_open", "switch_tab"]);
+    expect(seenRequests[0]?.systemText).toContain("当前对话未绑定普通网页");
+    // Round 2: auto-bound in background — page_snapshot unlocked and unbound note removed
+    expect(seenRequests[1]?.toolNames).toEqual(["page_snapshot", "browser_tab_open", "switch_tab"]);
+    expect(seenRequests[1]?.systemText).not.toContain("当前对话未绑定普通网页");
+    expect(dispatchTool).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "page_snapshot" }),
+      expect.objectContaining({ target: expect.objectContaining({ tabId: newTarget.tabId }) }),
+    );
   });
 });
 

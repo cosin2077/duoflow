@@ -3951,6 +3951,13 @@ describe("complete browser Agent tools", () => {
     });
     expect(switchTab).toHaveBeenCalledWith(
       sourceRunId,
+      { tabId: 42, activate: false },
+      expect.any(AbortSignal),
+    );
+
+    await execute(registry, "switch_tab", { tab_id: 42, activate: true }, sourceRunId);
+    expect(switchTab).toHaveBeenLastCalledWith(
+      sourceRunId,
       { tabId: 42, activate: true },
       expect.any(AbortSignal),
     );

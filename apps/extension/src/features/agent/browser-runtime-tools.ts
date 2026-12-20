@@ -99,7 +99,7 @@ const OpenTabSchema = z
 const SwitchTabSchema = z
   .object({
     tab_id: z.number().int().min(0),
-    activate: z.boolean().default(true),
+    activate: z.boolean().default(false),
   })
   .strict();
 
@@ -346,7 +346,7 @@ export function registerBrowserRuntimeTools(
     .register(
       defineTool(
         "switch_tab",
-        "将当前会话的页面操作目标无损切换到指定标签页（不导航或破坏原标签页状态），并返回 previousTabId 便于完成后切回。适合需要查收邮件验证码、查看新打开的弹窗/参考页或多页对照而不丢失原 SPA 表单状态的场景；仅支持普通 HTTP(S) 网页，禁止抢占其他运行中任务的标签页",
+        "将当前会话的页面操作目标无损切换到指定标签页（默认后台静默绑定，不抢占用户当前浏览焦点，也不导航或破坏原标签页状态），并返回 previousTabId 便于完成后切回。底层 DOM/CDP 交互与截图均原生支持后台标签页，也支持将未绑定网页的纯对话升级绑定到普通 HTTP(S) 标签页；禁止抢占其他运行中任务的标签页",
         objectParameters(
           {
             tab_id: {
@@ -356,8 +356,9 @@ export function registerBrowserRuntimeTools(
             },
             activate: {
               type: "boolean",
-              default: true,
-              description: "是否同时将该标签页切到前台（默认 true，确保截图与视口交互正常）",
+              default: false,
+              description:
+                "是否同时将该标签页切到前台（默认 false，在后台静默绑定并操作而不打断用户当前浏览；仅当用户明确要求切到前台，或目标页因后台节流/原生弹窗必须前台可见时才传 true）",
             },
           },
           ["tab_id"],
