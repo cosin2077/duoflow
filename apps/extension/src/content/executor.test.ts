@@ -3804,4 +3804,107 @@ describe("ContentPageExecutor", () => {
       executor.dispose();
     }
   });
+
+  it("indexes unsemantic pointer SVG icons, isolates foreground modal visual marks, and returns click_at nearest-target radar hints", async () => {
+    document.body.innerHTML = `
+      <div id="toolbar">
+        <div id="bookmark-icon" data-id="bookmark" style="cursor: pointer; width: 28px; height: 28px;">
+          <svg width="16" height="16" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5z"/></svg>
+        </div>
+      </div>
+      <canvas id="board" width="600" height="400"></canvas>
+      <div id="modal-backdrop" style="position: fixed; inset: 0;">
+        <div id="modal-card">
+          <div id="close-x" class="modal-close-x" style="cursor: pointer; width: 26px; height: 26px;">
+            <svg width="16" height="16" viewBox="0 0 24 24">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </div>
+        </div>
+      </div>
+    `;
+    const bookmark = document.getElementById("bookmark-icon")!;
+    const board = document.getElementById("board")!;
+    const backdrop = document.getElementById("modal-backdrop")!;
+    const closeX = document.getElementById("close-x")!;
+    const setRect = (el: Element, l: number, t: number, w: number, h: number) => {
+      const r = new DOMRect(l, t, w, h);
+      el.getBoundingClientRect = () => r;
+      el.getClientRects = () => [r] as unknown as DOMRectList;
+    };
+    setRect(bookmark, 1100, 14, 28, 28);
+    setRect(board, 300, 120, 600, 400);
+    setRect(backdrop, 0, 0, 1280, 840);
+    setRect(closeX, 830, 330, 26, 26);
+
+    const origInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const origElementFromPoint = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    const origElementsFromPoint = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
+    Object.defineProperty(window, "innerWidth", { configurable: true, get: () => 1280 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, get: () => 840 });
+    const hitAt = (x: number, y: number) => {
+      if (x >= 830 && x <= 856 && y >= 330 && y <= 356) return closeX;
+      return backdrop;
+    };
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hitAt });
+    Object.defineProperty(document, "elementsFromPoint", {
+      configurable: true,
+      value: (x: number, y: number) => [hitAt(x, y)],
+    });
+
+    const executor = new ContentPageExecutor(document, "document-visual-marks");
+    try {
+      const snap = executor.snapshot({ viewportOnly: true });
+      const labels = snap.nodes.map((n) => n.name);
+      expect(labels).toContain("关闭图标 (close)");
+      expect(labels).toContain("图标按钮 (bookmark)");
+
+      // Foreground modal active -> getVisualMarks isolates only modal's close icon (red category)
+      const visualMarks = (await executor.execute({
+        type: "getVisualMarks",
+        maxMarks: 32,
+        refresh: "auto",
+      })) as {
+        hasForegroundModal: boolean;
+        marks: Array<{ idx: number; category: string; label?: string }>;
+      };
+      expect(visualMarks.hasForegroundModal).toBe(true);
+      expect(visualMarks.marks).toHaveLength(1);
+      expect(visualMarks.marks[0]?.category).toBe("close");
+
+      // Off-target click_at 20px left of closeX -> returns nearbyInteractive radar pointing to closeX!
+      const missOutcome = (await executor.execute({
+        type: "clickAt",
+        x: 810,
+        y: 343,
+        space: "viewport",
+        button: "left",
+        clickCount: 1,
+      })) as {
+        verified: boolean;
+        nearbyInteractive?: Array<{ idx?: number; label: string; distPx: number }>;
+        hint?: string;
+      };
+      expect(missOutcome.verified).toBe(false);
+      expect(missOutcome.nearbyInteractive?.[0]?.idx).toBe(visualMarks.marks[0]?.idx);
+      expect(missOutcome.nearbyInteractive?.[0]?.distPx).toBeLessThanOrEqual(25);
+      expect(missOutcome.hint).toContain("click_element");
+    } finally {
+      if (origElementFromPoint) {
+        Object.defineProperty(document, "elementFromPoint", origElementFromPoint);
+      } else {
+        Reflect.deleteProperty(document, "elementFromPoint");
+      }
+      if (origElementsFromPoint) {
+        Object.defineProperty(document, "elementsFromPoint", origElementsFromPoint);
+      } else {
+        Reflect.deleteProperty(document, "elementsFromPoint");
+      }
+      if (origInnerWidth) Object.defineProperty(window, "innerWidth", origInnerWidth);
+      if (origInnerHeight) Object.defineProperty(window, "innerHeight", origInnerHeight);
+      executor.dispose();
+    }
+  });
 });

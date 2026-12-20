@@ -962,9 +962,18 @@ export const GetVisionMasksCommandSchema = z
   })
   .strict();
 
+export const GetVisualMarksCommandSchema = z
+  .object({
+    type: z.literal("getVisualMarks"),
+    maxMarks: z.number().int().min(1).max(120).optional(),
+    refresh: z.enum(["always", "auto"]).optional(),
+  })
+  .strict();
+
 export const PageCommandSchema = z.discriminatedUnion("type", [
   ClassifyTargetCommandSchema,
   GetVisionMasksCommandSchema,
+  GetVisualMarksCommandSchema,
   ValidatePasswordTargetCommandSchema,
   MonitorObserveCommandSchema,
   SnapshotCommandSchema,

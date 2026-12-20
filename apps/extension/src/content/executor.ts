@@ -63,6 +63,7 @@ import {
   elementFingerprint,
   findUniqueReboundElement,
   fingerprintsMatch,
+  isCloseIconControl,
 } from "./dom-snapshot";
 import { createHumanTakeoverGuard, type HumanTakeoverGuard } from "./human-takeover-guard";
 import { observeMonitor } from "./monitor-observation";
@@ -87,6 +88,14 @@ import {
   type SkillRecordingFinishDetail,
 } from "./skill-recording-bar";
 
+interface NearbyInteractiveCandidate {
+  idx?: number;
+  label: string;
+  x: number;
+  y: number;
+  distPx: number;
+}
+
 interface ClickOutcome {
   clicked: true;
   label?: string;
@@ -94,6 +103,9 @@ interface ClickOutcome {
   navigation_pending?: true;
   hit?: string;
   message?: string;
+  hint?: string;
+  nearbyInteractive?: NearbyInteractiveCandidate[];
+  canvasBounds?: { left: number; top: number; right: number; bottom: number };
   toasts?: string[];
   validationErrors?: string[];
   network?: CausalDeltaNetworkItem[];
@@ -1837,6 +1849,8 @@ export class ContentPageExecutor {
         }
       case "getVisionMasks":
         return this.getVisionMasks();
+      case "getVisualMarks":
+        return this.getVisualMarks(command.maxMarks, command.refresh);
       case "dragPath":
         return this.dragPath(command, signal);
       case "prepareUploadTarget": {
@@ -3485,6 +3499,236 @@ export class ContentPageExecutor {
     return { viewportWidth: vw, viewportHeight: vh, devicePixelRatio: dpr, masks };
   }
 
+  private getVisualMarks(
+    maxMarks = 64,
+    refresh: "always" | "auto" = "auto",
+  ): {
+    documentId: string;
+    revision: number;
+    viewportWidth: number;
+    viewportHeight: number;
+    hasCanvas: boolean;
+    hasForegroundModal: boolean;
+    canvasRects: { x: number; y: number; width: number; height: number }[];
+    marks: {
+      idx: number;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      category: "close" | "input" | "button" | "link";
+      label?: string;
+    }[];
+  } {
+    const view = this.document.defaultView;
+    const vw = Math.max(1, view?.innerWidth ?? this.document.documentElement?.clientWidth ?? 1280);
+    const vh = Math.max(1, view?.innerHeight ?? this.document.documentElement?.clientHeight ?? 720);
+
+    const lastHist = this.snapshotHistory.get(this.revision);
+    const sameUrl = lastHist?.url === this.document.location.href;
+    let connectedCount = 0;
+    for (const el of this.elements.values()) {
+      if (el.isConnected) connectedCount += 1;
+    }
+    const shouldRefresh =
+      refresh === "always" ||
+      this.elements.size === 0 ||
+      !sameUrl ||
+      connectedCount < Math.ceil(this.elements.size * 0.6);
+
+    if (shouldRefresh) {
+      this.snapshot({ viewportOnly: true });
+    }
+
+    const deepHitAt = (x: number, y: number): Element | null => {
+      let current: Element | null = this.document.elementFromPoint?.(x, y) ?? null;
+      let depth = 0;
+      while (current && depth < 6) {
+        const sr = (current as HTMLElement).shadowRoot;
+        if (!sr || typeof sr.elementFromPoint !== "function") break;
+        const inner = sr.elementFromPoint(x, y);
+        if (!inner || inner === current) break;
+        current = inner;
+        depth += 1;
+      }
+      return current;
+    };
+
+    // Detect if a foreground fixed modal/dialog is covering viewport center
+    const centerHit = deepHitAt(vw * 0.5, vh * 0.5);
+    let foregroundModalRoot: Element | null = null;
+    for (
+      let cur: Element | null = centerHit;
+      cur && cur !== this.document.body && cur !== this.document.documentElement;
+      cur = cur.parentElement
+    ) {
+      if (isExtensionMutationTarget(cur)) continue;
+      const role = cur.getAttribute("role");
+      const style = view?.getComputedStyle(cur);
+      const rect = cur.getBoundingClientRect();
+      const isModal =
+        role === "dialog" ||
+        role === "alertdialog" ||
+        cur.getAttribute("aria-modal") === "true" ||
+        cur.tagName === "DIALOG" ||
+        (style?.position === "fixed" && rect.width * rect.height >= vw * vh * 0.15);
+      if (isModal) {
+        foregroundModalRoot = cur;
+        break;
+      }
+    }
+
+    // Detect visible <canvas> elements >= 80x80 for automatic coordinate grid assistance
+    const canvasRects: { x: number; y: number; width: number; height: number }[] = [];
+    for (const canvas of this.document.querySelectorAll("canvas")) {
+      if (isExtensionMutationTarget(canvas)) continue;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 80 || rect.height < 80) continue;
+      if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= vw || rect.top >= vh) continue;
+      const cx = Math.max(1, Math.min(vw - 1, rect.left + rect.width / 2));
+      const cy = Math.max(1, Math.min(vh - 1, rect.top + rect.height / 2));
+      const hit = deepHitAt(cx, cy);
+      if (hit && hit !== canvas && !canvas.contains(hit) && foregroundModalRoot) continue;
+      canvasRects.push({
+        x: Math.max(0, Math.round(rect.left)),
+        y: Math.max(0, Math.round(rect.top)),
+        width: Math.min(vw, Math.round(rect.width)),
+        height: Math.min(vh, Math.round(rect.height)),
+      });
+    }
+
+    const categorize = (el: Element): "close" | "input" | "button" | "link" => {
+      if (isCloseIconControl(el)) return "close";
+      const tag = el.tagName;
+      const role = (el.getAttribute("role") || "").toLowerCase();
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        el.hasAttribute("contenteditable") ||
+        role === "textbox" ||
+        role === "searchbox" ||
+        role === "combobox"
+      ) {
+        return "input";
+      }
+      if (tag === "A" || role === "link") return "link";
+      return "button";
+    };
+
+    const isReachableForeground = (el: Element, rect: DOMRect): boolean => {
+      if (typeof this.document.elementFromPoint !== "function") return true;
+      const cx = Math.max(1, Math.min(vw - 1, rect.left + rect.width / 2));
+      const cy = Math.max(1, Math.min(vh - 1, rect.top + rect.height / 2));
+      const hit = deepHitAt(cx, cy);
+      if (!hit) return true;
+      if (isExtensionMutationTarget(hit)) return false;
+      return hit === el || el.contains(hit) || hit.contains(el);
+    };
+
+    const collectMarks = () => {
+      const collected: {
+        idx: number;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        category: "close" | "input" | "button" | "link";
+        label?: string;
+        priority: number;
+      }[] = [];
+
+      for (const [idx, el] of this.elements.entries()) {
+        if (!el.isConnected || isExtensionMutationTarget(el)) continue;
+        if (el.getClientRects().length === 0) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 6 || rect.height < 6) continue;
+        if (rect.right <= 2 || rect.bottom <= 2 || rect.left >= vw - 2 || rect.top >= vh - 2) {
+          continue;
+        }
+        if (rect.width * rect.height >= vw * vh * 0.45) continue;
+        if (foregroundModalRoot && !foregroundModalRoot.contains(el)) continue;
+        if (!isReachableForeground(el, rect)) continue;
+
+        const category = categorize(el);
+        const priority =
+          category === "close" ? 0 : category === "input" ? 1 : category === "button" ? 2 : 3;
+        const label = elementDisplayLabel(el);
+        collected.push({
+          idx,
+          x: Math.max(0, Math.round(rect.left)),
+          y: Math.max(0, Math.round(rect.top)),
+          width: Math.min(vw, Math.round(rect.width)),
+          height: Math.min(vh, Math.round(rect.height)),
+          category,
+          ...(label ? { label: label.slice(0, 60) } : {}),
+          priority,
+        });
+      }
+      return collected;
+    };
+
+    let marks = collectMarks();
+    // If a previously hidden modal or view became visible without removing old nodes, refresh once.
+    if (marks.length === 0 && !shouldRefresh && refresh === "auto") {
+      this.snapshot({ viewportOnly: true });
+      marks = collectMarks();
+    }
+
+    marks.sort((a, b) => a.priority - b.priority || a.idx - b.idx);
+    const capped = marks.slice(0, maxMarks).map(({ priority: _p, ...rest }) => rest);
+
+    return {
+      documentId: this.documentId,
+      revision: this.revision,
+      viewportWidth: vw,
+      viewportHeight: vh,
+      hasCanvas: canvasRects.length > 0,
+      hasForegroundModal: Boolean(foregroundModalRoot),
+      canvasRects,
+      marks: capped,
+    };
+  }
+
+  private findNearbyInteractiveCandidates(
+    clientX: number,
+    clientY: number,
+    maxRadiusPx = 72,
+  ): NearbyInteractiveCandidate[] {
+    const view = this.document.defaultView;
+    const vw = Math.max(1, view?.innerWidth ?? this.document.documentElement?.clientWidth ?? 1280);
+    const vh = Math.max(1, view?.innerHeight ?? this.document.documentElement?.clientHeight ?? 720);
+    if (this.elements.size === 0) {
+      this.snapshot({ viewportOnly: true });
+    }
+    const candidates: NearbyInteractiveCandidate[] = [];
+    for (const [idx, el] of this.elements.entries()) {
+      if (!el.isConnected || isExtensionMutationTarget(el)) continue;
+      if (el.getClientRects().length === 0) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 6 || rect.height < 6) continue;
+      if (rect.width * rect.height >= vw * vh * 0.45) continue;
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = Math.max(rect.left - clientX, 0, clientX - rect.right);
+      const dy = Math.max(rect.top - clientY, 0, clientY - rect.bottom);
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRadiusPx) continue;
+      const label =
+        elementDisplayLabel(el) ||
+        (isCloseIconControl(el) ? "关闭图标 (close)" : el.tagName.toLowerCase());
+      candidates.push({
+        idx,
+        label: label.slice(0, 60),
+        x: Number((Math.max(0, Math.min(vw, cx)) / vw).toFixed(3)),
+        y: Number((Math.max(0, Math.min(vh, cy)) / vh).toFixed(3)),
+        distPx: Math.round(dist),
+      });
+    }
+    candidates.sort((a, b) => a.distPx - b.distPx);
+    return candidates.slice(0, 3);
+  }
+
   private async dragPath(
     command: DragPathCommand,
     signal?: AbortSignal,
@@ -3658,12 +3902,43 @@ export class ContentPageExecutor {
       ) {
         throw new PageControlError("STALE_TARGET", "聚焦后坐标命中目标已变化，请重新截图并重试");
       }
-      return await this.observeClickEffect(
+      const outcome = await this.observeClickEffect(
         target,
         () => clickElementAt(actionTarget, clientX, clientY, command),
         resolution.hit,
         mayNavigateCurrentTab(actionTarget, command),
       );
+      const view = this.document.defaultView;
+      const vw = Math.max(
+        1,
+        view?.innerWidth ?? this.document.documentElement?.clientWidth ?? 1280,
+      );
+      const vh = Math.max(
+        1,
+        view?.innerHeight ?? this.document.documentElement?.clientHeight ?? 720,
+      );
+      const isCanvasTarget = target.tagName.toUpperCase() === "CANVAS";
+      if (isCanvasTarget) {
+        const crect = target.getBoundingClientRect();
+        if (crect.width > 0 && crect.height > 0) {
+          outcome.canvasBounds = {
+            left: Number((Math.max(0, crect.left) / vw).toFixed(3)),
+            top: Number((Math.max(0, crect.top) / vh).toFixed(3)),
+            right: Number((Math.min(vw, crect.right) / vw).toFixed(3)),
+            bottom: Number((Math.min(vh, crect.bottom) / vh).toFixed(3)),
+          };
+        }
+      }
+      if (!outcome.verified && !isCanvasTarget) {
+        const nearby = this.findNearbyInteractiveCandidates(clientX, clientY, 80);
+        if (nearby.length > 0) {
+          outcome.nearbyInteractive = nearby;
+          const top = nearby[0]!;
+          const idxPart = top.idx !== undefined ? `click_element({ idx: ${top.idx} })` : "";
+          outcome.hint = `落点未触发预期变化，附近 ${top.distPx}px 处有可点击目标 [${top.idx ?? "?"}] "${top.label}" (normalized x=${top.x}, y=${top.y})；建议改用 ${idxPart || `click_at({ x: ${top.x}, y: ${top.y}, space: "normalized" })`}。`;
+        }
+      }
+      return outcome;
     } finally {
       this.hideOperationPointer();
     }

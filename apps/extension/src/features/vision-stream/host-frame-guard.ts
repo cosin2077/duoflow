@@ -8,6 +8,7 @@ import type {
 
 import type { CdpPageController } from "../page-control/cdp/controller";
 import type { OffscreenVisionMessage, OffscreenVisionProcessedFrame } from "./offscreen-messages";
+import type { VisualGroundingSnapshot } from "./visual-grounding-overlay";
 
 export interface HostVisionFrameGuardDeps {
   /** Offscreen document lease coordinator (same coordinator shared by PDF / clipboard / recording). */
@@ -22,6 +23,11 @@ export interface HostVisionFrameGuardDeps {
     viewportHeight: number;
     masks: VisionMaskRect[];
   } | null>;
+  /** Optional query for foreground SoM visual marks & `<canvas>` coordinate grid regions. */
+  queryVisualGrounding?: (
+    tabId: number,
+    documentId: string,
+  ) => Promise<VisualGroundingSnapshot | null>;
   /** Captures a raw dataUrl for the target tab (CDP captureScreenshot or captureVisibleTab). */
   captureTabImage(
     tabId: number,
@@ -192,7 +198,12 @@ export function createHostVisionFrameSource(
     const captureEpoch = ensureDocumentEpoch(req.tabId, req.documentId);
     await pendingReset;
     if (disposed || req.signal.aborted || captureEpoch !== epoch) return null;
-    const maskInfo = await deps.querySensitiveMasks(req.tabId, req.documentId).catch(() => null);
+    const [maskInfo, grounding] = await Promise.all([
+      deps.querySensitiveMasks(req.tabId, req.documentId).catch(() => null),
+      deps.queryVisualGrounding
+        ? deps.queryVisualGrounding(req.tabId, req.documentId).catch(() => null)
+        : Promise.resolve(null),
+    ]);
     // Fail-closed: if we cannot query sensitive masks from the bound document, do not emit raw pixels.
     if (!maskInfo) return null;
     if (disposed || req.signal.aborted || captureEpoch !== epoch) return null;
@@ -214,6 +225,13 @@ export function createHostVisionFrameSource(
       viewportHeight: maskInfo.viewportHeight || raw.viewportHeight || 720,
       jpegQuality: req.jpegQuality ?? 65,
       maxWidth: 1280,
+      ...(grounding && grounding.marks.length > 0 ? { visualMarks: grounding.marks } : {}),
+      ...(grounding && (grounding.hasCanvas || grounding.marks.length < 4)
+        ? {
+            drawCoordinateGrid: true,
+            ...(grounding.canvasRects.length > 0 ? { canvasRects: grounding.canvasRects } : {}),
+          }
+        : {}),
     });
     if (!isProcessedFrame(processed)) return null;
     if (disposed || req.signal.aborted || captureEpoch !== epoch) return null;
@@ -286,9 +304,12 @@ export function createHostVisionFrameSource(
         const mediaStreamId = await deps.getTabMediaStreamId(spec.tabId);
         if (mediaStreamId && !spec.signal.aborted && startEpoch === epoch) {
           offscreenRelease = await deps.offscreenCoordinator.acquire();
-          const initialMasks = await deps
-            .querySensitiveMasks(spec.tabId, spec.documentId)
-            .catch(() => null);
+          const [initialMasks, initialGrounding] = await Promise.all([
+            deps.querySensitiveMasks(spec.tabId, spec.documentId).catch(() => null),
+            deps.queryVisualGrounding
+              ? deps.queryVisualGrounding(spec.tabId, spec.documentId).catch(() => null)
+              : Promise.resolve(null),
+          ]);
           if (initialMasks && !spec.signal.aborted && startEpoch === epoch) {
             await pendingReset;
             await deps.sendOffscreenMessage({
@@ -301,6 +322,18 @@ export function createHostVisionFrameSource(
               maxFps: spec.maxFps,
               jpegQuality: spec.jpegQuality,
               maxWidth: spec.maxWidth,
+              ...(initialGrounding && initialGrounding.marks.length > 0
+                ? { visualMarks: initialGrounding.marks }
+                : {}),
+              ...(initialGrounding &&
+              (initialGrounding.hasCanvas || initialGrounding.marks.length < 4)
+                ? {
+                    drawCoordinateGrid: true,
+                    ...(initialGrounding.canvasRects.length > 0
+                      ? { canvasRects: initialGrounding.canvasRects }
+                      : {}),
+                  }
+                : {}),
             });
             usingTabCapture = true;
             tabCaptureStartedAt = Date.now();
@@ -375,9 +408,12 @@ export function createHostVisionFrameSource(
           }
           let nextFrame: MaskedVisionFrame | null = null;
           if (usingTabCapture) {
-            const maskInfo = await deps
-              .querySensitiveMasks(spec.tabId, spec.documentId)
-              .catch(() => null);
+            const [maskInfo, grounding] = await Promise.all([
+              deps.querySensitiveMasks(spec.tabId, spec.documentId).catch(() => null),
+              deps.queryVisualGrounding
+                ? deps.queryVisualGrounding(spec.tabId, spec.documentId).catch(() => null)
+                : Promise.resolve(null),
+            ]);
             if (!maskInfo) break;
             await deps
               .sendOffscreenMessage({
@@ -386,6 +422,17 @@ export function createHostVisionFrameSource(
                 masks: maskInfo.masks,
                 viewportWidth: maskInfo.viewportWidth,
                 viewportHeight: maskInfo.viewportHeight,
+                ...(grounding && grounding.marks.length > 0
+                  ? { visualMarks: grounding.marks }
+                  : {}),
+                ...(grounding && (grounding.hasCanvas || grounding.marks.length < 4)
+                  ? {
+                      drawCoordinateGrid: true,
+                      ...(grounding.canvasRects.length > 0
+                        ? { canvasRects: grounding.canvasRects }
+                        : {}),
+                    }
+                  : {}),
               })
               .catch(() => undefined);
             const polled = (await deps

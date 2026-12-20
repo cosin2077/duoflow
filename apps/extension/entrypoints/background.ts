@@ -3303,6 +3303,41 @@ export default defineBackground(() => {
                   masks: record.masks,
                 };
               },
+              queryVisualGrounding: async (tabId, documentId) => {
+                const binding = documents.get(tabId, 0);
+                if (!binding || binding.documentId !== documentId) return null;
+                const raw = await pageCommandSender(pageTargetFromDocument(binding), {
+                  type: "getVisualMarks",
+                  maxMarks: 48,
+                  refresh: "auto",
+                }).catch(() => null);
+                if (
+                  !raw ||
+                  typeof raw !== "object" ||
+                  !("marks" in raw) ||
+                  !Array.isArray((raw as { marks?: unknown }).marks)
+                ) {
+                  return null;
+                }
+                return raw as {
+                  documentId: string;
+                  revision: number;
+                  viewportWidth: number;
+                  viewportHeight: number;
+                  hasCanvas: boolean;
+                  hasForegroundModal: boolean;
+                  canvasRects: { x: number; y: number; width: number; height: number }[];
+                  marks: {
+                    idx: number;
+                    x: number;
+                    y: number;
+                    width: number;
+                    height: number;
+                    category: "close" | "input" | "button" | "link";
+                    label?: string;
+                  }[];
+                };
+              },
               captureTabImage: createTabImageCapturerWithCdpFallback({
                 getTab: (tabId) => chrome.tabs.get(tabId),
                 captureVisibleTab: (windowId, jpegQuality) =>

@@ -9,6 +9,18 @@ export const VisionMaskRectSchema = z
   })
   .strict();
 
+export const VisionVisualMarkSchema = z
+  .object({
+    idx: z.number().int().positive(),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    width: z.number().finite().nonnegative(),
+    height: z.number().finite().nonnegative(),
+    category: z.enum(["close", "input", "button", "link"]),
+    label: z.string().max(80).optional(),
+  })
+  .strict();
+
 export const OffscreenVisionProcessFrameMessageSchema = z
   .object({
     type: z.literal("duoflow.offscreen.vision.processFrame"),
@@ -19,6 +31,9 @@ export const OffscreenVisionProcessFrameMessageSchema = z
     viewportHeight: z.number().positive(),
     jpegQuality: z.number().int().min(30).max(95).default(65),
     maxWidth: z.number().int().min(320).max(2560).default(1280),
+    visualMarks: z.array(VisionVisualMarkSchema).max(120).optional(),
+    drawCoordinateGrid: z.boolean().optional(),
+    canvasRects: z.array(VisionMaskRectSchema).max(20).optional(),
   })
   .strict();
 
@@ -40,6 +55,9 @@ export const OffscreenVisionStartTabStreamMessageSchema = z
     maxFps: z.number().int().min(1).max(10).default(5),
     jpegQuality: z.number().int().min(30).max(95).default(65),
     maxWidth: z.number().int().min(320).max(2560).default(1280),
+    visualMarks: z.array(VisionVisualMarkSchema).max(120).optional(),
+    drawCoordinateGrid: z.boolean().optional(),
+    canvasRects: z.array(VisionMaskRectSchema).max(20).optional(),
   })
   .strict();
 
@@ -50,6 +68,9 @@ export const OffscreenVisionUpdateMasksMessageSchema = z
     masks: z.array(VisionMaskRectSchema).max(200),
     viewportWidth: z.number().positive(),
     viewportHeight: z.number().positive(),
+    visualMarks: z.array(VisionVisualMarkSchema).max(120).optional(),
+    drawCoordinateGrid: z.boolean().optional(),
+    canvasRects: z.array(VisionMaskRectSchema).max(20).optional(),
   })
   .strict();
 

@@ -115,6 +115,9 @@ function implicitRole(element: Element): string {
   ) {
     return "option";
   }
+  if (isCompactIconGeometry(element)) {
+    return "button";
+  }
   return "interactive";
 }
 
@@ -484,6 +487,9 @@ function accessibleName(element: Element): string {
       }
     }
   }
+  if (!baseName && isCompactIconGeometry(element)) {
+    return inferUnsemanticIconLabel(element).slice(0, MAX_SNAPSHOT_NAME_CHARS);
+  }
   return (baseName || element.tagName.toLowerCase()).slice(0, MAX_SNAPSHOT_NAME_CHARS);
 }
 
@@ -649,13 +655,163 @@ function isInViewport(element: Element, view: Window | null): boolean {
   );
 }
 
+const UNSEMANTIC_ICON_TAGS = new Set(["DIV", "SPAN", "I", "SVG", "LI"]);
+const CLOSE_ICON_TEXT_RE = /^[×✕✖╳]$/u;
+const CLOSE_ICON_HINT_RE =
+  /\b(close|dismiss|cancel|cross|modal-close|popup-close|dialog-close)\b|close-?x|dy-account-close/iu;
+
+function iconHintTokens(element: Element): string {
+  const parts: string[] = [];
+  const push = (value: string | null | undefined) => {
+    if (value && value.trim()) parts.push(value.trim());
+  };
+  push(element.id);
+  push(typeof element.className === "string" ? element.className : element.getAttribute("class"));
+  push(element.getAttribute("data-testid"));
+  push(element.getAttribute("data-id"));
+  push(element.getAttribute("data-action"));
+  push(element.getAttribute("data-icon"));
+  push(element.getAttribute("data-e2e"));
+  return parts.join(" ");
+}
+
+function isCrossSvgIcon(element: Element): boolean {
+  const svg = element.tagName.toUpperCase() === "SVG" ? element : element.querySelector("svg");
+  if (!svg) return false;
+  const lines = svg.querySelectorAll("line");
+  if (lines.length === 2) {
+    const l1 = lines[0]!;
+    const l2 = lines[1]!;
+    const dx1 = Number(l1.getAttribute("x2")) - Number(l1.getAttribute("x1"));
+    const dy1 = Number(l1.getAttribute("y2")) - Number(l1.getAttribute("y1"));
+    const dx2 = Number(l2.getAttribute("x2")) - Number(l2.getAttribute("x1"));
+    const dy2 = Number(l2.getAttribute("y2")) - Number(l2.getAttribute("y1"));
+    if (
+      Number.isFinite(dx1) &&
+      Number.isFinite(dy1) &&
+      Number.isFinite(dx2) &&
+      Number.isFinite(dy2) &&
+      Math.abs(dx1) >= 4 &&
+      Math.abs(dy1) >= 4 &&
+      Math.abs(dx2) >= 4 &&
+      Math.abs(dy2) >= 4 &&
+      dx1 * dy1 * (dx2 * dy2) < 0
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isTopRightModalIcon(element: Element): boolean {
+  if (!isCompactIconGeometry(element)) return false;
+  const view = element.ownerDocument.defaultView;
+  if (!view) return false;
+  const vw = view.innerWidth || 0;
+  const vh = view.innerHeight || 0;
+  if (vw < 300 || vh < 300) return false;
+  const rect = element.getBoundingClientRect();
+  for (
+    let cur = element.parentElement, depth = 0;
+    cur && depth < 6 && cur !== element.ownerDocument.body;
+    cur = cur.parentElement, depth += 1
+  ) {
+    const cr = cur.getBoundingClientRect();
+    if (cr.width < 260 || cr.height < 160) continue;
+    // Must be a centered card/modal (not full-width topbar)
+    if (cr.width > vw * 0.92 || cr.top < 24) continue;
+    const nearTop = rect.top - cr.top >= -4 && rect.top - cr.top <= 48;
+    const nearRight = cr.right - rect.right >= -4 && cr.right - rect.right <= 48;
+    if (nearTop && nearRight) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isCloseIconControl(element: Element): boolean {
+  const label = (element.getAttribute("aria-label") || element.getAttribute("title") || "").trim();
+  if (/关闭|close|dismiss/iu.test(label)) return true;
+  const text = (element.textContent ?? "").replace(/\s+/gu, "").trim();
+  if (CLOSE_ICON_TEXT_RE.test(text)) return true;
+  const hints = iconHintTokens(element);
+  if (CLOSE_ICON_HINT_RE.test(hints)) return true;
+  if (isCrossSvgIcon(element)) return true;
+  return isTopRightModalIcon(element);
+}
+
+function inferUnsemanticIconLabel(element: Element): string {
+  if (isCloseIconControl(element)) return "关闭图标 (close)";
+  const semanticId =
+    element.getAttribute("data-id") ||
+    element.getAttribute("data-icon") ||
+    element.getAttribute("data-action") ||
+    element.getAttribute("data-testid") ||
+    element.getAttribute("data-e2e") ||
+    "";
+  const cleanId = semanticId.trim().slice(0, 48);
+  if (cleanId) return `图标按钮 (${cleanId})`;
+  return "图标按钮";
+}
+
+function isCompactIconGeometry(element: Element): boolean {
+  if (!UNSEMANTIC_ICON_TAGS.has(element.tagName.toUpperCase())) return false;
+  if (element.getClientRects().length === 0) return false;
+  const rect = element.getBoundingClientRect();
+  if (rect.width < 12 || rect.height < 12 || rect.width > 64 || rect.height > 64) return false;
+  if (rect.width * rect.height > 4096) return false;
+  const text = (element.textContent ?? "").replace(/\s+/gu, "").trim();
+  if (text.length > 2) return false;
+  const isSvgSelf = element.tagName.toUpperCase() === "SVG";
+  const hasSvgChild = !isSvgSelf && element.querySelector("svg") !== null;
+  const hasCloseGlyph = text.length === 1 && CLOSE_ICON_TEXT_RE.test(text);
+  if (!isSvgSelf && !hasSvgChild && !hasCloseGlyph) return false;
+  if (!isSvgSelf && element.querySelector(REAL_ACTIONABLE_TRIGGER_SELECTOR) !== null) return false;
+  return true;
+}
+
+/**
+ * Recalls visible, unsemantic icon-only controls (`<div style="cursor:pointer"><svg/></div>`
+ * such as modal close `×` buttons or compact toolbar SVG icons) that lack native button/role
+ * markup and would otherwise be invisible to `page_snapshot`.
+ */
+function isUnsemanticInteractiveIcon(
+  element: Element,
+  ancestorCache: WeakMap<Element, boolean>,
+  view: Window | null,
+): boolean {
+  if (!view || !isCompactIconGeometry(element)) return false;
+  if (isHidden(element, ancestorCache)) return false;
+  const style = view.getComputedStyle(element);
+  if (style.cursor !== "pointer" || style.pointerEvents === "none") return false;
+  // Deduplicate: skip if an immediate compact ancestor is already actionable or itself a pointer icon wrapper.
+  for (
+    let parent = element.parentElement, depth = 0;
+    parent && depth < 2;
+    parent = parent.parentElement, depth += 1
+  ) {
+    if (parent.matches(ACTIONABLE_SELECTOR)) {
+      const prect = parent.getBoundingClientRect();
+      if (prect.width <= 96 && prect.height <= 96) return false;
+    }
+    if (isCompactIconGeometry(parent)) {
+      const pstyle = view.getComputedStyle(parent);
+      if (pstyle.cursor === "pointer" && pstyle.pointerEvents !== "none") return false;
+    }
+  }
+  return true;
+}
+
 function isActionableCandidate(
   element: Element,
   ancestorHiddenCache: WeakMap<Element, boolean>,
   options: DomSnapshotOptions,
   view: Window | null,
 ): boolean {
-  if (!element.matches(ACTIONABLE_SELECTOR)) return false;
+  if (!element.matches(ACTIONABLE_SELECTOR)) {
+    if (!isUnsemanticInteractiveIcon(element, ancestorHiddenCache, view)) return false;
+    return !options.viewportOnly || isInViewport(element, view);
+  }
   if (isHidden(element, ancestorHiddenCache)) {
     if (isOpacityZeroInteractiveToggle(element, ancestorHiddenCache)) {
       return !options.viewportOnly || isInViewport(element, view);

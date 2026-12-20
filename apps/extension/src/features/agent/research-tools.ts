@@ -25,6 +25,10 @@ import {
 } from "../search/provider";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
+import {
+  drawVisualGroundingOverlays,
+  type VisualGroundingSnapshot,
+} from "../vision-stream/visual-grounding-overlay";
 import { conversationFileSystemWorkspaceId, type FileSystemService } from "./file-system";
 import type { ModelProcessingService } from "./model-processing";
 import type { PageCommandSender } from "./page-tools";
@@ -307,11 +311,75 @@ function extractHtmlText(source: string): string {
   collect(body ?? document);
   return text.join(" ").replace(/\s+/gu, " ").trim();
 }
+const VisualMarkRectSchema = z.object({
+  idx: z.number().int().positive(),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  width: z.number().finite().nonnegative(),
+  height: z.number().finite().nonnegative(),
+  category: z.enum(["close", "input", "button", "link"]),
+  label: z.string().optional(),
+});
+
+const VisualGroundingSnapshotSchema = z.object({
+  documentId: z.string(),
+  revision: z.number().int().nonnegative(),
+  viewportWidth: z.number().positive(),
+  viewportHeight: z.number().positive(),
+  hasCanvas: z.boolean(),
+  hasForegroundModal: z.boolean(),
+  canvasRects: z.array(
+    z.object({
+      x: z.number().finite(),
+      y: z.number().finite(),
+      width: z.number().finite().nonnegative(),
+      height: z.number().finite().nonnegative(),
+    }),
+  ),
+  marks: z.array(VisualMarkRectSchema),
+});
+
+async function compositeVisualGroundingOnPng(
+  sourceBlob: Blob,
+  grounding: VisualGroundingSnapshot,
+): Promise<{ blob: Blob; applied: boolean; drawCoordinateGrid: boolean }> {
+  const drawCoordinateGrid = grounding.hasCanvas || grounding.marks.length < 6;
+  if (!drawCoordinateGrid && grounding.marks.length === 0) {
+    return { blob: sourceBlob, applied: false, drawCoordinateGrid: false };
+  }
+  if (typeof OffscreenCanvas === "undefined" || typeof createImageBitmap !== "function") {
+    return { blob: sourceBlob, applied: false, drawCoordinateGrid };
+  }
+  try {
+    const bitmap = await createImageBitmap(sourceBlob);
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return { blob: sourceBlob, applied: false, drawCoordinateGrid };
+      ctx.drawImage(bitmap, 0, 0);
+      drawVisualGroundingOverlays(ctx, bitmap.width, bitmap.height, {
+        marks: grounding.marks,
+        drawCoordinateGrid,
+        canvasRects: grounding.canvasRects,
+        viewportWidth: grounding.viewportWidth,
+        viewportHeight: grounding.viewportHeight,
+      });
+      const blob = await canvas.convertToBlob({ type: "image/png" });
+      return { blob, applied: true, drawCoordinateGrid };
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return { blob: sourceBlob, applied: false, drawCoordinateGrid };
+  }
+}
+
 const ScreenshotSchema = z
   .object({
     area: z.enum(["viewport", "fullpage", "element"]).default("viewport"),
     idx: z.number().int().positive().optional(),
     maxWidth: z.number().int().min(200).max(4_000).default(1_280),
+    annotate: z.boolean().default(true),
     analyze: z.boolean().default(false),
     question: z.string().trim().max(4_000).default("描述截图中的页面内容和视觉状态"),
   })
@@ -1018,6 +1086,12 @@ export function registerResearchTools(
           },
           idx: { type: "integer", minimum: 1 },
           maxWidth: { type: "integer", minimum: 200, maximum: 4_000, default: 1_280 },
+          annotate: {
+            type: "boolean",
+            default: true,
+            description:
+              "是否在视口截图模型副本上零闪烁叠加彩色元素编号框（SoM，与 click_element 的 idx 同源）及 Canvas 0.1 坐标网格（默认 true）",
+          },
           question: { type: "string", maxLength: 4_000 },
           analyze: { type: "boolean", default: false },
         }),
@@ -1028,7 +1102,42 @@ export function registerResearchTools(
         if (!target) throw domainError("STALE_TARGET", "The target page is not bound");
         const signal = toolAbortSignal(context, 120_000);
         signal.throwIfAborted();
-        const { area, idx, maxWidth, question, analyze } = ScreenshotSchema.parse(call.arguments);
+        const { area, idx, maxWidth, annotate, question, analyze } = ScreenshotSchema.parse(
+          call.arguments,
+        );
+        const fetchViewportVisualGrounding = async (): Promise<
+          VisualGroundingSnapshot | undefined
+        > => {
+          if (area !== "viewport" || !annotate) return undefined;
+          try {
+            const raw = await send(target, {
+              type: "getVisualMarks",
+              maxMarks: 72,
+              refresh: "always",
+            });
+            const parsed = VisualGroundingSnapshotSchema.safeParse(raw);
+            return parsed.success ? parsed.data : undefined;
+          } catch {
+            return undefined;
+          }
+        };
+        const formatGroundingSuffix = (
+          grounding: VisualGroundingSnapshot | undefined,
+          applied: boolean,
+          drawCoordinateGrid: boolean,
+        ): string => {
+          if (!grounding || !applied) return "";
+          const parts = [
+            `som_marks=${grounding.marks.length}`,
+            `snapshot_revision=${grounding.revision}`,
+            `grid=${drawCoordinateGrid ? "on" : "off"}`,
+          ];
+          const guidance =
+            grounding.marks.length > 0
+              ? "图上彩色编号框 #idx 与 page_snapshot/click_element 完全同源，可直接调用 click_element({ idx })；若目标位于无 DOM 的 Canvas/画板区域，请对照边缘 0.1 刻度网格使用 click_at(x, y, space='normalized')"
+              : "图上已叠加 0.1 归一化坐标刻度网格，请对照边缘刻度直接调用 click_at(x, y, space='normalized')";
+          return `; ${parts.join("; ")}; ${guidance}`;
+        };
         const captureWithScreenshotUiHidden = <T>(capture: () => Promise<T>): Promise<T> =>
           dependencies.withScreenshotUiHidden
             ? dependencies.withScreenshotUiHidden(target, signal, capture)
@@ -1060,6 +1169,11 @@ export function registerResearchTools(
           );
           signal.throwIfAborted();
           if (captured) {
+            const grounding = await fetchViewportVisualGrounding();
+            signal.throwIfAborted();
+            const annotated = grounding
+              ? await compositeVisualGroundingOnPng(captured.blob, grounding)
+              : { blob: captured.blob, applied: false, drawCoordinateGrid: false };
             const artifact = await dependencies.artifacts.create(
               {
                 kind: "screenshot",
@@ -1069,10 +1183,21 @@ export function registerResearchTools(
               },
               signal,
             );
+            const modelArtifact = annotated.applied
+              ? await dependencies.artifacts.create(
+                  {
+                    kind: "screenshot",
+                    mimeType: "image/png",
+                    name: "viewport-som.png",
+                    blob: annotated.blob,
+                  },
+                  signal,
+                )
+              : artifact;
             const sessionId = context.sessionId ?? context.conversationId;
             const interpretation = await interpretScreenshotForTool(dependencies, {
               analyze,
-              blob: captured.blob,
+              blob: annotated.blob,
               question,
               signal,
               ...(sessionId === undefined ? {} : { sessionId }),
@@ -1085,11 +1210,16 @@ export function registerResearchTools(
               captured.viewportHeight !== undefined
                 ? `; image_size=${captured.imageWidth}x${captured.imageHeight}; viewport_size=${captured.viewportWidth}x${captured.viewportHeight}`
                 : "";
-            const hint = `coord_scale=${Number(captured.coordScale.toFixed(3))}; coord_space=viewport${sizeMeta}; 可直接用 click_at(x, y, space="normalized") 传 0..1 视口相对坐标，或将图内像素坐标乘 coord_scale 后调用 click_at`;
+            const groundingSuffix = formatGroundingSuffix(
+              grounding,
+              annotated.applied,
+              annotated.drawCoordinateGrid,
+            );
+            const hint = `coord_scale=${Number(captured.coordScale.toFixed(3))}; coord_space=viewport${sizeMeta}; 可直接用 click_at(x, y, space="normalized") 传 0..1 视口相对坐标，或将图内像素坐标乘 coord_scale 后调用 click_at${groundingSuffix}`;
             return {
               observation: `截图已保存为高清产物 ${artifact.id}\n${hint}${screenshotVisionSuffix(interpretation)}`,
               artifactIds: [artifact.id],
-              modelArtifactIds: interpretation.text ? [] : [artifact.id],
+              modelArtifactIds: interpretation.text ? [] : [modelArtifact.id],
             };
           }
         }
@@ -1165,11 +1295,17 @@ export function registerResearchTools(
             signal.throwIfAborted();
             return { modelCapture, hdCapture };
           });
-          const modelBlob = new Blob([decodeBase64(modelCapture.data)], { type: "image/png" });
+          const rawModelBlob = new Blob([decodeBase64(modelCapture.data)], { type: "image/png" });
           const hdBlob =
             hdCapture === modelCapture
-              ? modelBlob
+              ? rawModelBlob
               : new Blob([decodeBase64(hdCapture.data)], { type: "image/png" });
+          const grounding = await fetchViewportVisualGrounding();
+          signal.throwIfAborted();
+          const annotated = grounding
+            ? await compositeVisualGroundingOnPng(rawModelBlob, grounding)
+            : { blob: rawModelBlob, applied: false, drawCoordinateGrid: false };
+          const modelBlob = annotated.blob;
           const baseName =
             area === "fullpage" ? "full-page" : area === "element" ? "element" : "viewport";
           const sameArtifact = modelBlob === hdBlob;
@@ -1177,7 +1313,7 @@ export function registerResearchTools(
             {
               kind: "screenshot",
               mimeType: "image/png",
-              name: `${baseName}${sameArtifact ? "" : "-model"}.png`,
+              name: `${baseName}${annotated.applied ? "-som" : sameArtifact ? "" : "-model"}.png`,
               blob: modelBlob,
             },
             signal,
@@ -1208,12 +1344,17 @@ export function registerResearchTools(
           const imageSizeMeta = bounds
             ? `; image_size=${Math.max(1, Math.round(bounds.width * modelScale))}x${Math.max(1, Math.round(bounds.height * modelScale))}`
             : "";
+          const groundingSuffix = formatGroundingSuffix(
+            grounding,
+            annotated.applied,
+            annotated.drawCoordinateGrid,
+          );
           const coordinateHint =
             area === "fullpage"
               ? `coord_scale=${coordScale}; coord_space=fullpage${imageSizeMeta}${bounds ? `; content_size=${bounds.width}x${bounds.height}` : ""}; 图内像素坐标乘 coord_scale 后调用 click_at space="document"`
               : area === "element"
                 ? `coord_scale=${coordScale}; coord_space=element; origin_x=${bounds?.x}; origin_y=${bounds?.y}${imageSizeMeta}${bounds ? `; element_size=${bounds.width}x${bounds.height}` : ""}; 图内像素坐标乘 coord_scale 后调用 click_at space="element"`
-                : `coord_scale=${coordScale}; coord_space=viewport${imageSizeMeta}${bounds ? `; viewport_size=${bounds.width}x${bounds.height}` : ""}; 可直接用 click_at(x, y, space="normalized") 传 0..1 视口相对坐标，或将图内像素坐标乘 coord_scale 后调用 click_at`;
+                : `coord_scale=${coordScale}; coord_space=viewport${imageSizeMeta}${bounds ? `; viewport_size=${bounds.width}x${bounds.height}` : ""}; 可直接用 click_at(x, y, space="normalized") 传 0..1 视口相对坐标，或将图内像素坐标乘 coord_scale 后调用 click_at${groundingSuffix}`;
           return {
             observation: `截图已保存为高清产物 ${hdArtifact.id}\n${coordinateHint}${screenshotVisionSuffix(interpretation)}`,
             artifactIds: [hdArtifact.id],

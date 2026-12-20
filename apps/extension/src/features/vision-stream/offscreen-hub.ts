@@ -10,6 +10,11 @@ import {
   OffscreenVisionStopTabStreamMessageSchema,
   OffscreenVisionUpdateMasksMessageSchema,
 } from "./offscreen-messages";
+import {
+  drawVisualGroundingOverlays,
+  type VisualCanvasRect,
+  type VisualMarkRect,
+} from "./visual-grounding-overlay";
 
 interface MaskRect {
   x: number;
@@ -37,6 +42,9 @@ interface ActiveTabStream {
   video: HTMLVideoElement;
   timer: ReturnType<typeof setInterval>;
   masks: readonly MaskRect[];
+  visualMarks?: readonly VisualMarkRect[] | undefined;
+  drawCoordinateGrid?: boolean | undefined;
+  canvasRects?: readonly VisualCanvasRect[] | undefined;
   viewportWidth: number;
   viewportHeight: number;
   jpegQuality: number;
@@ -201,6 +209,11 @@ export function createOffscreenVisionHandler() {
     masks: readonly MaskRect[],
     jpegQuality: number,
     maxWidth: number,
+    grounding?: {
+      visualMarks?: readonly VisualMarkRect[] | undefined;
+      drawCoordinateGrid?: boolean | undefined;
+      canvasRects?: readonly VisualCanvasRect[] | undefined;
+    },
   ): Promise<OffscreenVisionProcessedFrame> {
     const scale = sourceWidth > maxWidth ? maxWidth / sourceWidth : 1;
     const width = Math.max(1, Math.round(sourceWidth * scale));
@@ -222,6 +235,16 @@ export function createOffscreenVisionHandler() {
     const managed = getOrCreateStream(streamId);
     const diff = await evaluateOpenDiveFrameDiff(managed, imageData.data, width, height);
     managed.frameId += 1;
+    // Draw zero-flicker Set-of-Marks & coordinate grid AFTER frame-diff so overlays add zero diff noise.
+    if (grounding && (grounding.drawCoordinateGrid || (grounding.visualMarks?.length ?? 0) > 0)) {
+      drawVisualGroundingOverlays(ctx, width, height, {
+        marks: grounding.visualMarks,
+        drawCoordinateGrid: grounding.drawCoordinateGrid,
+        canvasRects: grounding.canvasRects,
+        viewportWidth,
+        viewportHeight,
+      });
+    }
     const { jpegBase64, bytes } = encodeCanvasJpeg(canvas, jpegQuality);
 
     return {
@@ -272,6 +295,11 @@ export function createOffscreenVisionHandler() {
           parsed.masks,
           parsed.jpegQuality,
           parsed.maxWidth,
+          {
+            visualMarks: parsed.visualMarks,
+            drawCoordinateGrid: parsed.drawCoordinateGrid,
+            canvasRects: parsed.canvasRects,
+          },
         );
       }
       case "duoflow.offscreen.vision.resetStream": {
@@ -303,6 +331,9 @@ export function createOffscreenVisionHandler() {
           mediaStream,
           video,
           masks: parsed.masks,
+          visualMarks: parsed.visualMarks,
+          drawCoordinateGrid: parsed.drawCoordinateGrid,
+          canvasRects: parsed.canvasRects,
           viewportWidth: parsed.viewportWidth,
           viewportHeight: parsed.viewportHeight,
           jpegQuality: parsed.jpegQuality,
@@ -322,6 +353,11 @@ export function createOffscreenVisionHandler() {
               entry.masks,
               entry.jpegQuality,
               entry.maxWidth,
+              {
+                visualMarks: entry.visualMarks,
+                drawCoordinateGrid: entry.drawCoordinateGrid,
+                canvasRects: entry.canvasRects,
+              },
             )
               .then((packet) => {
                 if (packet.changedAreaRatio > 0 || entry.latestFrame === null) {
@@ -342,6 +378,9 @@ export function createOffscreenVisionHandler() {
         const active = activeTabStreams.get(parsed.streamId);
         if (active) {
           active.masks = parsed.masks;
+          active.visualMarks = parsed.visualMarks;
+          active.drawCoordinateGrid = parsed.drawCoordinateGrid;
+          active.canvasRects = parsed.canvasRects;
           active.viewportWidth = parsed.viewportWidth;
           active.viewportHeight = parsed.viewportHeight;
         }
