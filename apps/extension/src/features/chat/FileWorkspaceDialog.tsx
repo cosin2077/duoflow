@@ -1,6 +1,6 @@
 import type { RunId } from "@duoflow/contracts";
-import { Download, Eye, FolderOpen, RefreshCw, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Check, Copy, Download, Eye, FolderOpen, RefreshCw, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import {
   chromeFileWorkspaceSource,
@@ -80,34 +80,98 @@ function ConfirmDialog({
   );
 }
 
+export function formatPreviewContent(file: WorkspaceFile, content: string): string {
+  const isJson = /json/iu.test(file.contentType) || /\.json$/iu.test(file.path);
+  if (!isJson || content.length > 200_000) return content;
+  try {
+    return JSON.stringify(JSON.parse(content), null, 2);
+  } catch {
+    return content;
+  }
+}
+
 function PreviewDialog({
   preview,
+  onDownload,
   onClose,
 }: {
   preview: { file: WorkspaceFile; content: string; truncated?: boolean };
+  onDownload: () => void;
   onClose: () => void;
 }) {
   const ref = useManagedDialog<HTMLDivElement>(onClose, '[aria-label="关闭预览"]');
+  const [copied, setCopied] = useState(false);
+  const displayName = fileNameForDisplay(preview.file.path);
+  const formattedContent = useMemo(
+    () => formatPreviewContent(preview.file, preview.content),
+    [preview.file, preview.content],
+  );
+  const handleCopy = () => {
+    void navigator.clipboard
+      ?.writeText(formattedContent)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1_500);
+      })
+      .catch(() => undefined);
+  };
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: useManagedDialog owns Escape dismissal; backdrop only handles pointer click-to-dismiss.
     <div
-      ref={ref}
-      className="wa-file-workspace-preview"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`预览 ${fileNameForDisplay(preview.file.path)}`}
+      className="wa-file-workspace-preview-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
-      <header>
-        <strong title={preview.file.path}>{fileNameForDisplay(preview.file.path)}</strong>
-        <button type="button" onClick={onClose} aria-label="关闭预览">
-          <X size={14} aria-hidden="true" />
-        </button>
-      </header>
-      {preview.truncated ? (
-        <p className="wa-file-workspace-preview-note">
-          仅预览前 32,000 字符（共 {sizeLabel(preview.file.bytes)}），完整内容请下载查看。
-        </p>
-      ) : null}
-      <pre>{preview.content}</pre>
+      <div
+        ref={ref}
+        className="wa-file-workspace-preview"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`预览 ${displayName}`}
+      >
+        <header>
+          <div className="wa-file-workspace-preview-title">
+            <strong title={preview.file.path}>{displayName}</strong>
+            <small>
+              {sizeLabel(preview.file.bytes)}
+              {preview.file.contentType ? ` · ${preview.file.contentType}` : ""}
+            </small>
+          </div>
+          <div className="wa-file-workspace-actions">
+            <button
+              type="button"
+              onClick={handleCopy}
+              aria-label={`复制 ${displayName} 内容`}
+              title={copied ? "已复制" : "复制"}
+            >
+              {copied ? (
+                <Check size={14} aria-hidden="true" />
+              ) : (
+                <Copy size={14} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onDownload}
+              aria-label={`下载 ${displayName}`}
+              title="下载"
+            >
+              <Download size={14} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={onClose} aria-label="关闭预览" title="关闭">
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+        {preview.truncated ? (
+          <p className="wa-file-workspace-preview-note">
+            仅预览前 32,000 字符（共 {sizeLabel(preview.file.bytes)}），完整内容请下载查看。
+          </p>
+        ) : null}
+        <pre>{formattedContent}</pre>
+      </div>
     </div>
   );
 }
@@ -215,7 +279,14 @@ export function FileWorkspaceDialog({
   };
 
   return (
-    <div className="wa-file-workspace-overlay" role="presentation">
+    // biome-ignore lint/a11y/noStaticElementInteractions: useManagedDialog owns Escape dismissal; backdrop only handles pointer click-to-dismiss.
+    <div
+      className="wa-file-workspace-overlay"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !preview && !confirmation) onClose();
+      }}
+    >
       <section
         ref={dialogRef}
         className="wa-file-workspace-dialog"
@@ -226,20 +297,21 @@ export function FileWorkspaceDialog({
         <header className="wa-file-workspace-header">
           <div className="wa-file-workspace-title">
             <FolderOpen aria-hidden="true" size={16} />
-            <strong>文件工作区</strong>
-            <span
-              title={
-                info &&
-                info.usage.activeBytes !== undefined &&
-                info.usage.workspaceBytes > info.usage.activeBytes
-                  ? `工作区总占用 ${sizeLabel(info.usage.workspaceBytes)}（含历史版本与内部缓存）`
-                  : undefined
-              }
-            >
-              {info
-                ? `本页 ${page?.entries.length ?? 0} 个文件 · ${sizeLabel(info.usage.activeBytes ?? info.usage.workspaceBytes)}`
-                : ""}
-            </span>
+            <div className="wa-file-workspace-title-copy">
+              <strong>文件工作区</strong>
+              {info ? (
+                <span
+                  title={
+                    info.usage.activeBytes !== undefined &&
+                    info.usage.workspaceBytes > info.usage.activeBytes
+                      ? `工作区总占用 ${sizeLabel(info.usage.workspaceBytes)}（含历史版本与内部缓存）`
+                      : undefined
+                  }
+                >
+                  {`本页 ${page?.entries.length ?? 0} 个文件 · ${sizeLabel(info.usage.activeBytes ?? info.usage.workspaceBytes)}`}
+                </span>
+              ) : null}
+            </div>
           </div>
           <div className="wa-file-workspace-actions">
             <button
@@ -365,19 +437,25 @@ export function FileWorkspaceDialog({
             </button>
           </footer>
         ) : null}
-        {preview ? <PreviewDialog preview={preview} onClose={() => setPreview(undefined)} /> : null}
-        {confirmation ? (
-          <ConfirmDialog
-            message={confirmation.message}
-            onCancel={() => setConfirmation(undefined)}
-            onConfirm={() => {
-              const action = confirmation.action;
-              setConfirmation(undefined);
-              void action();
-            }}
-          />
-        ) : null}
       </section>
+      {preview ? (
+        <PreviewDialog
+          preview={preview}
+          onDownload={() => void download(preview.file)}
+          onClose={() => setPreview(undefined)}
+        />
+      ) : null}
+      {confirmation ? (
+        <ConfirmDialog
+          message={confirmation.message}
+          onCancel={() => setConfirmation(undefined)}
+          onConfirm={() => {
+            const action = confirmation.action;
+            setConfirmation(undefined);
+            void action();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

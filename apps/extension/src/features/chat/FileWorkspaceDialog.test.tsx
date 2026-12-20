@@ -4,7 +4,11 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FileWorkspaceDialog, fileNameForDisplay } from "./FileWorkspaceDialog";
+import {
+  FileWorkspaceDialog,
+  fileNameForDisplay,
+  formatPreviewContent,
+} from "./FileWorkspaceDialog";
 import type { FileWorkspaceSource, WorkspaceFile } from "./file-workspace-source";
 
 afterEach(cleanup);
@@ -73,6 +77,40 @@ describe("FileWorkspaceDialog", () => {
     await userEvent.setup().click(preview);
     const dialog = await screen.findByRole("dialog", { name: "预览 audit-note.md" });
     expect(dialog).toBeInTheDocument();
+    // Preview must mount on the outer overlay rather than inside the compact file-list card.
+    const workspaceCard = document.querySelector(".wa-file-workspace-dialog");
+    expect(workspaceCard?.contains(dialog)).toBe(false);
     expect(source.read).toHaveBeenCalledWith(runId, `ref-${rawPath}`);
+  });
+
+  it("pretty-prints JSON in preview, supports backdrop/Escape dismiss without closing workspace", async () => {
+    const jsonFile: WorkspaceFile = {
+      ...file("outputs/douyin_comments_100.json"),
+      contentType: "application/json",
+      bytes: 19_763,
+    };
+    const rawJson = '{"video":"做旅行博主5年后","count":100,"items":[{"user":"alice","likes":42}]}';
+    const source: FileWorkspaceSource = {
+      ...sourceFor([jsonFile]),
+      read: vi.fn(async () => ({ file: jsonFile, content: rawJson })),
+    };
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<FileWorkspaceDialog runId={runId} source={source} onClose={onClose} />);
+
+    await user.click(await screen.findByRole("button", { name: "预览 douyin_comments_100.json" }));
+    const previewDialog = await screen.findByRole("dialog", {
+      name: "预览 douyin_comments_100.json",
+    });
+    expect(previewDialog.querySelector("pre")?.textContent).toBe(
+      JSON.stringify(JSON.parse(rawJson), null, 2),
+    );
+    expect(formatPreviewContent(jsonFile, "{truncated")).toBe("{truncated");
+
+    // Pressing Escape closes only preview, not the parent FileWorkspaceDialog.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "预览 douyin_comments_100.json" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "文件工作区" })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
