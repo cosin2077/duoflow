@@ -501,7 +501,7 @@ describe("agent provider selection", () => {
       updatedAt: 1,
     });
 
-    // Case 1: 13 small screenshots exceed count budget (12) -> must drop #1 and keep #2..#13
+    // Case 1: 13 small screenshots exceed count budget (12) -> epoch pruning drops #1..#6 in one chunk and retains #7..#13
     const artifacts13 = new Map<
       string,
       { kind: string; mimeType: string; size: number; blob: Blob }
@@ -545,9 +545,10 @@ describe("agent provider selection", () => {
       currentMessageId: userMsg.id,
     });
     const serialized13 = JSON.stringify(prepared13);
-    // Oldest shot (#1) omitted, newest shot (#13) retained
+    // Epoch #1 (#1..#6) omitted in one chunk; #7..#13 retained for KV cache prefix stability
     expect(serialized13).not.toContain(btoa("SHOT_01"));
-    expect(serialized13).toContain(btoa("SHOT_02"));
+    expect(serialized13).not.toContain(btoa("SHOT_06"));
+    expect(serialized13).toContain(btoa("SHOT_07"));
     expect(serialized13).toContain(btoa("SHOT_13"));
     // Omission notice must be propagated into toolResult.result for OpenAI-compatible wire payloads
     const firstToolPrepared = prepared13.find((m) => m.role === "tool");
@@ -888,6 +889,7 @@ describe("page tool registry", () => {
         "analyze_image",
         "ask_user",
         "call_tool",
+        "cdp_batch_actions",
         "check_element",
         "click_at",
         "click_element",
@@ -911,6 +913,7 @@ describe("page tool registry", () => {
         "global_store",
         "go_back",
         "guide_overlay",
+        "hover_at",
         "hover_element",
         "inject_css",
         "input_text",
@@ -943,6 +946,7 @@ describe("page tool registry", () => {
         "scroll",
         "search_tools",
         "select_option",
+        "send_keys",
         "set_style",
         "spawn_sub_agent",
         "storage",

@@ -149,6 +149,11 @@ import {
   shouldPreferConversationRun,
 } from "./canonical-run";
 import {
+  CANVAS_WORKSPACE_RUNTIME_SYSTEM_NOTE,
+  filterToolsForCanvasWorkspace,
+  isCanvasWorkspaceActive,
+} from "./canvas-workspace";
+import {
   CONTEXT_SUMMARY_CRITICAL_SECTIONS,
   CONTEXT_SUMMARY_USER_HISTORY_MAX_TOKENS,
   composeContextSummary,
@@ -652,22 +657,39 @@ function buildRuntimeModelContext(
     return true;
   });
   const combinedTools = [...scopedBaseTools, ...additionalTools, ...injectedDirectTools];
-  const { direct: partitionedDirect, catalogPrompt: deferredToolsCatalogPrompt } =
-    partitionDirectAndDeferredTools(combinedTools);
-  const directNameSet = new Set(partitionedDirect.map(({ name }) => name));
-  const directTools = [
-    ...partitionedDirect,
-    ...injectedDirectTools.filter(({ name }) => !directNameSet.has(name)),
-  ];
+  const canvasWorkspace = hasPageTarget && isCanvasWorkspaceActive(targetUrl, messages);
+  let directTools: ToolDefinition[];
+  let deferredToolsCatalogPrompt: string | undefined;
+  if (canvasWorkspace) {
+    const keepNames = new Set([
+      ...additionalTools.map(({ name }) => name),
+      ...injectedDirectTools.map(({ name }) => name),
+    ]);
+    directTools = filterToolsForCanvasWorkspace(combinedTools, keepNames);
+    deferredToolsCatalogPrompt = undefined;
+  } else {
+    const { direct: partitionedDirect, catalogPrompt } =
+      partitionDirectAndDeferredTools(combinedTools);
+    const directNameSet = new Set(partitionedDirect.map(({ name }) => name));
+    directTools = [
+      ...partitionedDirect,
+      ...injectedDirectTools.filter(({ name }) => !directNameSet.has(name)),
+    ];
+    deferredToolsCatalogPrompt = catalogPrompt;
+  }
   const requestHistory = filterEphemeralSlashCommandHistory(messages);
+  const runtimeHasCanvasNote = Boolean(
+    runtime?.systemPrompt?.includes(CANVAS_WORKSPACE_RUNTIME_SYSTEM_NOTE),
+  );
   const systemParts = [
     ...(runtime?.systemPrompt ? [runtime.systemPrompt] : []),
     ...(!hasPageTarget ? [UNBOUND_RUNTIME_SYSTEM_NOTE] : []),
     ...(hasPageTarget && isPdfViewerUrl(targetUrl) ? [PDF_RUNTIME_SYSTEM_NOTE] : []),
+    ...(canvasWorkspace && !runtimeHasCanvasNote ? [CANVAS_WORKSPACE_RUNTIME_SYSTEM_NOTE] : []),
     ...(researchMode ? [DEEP_RESEARCH_SYSTEM_PROMPT] : []),
     ...extraSystemNotes,
     ...(deferredToolsCatalogPrompt ? [deferredToolsCatalogPrompt] : []),
-    ...(scopedBaseTools.some(({ name }) => name === "record_reflection")
+    ...(!canvasWorkspace && scopedBaseTools.some(({ name }) => name === "record_reflection")
       ? [
           "同一问题实际受阻至少2次或换方法仍不顺畅时，最终回复前使用 record_reflection 集中记录一次。写清目标、尝试顺序、实际错误与次数；推测写 possibleCause 并标明未验证。禁止完整源码、完整请求、密码、验证码、Token 和隐私正文，不为凑次数重复失败；记录失败不反复调用自身。日志不是事实证明、授权或长期记忆。memorize 仅保存已验证且值得复用的经验。",
         ]
@@ -685,7 +707,7 @@ function buildRuntimeModelContext(
       ...requestHistory,
     ],
     tools: directTools,
-    allTools: combinedTools,
+    allTools: canvasWorkspace ? directTools : combinedTools,
     transient: [] as CanonicalMessage[],
   };
 }
@@ -6375,6 +6397,8 @@ export class AgentWorkflow {
           );
         }
         const hasPageTarget = Boolean(run.target?.documentId);
+        let runtimeCanvasWorkspace =
+          hasPageTarget && isCanvasWorkspaceActive(run.target?.url, messages);
         const liveHandoffAvailability = await this.resolveLiveHandoffAvailability(
           run.target,
           provider.profile,
@@ -6475,6 +6499,13 @@ export class AgentWorkflow {
               runtime = await this.options.loadRuntimeContext?.(nextUrl, latestRun.target);
               runtimeTargetUrl = nextUrl;
               runtimeDocumentId = nextDocId;
+              runtimeChanged = true;
+            }
+            const nextCanvasWorkspace =
+              Boolean(latestRun.target?.documentId) &&
+              isCanvasWorkspaceActive(latestRun.target?.url, messages);
+            if (nextCanvasWorkspace !== runtimeCanvasWorkspace) {
+              runtimeCanvasWorkspace = nextCanvasWorkspace;
               runtimeChanged = true;
             }
             const compacted = await this.runRequestedCompaction(initial.run.id, signal);

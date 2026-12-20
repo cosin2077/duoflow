@@ -215,6 +215,17 @@ const PressKeySchema = z.object({
   key: z.string().min(1).max(64),
   modifiers: z.array(ModifierSchema).max(4).default([]),
 });
+const SendKeysArgumentsSchema = z
+  .object({
+    keys: z
+      .union([z.string().min(1).max(20_000), z.array(z.string().min(1).max(2_000)).min(1).max(64)])
+      .optional(),
+    text: z.string().min(1).max(20_000).optional(),
+    clear_first: z.boolean().optional(),
+  })
+  .refine((input) => input.keys !== undefined || input.text !== undefined, {
+    message: "send_keys requires keys or text",
+  });
 const SelectSchema = IndexedSchema.extend({
   value: z.string().max(50_000).optional(),
   values: z.array(z.string().max(50_000)).min(1).max(100).optional(),
@@ -365,7 +376,7 @@ function sameSkillRecordingState(
 const ScrollSchema = z.object({
   idx: z.number().int().positive().optional(),
   revision: z.number().int().positive().optional(),
-  direction: z.enum(["up", "down", "top", "bottom"]),
+  direction: z.enum(["up", "down", "left", "right", "top", "bottom"]),
   x: z.number().finite().default(0),
   y: z.number().finite().default(0),
 });
@@ -1406,6 +1417,44 @@ export function registerPageTools(
     )
     .register(
       defineTool(
+        "send_keys",
+        "通过真实 CDP 键盘事件向当前焦点（含 Canvas / OnlyOffice / 跨域编辑器）发送文本、换行/制表符或组合键序列。传 text 发送文本（自动将 \\n 转为 Enter、\\t 转为 Tab）；传 keys 数组按顺序发送组合键/特殊键/文本（如 ['Control+a', 'Backspace', '13', 'Enter']、['Control+g', 'DaySheet!C3', 'Enter']、['Control+s']）；传 clear_first=true 时先全选清空再输入。",
+        objectParameters({
+          keys: {
+            type: "array",
+            items: { type: "string", minLength: 1 },
+            minItems: 1,
+            maxItems: 64,
+            description:
+              "按顺序发送的按键或文本数组（支持 Control+a / Control+f / Control+g / Control+s / Shift+Tab / Enter / Tab / Backspace / PageDown / F2 以及普通文本）",
+          },
+          text: {
+            type: "string",
+            minLength: 1,
+            description: "直接键入的文本（支持 \\n 自动回车、\\t 自动切格）",
+          },
+          clear_first: {
+            type: "boolean",
+            description: "是否先发送 Control+a + Backspace 清空当前焦点内容后再键入",
+          },
+        }),
+        contentWrite,
+      ),
+      async (call, context) => {
+        const input = SendKeysArgumentsSchema.parse(call.arguments);
+        const combined: string | string[] =
+          input.keys !== undefined && input.text !== undefined
+            ? [...(Array.isArray(input.keys) ? input.keys : [input.keys]), input.text]
+            : (input.keys ?? input.text!);
+        return execute(context, {
+          type: "sendKeys",
+          keys: combined,
+          ...(input.clear_first === undefined ? {} : { clearFirst: input.clear_first }),
+        });
+      },
+    )
+    .register(
+      defineTool(
         "select_option",
         "按 value 或可见文本选择下拉控件中的一个或多个选项；单选传 value，多选（<select multiple>）传 values 字符串数组，返回实际选中项回执",
         objectParameters(
@@ -1888,12 +1937,12 @@ export function registerPageTools(
     .register(
       defineTool(
         "scroll",
-        "滚动页面或内部可滚动容器（如自定义下拉菜单、虚拟列表、弹窗）；direction 始终必填。传 idx 时：若该元素或其内部/祖先为可滚动容器，则按 direction 滚动该容器并返回 moved/scrollTop/maxScrollTop，否则将该元素滚入视口中心；不传 idx 但同时传视口坐标 x/y(>0) 时，优先滚动 (x,y) 命中的局部可滚动容器；仅传 direction（可选 y 为像素步长）时滚动主页面。",
+        "滚动页面、Canvas 视图或内部可滚动容器（如自定义下拉菜单、电子表格、虚拟列表、弹窗）；direction 始终必填（支持 up/down/left/right/top/bottom）。传 idx 时滚入或滚动该容器；不传 idx 传 left/right 时通过真实 CDP 滚轮水平滚动；传视口坐标 x/y(>0) 时优先滚动 (x,y) 命中的容器。",
         objectParameters(
           {
             idx: { type: "integer", minimum: 1 },
             revision: { type: "integer", minimum: 1 },
-            direction: { type: "string", enum: ["up", "down", "top", "bottom"] },
+            direction: { type: "string", enum: ["up", "down", "left", "right", "top", "bottom"] },
             x: { type: "number" },
             y: { type: "number" },
           },

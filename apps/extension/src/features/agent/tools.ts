@@ -221,18 +221,19 @@ export const pageSourceToolNames = new Set([
 ]);
 
 export const CORE_DIRECT_TOOL_NAMES = new Set([
-  // Layer 1: Page reading, observation & structured interaction (17)
+  // Layer 1: Page reading, observation & structured/CDP interaction (19)
   "page_snapshot",
   "get_page_text",
   "click_element",
   "click_at",
   "input_text",
   "press_key",
+  "send_keys",
   "select_option",
   "hover_element",
-  "hover_at",
   "check_element",
   "page_batch_actions",
+  "cdp_batch_actions",
   "upload_files",
   "scroll",
   "wait",
@@ -240,14 +241,13 @@ export const CORE_DIRECT_TOOL_NAMES = new Set([
   "navigate",
   "go_back",
   "take_screenshot",
-  // Layer 2: Diagnostics, web search & browser tab control (12)
+  // Layer 2: Diagnostics, web search & browser tab control (11)
   "network_log",
   "page_replay_observed_get",
   "web_search",
   "web_search_batch",
   "web_extract",
   "fetch_url",
-  "open_tab",
   "switch_tab",
   "browser_tabs_list",
   "browser_tab_open",

@@ -114,6 +114,90 @@ export const PressKeyCommandSchema = z
     commitApproved: z.boolean().optional(),
   })
   .strict();
+export const SendKeysCommandSchema = z
+  .object({
+    type: z.literal("sendKeys"),
+    keys: z.union([
+      z.string().min(1).max(20_000),
+      z.array(z.string().min(1).max(2_000)).min(1).max(64),
+    ]),
+    clearFirst: z.boolean().optional(),
+  })
+  .strict();
+export const CdpScrollCommandSchema = z
+  .object({
+    type: z.literal("cdpScroll"),
+    direction: z.enum(["up", "down", "left", "right"]),
+    amount: z.number().finite().positive().max(20_000).default(420),
+    x: z.number().finite().optional(),
+    y: z.number().finite().optional(),
+    space: z.enum(["viewport", "normalized"]).default("normalized"),
+  })
+  .strict();
+export const CdpBatchStepSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("click"),
+      x: z.number().finite(),
+      y: z.number().finite(),
+      space: z.enum(["viewport", "normalized"]).default("normalized"),
+      button: z.enum(["left", "right", "middle"]).default("left"),
+      clickCount: z.number().int().min(1).max(3).default(1),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("move"),
+      x: z.number().finite(),
+      y: z.number().finite(),
+      space: z.enum(["viewport", "normalized"]).default("normalized"),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("drag"),
+      fromX: z.number().finite(),
+      fromY: z.number().finite(),
+      toX: z.number().finite(),
+      toY: z.number().finite(),
+      space: z.enum(["viewport", "normalized"]).default("normalized"),
+      steps: z.number().int().min(1).max(20).default(6),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("sendKeys"),
+      keys: z.union([
+        z.string().min(1).max(20_000),
+        z.array(z.string().min(1).max(2_000)).min(1).max(64),
+      ]),
+      clearFirst: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("scroll"),
+      direction: z.enum(["up", "down", "left", "right"]),
+      amount: z.number().finite().positive().max(20_000).default(420),
+      x: z.number().finite().optional(),
+      y: z.number().finite().optional(),
+      space: z.enum(["viewport", "normalized"]).default("normalized"),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("wait"),
+      ms: z.number().int().min(0).max(10_000).default(250),
+    })
+    .strict(),
+]);
+export const CdpBatchCommandSchema = z
+  .object({
+    type: z.literal("cdpBatch"),
+    steps: z.array(CdpBatchStepSchema).min(1).max(24),
+    settleMs: z.number().int().min(0).max(3_000).default(200),
+  })
+  .strict();
 export const SelectOptionCommandSchema = z
   .object({
     type: z.literal("selectOption"),
@@ -224,7 +308,7 @@ export const ScrollCommandSchema = z
     type: z.literal("scroll"),
     index: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
-    direction: z.enum(["up", "down", "top", "bottom"]).optional(),
+    direction: z.enum(["up", "down", "left", "right", "top", "bottom"]).optional(),
     x: z.number().finite().default(0),
     y: z.number().finite().default(0),
   })
@@ -1000,6 +1084,9 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   ResolveClickAtCommandSchema,
   InputCommandSchema,
   PressKeyCommandSchema,
+  SendKeysCommandSchema,
+  CdpScrollCommandSchema,
+  CdpBatchCommandSchema,
   SelectOptionCommandSchema,
   HoverCommandSchema,
   HoverAtCommandSchema,
@@ -1053,6 +1140,10 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
 
 export type BatchActionStep = z.infer<typeof BatchActionStepSchema>;
 export type BatchActionsCommand = z.infer<typeof BatchActionsCommandSchema>;
+export type CdpBatchStep = z.infer<typeof CdpBatchStepSchema>;
+export type CdpBatchCommand = z.infer<typeof CdpBatchCommandSchema>;
+export type SendKeysCommand = z.infer<typeof SendKeysCommandSchema>;
+export type CdpScrollCommand = z.infer<typeof CdpScrollCommandSchema>;
 
 export type ClickCommand = Omit<z.input<typeof ClickCommandSchema>, "type">;
 export type ClickAtCommand = Omit<z.infer<typeof ClickAtCommandSchema>, "type">;

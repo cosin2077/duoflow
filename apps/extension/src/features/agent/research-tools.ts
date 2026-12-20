@@ -15,6 +15,7 @@ import { redactNetworkUrl } from "../../content/network-observer";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import type { CreateArtifactInput } from "../artifacts/service";
 import type { CdpLease } from "../page-control/cdp/controller";
+import type { CdpBatchStep } from "../page-control/types";
 import type { PageAnnotationService } from "../research/annotation-v3";
 import {
   BatchSearchInputSchema,
@@ -173,6 +174,15 @@ const screenshotRead = {
   risk: "medium",
   executor: "cdp",
   replay: "safe",
+  permissions: ["debugger"],
+  runtime: { outputTrust: "page", timeoutMs: 120_000, surfaces: ["agent", "page-ui"] },
+} as const;
+const cdpBatchWrite = {
+  scope: "page",
+  effect: "reversible-write",
+  risk: "medium",
+  executor: "cdp",
+  replay: "reconcile",
   permissions: ["debugger"],
   runtime: { outputTrust: "page", timeoutMs: 120_000, surfaces: ["agent", "page-ui"] },
 } as const;
@@ -506,6 +516,166 @@ const ScreenshotSchema = z
         "Region screenshots require region_id (e.g. 'R1') or normalized region {x,y,width,height}",
     },
   );
+
+const CdpBatchStepInputSchema = z.object({
+  action: z.enum([
+    "click",
+    "double_click",
+    "right_click",
+    "move",
+    "drag",
+    "send_keys",
+    "press_key",
+    "type",
+    "scroll",
+    "wait",
+  ]),
+  x: z.number().finite().optional(),
+  y: z.number().finite().optional(),
+  from_x: z.number().finite().optional(),
+  from_y: z.number().finite().optional(),
+  to_x: z.number().finite().optional(),
+  to_y: z.number().finite().optional(),
+  steps: z.number().int().min(1).max(20).optional(),
+  space: z.enum(["viewport", "normalized"]).optional(),
+  button: z.enum(["left", "right", "middle"]).optional(),
+  clickCount: z.number().int().min(1).max(3).optional(),
+  keys: z
+    .union([z.string().min(1).max(20_000), z.array(z.string().min(1).max(2_000)).min(1).max(64)])
+    .optional(),
+  text: z.string().min(1).max(20_000).optional(),
+  key: z.string().min(1).max(64).optional(),
+  modifiers: z
+    .array(z.enum(["shift", "ctrl", "alt", "meta"]))
+    .max(4)
+    .optional(),
+  clear_first: z.boolean().optional(),
+  direction: z.enum(["up", "down", "left", "right"]).optional(),
+  amount: z.number().finite().positive().max(20_000).optional(),
+  ms: z.number().int().min(0).max(10_000).optional(),
+});
+
+const CdpBatchArgumentsSchema = z
+  .object({
+    steps: z.array(CdpBatchStepInputSchema).min(1).max(24),
+    space: z.enum(["viewport", "normalized"]).default("normalized"),
+    settle_ms: z.number().int().min(0).max(3_000).default(250),
+    screenshot: z.enum(["viewport", "region", "none"]).default("viewport"),
+    region: RegionRectSchema.optional(),
+    maxWidth: z.number().int().min(200).max(4_000).default(1_280),
+    annotate: z.boolean().default(true),
+  })
+  .refine(({ screenshot, region }) => screenshot !== "region" || region !== undefined, {
+    path: ["region"],
+    message: "screenshot='region' requires normalized region { x, y, width, height }",
+  });
+
+function normalizeCdpBatchSteps(
+  rawSteps: readonly z.infer<typeof CdpBatchStepInputSchema>[],
+  defaultSpace: "viewport" | "normalized",
+): CdpBatchStep[] {
+  return rawSteps.map((step, idx): CdpBatchStep => {
+    const space = step.space ?? defaultSpace;
+    if (
+      step.action === "click" ||
+      step.action === "double_click" ||
+      step.action === "right_click"
+    ) {
+      if (step.x === undefined || step.y === undefined) {
+        throw domainError(
+          "INVALID_MESSAGE",
+          `cdp_batch_actions step[${idx}] (${step.action}) requires x and y`,
+        );
+      }
+      return {
+        action: "click",
+        x: step.x,
+        y: step.y,
+        space,
+        button: step.action === "right_click" ? "right" : (step.button ?? "left"),
+        clickCount: step.action === "double_click" ? 2 : (step.clickCount ?? 1),
+      };
+    }
+    if (step.action === "move") {
+      if (step.x === undefined || step.y === undefined) {
+        throw domainError(
+          "INVALID_MESSAGE",
+          `cdp_batch_actions step[${idx}] (move) requires x and y`,
+        );
+      }
+      return { action: "move", x: step.x, y: step.y, space };
+    }
+    if (step.action === "drag") {
+      if (
+        step.from_x === undefined ||
+        step.from_y === undefined ||
+        step.to_x === undefined ||
+        step.to_y === undefined
+      ) {
+        throw domainError(
+          "INVALID_MESSAGE",
+          `cdp_batch_actions step[${idx}] (drag) requires from_x, from_y, to_x, to_y`,
+        );
+      }
+      return {
+        action: "drag",
+        fromX: step.from_x,
+        fromY: step.from_y,
+        toX: step.to_x,
+        toY: step.to_y,
+        space,
+        steps: step.steps ?? 6,
+      };
+    }
+    if (step.action === "send_keys" || step.action === "type") {
+      const keysValue: string | string[] | undefined =
+        step.keys !== undefined && step.text !== undefined
+          ? [...(Array.isArray(step.keys) ? step.keys : [step.keys]), step.text]
+          : (step.keys ?? step.text);
+      if (keysValue === undefined) {
+        throw domainError(
+          "INVALID_MESSAGE",
+          `cdp_batch_actions step[${idx}] (${step.action}) requires keys or text`,
+        );
+      }
+      return {
+        action: "sendKeys",
+        keys: keysValue,
+        ...(step.clear_first === undefined ? {} : { clearFirst: step.clear_first }),
+      };
+    }
+    if (step.action === "press_key") {
+      if (!step.key) {
+        throw domainError(
+          "INVALID_MESSAGE",
+          `cdp_batch_actions step[${idx}] (press_key) requires key`,
+        );
+      }
+      const chord =
+        step.modifiers && step.modifiers.length > 0
+          ? `${step.modifiers.join("+")}+${step.key}`
+          : step.key;
+      return { action: "sendKeys", keys: [chord] };
+    }
+    if (step.action === "scroll") {
+      if (!step.direction) {
+        throw domainError(
+          "INVALID_MESSAGE",
+          `cdp_batch_actions step[${idx}] (scroll) requires direction`,
+        );
+      }
+      return {
+        action: "scroll",
+        direction: step.direction,
+        amount: step.amount ?? 420,
+        ...(step.x === undefined ? {} : { x: step.x }),
+        ...(step.y === undefined ? {} : { y: step.y }),
+        space,
+      };
+    }
+    return { action: "wait", ms: step.ms ?? 250 };
+  });
+}
 
 const NO_VISION_MODEL_NOTE = "未配置独立视觉模型，已直接附带原图供当前模型查看（无需重复截图）";
 
@@ -1598,6 +1768,161 @@ export function registerResearchTools(
         } finally {
           lease.release();
         }
+      },
+    )
+    .register(
+      defineTool(
+        "cdp_batch_actions",
+        "在单个回合内通过真实浏览器 CDP 事件顺序执行 1–24 步底层交互（click / double_click / right_click / move / drag / send_keys / press_key / type / scroll / wait），原生穿透 Canvas、OnlyOffice、Office Web、Google Docs/Sheets、Figma 等跨域编辑器；默认在步骤完成后自动附带一张最新截图（screenshot='viewport' 或 'region'），避免“操作一轮 + 截图一轮”双倍往返。坐标默认使用归一化 space='normalized'（0..1 视口比例，与截图边缘刻度直接对齐）。",
+        objectParameters(
+          {
+            steps: {
+              type: "array",
+              minItems: 1,
+              maxItems: 24,
+              description: "按顺序执行的底层 CDP 动作列表",
+              items: {
+                type: "object",
+                properties: {
+                  action: {
+                    type: "string",
+                    enum: [
+                      "click",
+                      "double_click",
+                      "right_click",
+                      "move",
+                      "drag",
+                      "send_keys",
+                      "press_key",
+                      "type",
+                      "scroll",
+                      "wait",
+                    ],
+                  },
+                  x: { type: "number", description: "目标 X 坐标（默认 0..1 归一化视口比例）" },
+                  y: { type: "number", description: "目标 Y 坐标（默认 0..1 归一化视口比例）" },
+                  from_x: { type: "number", description: "drag 起点 X" },
+                  from_y: { type: "number", description: "drag 起点 Y" },
+                  to_x: { type: "number", description: "drag 终点 X" },
+                  to_y: { type: "number", description: "drag 终点 Y" },
+                  steps: { type: "integer", minimum: 1, maximum: 20, description: "drag 插值步数" },
+                  space: { type: "string", enum: ["normalized", "viewport"] },
+                  button: { type: "string", enum: ["left", "right", "middle"] },
+                  clickCount: { type: "integer", minimum: 1, maximum: 3 },
+                  keys: {
+                    type: "array",
+                    items: { type: "string", minLength: 1 },
+                    minItems: 1,
+                    maxItems: 64,
+                    description:
+                      "send_keys 按键/组合键/文本序列，如 ['Control+a', 'Backspace', '13', 'Enter']",
+                  },
+                  text: {
+                    type: "string",
+                    minLength: 1,
+                    description: "send_keys / type 文本（自动处理 \\n 回车与 \\t 切格）",
+                  },
+                  key: {
+                    type: "string",
+                    description: "press_key 单键名或组合键，如 'Enter'、'Control+s'",
+                  },
+                  modifiers: {
+                    type: "array",
+                    items: { type: "string", enum: ["shift", "ctrl", "alt", "meta"] },
+                    maxItems: 4,
+                  },
+                  clear_first: {
+                    type: "boolean",
+                    description: "send_keys / type 前先发送 Control+a + Backspace 清空",
+                  },
+                  direction: { type: "string", enum: ["up", "down", "left", "right"] },
+                  amount: { type: "number", description: "scroll 滚轮像素量，默认 420" },
+                  ms: { type: "integer", minimum: 0, maximum: 10_000, description: "wait 毫秒数" },
+                },
+                required: ["action"],
+              },
+            },
+            space: {
+              type: "string",
+              enum: ["normalized", "viewport"],
+              default: "normalized",
+              description: "默认坐标空间，默认 normalized（0..1 视口相对比例）",
+            },
+            settle_ms: {
+              type: "integer",
+              minimum: 0,
+              maximum: 3_000,
+              default: 250,
+              description: "批量动作完成后的渲染稳定等待时间（毫秒）",
+            },
+            screenshot: {
+              type: "string",
+              enum: ["viewport", "region", "none"],
+              default: "viewport",
+              description: "动作完成后自动附带的截图模式（默认 viewport；设为 none 跳过截图）",
+            },
+            region: {
+              type: "object",
+              description: "当 screenshot='region' 时的归一化 0..1 矩形 { x, y, width, height }",
+              properties: {
+                x: { type: "number", minimum: 0, maximum: 1 },
+                y: { type: "number", minimum: 0, maximum: 1 },
+                width: { type: "number", minimum: 0.05, maximum: 1 },
+                height: { type: "number", minimum: 0.05, maximum: 1 },
+              },
+              required: ["x", "y", "width", "height"],
+            },
+            maxWidth: { type: "integer", minimum: 200, maximum: 4_000, default: 1_280 },
+            annotate: { type: "boolean", default: true },
+          },
+          ["steps"],
+        ),
+        cdpBatchWrite,
+      ),
+      async (call, context) => {
+        const target = context.target;
+        if (!target) throw domainError("STALE_TARGET", "The target page is not bound");
+        const signal = toolAbortSignal(context, 120_000);
+        signal.throwIfAborted();
+        const input = CdpBatchArgumentsSchema.parse(call.arguments);
+        const normalizedSteps = normalizeCdpBatchSteps(input.steps, input.space);
+        const receipt = await send(
+          target,
+          {
+            type: "cdpBatch",
+            steps: normalizedSteps,
+            settleMs: input.settle_ms,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+        const receiptText = JSON.stringify(receipt);
+        if (input.screenshot === "none") {
+          return { observation: receiptText };
+        }
+        const screenshotTool = registry.get("take_screenshot");
+        if (!screenshotTool) {
+          return { observation: receiptText };
+        }
+        const shot = await screenshotTool.execute(
+          {
+            ...call,
+            name: "take_screenshot",
+            arguments: {
+              area: input.screenshot,
+              ...(input.region ? { region: input.region } : {}),
+              maxWidth: input.maxWidth,
+              annotate: input.annotate,
+              analyze: false,
+            },
+          },
+          context,
+        );
+        return {
+          observation: `${receiptText}\n${shot.observation}`,
+          ...(shot.artifactIds ? { artifactIds: shot.artifactIds } : {}),
+          ...(shot.modelArtifactIds ? { modelArtifactIds: shot.modelArtifactIds } : {}),
+        };
       },
     )
     .register(

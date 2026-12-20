@@ -174,8 +174,39 @@ function toModelMessage(message: CanonicalMessage): ModelMessage {
 }
 
 const MAX_TEXT_ATTACHMENT_CHARACTERS = 200_000;
-const MAX_MODEL_IMAGE_ATTACHMENTS = 12;
+export const MAX_MODEL_IMAGE_ATTACHMENTS = 12;
+export const MODEL_IMAGE_EPOCH_STRIDE = 6;
 const MAX_MODEL_IMAGE_BYTES = 12 * 1024 * 1024;
+
+/**
+ * Epoch-based image retention for KV Prompt Cache stability:
+ * - While count <= highWater (12), retain every image append-only (0 prefix mutations).
+ * - Once count > highWater, advance the cutoff in fixed `stride` (6) chunks rather than
+ *   sliding by 1 every turn: e.g., counts 13..18 all share cutoff=6 (retaining indices 6..N-1),
+ *   counts 19..24 all share cutoff=12, etc. This keeps the serialized message prefix byte-identical
+ *   for 6 consecutive screenshot turns instead of busting the KV cache on every single turn.
+ * - Finally enforce `maxBytes` newest-first within the active epoch window.
+ */
+export function selectEpochRetainedImageIndices(
+  sizes: readonly number[],
+  options?: { highWater?: number; stride?: number; maxBytes?: number },
+): Set<number> {
+  const highWater = options?.highWater ?? MAX_MODEL_IMAGE_ATTACHMENTS;
+  const stride = Math.max(1, Math.min(highWater, options?.stride ?? MODEL_IMAGE_EPOCH_STRIDE));
+  const maxBytes = options?.maxBytes ?? MAX_MODEL_IMAGE_BYTES;
+  const count = sizes.length;
+  const epochStart =
+    count <= highWater ? 0 : Math.floor((count - 1 - (highWater - stride)) / stride) * stride;
+  const retained = new Set<number>();
+  let remainingBytes = maxBytes;
+  for (let idx = count - 1; idx >= epochStart; idx -= 1) {
+    const size = sizes[idx] ?? 0;
+    if (size > remainingBytes) continue;
+    retained.add(idx);
+    remainingBytes -= size;
+  }
+  return retained;
+}
 const TEXT_ATTACHMENT_NAME =
   /\.(?:txt|md|markdown|json|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|less|py|sh|bash|zsh|ya?ml|xml|toml|ini|log|sql|go|rs|java|c|cpp|h|vue|svelte|html?)$/iu;
 
@@ -281,8 +312,6 @@ export function createModelMessagePreparer({
         ? MAX_TEXT_ATTACHMENT_CHARACTERS
         : context.profile.contextWindow,
     );
-    let remainingImageCount = MAX_MODEL_IMAGE_ATTACHMENTS;
-    let remainingImageBytes = MAX_MODEL_IMAGE_BYTES;
     const currentMessageIndex =
       context?.currentMessageId === undefined
         ? -1
@@ -292,11 +321,11 @@ export function createModelMessagePreparer({
         ? messages.findLastIndex((message) => message.role === "user")
         : currentMessageIndex;
 
-    // Pass 1: Load artifacts and allocate image budget newest-first so that:
+    // Pass 1: Load artifacts and allocate image budget via epoch pruning so that:
     // - Within budget (<= 12 images and <= 12 MiB in the active turn), every image is
     //   retained append-only with zero retroactive mutations (100% KV Prompt Cache prefix).
-    // - Once the budget is exceeded, the OLDEST excess images are omitted so the model
-    //   always receives the latest visual evidence.
+    // - Once count exceeds 12, oldest images are pruned in fixed 6-image epochs instead of
+    //   1-by-1 sliding eviction, preserving KV Prompt Cache across 6 consecutive screenshot turns.
     const loadedPerMessage: Array<
       Array<{
         id: CanonicalMessage["modelArtifactIds"][number];
@@ -338,14 +367,14 @@ export function createModelMessagePreparer({
       }
     }
 
+    const retainedEligibleIndices = selectEpochRetainedImageIndices(
+      eligibleImages.map((item) => item.size),
+    );
     const retainedImageKeys = new Set<string>();
-    for (let idx = eligibleImages.length - 1; idx >= 0; idx -= 1) {
+    for (const idx of retainedEligibleIndices) {
       const candidate = eligibleImages[idx];
       if (!candidate) continue;
-      if (remainingImageCount <= 0 || candidate.size > remainingImageBytes) continue;
       retainedImageKeys.add(`${candidate.messageIndex}:${candidate.entryIndex}`);
-      remainingImageCount -= 1;
-      remainingImageBytes -= candidate.size;
     }
 
     // Pass 2: Materialize model messages in chronological order.

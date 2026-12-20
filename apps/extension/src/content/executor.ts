@@ -2000,6 +2000,13 @@ export class ContentPageExecutor {
         });
       case "dragPath":
         return this.dragPath(command, signal);
+      case "sendKeys":
+      case "cdpScroll":
+      case "cdpBatch":
+        throw new PageControlError(
+          "PERMISSION_DENIED",
+          `${command.type} requires trusted CDP execution on the top-level document`,
+        );
       case "prepareUploadTarget": {
         this.prunePendingUploadTargets();
         if (this.pendingUploadTargets.size >= 10) {
@@ -2183,14 +2190,24 @@ export class ContentPageExecutor {
         };
         const scrollContainerSync = (
           container: HTMLElement,
-          direction: "up" | "down" | "top" | "bottom" | undefined,
+          direction: "up" | "down" | "left" | "right" | "top" | "bottom" | undefined,
           stepY: number | undefined,
         ) => {
           const occluded = !isContainerVisuallyReachable(container);
           const beforeTop = container.scrollTop;
+          const beforeLeft = container.scrollLeft;
           const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+          const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
           let nextTop = beforeTop;
-          if (direction === "top") {
+          if (direction === "left" || direction === "right") {
+            const amount =
+              stepY ?? Math.round((container.clientWidth || view?.innerWidth || 400) * 0.6);
+            const nextLeft = Math.max(
+              0,
+              Math.min(maxLeft, Math.round(beforeLeft + (direction === "left" ? -amount : amount))),
+            );
+            container.scrollLeft = nextLeft;
+          } else if (direction === "top") {
             nextTop = 0;
           } else if (direction === "bottom") {
             nextTop = maxTop;
@@ -2205,9 +2222,10 @@ export class ContentPageExecutor {
           const clamped = Math.max(0, Math.min(maxTop, Math.round(nextTop)));
           container.scrollTop = clamped;
           const afterTop = container.scrollTop;
+          const afterLeft = container.scrollLeft;
           return {
             target: hitDescription(container),
-            moved: Math.abs(afterTop - beforeTop) > 1,
+            moved: Math.abs(afterTop - beforeTop) > 1 || Math.abs(afterLeft - beforeLeft) > 1,
             scrollTop: Math.round(afterTop),
             maxScrollTop: Math.round(maxTop),
             atTop: afterTop <= 1,
@@ -2363,7 +2381,16 @@ export class ContentPageExecutor {
               const beforeTop = Math.round(view?.scrollY ?? docEl.scrollTop ?? 0);
               const viewportH = view?.innerHeight || docEl.clientHeight || 0;
               const maxTop = Math.max(0, Math.round(docEl.scrollHeight - viewportH));
-              if (command.direction === "top") {
+              if (command.direction === "left" || command.direction === "right") {
+                const amount =
+                  Math.abs(command.x ?? 0) > 0
+                    ? Math.abs(command.x)
+                    : Math.round((view?.innerWidth ?? 600) * 0.6);
+                view?.scrollBy({
+                  left: command.direction === "left" ? -amount : amount,
+                  behavior: scrollBehavior,
+                });
+              } else if (command.direction === "top") {
                 view?.scrollTo({ top: 0, behavior: scrollBehavior });
               } else if (command.direction === "bottom") {
                 view?.scrollTo({
