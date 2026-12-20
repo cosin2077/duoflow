@@ -552,4 +552,43 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     expect(outline).toContain('textbox "Due Time" (time)');
     expect(outline).toContain('textbox "Passcode" = "[redacted]" (password)');
   });
+
+  it("strictly excludes scrolled-off top rows in viewportOnly mode and recalls cursor:pointer text tabs", () => {
+    Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 840, configurable: true });
+    document.body.innerHTML = `
+      <a id="scrolled-off" href="/old">Old Scrolled Video</a>
+      <div class="tab-bar">
+        <span id="tab-all" style="cursor: pointer">综合</span>
+        <span id="tab-anime" style="cursor: pointer">番剧</span>
+      </div>
+    `;
+    const oldLink = document.getElementById("scrolled-off")!;
+    const tabAll = document.getElementById("tab-all")!;
+    const tabAnime = document.getElementById("tab-anime")!;
+    const mockRect = (el: Element, left: number, top: number, width: number, height: number) => {
+      const rect = {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      } as DOMRect;
+      el.getBoundingClientRect = () => rect;
+      el.getClientRects = () => [rect] as unknown as DOMRectList;
+    };
+    mockRect(oldLink, 20, -90, 260, 40); // bottom = -50 (completely scrolled off top)
+    mockRect(tabAll, 20, 80, 48, 28);
+    mockRect(tabAnime, 80, 80, 48, 28);
+
+    const { snapshot } = createDomSnapshot(document, "doc_vp_tabs", 1, { viewportOnly: true });
+    const names = snapshot.nodes.map((n) => n.name);
+    expect(names).not.toContain("Old Scrolled Video");
+    expect(names).toContain("综合");
+    expect(names).toContain("番剧");
+  });
 });

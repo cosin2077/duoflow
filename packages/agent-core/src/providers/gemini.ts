@@ -48,6 +48,7 @@ const GeminiChunkSchema = z
               .passthrough()
               .optional(),
             finishReason: z.string().optional(),
+            finishMessage: z.string().optional(),
           })
           .passthrough(),
       )
@@ -141,6 +142,16 @@ function sanitizeGeminiToolSchema(schema: unknown): unknown {
 }
 
 function geminiContents(messages: ModelMessage[]): GeminiContent[] {
+  // Gemini requires functionResponse.name to exactly match the corresponding functionCall.name.
+  // Deferred tool calls (e.g. `call_tool`) resolve to the target tool's name in toolResult.name
+  // while assistant.toolCalls keeps the wire name ("call_tool"), so map by toolCallId first.
+  const wireCallNameById = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls ?? []) {
+      wireCallNameById.set(call.id, call.name);
+    }
+  }
   return messages.flatMap((message): GeminiContent[] => {
     if (message.role === "system") return [];
     if (message.role === "tool") {
@@ -154,7 +165,8 @@ function geminiContents(messages: ModelMessage[]): GeminiContent[] {
             {
               functionResponse: {
                 id: message.toolResult.toolCallId,
-                name: message.toolResult.name,
+                name:
+                  wireCallNameById.get(message.toolResult.toolCallId) ?? message.toolResult.name,
                 response: { result: message.toolResult.result },
               },
             },
@@ -350,6 +362,9 @@ export class GeminiProvider implements ModelProvider {
                 ? "tool_calls"
                 : candidate.finishReason.toLowerCase(),
             ...(hasToolCalls ? { toolCallsPresent: true } : {}),
+            ...(candidate.finishMessage?.trim()
+              ? { message: candidate.finishMessage.trim().slice(0, 400) }
+              : {}),
           };
           finished = true;
         }

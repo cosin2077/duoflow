@@ -1604,4 +1604,77 @@ describe("model provider adapters", () => {
       type: "boolean",
     });
   });
+
+  it("maps Gemini functionResponse.name back to the wire functionCall.name for deferred call_tool calls and preserves finishMessage", async () => {
+    let sentBody: Record<string, unknown> | undefined;
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      sentBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      const sse =
+        'data: {"candidates":[{"finishReason":"MALFORMED_FUNCTION_CALL","finishMessage":"Malformed function call: call_default_api:page_snapshot{}"}]}\n\n';
+      return new Response(sse, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    };
+    const provider = new GeminiProvider(
+      {
+        id: "gem-test",
+        name: "Gemini",
+        kind: "gemini",
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+        model: "gemini-2.5-flash",
+        apiKey: "test-key",
+      },
+      fakeFetch,
+    );
+    const events = [];
+    for await (const ev of provider.stream(
+      {
+        messages: [
+          { role: "user", content: "Inspect page" },
+          {
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              {
+                id: "tool_11111111-1111-4111-8111-111111111111",
+                name: "call_tool",
+                arguments: { name: "page_source_overlay_apply", arguments: {} },
+                status: "committed",
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: "failed",
+            toolResult: {
+              toolCallId: "tool_11111111-1111-4111-8111-111111111111",
+              name: "page_source_overlay_apply",
+              status: "failed",
+              result: '{"error":"permission disabled"}',
+              outputTrust: "trusted-status",
+            },
+          },
+        ],
+        tools: [],
+      },
+      new AbortController().signal,
+    )) {
+      events.push(ev);
+    }
+    const contents = (sentBody?.contents ?? []) as Array<{
+      role: string;
+      parts: Array<{ functionResponse?: { name: string } }>;
+    }>;
+    const fnResp = contents.find((c) => c.parts.some((p) => p.functionResponse))?.parts[0]
+      ?.functionResponse;
+    expect(fnResp?.name).toBe("call_tool");
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "finish",
+        reason: "malformed_function_call",
+        message: "Malformed function call: call_default_api:page_snapshot{}",
+      }),
+    );
+  });
 });

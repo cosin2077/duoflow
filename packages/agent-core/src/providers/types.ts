@@ -57,7 +57,7 @@ export type ModelEvent =
       cacheWriteTokens?: number | null;
       reasoningTokens?: number | null;
     }
-  | { type: "finish"; reason: string; toolCallsPresent?: boolean };
+  | { type: "finish"; reason: string; toolCallsPresent?: boolean; message?: string };
 
 export interface ModelStreamFrame {
   data: string;

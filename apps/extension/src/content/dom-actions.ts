@@ -176,39 +176,40 @@ export function inputElement(
       (element.hasAttribute("contenteditable") &&
         element.getAttribute("contenteditable")?.toLowerCase() !== "false") ||
       element.ownerDocument.designMode === "on");
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-    const prototype =
-      element instanceof HTMLInputElement
-        ? HTMLInputElement.prototype
-        : HTMLTextAreaElement.prototype;
+  const InputCtor = view?.HTMLInputElement ?? HTMLInputElement;
+  const TextAreaCtor = view?.HTMLTextAreaElement ?? HTMLTextAreaElement;
+  const isInputEl = element instanceof HTMLInputElement || element instanceof InputCtor;
+  const isTextAreaEl = element instanceof HTMLTextAreaElement || element instanceof TextAreaCtor;
+  if (isInputEl || isTextAreaEl) {
+    const inputLike = element as HTMLInputElement | HTMLTextAreaElement;
+    const prototype = isInputEl ? InputCtor.prototype : TextAreaCtor.prototype;
     const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
     if (!setter) throw new PageControlError("NOT_FOUND", "The input value setter is unavailable");
     const isFocused = element.ownerDocument.activeElement === element;
     const caretBase =
-      appendMode && isFocused && typeof element.selectionStart === "number"
-        ? element.selectionStart
-        : element.value.length;
+      appendMode && isFocused && typeof inputLike.selectionStart === "number"
+        ? inputLike.selectionStart
+        : inputLike.value.length;
     const nextRawValue = (() => {
       if (!appendMode) return value;
-      const existing = element.value;
+      const existing = inputLike.value;
       const start = caretBase;
       const end =
-        isFocused && typeof element.selectionEnd === "number" ? element.selectionEnd : start;
+        isFocused && typeof inputLike.selectionEnd === "number" ? inputLike.selectionEnd : start;
       return `${existing.slice(0, start)}${value}${existing.slice(end)}`;
     })();
-    const written =
-      element instanceof HTMLInputElement
-        ? formatConstrainedInput(element.type, nextRawValue, {
-            min: element.min,
-            max: element.max,
-            step: element.step,
-          })
-        : nextRawValue;
-    setter.call(element, written);
-    if (appendMode && typeof element.setSelectionRange === "function") {
+    const written = isInputEl
+      ? formatConstrainedInput((inputLike as HTMLInputElement).type, nextRawValue, {
+          min: (inputLike as HTMLInputElement).min,
+          max: (inputLike as HTMLInputElement).max,
+          step: (inputLike as HTMLInputElement).step,
+        })
+      : nextRawValue;
+    setter.call(inputLike, written);
+    if (appendMode && typeof inputLike.setSelectionRange === "function") {
       try {
         const clamped = Math.min(written.length, caretBase + value.length);
-        element.setSelectionRange(clamped, clamped);
+        inputLike.setSelectionRange(clamped, clamped);
       } catch {
         /* Input types like email/number do not support selection ranges. */
       }

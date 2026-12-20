@@ -261,6 +261,7 @@ interface CollectedRound {
   calls: Array<{ id: string; name: string; arguments: Record<string, unknown> }>;
   usage?: Usage;
   finishReason: string;
+  finishMessage?: string;
   toolCallsPresent: boolean;
   durationMs: number;
 }
@@ -301,6 +302,7 @@ function incompleteNotice(
     filtered: "模型输出受到内容策略限制，已保留部分答复；工具调用未执行。",
     reasoning_only: "模型只返回了思考内容，未产生最终答复。",
     invalid_tool_batch: "模型返回了不完整或与结束原因冲突的工具调用；工具未执行。",
+    malformed_function_call: "模型生成的工具调用格式异常，自动重试后仍未恢复；请重试或切换模型。",
     unknown_finish: "模型没有提供可确认的正常结束原因，已保留部分答复；工具调用未执行。",
     empty_response: "模型未返回正文或可执行工具调用。请重试或检查当前模型配置。",
     no_progress: "相同工具调用持续失败，本次运行已停止。请检查目标状态后再继续。",
@@ -454,6 +456,7 @@ async function collectRound(
   let reasoning = "";
   let usage: Usage | undefined;
   let finishReason: string | undefined;
+  let finishMessage: string | undefined;
   let toolCallsPresent = false;
   const calls: CollectedRound["calls"] = [];
   for await (const event of provider.stream(request, signal, undefined, onResponseStarted)) {
@@ -490,6 +493,7 @@ async function collectRound(
         break;
       case "finish":
         finishReason = event.reason;
+        if (event.message) finishMessage = event.message;
         toolCallsPresent ||= event.toolCallsPresent === true;
         break;
     }
@@ -507,6 +511,7 @@ async function collectRound(
     calls,
     ...(usage ? { usage } : {}),
     finishReason,
+    ...(finishMessage ? { finishMessage } : {}),
     toolCallsPresent: toolCallsPresent || calls.length > 0,
     durationMs: Math.max(0, Date.now() - startedAt),
   };
@@ -556,7 +561,11 @@ function isMalformedProviderJsonError(error: unknown): boolean {
     typeof error === "object" && error !== null && "message" in error
       ? String((error as { message?: unknown }).message ?? "")
       : "";
-  return /malformed JSON/iu.test(message);
+  const providerCode =
+    typeof error === "object" && error !== null && "providerCode" in error
+      ? String((error as { providerCode?: unknown }).providerCode ?? "")
+      : "";
+  return providerCode === "malformed_function_call" || /malformed JSON/iu.test(message);
 }
 
 export function computeModelRetryDelayMs(attempt: number, error: unknown): number {
@@ -704,13 +713,32 @@ async function collectRoundWithRetry(
     // timed-out iterator cannot become an unhandled rejection after the retry.
     void roundPromise.catch(() => undefined);
     try {
-      return await Promise.race([
+      const collected = await Promise.race([
         roundPromise,
         new Promise<CollectedRound>((_, reject) => {
           rejectRace = reject;
           if (signal.aborted) abortAttempt();
         }),
       ]);
+      // Recover transiently malformed Gemini/provider tool calls (e.g. MALFORMED_FUNCTION_CALL)
+      // when no visible text was emitted yet and retry budget remains.
+      if (
+        collected.finishReason.trim().toLowerCase() === "malformed_function_call" &&
+        !visibleTextProgressed &&
+        !collected.toolCallsPresent &&
+        attempt < Math.min(maxRetries, 2)
+      ) {
+        throw new ProviderStreamError(
+          "PROVIDER_ERROR",
+          collected.finishMessage
+            ? `Model returned malformed function call: ${collected.finishMessage}`
+            : "Model returned malformed function call",
+          true,
+          undefined,
+          { providerCode: "malformed_function_call" },
+        );
+      }
+      return collected;
     } catch (error) {
       lastError = timeoutError ?? error;
       attemptController.abort(lastError);
@@ -1338,7 +1366,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
                       "prohibited_content",
                     ].includes(round.finishReason.trim().toLowerCase())
                   ? "filtered"
-                  : "unknown_finish"
+                  : round.finishReason.trim().toLowerCase() === "malformed_function_call"
+                    ? "malformed_function_call"
+                    : "unknown_finish"
               : "invalid_tool_batch"
         : undefined;
     const unknownToolErrors = new Map<ToolCall["id"], string>();

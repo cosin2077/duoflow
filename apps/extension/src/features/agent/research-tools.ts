@@ -1376,9 +1376,11 @@ export function registerResearchTools(
               annotated.gridStep,
             );
             const hint = `coord_scale=${Number(captured.coordScale.toFixed(3))}; coord_space=viewport${sizeMeta}; 可直接用 click_at(x, y, space="normalized") 传 0..1 视口相对坐标，或将图内像素坐标乘 coord_scale 后调用 click_at${groundingSuffix}`;
+            const displayArtifactId =
+              area === "region" && annotated.applied ? modelArtifact.id : artifact.id;
             return {
-              observation: `截图已保存为高清产物 ${artifact.id}\n${hint}${screenshotVisionSuffix(interpretation)}`,
-              artifactIds: [artifact.id],
+              observation: `截图已保存为高清产物 ${displayArtifactId}\n${hint}${screenshotVisionSuffix(interpretation)}`,
+              artifactIds: [displayArtifactId],
               modelArtifactIds: interpretation.text ? [] : [modelArtifact.id],
             };
           }
@@ -1443,8 +1445,8 @@ export function registerResearchTools(
             return ScreenshotResultSchema.parse(
               await lease.send("Page.captureScreenshot", {
                 format: "png",
-                captureBeyondViewport: area !== "viewport",
-                ...(clip === undefined || (area === "viewport" && scale === 1) ? {} : { clip }),
+                captureBeyondViewport: area === "fullpage" || area === "element",
+                ...(clip === undefined || (isViewportLike && scale === 1) ? {} : { clip }),
               }),
             );
           };
@@ -1522,9 +1524,11 @@ export function registerResearchTools(
               : area === "element"
                 ? `coord_scale=${coordScale}; coord_space=element; origin_x=${bounds?.x}; origin_y=${bounds?.y}${imageSizeMeta}${bounds ? `; element_size=${bounds.width}x${bounds.height}` : ""}; 图内像素坐标乘 coord_scale 后调用 click_at space="element"`
                 : `coord_scale=${coordScale}; coord_space=viewport${imageSizeMeta}${bounds ? `; viewport_size=${bounds.width}x${bounds.height}` : ""}; 可直接用 click_at(x, y, space="normalized") 传 0..1 视口相对坐标，或将图内像素坐标乘 coord_scale 后调用 click_at${groundingSuffix}`;
+          const displayArtifactId =
+            area === "region" && annotated.applied ? modelArtifact.id : hdArtifact.id;
           return {
-            observation: `截图已保存为高清产物 ${hdArtifact.id}\n${coordinateHint}${screenshotVisionSuffix(interpretation)}`,
-            artifactIds: [hdArtifact.id],
+            observation: `截图已保存为高清产物 ${displayArtifactId}\n${coordinateHint}${screenshotVisionSuffix(interpretation)}`,
+            artifactIds: [displayArtifactId],
             modelArtifactIds: interpretation.text ? [] : [modelArtifact.id],
           };
         } finally {

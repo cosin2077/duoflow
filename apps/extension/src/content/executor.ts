@@ -384,6 +384,66 @@ function resolveUnobstructedHitPoint(
   return undefined;
 }
 
+function isOwnedByDocumentTree(element: Element, topDocument: Document): boolean {
+  if (!element.isConnected) return false;
+  if (element.ownerDocument === topDocument) return true;
+  try {
+    let curDoc: Document | null = element.ownerDocument;
+    let depth = 0;
+    while (curDoc && curDoc !== topDocument && depth < 4) {
+      const frameEl: Element | null = curDoc.defaultView?.frameElement ?? null;
+      if (!frameEl || !frameEl.isConnected) return false;
+      curDoc = frameEl.ownerDocument;
+      depth += 1;
+    }
+    return curDoc === topDocument;
+  } catch {
+    return false;
+  }
+}
+
+function elementTopViewportRect(
+  element: Element,
+  topDocument: Document,
+): { left: number; top: number; right: number; bottom: number; width: number; height: number } {
+  const rect = element.getBoundingClientRect();
+  if (element.ownerDocument === topDocument) {
+    return {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+    };
+  }
+  let offsetX = 0;
+  let offsetY = 0;
+  try {
+    let curDoc: Document | null = element.ownerDocument;
+    let depth = 0;
+    while (curDoc && curDoc !== topDocument && depth < 4) {
+      const frameEl: Element | null = curDoc.defaultView?.frameElement ?? null;
+      if (!frameEl) break;
+      const fRect = frameEl.getBoundingClientRect();
+      offsetX += fRect.left;
+      offsetY += fRect.top;
+      curDoc = frameEl.ownerDocument;
+      depth += 1;
+    }
+  } catch {
+    /* Cross-origin frame boundary */
+  }
+  return {
+    left: rect.left + offsetX,
+    top: rect.top + offsetY,
+    right: rect.right + offsetX,
+    bottom: rect.bottom + offsetY,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
 function clickTargetStillMatches(
   document: Document,
   element: Element,
@@ -392,13 +452,17 @@ function clickTargetStillMatches(
   link: HTMLAnchorElement | null,
   href: string,
 ): boolean {
-  if (!element.isConnected || element.ownerDocument !== document) return false;
+  if (!isOwnedByDocumentTree(element, document)) return false;
   if (element.closest("a[href]") !== link || (link?.href ?? "") !== href) return false;
-  const rect = element.getBoundingClientRect();
+  const rect = elementTopViewportRect(element, document);
   const latestX = rect.left + rect.width / 2;
   const latestY = rect.top + rect.height / 2;
   if (Math.abs(latestX - x) > 2 || Math.abs(latestY - y) > 2) return false;
-  const top = deepElementFromPoint(document, x, y);
+  const top = deepElementFromPoint(
+    element.ownerDocument,
+    element.getBoundingClientRect().left + rect.width / 2,
+    element.getBoundingClientRect().top + rect.height / 2,
+  );
   return !top || isAcceptableElementHit(element, top) || isExtensionMutationTarget(top);
 }
 
@@ -567,15 +631,46 @@ function isElementHtml(element: Element): element is HTMLElement {
   return Boolean(view?.HTMLElement && element instanceof view.HTMLElement);
 }
 
+function isInputElementCrossRealm(element: Element): element is HTMLInputElement {
+  if (element instanceof HTMLInputElement) return true;
+  const view = element.ownerDocument.defaultView;
+  return Boolean(view?.HTMLInputElement && element instanceof view.HTMLInputElement);
+}
+
+function isTextAreaElementCrossRealm(element: Element): element is HTMLTextAreaElement {
+  if (element instanceof HTMLTextAreaElement) return true;
+  const view = element.ownerDocument.defaultView;
+  return Boolean(view?.HTMLTextAreaElement && element instanceof view.HTMLTextAreaElement);
+}
+
 /**
- * Returns the inner editable element of a same-origin rich-text iframe (e.g. TinyMCE, CKEditor,
- * designMode="on" editors), or undefined for regular/cross-origin iframes.
+ * Returns the inner editable element of a same-origin iframe:
+ * 1. If an editable control (`<input>`, `<textarea>`, `[contenteditable]`, nested shadow/iframe)
+ *    is currently focused inside the iframe (`frameDoc.activeElement`), return it directly.
+ * 2. Otherwise fall back to rich-text iframe editors (`designMode="on"`, editable body, `[contenteditable]`).
  */
-function editableIframeTarget(element: Element): HTMLElement | undefined {
-  if (!(element instanceof HTMLIFrameElement)) return undefined;
+function editableIframeTarget(element: Element, depth = 0): HTMLElement | undefined {
+  if (depth > 3) return undefined;
+  const view = element.ownerDocument.defaultView;
+  const isIframe =
+    element instanceof HTMLIFrameElement ||
+    Boolean(view?.HTMLIFrameElement && element instanceof view.HTMLIFrameElement);
+  if (!isIframe) return undefined;
   try {
-    const frameDoc = element.contentDocument;
+    const frameDoc = (element as HTMLIFrameElement).contentDocument;
     if (!frameDoc) return undefined;
+    // Prefer the actually focused editable control inside the same-origin iframe (e.g. after click_at)
+    let frameActive: Element | null = frameDoc.activeElement;
+    while (frameActive?.shadowRoot?.activeElement) {
+      frameActive = frameActive.shadowRoot.activeElement;
+    }
+    if (frameActive && frameActive !== frameDoc.body && frameActive !== frameDoc.documentElement) {
+      const nested = editableIframeTarget(frameActive, depth + 1);
+      if (nested) return nested;
+      if (isElementHtml(frameActive) && textEditable(frameActive)) {
+        return frameActive;
+      }
+    }
     if (frameDoc.designMode === "on" && frameDoc.body) return frameDoc.body;
     if (
       frameDoc.body &&
@@ -628,7 +723,7 @@ function elementText(element: Element): string {
 }
 
 function textEditable(element: Element): boolean {
-  if (element instanceof HTMLInputElement)
+  if (isInputElementCrossRealm(element))
     return ![
       "button",
       "submit",
@@ -641,7 +736,7 @@ function textEditable(element: Element): boolean {
       "color",
       "range",
     ].includes(element.type);
-  if (element instanceof HTMLTextAreaElement) return true;
+  if (isTextAreaElementCrossRealm(element)) return true;
   if (editableIframeTarget(element)) return true;
   return (
     isElementHtml(element) &&
@@ -935,6 +1030,9 @@ export class ContentPageExecutor {
       markCount: number;
     }
   >();
+  private lastVisualGroundingViewport:
+    | { width: number; height: number; scrollY: number; capturedAt: number }
+    | undefined;
   private readonly releasePageUi: () => void;
 
   constructor(
@@ -1679,11 +1777,17 @@ export class ContentPageExecutor {
       ) {
         const code = error instanceof PageControlError ? error.code : undefined;
         const message = error instanceof Error ? error.message : String(error ?? "");
-        const outcome = this.humanTakeoverGuard?.recordActionFailure({
-          action: command.type,
-          ...(code === undefined ? {} : { code }),
-          message,
-        });
+        // Page-owned overlays/modals occluding clicks (e.g. site login dialogs) are NOT human
+        // interference; never open the blocking human-takeover modal for occlusion errors.
+        const isPageOcclusion =
+          code === "STALE_TARGET" && /遮挡|covered by|视口高度/u.test(message);
+        const outcome = isPageOcclusion
+          ? undefined
+          : this.humanTakeoverGuard?.recordActionFailure({
+              action: command.type,
+              ...(code === undefined ? {} : { code }),
+              message,
+            });
         if (error instanceof PageControlError && outcome) {
           if (outcome.promptOpened) {
             throw new PageControlError(
@@ -1836,6 +1940,31 @@ export class ContentPageExecutor {
         try {
           hoverElement(target);
           return { hovered: true };
+        } finally {
+          this.hideOperationPointer();
+        }
+      }
+      case "hoverAt": {
+        const { target, clientX, clientY } = this.resolveClickAt({
+          type: "resolveClickAt",
+          x: command.x,
+          y: command.y,
+          space: command.space,
+          ...(command.originX === undefined ? {} : { originX: command.originX }),
+          ...(command.originY === undefined ? {} : { originY: command.originY }),
+        });
+        this.humanTakeoverGuard?.suppressFor(1_500);
+        const pointer = this.getOperationPointer();
+        if (pointer) {
+          pointer.moveTo(clientX, clientY, { action: "悬停", activate: false });
+        }
+        try {
+          hoverElement(target);
+          return {
+            hovered: true,
+            hit: hitDescription(target).slice(0, 200),
+            coordinates: { x: Math.round(clientX), y: Math.round(clientY) },
+          };
         } finally {
           this.hideOperationPointer();
         }
@@ -2341,7 +2470,8 @@ export class ContentPageExecutor {
       case "getElementRect": {
         const element = this.resolve(command.index, command.revision);
         if (command.pointerAction) this.showOperationPointer(element, command.pointerAction);
-        const rect = element.getBoundingClientRect();
+        const localRect = element.getBoundingClientRect();
+        const rect = elementTopViewportRect(element, this.document);
         if (rect.width <= 0 || rect.height <= 0) {
           this.humanTakeoverGuard?.recordActionFailure({
             action: "getElementRect",
@@ -2349,7 +2479,15 @@ export class ContentPageExecutor {
             message: "目标元素不可见或已移出视口",
           });
         }
-        const hitPoint = resolveUnobstructedHitPoint(this.document, element, rect);
+        const offsetX = rect.left - localRect.left;
+        const offsetY = rect.top - localRect.top;
+        const rawHitPoint =
+          element.ownerDocument === this.document
+            ? resolveUnobstructedHitPoint(this.document, element, localRect)
+            : resolveUnobstructedHitPoint(element.ownerDocument, element, localRect);
+        const hitPoint = rawHitPoint
+          ? { x: rawHitPoint.x + offsetX, y: rawHitPoint.y + offsetY }
+          : undefined;
         const view = this.document.defaultView;
         const docEl = this.document.documentElement;
         const vw = view?.innerWidth || docEl?.clientWidth || 0;
@@ -2472,7 +2610,14 @@ export class ContentPageExecutor {
       }
       case "verifyElementHit": {
         const element = this.resolve(command.index, command.revision);
-        let hit = deepElementFromPoint(this.document, command.x, command.y);
+        const hitDoc = element.ownerDocument;
+        const localRect = element.getBoundingClientRect();
+        const topRect = elementTopViewportRect(element, this.document);
+        const hitX =
+          hitDoc === this.document ? command.x : command.x - (topRect.left - localRect.left);
+        const hitY =
+          hitDoc === this.document ? command.y : command.y - (topRect.top - localRect.top);
+        let hit = deepElementFromPoint(hitDoc, hitX, hitY);
         if (!isAcceptableElementHit(element, hit) && command.dismissActiveInput === true) {
           const active = this.document.activeElement;
           const isModalBlocker =
@@ -2548,7 +2693,7 @@ export class ContentPageExecutor {
             !textEditable(focused) ||
             focused.matches(":disabled") ||
             focused.getAttribute("aria-disabled") === "true" ||
-            ((focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) &&
+            ((isInputElementCrossRealm(focused) || isTextAreaElementCrossRealm(focused)) &&
               focused.readOnly)
           ) {
             throw new PageControlError("PERMISSION_DENIED", "目标不是可编辑文本控件");
@@ -3656,7 +3801,11 @@ export class ContentPageExecutor {
       return "button";
     };
 
-    const isReachableForeground = (el: Element, rect: DOMRect): boolean => {
+    const isReachableForeground = (
+      el: Element,
+      rect: { left: number; top: number; width: number; height: number },
+    ): boolean => {
+      if (el.ownerDocument !== this.document) return true;
       if (typeof this.document.elementFromPoint !== "function") return true;
       const cx = Math.max(1, Math.min(vw - 1, rect.left + rect.width / 2));
       const cy = Math.max(1, Math.min(vh - 1, rect.top + rect.height / 2));
@@ -3664,6 +3813,13 @@ export class ContentPageExecutor {
       if (!hit) return true;
       if (isExtensionMutationTarget(hit)) return false;
       return hit === el || el.contains(hit) || hit.contains(el);
+    };
+
+    this.lastVisualGroundingViewport = {
+      width: vw,
+      height: vh,
+      scrollY: view?.scrollY ?? 0,
+      capturedAt: Date.now(),
     };
 
     type ScoredMark = {
@@ -3682,9 +3838,9 @@ export class ContentPageExecutor {
     const collectMarks = (): ScoredMark[] => {
       const collected: ScoredMark[] = [];
       for (const [idx, el] of this.elements.entries()) {
-        if (!el.isConnected || isExtensionMutationTarget(el)) continue;
+        if (!isOwnedByDocumentTree(el, this.document) || isExtensionMutationTarget(el)) continue;
         if (el.getClientRects().length === 0) continue;
-        const rect = el.getBoundingClientRect();
+        const rect = elementTopViewportRect(el, this.document);
         if (rect.width < 6 || rect.height < 6) continue;
         if (rect.right <= 2 || rect.bottom <= 2 || rect.left >= vw - 2 || rect.top >= vh - 2) {
           continue;
@@ -4342,7 +4498,30 @@ export class ContentPageExecutor {
         );
       }
       clientX = Math.min(Math.max(0, view.innerWidth - 0.5), command.x * view.innerWidth);
-      clientY = Math.min(Math.max(0, view.innerHeight - 0.5), command.y * view.innerHeight);
+      // Compensate for Chrome debugger infobar / toolbar height contraction (e.g. 896 -> 840px)
+      // plus any accompanying Chrome scroll-anchoring shift between the reference screenshot and click_at.
+      const refVp = this.lastVisualGroundingViewport;
+      const heightDelta = refVp ? Math.abs(refVp.height - view.innerHeight) : 0;
+      const scrollDelta = refVp ? view.scrollY - refVp.scrollY : 0;
+      if (
+        refVp &&
+        Date.now() - refVp.capturedAt < 90_000 &&
+        refVp.width === view.innerWidth &&
+        heightDelta >= 16 &&
+        heightDelta <= 140 &&
+        Math.abs(scrollDelta) <= 140
+      ) {
+        const compensatedY = command.y * refVp.height - scrollDelta;
+        if (compensatedY < 0 || compensatedY >= view.innerHeight) {
+          throw new PageControlError(
+            "STALE_TARGET",
+            `视口高度在截图后发生变化（${refVp.width}x${refVp.height} → ${view.innerWidth}x${view.innerHeight}），目标已超出当前可视区，请重新调用 take_screenshot 后再点击`,
+          );
+        }
+        clientY = Math.min(Math.max(0, view.innerHeight - 0.5), compensatedY);
+      } else {
+        clientY = Math.min(Math.max(0, view.innerHeight - 0.5), command.y * view.innerHeight);
+      }
     } else {
       if (
         command.space === "viewport" &&
@@ -4654,7 +4833,7 @@ export class ContentPageExecutor {
 
     const element = this.elements.get(index);
     if (!element) throw new PageControlError("NOT_FOUND", "The page target index does not exist");
-    if (!element.isConnected || element.ownerDocument !== this.document) {
+    if (!isOwnedByDocumentTree(element, this.document)) {
       // Safe React/Vue re-render rebind: only when same URL and strictly 1 unique semantic match exists.
       const currentEntry = sameUrl ? snapshotRecord.entries.get(index) : undefined;
       if (currentEntry) {

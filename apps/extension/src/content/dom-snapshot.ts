@@ -645,14 +645,29 @@ export function findUniqueReboundElement(
 function isInViewport(element: Element, view: Window | null): boolean {
   if (!view?.innerWidth || !view.innerHeight) return true;
   if (element.getClientRects().length === 0) return false;
-  const rect = element.getBoundingClientRect();
-  const margin = 120;
-  return (
-    rect.bottom >= -margin &&
-    rect.top <= view.innerHeight + margin &&
-    rect.right >= -margin &&
-    rect.left <= view.innerWidth + margin
-  );
+  const rawRect = element.getBoundingClientRect();
+  let offsetX = 0;
+  let offsetY = 0;
+  try {
+    let curWin: Window | null = element.ownerDocument.defaultView;
+    let depth = 0;
+    while (curWin && curWin !== view && curWin.frameElement && depth < 4) {
+      const fRect = curWin.frameElement.getBoundingClientRect();
+      offsetX += fRect.left;
+      offsetY += fRect.top;
+      curWin = curWin.frameElement.ownerDocument.defaultView;
+      depth += 1;
+    }
+  } catch {
+    /* Cross-origin frame boundary */
+  }
+  const top = rawRect.top + offsetY;
+  const bottom = rawRect.bottom + offsetY;
+  const left = rawRect.left + offsetX;
+  const right = rawRect.right + offsetX;
+  // Require strict positive overlap with the visible viewport so rows that have already
+  // scrolled off the top (bottom <= 0) never pollute viewportOnly post-scroll snapshots.
+  return bottom > 2 && top < view.innerHeight - 2 && right > 2 && left < view.innerWidth - 2;
 }
 
 const UNSEMANTIC_ICON_TAGS = new Set(["DIV", "SPAN", "I", "SVG", "LI"]);
@@ -802,6 +817,43 @@ function isUnsemanticInteractiveIcon(
   return true;
 }
 
+/**
+ * Recalls visible, unsemantic clickable short-text tabs/pills (`<span style="cursor:pointer">综合</span>`,
+ * Vue/React `vui_tabs` / sort chips) that lack native button/role markup.
+ */
+function isUnsemanticPointerTextTab(
+  element: Element,
+  ancestorCache: WeakMap<Element, boolean>,
+  view: Window | null,
+): boolean {
+  if (!view) return false;
+  const tag = element.tagName.toUpperCase();
+  if (tag !== "SPAN" && tag !== "DIV" && tag !== "LI") return false;
+  if (element.childElementCount > 3) return false;
+  if (element.querySelector(REAL_ACTIONABLE_TRIGGER_SELECTOR) !== null) return false;
+  const text = (element.textContent ?? "").replace(/\s+/gu, " ").trim();
+  if (text.length < 1 || text.length > 24) return false;
+  if (element.getClientRects().length === 0) return false;
+  const rect = element.getBoundingClientRect();
+  if (rect.width < 18 || rect.height < 16 || rect.width > 220 || rect.height > 52) return false;
+  if (isHidden(element, ancestorCache)) return false;
+  const elView = element.ownerDocument.defaultView ?? view;
+  const style = elView.getComputedStyle(element);
+  if (style.cursor !== "pointer" || style.pointerEvents === "none") return false;
+  // Require direct or non-inherited pointer styling (avoid indexing every child span inside a pointer card)
+  const parent = element.parentElement;
+  if (parent) {
+    if (parent.matches(ACTIONABLE_SELECTOR)) return false;
+    const pStyle = elView.getComputedStyle(parent);
+    if (pStyle.cursor === "pointer") {
+      // Allow if parent is a broad container (tab bar / list) rather than a compact single button wrapper
+      const pRect = parent.getBoundingClientRect();
+      if (pRect.width <= 240 && pRect.height <= 60) return false;
+    }
+  }
+  return true;
+}
+
 function isActionableCandidate(
   element: Element,
   ancestorHiddenCache: WeakMap<Element, boolean>,
@@ -809,7 +861,12 @@ function isActionableCandidate(
   view: Window | null,
 ): boolean {
   if (!element.matches(ACTIONABLE_SELECTOR)) {
-    if (!isUnsemanticInteractiveIcon(element, ancestorHiddenCache, view)) return false;
+    if (
+      !isUnsemanticInteractiveIcon(element, ancestorHiddenCache, view) &&
+      !isUnsemanticPointerTextTab(element, ancestorHiddenCache, view)
+    ) {
+      return false;
+    }
     return !options.viewportOnly || isInViewport(element, view);
   }
   if (isHidden(element, ancestorHiddenCache)) {
@@ -975,6 +1032,19 @@ function collectBoundedElements(
           return;
         }
         visit(element.shadowRoot, shadowDepth + 1);
+      } else if (
+        element.tagName.toUpperCase() === "IFRAME" &&
+        shadowDepth < MAX_OPEN_SHADOW_DEPTH &&
+        !isHidden(element, ancestorHiddenCache)
+      ) {
+        try {
+          const frameDoc = (element as HTMLIFrameElement).contentDocument;
+          if (frameDoc?.body) {
+            visit(frameDoc.body, shadowDepth + 1);
+          }
+        } catch {
+          /* Cross-origin iframe */
+        }
       }
       if (scanTruncated) return;
       current = walker.nextNode();
@@ -1552,6 +1622,17 @@ function buildReadingOrderOutline(
     if (el.shadowRoot && shadowDepth < MAX_OPEN_SHADOW_DEPTH) {
       for (const child of el.shadowRoot.childNodes) {
         walk(child, shadowDepth + 1, insideLabelLower, inTableRow);
+      }
+    } else if (tag === "IFRAME" && shadowDepth < MAX_OPEN_SHADOW_DEPTH) {
+      try {
+        const frameDoc = (el as HTMLIFrameElement).contentDocument;
+        if (frameDoc?.body) {
+          for (const child of frameDoc.body.childNodes) {
+            walk(child, shadowDepth + 1, insideLabelLower, inTableRow);
+          }
+        }
+      } catch {
+        /* Cross-origin iframe */
       }
     }
     if (isBlock) flushText();

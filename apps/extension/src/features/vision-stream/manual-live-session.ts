@@ -387,6 +387,14 @@ export class ManualLiveSessionController {
   private frameSub: VisionFrameSubscription | undefined;
   private framePumpPromise: Promise<void> | undefined;
   private eventChain = Promise.resolve();
+  private pendingSilentTurnTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private clearPendingSilentTurnTimer(): void {
+    if (this.pendingSilentTurnTimer !== undefined) {
+      clearTimeout(this.pendingSilentTurnTimer);
+      this.pendingSilentTurnTimer = undefined;
+    }
+  }
 
   constructor(deps: ManualLiveSessionDeps) {
     this.deps = deps;
@@ -1125,6 +1133,7 @@ export class ManualLiveSessionController {
     reason: ManualLiveStopReason = "user_stopped",
     errorMessage?: string,
   ): Promise<ManualLiveStateSnapshot> {
+    this.clearPendingSilentTurnTimer();
     if (this.stoppingPromise) {
       return this.stoppingPromise;
     }
@@ -1369,6 +1378,7 @@ export class ManualLiveSessionController {
     }
 
     if (event.type === "interrupted") {
+      this.clearPendingSilentTurnTimer();
       this.assistantText = "";
       this.turnPhase = "listening";
       this.deps.onAudioInterrupt?.();
@@ -1401,6 +1411,7 @@ export class ManualLiveSessionController {
     }
 
     if (event.type === "text") {
+      this.clearPendingSilentTurnTimer();
       if (this.liveUserTranscript.trim()) {
         const spoken = this.liveUserTranscript.trim();
         this.liveUserTranscript = "";
@@ -1415,6 +1426,7 @@ export class ManualLiveSessionController {
     }
 
     if (event.type === "toolCall") {
+      this.clearPendingSilentTurnTimer();
       if (this.liveUserTranscript.trim()) {
         const spoken = this.liveUserTranscript.trim();
         this.liveUserTranscript = "";
@@ -1437,56 +1449,73 @@ export class ManualLiveSessionController {
         this.liveUserTranscript = "";
         await this.deps.onUserSpeechTranscript?.(spoken).catch(() => undefined);
       }
-      this.turnsCompleted += 1;
       const fallbackCaption = this.captions.rows
         .filter((row) => row.source === "model")
         .map((row) => row.text.trim())
         .filter(Boolean)
         .join("\n");
       const content = this.assistantText.trim() || (this.emittedToolInTurn ? "" : fallbackCaption);
-      this.assistantText = "";
-      this.emittedToolInTurn = false;
-      this.turnPhase = "listening";
+      const finalizeTurn = async () => {
+        if (this.closed || activeEpoch !== this.sessionEpoch) return;
+        this.turnsCompleted += 1;
+        this.assistantText = "";
+        this.emittedToolInTurn = false;
+        this.turnPhase = "listening";
 
-      let completedMsgId: CanonicalMessage["id"] | undefined;
-      if (content) {
-        const doneAt = Date.now();
-        const assistantMsg: CanonicalMessage = CanonicalMessageSchema.parse({
-          id: createId("message"),
-          conversationId: this.conversationId,
-          role: "assistant",
-          content,
-          toolCallIds: [],
-          createdAt: doneAt,
-          updatedAt: doneAt,
-        });
-        await this.deps.checkpoint({
-          type: "assistant",
-          message: assistantMsg,
-          ...(this.totalTokens !== null
-            ? {
-                usage: {
-                  inputTokens: this.totalInputTokens,
-                  outputTokens: this.totalOutputTokens,
-                  totalTokens: this.totalTokens,
-                },
-              }
-            : {}),
-          estimatedPromptTokens: this.totalInputTokens ?? 0,
-          durationMs: Math.max(0, doneAt - this.lastTurnStartedAt),
-        });
-        this.lastCompletedMessageId = assistantMsg.id;
-        this.lastCompletedText = content;
-        completedMsgId = assistantMsg.id;
+        let completedMsgId: CanonicalMessage["id"] | undefined;
+        if (content) {
+          const doneAt = Date.now();
+          const assistantMsg: CanonicalMessage = CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: this.conversationId,
+            role: "assistant",
+            content,
+            toolCallIds: [],
+            createdAt: doneAt,
+            updatedAt: doneAt,
+          });
+          await this.deps.checkpoint({
+            type: "assistant",
+            message: assistantMsg,
+            ...(this.totalTokens !== null
+              ? {
+                  usage: {
+                    inputTokens: this.totalInputTokens,
+                    outputTokens: this.totalOutputTokens,
+                    totalTokens: this.totalTokens,
+                  },
+                }
+              : {}),
+            estimatedPromptTokens: this.totalInputTokens ?? 0,
+            durationMs: Math.max(0, doneAt - this.lastTurnStartedAt),
+          });
+          this.lastCompletedMessageId = assistantMsg.id;
+          this.lastCompletedText = content;
+          completedMsgId = assistantMsg.id;
+        }
+        await this.deps.onTurnActivity?.("idle");
+        this.emitState();
+        void Promise.resolve(
+          this.deps.onTurnCompleted?.({
+            turnsCompleted: this.turnsCompleted,
+            ...(completedMsgId ? { messageId: completedMsgId } : {}),
+          }),
+        ).catch(() => undefined);
+      };
+
+      // Gemini Live frequently emits an empty intermediate turnComplete between chained tool
+      // calls before speaking or invoking the next tool. Defer silent post-tool turn completion
+      // briefly so follow-up tool calls / text cancel it instead of prematurely marking the turn idle.
+      if (!content && this.emittedToolInTurn) {
+        this.clearPendingSilentTurnTimer();
+        this.pendingSilentTurnTimer = setTimeout(() => {
+          this.pendingSilentTurnTimer = undefined;
+          void finalizeTurn().catch(() => undefined);
+        }, 1_600);
+        return;
       }
-      await this.deps.onTurnActivity?.("idle");
-      this.emitState();
-      void Promise.resolve(
-        this.deps.onTurnCompleted?.({
-          turnsCompleted: this.turnsCompleted,
-          ...(completedMsgId ? { messageId: completedMsgId } : {}),
-        }),
-      ).catch(() => undefined);
+      this.clearPendingSilentTurnTimer();
+      await finalizeTurn();
     }
   }
 
@@ -1603,11 +1632,17 @@ export class ManualLiveSessionController {
     });
 
     this.emittedToolInTurn = true;
+    // Only flush pre-tool text into the tool-call bubble when it terminates on a sentence
+    // boundary; otherwise keep accumulating in `assistantText` so mid-sentence phrases
+    // (e.g. "《poker" + toolCall + "face》") never split across two chat bubbles.
+    const trimmedPreText = this.assistantText.trim();
+    const shouldFlushPreText =
+      trimmedPreText.length > 0 && /[。！？.!?\n：:]$/u.test(trimmedPreText);
     const assistantCallMsg: CanonicalMessage = CanonicalMessageSchema.parse({
       id: createId("message"),
       conversationId: this.conversationId,
       role: "assistant",
-      content: this.assistantText.trim(),
+      content: shouldFlushPreText ? trimmedPreText : "",
       toolCallIds: [call.id],
       toolCalls: [
         {
@@ -1620,7 +1655,9 @@ export class ManualLiveSessionController {
       createdAt: now,
       updatedAt: now,
     });
-    this.assistantText = "";
+    if (shouldFlushPreText) {
+      this.assistantText = "";
+    }
 
     await this.deps.checkpoint({
       type: "assistant",

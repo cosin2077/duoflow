@@ -857,7 +857,7 @@ export class ToolDispatcher {
           error: domainError(
             error.code,
             error.code === "STALE_TARGET"
-              ? error.message.includes("遮挡") || error.message.includes("covered by")
+              ? /遮挡|covered by|聚焦|视口|目标已变化/u.test(error.message)
                 ? error.message
                 : "页面文档已更新，请重新读取"
               : transportUnresponsive

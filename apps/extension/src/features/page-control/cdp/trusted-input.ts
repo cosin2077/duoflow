@@ -597,7 +597,8 @@ export function createTrustedPageCommandSender(
       command.type !== "dragPath" &&
       command.type !== "input" &&
       command.type !== "pressKey" &&
-      command.type !== "hover"
+      command.type !== "hover" &&
+      command.type !== "hoverAt"
     ) {
       return synthetic(target, command);
     }
@@ -869,23 +870,41 @@ export function createTrustedPageCommandSender(
           ...(domDiff ? { domDiff } : {}),
         };
       }
-      if (command.type === "hover") {
-        const rect = await resolveVerifiedRect(
-          target,
-          synthetic,
-          command.index,
-          command.revision,
-          "click",
-          "悬停",
-          signal,
-        );
-        const { x: centerX, y: centerY } = hitPointForRect(rect);
-        // Dispatch synthetic hover events first so the operation pointer overlay is hidden
-        // before CDP hit-testing (DOM.getNodeForLocation) and mouseMoved run.
-        try {
-          await synthetic(target, command);
-        } catch {
-          /* Continue with CDP hover even if synthetic dispatch fails. */
+      if (command.type === "hover" || command.type === "hoverAt") {
+        let centerX: number;
+        let centerY: number;
+        let syntheticResult: Record<string, unknown> | undefined;
+        if (command.type === "hover") {
+          const rect = await resolveVerifiedRect(
+            target,
+            synthetic,
+            command.index,
+            command.revision,
+            "click",
+            "悬停",
+            signal,
+          );
+          const pt = hitPointForRect(rect);
+          centerX = pt.x;
+          centerY = pt.y;
+          // Dispatch synthetic hover events first so the operation pointer overlay is hidden
+          // before CDP hit-testing (DOM.getNodeForLocation) and mouseMoved run.
+          try {
+            await synthetic(target, command);
+          } catch {
+            /* Continue with CDP hover even if synthetic dispatch fails. */
+          }
+        } else {
+          const raw = (await synthetic(target, command)) as
+            | { coordinates?: { x?: number; y?: number }; hit?: string }
+            | undefined;
+          const coords = raw?.coordinates;
+          if (typeof coords?.x !== "number" || typeof coords?.y !== "number") {
+            return raw ?? { hovered: true };
+          }
+          centerX = coords.x;
+          centerY = coords.y;
+          syntheticResult = raw as Record<string, unknown>;
         }
         try {
           await lease.send("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -966,7 +985,12 @@ export function createTrustedPageCommandSender(
         } catch {
           /* Best-effort CSS :hover persistence; mouseMoved already dispatched. */
         }
-        return { hovered: true, inputTrust: "trusted", eventTrust: "browser" };
+        return {
+          ...(syntheticResult ?? {}),
+          hovered: true,
+          inputTrust: "trusted",
+          eventTrust: "browser",
+        };
       }
       if (command.type === "input") {
         if (command.index === undefined) {
@@ -1215,7 +1239,7 @@ export function createTrustedPageCommandSender(
     }
   };
   return (target, command, signal) =>
-    ["click", "clickAt", "dragPath", "input", "pressKey", "hover"].includes(command.type)
+    ["click", "clickAt", "dragPath", "input", "pressKey", "hover", "hoverAt"].includes(command.type)
       ? inputQueue.run(target.tabId, () => execute(target, command, signal))
       : execute(target, command, signal);
 }

@@ -162,6 +162,52 @@ export const ClickAtArgumentsSchema = z
         message: "Element origin is required",
       });
     }
+    if (
+      input.space !== "element" &&
+      (input.origin_x !== undefined || input.origin_y !== undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["origin_x"],
+        message:
+          "origin_x/origin_y 仅用于 space='element'；使用 space='normalized' 或 'viewport' 时请直接把目标坐标传入 x 和 y，不要传 origin_x/origin_y",
+      });
+    }
+  });
+export const HoverAtArgumentsSchema = z
+  .object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+    space: z.enum(["viewport", "document", "element", "normalized"]).default("normalized"),
+    origin_x: z.number().finite().optional(),
+    origin_y: z.number().finite().optional(),
+  })
+  .superRefine((input, context) => {
+    if (input.space === "element" && input.origin_x === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["origin_x"],
+        message: "Element origin is required",
+      });
+    }
+    if (input.space === "element" && input.origin_y === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["origin_y"],
+        message: "Element origin is required",
+      });
+    }
+    if (
+      input.space !== "element" &&
+      (input.origin_x !== undefined || input.origin_y !== undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["origin_x"],
+        message:
+          "origin_x/origin_y 仅用于 space='element'；使用 space='normalized' 或 'viewport' 时请直接把目标坐标传入 x 和 y",
+      });
+    }
   });
 const PressKeySchema = z.object({
   idx: z.number().int().positive().optional(),
@@ -1255,8 +1301,14 @@ export function registerPageTools(
               enum: ["viewport", "document", "element", "normalized"],
               default: "viewport",
             },
-            origin_x: { type: "number" },
-            origin_y: { type: "number" },
+            origin_x: {
+              type: "number",
+              description: "仅在 space='element' 时使用的元素左上角原点 X；其他 space 切勿填写",
+            },
+            origin_y: {
+              type: "number",
+              description: "仅在 space='element' 时使用的元素左上角原点 Y；其他 space 切勿填写",
+            },
             button: { type: "string", enum: ["left", "right", "middle"], default: "left" },
             clickCount: { type: "integer", minimum: 1, maximum: 3, default: 1 },
             modifiers: {
@@ -1386,6 +1438,44 @@ export function registerPageTools(
       defineTool("hover_element", "悬停最新页面快照中的元素", indexedParameters, contentWrite),
       async (call, context) =>
         execute(context, { type: "hover", ...indexed(IndexedSchema.parse(call.arguments)) }),
+    )
+    .register(
+      defineTool(
+        "hover_at",
+        "按坐标悬停页面上的目标位置（用于触发 hover 才显现的隐藏操作按钮或浮层菜单，而不会像 click_at 那样误触发点击跳转）。推荐传 space='normalized'（0..1 视口相对比例）。",
+        objectParameters(
+          {
+            x: { type: "number" },
+            y: { type: "number" },
+            space: {
+              type: "string",
+              enum: ["viewport", "document", "element", "normalized"],
+              default: "normalized",
+            },
+            origin_x: {
+              type: "number",
+              description: "仅在 space='element' 时使用",
+            },
+            origin_y: {
+              type: "number",
+              description: "仅在 space='element' 时使用",
+            },
+          },
+          ["x", "y"],
+        ),
+        contentWrite,
+      ),
+      async (call, context) => {
+        const input = HoverAtArgumentsSchema.parse(call.arguments);
+        return execute(context, {
+          type: "hoverAt",
+          x: input.x,
+          y: input.y,
+          space: input.space,
+          ...(input.origin_x === undefined ? {} : { originX: input.origin_x }),
+          ...(input.origin_y === undefined ? {} : { originY: input.origin_y }),
+        });
+      },
     )
     .register(
       defineTool(

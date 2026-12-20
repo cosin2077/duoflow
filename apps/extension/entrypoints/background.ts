@@ -431,10 +431,20 @@ const withScreenshotUiHidden = createScreenshotUiIsolation({
     const [visibility] = await chrome.scripting.executeScript({
       target: { tabId: target.tabId, documentIds: [chromeDocumentId] },
       world: "ISOLATED",
-      func: (ownedUiSelector: string) =>
-        Array.from(document.querySelectorAll(ownedUiSelector)).every(
+      func: async (ownedUiSelector: string) => {
+        const hidden = Array.from(document.querySelectorAll(ownedUiSelector)).every(
           (element) => getComputedStyle(element).display === "none",
-        ),
+        );
+        if (!hidden) return false;
+        // Wait two animation frames so GPU-composited/animated DuoFlow layers (floating ball,
+        // operation pointer, glow border, status pill) commit display:none before captureVisibleTab.
+        if (typeof requestAnimationFrame === "function") {
+          await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          });
+        }
+        return true;
+      },
       args: [selector],
     });
     return visibility?.result === true;

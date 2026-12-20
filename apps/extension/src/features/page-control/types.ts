@@ -124,6 +124,13 @@ export const SelectOptionCommandSchema = z
 export const HoverCommandSchema = z
   .object({ type: z.literal("hover"), ...IndexedCommandFields })
   .strict();
+export const HoverAtCommandSchema = z
+  .object({
+    type: z.literal("hoverAt"),
+    ...ClickAtCoordinateFields,
+  })
+  .strict()
+  .superRefine(requireElementCoordinateOrigin);
 export const CheckCommandSchema = z
   .object({ type: z.literal("check"), ...IndexedCommandFields, checked: z.boolean().optional() })
   .strict();
@@ -995,6 +1002,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   PressKeyCommandSchema,
   SelectOptionCommandSchema,
   HoverCommandSchema,
+  HoverAtCommandSchema,
   CheckCommandSchema,
   DragCommandSchema,
   DragPathCommandSchema,
