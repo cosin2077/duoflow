@@ -3308,7 +3308,8 @@ export default defineBackground(() => {
                 if (!binding || binding.documentId !== documentId) return null;
                 const raw = await pageCommandSender(pageTargetFromDocument(binding), {
                   type: "getVisualMarks",
-                  maxMarks: 48,
+                  level: "overview",
+                  maxMarks: 12,
                   refresh: "auto",
                 }).catch(() => null);
                 if (
@@ -3324,9 +3325,20 @@ export default defineBackground(() => {
                   revision: number;
                   viewportWidth: number;
                   viewportHeight: number;
+                  level?: "overview" | "detail";
                   hasCanvas: boolean;
                   hasForegroundModal: boolean;
+                  totalForegroundMarks?: number;
                   canvasRects: { x: number; y: number; width: number; height: number }[];
+                  regions?: {
+                    id: string;
+                    label: string;
+                    x: number;
+                    y: number;
+                    width: number;
+                    height: number;
+                    markCount: number;
+                  }[];
                   marks: {
                     idx: number;
                     x: number;

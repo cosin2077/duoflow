@@ -965,8 +965,19 @@ export const GetVisionMasksCommandSchema = z
 export const GetVisualMarksCommandSchema = z
   .object({
     type: z.literal("getVisualMarks"),
+    level: z.enum(["overview", "detail"]).optional(),
     maxMarks: z.number().int().min(1).max(120).optional(),
     refresh: z.enum(["always", "auto"]).optional(),
+    regionId: z.string().min(1).max(16).optional(),
+    region: z
+      .object({
+        x: z.number().min(0).max(1),
+        y: z.number().min(0).max(1),
+        width: z.number().gt(0).max(1),
+        height: z.number().gt(0).max(1),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

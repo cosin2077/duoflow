@@ -923,6 +923,18 @@ export class ContentPageExecutor {
   private skillRecording: SkillRecordingController | undefined;
   private skillRecordingBar: SkillRecordingBar | undefined;
   private skillRecordingConversationId: string | undefined;
+  private lastVisualRegions = new Map<
+    string,
+    {
+      id: string;
+      label: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      markCount: number;
+    }
+  >();
   private readonly releasePageUi: () => void;
 
   constructor(
@@ -1850,7 +1862,13 @@ export class ContentPageExecutor {
       case "getVisionMasks":
         return this.getVisionMasks();
       case "getVisualMarks":
-        return this.getVisualMarks(command.maxMarks, command.refresh);
+        return this.getVisualMarks({
+          ...(command.level === undefined ? {} : { level: command.level }),
+          ...(command.maxMarks === undefined ? {} : { maxMarks: command.maxMarks }),
+          ...(command.refresh === undefined ? {} : { refresh: command.refresh }),
+          ...(command.regionId === undefined ? {} : { regionId: command.regionId }),
+          ...(command.region === undefined ? {} : { region: command.region }),
+        });
       case "dragPath":
         return this.dragPath(command, signal);
       case "prepareUploadTarget": {
@@ -3500,16 +3518,33 @@ export class ContentPageExecutor {
   }
 
   private getVisualMarks(
-    maxMarks = 64,
-    refresh: "always" | "auto" = "auto",
+    options: {
+      level?: "overview" | "detail";
+      maxMarks?: number;
+      refresh?: "always" | "auto";
+      regionId?: string;
+      region?: { x: number; y: number; width: number; height: number };
+    } = {},
   ): {
     documentId: string;
     revision: number;
     viewportWidth: number;
     viewportHeight: number;
+    level: "overview" | "detail";
     hasCanvas: boolean;
     hasForegroundModal: boolean;
+    totalForegroundMarks: number;
     canvasRects: { x: number; y: number; width: number; height: number }[];
+    regions: {
+      id: string;
+      label: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      markCount: number;
+    }[];
+    cropViewportRect?: { x: number; y: number; width: number; height: number };
     marks: {
       idx: number;
       x: number;
@@ -3520,6 +3555,11 @@ export class ContentPageExecutor {
       label?: string;
     }[];
   } {
+    const level: "overview" | "detail" =
+      options.level ?? (options.region || options.regionId ? "detail" : "overview");
+    const refresh = options.refresh ?? "auto";
+    const defaultMax = level === "detail" ? 40 : 12;
+    const maxMarks = options.maxMarks ?? defaultMax;
     const view = this.document.defaultView;
     const vw = Math.max(1, view?.innerWidth ?? this.document.documentElement?.clientWidth ?? 1280);
     const vh = Math.max(1, view?.innerHeight ?? this.document.documentElement?.clientHeight ?? 720);
@@ -3626,18 +3666,21 @@ export class ContentPageExecutor {
       return hit === el || el.contains(hit) || hit.contains(el);
     };
 
-    const collectMarks = () => {
-      const collected: {
-        idx: number;
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-        category: "close" | "input" | "button" | "link";
-        label?: string;
-        priority: number;
-      }[] = [];
+    type ScoredMark = {
+      idx: number;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      category: "close" | "input" | "button" | "link";
+      label?: string;
+      priority: number;
+    };
 
+    const topBarThresholdY = Math.min(120, Math.round(vh * 0.16));
+
+    const collectMarks = (): ScoredMark[] => {
+      const collected: ScoredMark[] = [];
       for (const [idx, el] of this.elements.entries()) {
         if (!el.isConnected || isExtensionMutationTarget(el)) continue;
         if (el.getClientRects().length === 0) continue;
@@ -3651,9 +3694,39 @@ export class ContentPageExecutor {
         if (!isReachableForeground(el, rect)) continue;
 
         const category = categorize(el);
-        const priority =
-          category === "close" ? 0 : category === "input" ? 1 : category === "button" ? 2 : 3;
         const label = elementDisplayLabel(el);
+        const hasLabel = Boolean(label && label.trim().length > 0);
+        const cy = rect.top + rect.height / 2;
+        const inTopBar = cy <= topBarThresholdY;
+        const isTinyUnlabelledFeedWidget =
+          !inTopBar && !hasLabel && (rect.width < 24 || rect.height < 24);
+        const isTopPrimaryCta =
+          inTopBar &&
+          hasLabel &&
+          /(?:登录|注册|投稿|发布|搜索|login|sign\s*in|sign\s*up|search|upload|create|post)/iu.test(
+            label ?? "",
+          );
+        // Tiered priority calibrated across Bilibili / YouTube / Douyin / Canvas workbenches:
+        // 0: modal close X, 1: inputs/searchboxes, 1.5: top-bar primary CTAs (search/login/publish),
+        // 2: top-bar primary controls (toolbar icons/nav), 3: labeled primary buttons,
+        // 4: icon buttons (>=20px), 5: primary links,
+        // 6: tiny unlabelled feed-card corner sub-icons (demoted in Level 0, fully shown in Level 1).
+        const priority =
+          category === "close"
+            ? 0
+            : category === "input"
+              ? 1
+              : isTopPrimaryCta
+                ? 1.5
+                : inTopBar && (category === "button" || hasLabel)
+                  ? 2
+                  : category === "button" && hasLabel && rect.width >= 24 && rect.height >= 22
+                    ? 3
+                    : category === "button" && !isTinyUnlabelledFeedWidget
+                      ? 4
+                      : category === "link" && !isTinyUnlabelledFeedWidget
+                        ? 5
+                        : 6;
         collected.push({
           idx,
           x: Math.max(0, Math.round(rect.left)),
@@ -3668,25 +3741,331 @@ export class ContentPageExecutor {
       return collected;
     };
 
-    let marks = collectMarks();
-    // If a previously hidden modal or view became visible without removing old nodes, refresh once.
-    if (marks.length === 0 && !shouldRefresh && refresh === "auto") {
+    let allMarks = collectMarks();
+    if (allMarks.length === 0 && !shouldRefresh && refresh === "auto") {
       this.snapshot({ viewportOnly: true });
-      marks = collectMarks();
+      allMarks = collectMarks();
     }
 
-    marks.sort((a, b) => a.priority - b.priority || a.idx - b.idx);
-    const capped = marks.slice(0, maxMarks).map(({ priority: _p, ...rest }) => rest);
+    const totalForegroundMarks = allMarks.length;
+
+    const intersectsBox = (
+      m: { x: number; y: number; width: number; height: number },
+      box: { x: number; y: number; width: number; height: number },
+    ): boolean => {
+      const cx = m.x + m.width / 2;
+      const cy = m.y + m.height / 2;
+      return cx >= box.x && cx <= box.x + box.width && cy >= box.y && cy <= box.y + box.height;
+    };
+
+    // Build Level 0 macro regions (semantic landmarks + geometric layout bands) for non-modal pages
+    const buildMacroRegions = (): {
+      id: string;
+      label: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      markCount: number;
+    }[] => {
+      if (foregroundModalRoot) return [];
+      if (totalForegroundMarks <= maxMarks && canvasRects.length === 0) return [];
+
+      const rawCandidates: Array<{
+        label: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        isCanvas?: boolean;
+      }> = [];
+
+      const addBox = (
+        label: string,
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        isCanvas = false,
+      ) => {
+        const rx = Math.max(0, Math.round(x));
+        const ry = Math.max(0, Math.round(y));
+        const rw = Math.min(vw - rx, Math.round(w));
+        const rh = Math.min(vh - ry, Math.round(h));
+        if (rw < 100 || rh < 56) return;
+        rawCandidates.push({ label, x: rx, y: ry, width: rw, height: rh, isCanvas });
+      };
+
+      // 1. Top header / toolbar band
+      const topMarks = allMarks.filter((m) => m.y + m.height / 2 <= topBarThresholdY);
+      if (topMarks.length >= 2) {
+        const maxBottom = Math.min(
+          Math.round(vh * 0.2),
+          Math.max(...topMarks.map((m) => m.y + m.height)) + 8,
+        );
+        addBox("顶部栏", 0, 0, vw, Math.max(56, maxBottom));
+      }
+
+      // Helper: verify a sidebar column is a real navigation/panel column rather than
+      // wide multi-column feed cards (e.g. Bilibili's 4-col homepage grid) getting sliced in half.
+      const isGenuineColumn = (
+        marks: ScoredMark[],
+        colStartX: number,
+        colEndX: number,
+        side: "left" | "right",
+      ): boolean => {
+        const minMarks = side === "right" ? 4 : 3;
+        if (marks.length < minMarks) return false;
+        const widths = marks.map((m) => m.width).sort((a, b) => a - b);
+        const medianWidth = widths[Math.floor(widths.length / 2)] ?? 0;
+        const colW = Math.max(1, colEndX - colStartX);
+        if (medianWidth > Math.min(220, colW * 0.92)) return false;
+        const overflowing = marks.filter((m) =>
+          side === "left" ? m.x + m.width > colEndX + 24 : m.x < colStartX - 24,
+        ).length;
+        if (overflowing / marks.length > 0.3) return false;
+        // Reject false sidebars that slice through a multi-column card grid (e.g. Bilibili's 4-col homepage):
+        // if wide card elements (>= 180px) exist in this column AND similar-width cards sit at the same Y outside it,
+        // this column is part of the main feed grid rather than an independent sidebar.
+        const wideInCol = marks.filter((m) => m.width >= 180 && m.height >= 40);
+        if (wideInCol.length > 0) {
+          const hasHorizontalGridPeer = wideInCol.some((wm) =>
+            allMarks.some(
+              (other) =>
+                other !== wm &&
+                Math.abs(other.y - wm.y) <= 36 &&
+                Math.abs(other.width - wm.width) <= 60 &&
+                (side === "left"
+                  ? other.x >= colEndX - 16
+                  : other.x + other.width <= colStartX + 16),
+            ),
+          );
+          if (hasHorizontalGridPeer) return false;
+        }
+        // Require vertical spread (a real sidebar stacks items vertically, not a single row)
+        const ys = marks.map((m) => m.y + m.height / 2);
+        const ySpan = Math.max(...ys) - Math.min(...ys);
+        return ySpan >= 90;
+      };
+
+      // 2. Left sidebar navigation column (semantic <aside>/<nav> or verified narrow stacked column)
+      const topEndY = rawCandidates[0]?.height ?? 0;
+      const leftWidth = Math.min(240, Math.round(vw * 0.21));
+      const leftMarks = allMarks.filter(
+        (m) => m.y + m.height / 2 > topEndY && m.x + m.width / 2 <= leftWidth,
+      );
+      if (isGenuineColumn(leftMarks, 0, leftWidth, "left")) {
+        const tightRight = Math.min(
+          leftWidth,
+          Math.max(140, Math.max(...leftMarks.map((m) => m.x + m.width)) + 16),
+        );
+        addBox("左侧栏", 0, topEndY, tightRight, vh - topEndY);
+      }
+
+      // 3. Visible <canvas> boards get dedicated regions so Level 1 can zoom directly into them
+      for (let i = 0; i < Math.min(2, canvasRects.length); i += 1) {
+        const cr = canvasRects[i]!;
+        addBox(
+          canvasRects.length > 1 ? `画板${i + 1}` : "画板区",
+          cr.x,
+          cr.y,
+          cr.width,
+          cr.height,
+          true,
+        );
+      }
+
+      // 4. Right sidebar / comment drawer column (only when genuine narrow column, not feed cards)
+      const rightStartX = Math.round(vw * 0.72);
+      const rightMarks = allMarks.filter(
+        (m) =>
+          m.y + m.height / 2 > topEndY &&
+          m.x + m.width / 2 >= rightStartX &&
+          !canvasRects.some((cr) => intersectsBox(m, cr)),
+      );
+      if (isGenuineColumn(rightMarks, rightStartX, vw, "right")) {
+        addBox("右侧栏", rightStartX, topEndY, vw - rightStartX, vh - topEndY);
+      }
+
+      // 5. Primary central content area (split cleanly upper/lower if very dense >= 28 marks)
+      const leftCand = rawCandidates.find((c) => c.label === "左侧栏");
+      const rightCand = rawCandidates.find((c) => c.label === "右侧栏");
+      const mainX = leftCand ? leftCand.x + leftCand.width : 0;
+      const mainRight = rightCand ? rightCand.x : vw;
+      const mainW = mainRight - mainX;
+      const mainH = vh - topEndY;
+      if (
+        mainW >= 240 &&
+        mainH >= 160 &&
+        !canvasRects.some((cr) => cr.width * cr.height >= mainW * mainH * 0.5)
+      ) {
+        const mainBox = { x: mainX, y: topEndY, width: mainW, height: mainH };
+        const mainMarks = allMarks.filter((m) => intersectsBox(m, mainBox));
+        if (mainMarks.length >= 28 && mainH >= 360) {
+          const midY = topEndY + Math.round(mainH * 0.5);
+          addBox("主内容区·上", mainX, topEndY, mainW, midY - topEndY);
+          addBox("主内容区·下", mainX, midY, mainW, vh - midY);
+        } else if (mainMarks.length >= 3) {
+          addBox("主内容区", mainX, topEndY, mainW, mainH);
+        }
+      }
+
+      // Deduplicate & assign R1..Rn IDs
+      const regions: {
+        id: string;
+        label: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        markCount: number;
+      }[] = [];
+      let nextIdx = 1;
+      for (const cand of rawCandidates) {
+        const count = allMarks.filter((m) => intersectsBox(m, cand)).length;
+        if (!cand.isCanvas && count < 2) continue;
+        regions.push({
+          id: `R${nextIdx}`,
+          label: cand.label,
+          x: cand.x,
+          y: cand.y,
+          width: cand.width,
+          height: cand.height,
+          markCount: count,
+        });
+        nextIdx += 1;
+        if (regions.length >= 6) break;
+      }
+      return regions;
+    };
+
+    // Level 1: Detail drill-down for a specific regionId or normalized region rect
+    if (level === "detail" && (options.regionId || options.region)) {
+      let cropBox: { x: number; y: number; width: number; height: number } | undefined;
+      if (options.regionId) {
+        const normalizedId = options.regionId.trim().toUpperCase();
+        const cached = this.lastVisualRegions.get(normalizedId);
+        if (cached) {
+          cropBox = { x: cached.x, y: cached.y, width: cached.width, height: cached.height };
+        } else {
+          // Rebuild macro regions on demand if cache was empty
+          const rebuilt = buildMacroRegions();
+          this.lastVisualRegions.clear();
+          for (const r of rebuilt) this.lastVisualRegions.set(r.id.toUpperCase(), r);
+          const found = this.lastVisualRegions.get(normalizedId);
+          if (found) {
+            cropBox = { x: found.x, y: found.y, width: found.width, height: found.height };
+          }
+        }
+      }
+      if (!cropBox && options.region) {
+        const rawX = Math.round(options.region.x * vw);
+        const rawY = Math.round(options.region.y * vh);
+        const rawW = Math.max(120, Math.round(options.region.width * vw));
+        const rawH = Math.max(120, Math.round(options.region.height * vh));
+        const x = Math.max(0, Math.min(vw - 120, rawX));
+        const y = Math.max(0, Math.min(vh - 120, rawY));
+        cropBox = {
+          x,
+          y,
+          width: Math.min(vw - x, rawW),
+          height: Math.min(vh - y, rawH),
+        };
+      }
+      const effectiveCrop = cropBox ?? { x: 0, y: 0, width: vw, height: vh };
+      const localMarks = allMarks
+        .filter((m) => intersectsBox(m, effectiveCrop))
+        .sort((a, b) => a.priority - b.priority || a.idx - b.idx)
+        .slice(0, maxMarks)
+        .map(({ priority: _p, ...rest }) => rest);
+      const localCanvases = canvasRects.filter(
+        (c) =>
+          c.x < effectiveCrop.x + effectiveCrop.width &&
+          c.x + c.width > effectiveCrop.x &&
+          c.y < effectiveCrop.y + effectiveCrop.height &&
+          c.y + c.height > effectiveCrop.y,
+      );
+      return {
+        documentId: this.documentId,
+        revision: this.revision,
+        viewportWidth: vw,
+        viewportHeight: vh,
+        level: "detail",
+        hasCanvas: localCanvases.length > 0,
+        hasForegroundModal: Boolean(foregroundModalRoot),
+        totalForegroundMarks,
+        canvasRects: localCanvases,
+        regions: [],
+        cropViewportRect: effectiveCrop,
+        marks: localMarks,
+      };
+    }
+
+    // Level 0: Progressive Overview (decluttered landmarks + macro regions)
+    const regions = buildMacroRegions();
+    this.lastVisualRegions.clear();
+    for (const r of regions) this.lastVisualRegions.set(r.id.toUpperCase(), r);
+
+    allMarks.sort((a, b) => a.priority - b.priority || a.idx - b.idx);
+    let selectedMarks: ScoredMark[];
+    if (foregroundModalRoot) {
+      // Foreground modal is already compact and focused: expose up to 16 modal controls cleanly.
+      selectedMarks = allMarks.slice(0, Math.max(maxMarks, 16));
+    } else if (allMarks.length <= maxMarks) {
+      selectedMarks = allMarks;
+    } else {
+      // Empirically calibrated Level 0 decluttering across dense sites (Bilibili/YouTube/Douyin):
+      // 1. Horizontal strip cap: top-bar allows up to 5 landmarks (nav/search/login/CTA);
+      //    body rows cap repetitive strips (e.g. 10 category tabs) to 3 representatives.
+      // 2. Vertical column strip cap: cap sidebar lists to 4 representatives so top-bar/main CTAs remain visible.
+      // 3. Repeating card-widget cap: cap identical-size body widgets (e.g. feed card corner icons) to 2.
+      const rowBuckets = new Map<number, number>();
+      const colBuckets = new Map<number, number>();
+      const bodyWidgetBuckets = new Map<string, number>();
+      const decluttered: ScoredMark[] = [];
+      for (const m of allMarks) {
+        if (decluttered.length >= maxMarks) break;
+        const isHighSignal = m.category === "close" || m.category === "input";
+        if (!isHighSignal) {
+          const cy = m.y + m.height / 2;
+          const cx = m.x + m.width / 2;
+          const inTopBar = cy <= topBarThresholdY;
+          const rowKey = Math.round(cy / 28);
+          const rowCap = inTopBar ? 5 : 3;
+          const inRow = rowBuckets.get(rowKey) ?? 0;
+          if (inRow >= rowCap) continue;
+
+          if (!inTopBar) {
+            const colKey = Math.round(cx / 64);
+            const inCol = colBuckets.get(colKey) ?? 0;
+            if (inCol >= 4) continue;
+
+            const sizeSig = `${m.category}:${Math.round(m.width / 8)}x${Math.round(m.height / 8)}`;
+            const sameWidget = bodyWidgetBuckets.get(sizeSig) ?? 0;
+            if (sameWidget >= 2) continue;
+
+            colBuckets.set(colKey, inCol + 1);
+            bodyWidgetBuckets.set(sizeSig, sameWidget + 1);
+          }
+          rowBuckets.set(rowKey, inRow + 1);
+        }
+        decluttered.push(m);
+      }
+      selectedMarks = decluttered;
+    }
 
     return {
       documentId: this.documentId,
       revision: this.revision,
       viewportWidth: vw,
       viewportHeight: vh,
+      level: "overview",
       hasCanvas: canvasRects.length > 0,
       hasForegroundModal: Boolean(foregroundModalRoot),
+      totalForegroundMarks,
       canvasRects,
-      marks: capped,
+      regions,
+      marks: selectedMarks.map(({ priority: _p, ...rest }) => rest),
     };
   }
 

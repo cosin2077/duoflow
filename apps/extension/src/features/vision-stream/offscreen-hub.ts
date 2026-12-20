@@ -14,6 +14,7 @@ import {
   drawVisualGroundingOverlays,
   type VisualCanvasRect,
   type VisualMarkRect,
+  type VisualRegionRect,
 } from "./visual-grounding-overlay";
 
 interface MaskRect {
@@ -43,6 +44,7 @@ interface ActiveTabStream {
   timer: ReturnType<typeof setInterval>;
   masks: readonly MaskRect[];
   visualMarks?: readonly VisualMarkRect[] | undefined;
+  visualRegions?: readonly VisualRegionRect[] | undefined;
   drawCoordinateGrid?: boolean | undefined;
   canvasRects?: readonly VisualCanvasRect[] | undefined;
   viewportWidth: number;
@@ -211,6 +213,7 @@ export function createOffscreenVisionHandler() {
     maxWidth: number,
     grounding?: {
       visualMarks?: readonly VisualMarkRect[] | undefined;
+      visualRegions?: readonly VisualRegionRect[] | undefined;
       drawCoordinateGrid?: boolean | undefined;
       canvasRects?: readonly VisualCanvasRect[] | undefined;
     },
@@ -235,14 +238,27 @@ export function createOffscreenVisionHandler() {
     const managed = getOrCreateStream(streamId);
     const diff = await evaluateOpenDiveFrameDiff(managed, imageData.data, width, height);
     managed.frameId += 1;
-    // Draw zero-flicker Set-of-Marks & coordinate grid AFTER frame-diff so overlays add zero diff noise.
-    if (grounding && (grounding.drawCoordinateGrid || (grounding.visualMarks?.length ?? 0) > 0)) {
+    // Draw zero-flicker Set-of-Marks, macro regions & coordinate grid AFTER frame-diff so overlays add zero diff noise.
+    if (
+      grounding &&
+      (grounding.drawCoordinateGrid ||
+        (grounding.visualMarks?.length ?? 0) > 0 ||
+        (grounding.visualRegions?.length ?? 0) > 0)
+    ) {
+      // Guard against rare frame/viewport aspect drift (e.g. Chrome debugger infobar appearing mid-capture)
+      const frameAspect = width / Math.max(1, height);
+      const vpAspect = viewportWidth / Math.max(1, viewportHeight);
+      const effectiveViewportHeight =
+        Math.abs(frameAspect - vpAspect) > 0.04
+          ? Math.max(1, Math.round((viewportWidth * height) / Math.max(1, width)))
+          : viewportHeight;
       drawVisualGroundingOverlays(ctx, width, height, {
         marks: grounding.visualMarks,
+        regions: grounding.visualRegions,
         drawCoordinateGrid: grounding.drawCoordinateGrid,
         canvasRects: grounding.canvasRects,
         viewportWidth,
-        viewportHeight,
+        viewportHeight: effectiveViewportHeight,
       });
     }
     const { jpegBase64, bytes } = encodeCanvasJpeg(canvas, jpegQuality);
@@ -297,6 +313,7 @@ export function createOffscreenVisionHandler() {
           parsed.maxWidth,
           {
             visualMarks: parsed.visualMarks,
+            visualRegions: parsed.visualRegions,
             drawCoordinateGrid: parsed.drawCoordinateGrid,
             canvasRects: parsed.canvasRects,
           },
@@ -332,6 +349,7 @@ export function createOffscreenVisionHandler() {
           video,
           masks: parsed.masks,
           visualMarks: parsed.visualMarks,
+          visualRegions: parsed.visualRegions,
           drawCoordinateGrid: parsed.drawCoordinateGrid,
           canvasRects: parsed.canvasRects,
           viewportWidth: parsed.viewportWidth,
@@ -355,6 +373,7 @@ export function createOffscreenVisionHandler() {
               entry.maxWidth,
               {
                 visualMarks: entry.visualMarks,
+                visualRegions: entry.visualRegions,
                 drawCoordinateGrid: entry.drawCoordinateGrid,
                 canvasRects: entry.canvasRects,
               },
@@ -379,6 +398,7 @@ export function createOffscreenVisionHandler() {
         if (active) {
           active.masks = parsed.masks;
           active.visualMarks = parsed.visualMarks;
+          active.visualRegions = parsed.visualRegions;
           active.drawCoordinateGrid = parsed.drawCoordinateGrid;
           active.canvasRects = parsed.canvasRects;
           active.viewportWidth = parsed.viewportWidth;

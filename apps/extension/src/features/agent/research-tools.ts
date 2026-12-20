@@ -321,13 +321,25 @@ const VisualMarkRectSchema = z.object({
   label: z.string().optional(),
 });
 
+const VisualRegionRectSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  width: z.number().finite().nonnegative(),
+  height: z.number().finite().nonnegative(),
+  markCount: z.number().int().nonnegative(),
+});
+
 const VisualGroundingSnapshotSchema = z.object({
   documentId: z.string(),
   revision: z.number().int().nonnegative(),
   viewportWidth: z.number().positive(),
   viewportHeight: z.number().positive(),
+  level: z.enum(["overview", "detail"]).optional(),
   hasCanvas: z.boolean(),
   hasForegroundModal: z.boolean(),
+  totalForegroundMarks: z.number().int().nonnegative().optional(),
   canvasRects: z.array(
     z.object({
       x: z.number().finite(),
@@ -336,15 +348,38 @@ const VisualGroundingSnapshotSchema = z.object({
       height: z.number().finite().nonnegative(),
     }),
   ),
+  regions: z.array(VisualRegionRectSchema).optional(),
+  cropViewportRect: z
+    .object({
+      x: z.number().finite(),
+      y: z.number().finite(),
+      width: z.number().finite().positive(),
+      height: z.number().finite().positive(),
+    })
+    .optional(),
   marks: z.array(VisualMarkRectSchema),
 });
 
 async function compositeVisualGroundingOnPng(
   sourceBlob: Blob,
   grounding: VisualGroundingSnapshot,
-): Promise<{ blob: Blob; applied: boolean; drawCoordinateGrid: boolean }> {
-  const drawCoordinateGrid = grounding.hasCanvas || grounding.marks.length < 6;
-  if (!drawCoordinateGrid && grounding.marks.length === 0) {
+): Promise<{
+  blob: Blob;
+  applied: boolean;
+  drawCoordinateGrid: boolean;
+  gridStep?: number | undefined;
+  outWidth?: number | undefined;
+  outHeight?: number | undefined;
+}> {
+  const isDetailCrop = Boolean(grounding.cropViewportRect);
+  const drawCoordinateGrid =
+    grounding.hasCanvas || (isDetailCrop ? grounding.marks.length < 4 : false);
+  if (
+    !isDetailCrop &&
+    !drawCoordinateGrid &&
+    grounding.marks.length === 0 &&
+    (grounding.regions?.length ?? 0) === 0
+  ) {
     return { blob: sourceBlob, applied: false, drawCoordinateGrid: false };
   }
   if (typeof OffscreenCanvas === "undefined" || typeof createImageBitmap !== "function") {
@@ -353,19 +388,83 @@ async function compositeVisualGroundingOnPng(
   try {
     const bitmap = await createImageBitmap(sourceBlob);
     try {
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      // Guard against rare viewport height drift (e.g. debugger infobar appearing/disappearing
+      // between captureVisibleTab and getVisualMarks): keep effective viewport aspect faithful
+      // to the captured bitmap so crop rects and coordinate ticks match the actual rendered pixels.
+      const effectiveViewportW = grounding.viewportWidth;
+      const bitmapAspect = bitmap.width / Math.max(1, bitmap.height);
+      const groundingAspect = grounding.viewportWidth / Math.max(1, grounding.viewportHeight);
+      const effectiveViewportH =
+        Math.abs(bitmapAspect - groundingAspect) > 0.04
+          ? Math.max(
+              1,
+              Math.round((effectiveViewportW * bitmap.height) / Math.max(1, bitmap.width)),
+            )
+          : grounding.viewportHeight;
+
+      const crop = grounding.cropViewportRect
+        ? {
+            x: grounding.cropViewportRect.x,
+            y: Math.min(
+              Math.max(0, effectiveViewportH - 2),
+              Math.round(
+                (grounding.cropViewportRect.y / grounding.viewportHeight) * effectiveViewportH,
+              ),
+            ),
+            width: grounding.cropViewportRect.width,
+            height: Math.max(
+              2,
+              Math.min(
+                effectiveViewportH,
+                Math.round(
+                  (grounding.cropViewportRect.height / grounding.viewportHeight) *
+                    effectiveViewportH,
+                ),
+              ),
+            ),
+          }
+        : undefined;
+      let outW = bitmap.width;
+      let outH = bitmap.height;
+      let srcX = 0;
+      let srcY = 0;
+      let srcW = bitmap.width;
+      let srcH = bitmap.height;
+      if (crop) {
+        const sx = bitmap.width / effectiveViewportW;
+        const sy = bitmap.height / effectiveViewportH;
+        srcX = Math.max(0, Math.min(bitmap.width - 2, Math.round(crop.x * sx)));
+        srcY = Math.max(0, Math.min(bitmap.height - 2, Math.round(crop.y * sy)));
+        srcW = Math.max(2, Math.min(bitmap.width - srcX, Math.round(crop.width * sx)));
+        srcH = Math.max(2, Math.min(bitmap.height - srcY, Math.round(crop.height * sy)));
+        // Magnify small local crops cleanly (2x-3x up to 1024px wide) so tiny icons & Canvas targets are huge and sharp
+        const zoomTargetW = Math.min(1_024, Math.max(640, srcW * 2));
+        const zoomScale = Math.min(3, Math.max(1, zoomTargetW / srcW));
+        outW = Math.max(1, Math.round(srcW * zoomScale));
+        outH = Math.max(1, Math.round(srcH * zoomScale));
+      }
+      const canvas = new OffscreenCanvas(outW, outH);
       const ctx = canvas.getContext("2d");
       if (!ctx) return { blob: sourceBlob, applied: false, drawCoordinateGrid };
-      ctx.drawImage(bitmap, 0, 0);
-      drawVisualGroundingOverlays(ctx, bitmap.width, bitmap.height, {
+      ctx.drawImage(bitmap, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
+      const rendered = drawVisualGroundingOverlays(ctx, outW, outH, {
         marks: grounding.marks,
+        regions: grounding.regions,
         drawCoordinateGrid,
         canvasRects: grounding.canvasRects,
-        viewportWidth: grounding.viewportWidth,
-        viewportHeight: grounding.viewportHeight,
+        cropViewportRect: crop,
+        viewportWidth: effectiveViewportW,
+        viewportHeight: effectiveViewportH,
       });
       const blob = await canvas.convertToBlob({ type: "image/png" });
-      return { blob, applied: true, drawCoordinateGrid };
+      return {
+        blob,
+        applied: true,
+        drawCoordinateGrid,
+        ...(rendered.gridStep === undefined ? {} : { gridStep: rendered.gridStep }),
+        outWidth: outW,
+        outHeight: outH,
+      };
     } finally {
       bitmap.close();
     }
@@ -374,10 +473,21 @@ async function compositeVisualGroundingOnPng(
   }
 }
 
+const RegionRectSchema = z
+  .object({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    width: z.number().gt(0).max(1),
+    height: z.number().gt(0).max(1),
+  })
+  .strict();
+
 const ScreenshotSchema = z
   .object({
-    area: z.enum(["viewport", "fullpage", "element"]).default("viewport"),
+    area: z.enum(["viewport", "fullpage", "element", "region"]).default("viewport"),
     idx: z.number().int().positive().optional(),
+    region_id: z.string().trim().min(1).max(16).optional(),
+    region: RegionRectSchema.optional(),
     maxWidth: z.number().int().min(200).max(4_000).default(1_280),
     annotate: z.boolean().default(true),
     analyze: z.boolean().default(false),
@@ -386,7 +496,16 @@ const ScreenshotSchema = z
   .refine(({ area, idx }) => area !== "element" || idx !== undefined, {
     path: ["idx"],
     message: "Element screenshots require idx",
-  });
+  })
+  .refine(
+    ({ area, region_id, region }) =>
+      area !== "region" || region_id !== undefined || region !== undefined,
+    {
+      path: ["region"],
+      message:
+        "Region screenshots require region_id (e.g. 'R1') or normalized region {x,y,width,height}",
+    },
+  );
 
 const NO_VISION_MODEL_NOTE = "未配置独立视觉模型，已直接附带原图供当前模型查看（无需重复截图）";
 
@@ -1081,16 +1200,36 @@ export function registerResearchTools(
         objectParameters({
           area: {
             type: "string",
-            enum: ["viewport", "fullpage", "element"],
+            enum: ["viewport", "fullpage", "element", "region"],
             default: "viewport",
+            description:
+              "viewport=整屏概览（Level 0 清爽分区+核心锚点）；region=局部高清放大精标（Level 1，配合 region_id 或 region 归一化矩形）；element/fullpage=指定元素或整页",
           },
           idx: { type: "integer", minimum: 1 },
+          region_id: {
+            type: "string",
+            maxLength: 16,
+            description:
+              "配合 area='region' 使用：填写概览图上的区域编号（如 R1 / R2 / R3）进行高清放大精细标注",
+          },
+          region: {
+            type: "object",
+            description:
+              "配合 area='region' 使用：归一化 0..1 视口矩形 { x, y, width, height }，用于局部放大看清密集图标或 Canvas 小目标",
+            properties: {
+              x: { type: "number", minimum: 0, maximum: 1 },
+              y: { type: "number", minimum: 0, maximum: 1 },
+              width: { type: "number", minimum: 0.05, maximum: 1 },
+              height: { type: "number", minimum: 0.05, maximum: 1 },
+            },
+            required: ["x", "y", "width", "height"],
+          },
           maxWidth: { type: "integer", minimum: 200, maximum: 4_000, default: 1_280 },
           annotate: {
             type: "boolean",
             default: true,
             description:
-              "是否在视口截图模型副本上零闪烁叠加彩色元素编号框（SoM，与 click_element 的 idx 同源）及 Canvas 0.1 坐标网格（默认 true）",
+              "是否在视口/局部截图模型副本上零闪烁叠加渐进式彩色编号框（SoM，与 click_element 的 idx 同源）及 Canvas 刻度网格（默认 true）",
           },
           question: { type: "string", maxLength: 4_000 },
           analyze: { type: "boolean", default: false },
@@ -1102,18 +1241,21 @@ export function registerResearchTools(
         if (!target) throw domainError("STALE_TARGET", "The target page is not bound");
         const signal = toolAbortSignal(context, 120_000);
         signal.throwIfAborted();
-        const { area, idx, maxWidth, annotate, question, analyze } = ScreenshotSchema.parse(
-          call.arguments,
-        );
+        const { area, idx, region_id, region, maxWidth, annotate, question, analyze } =
+          ScreenshotSchema.parse(call.arguments);
+        const isViewportLike = area === "viewport" || area === "region";
         const fetchViewportVisualGrounding = async (): Promise<
           VisualGroundingSnapshot | undefined
         > => {
-          if (area !== "viewport" || !annotate) return undefined;
+          if (!isViewportLike || (!annotate && area !== "region")) return undefined;
           try {
             const raw = await send(target, {
               type: "getVisualMarks",
-              maxMarks: 72,
+              level: area === "region" ? "detail" : "overview",
+              maxMarks: area === "region" ? 40 : 14,
               refresh: "always",
+              ...(region_id ? { regionId: region_id } : {}),
+              ...(region ? { region } : {}),
             });
             const parsed = VisualGroundingSnapshotSchema.safeParse(raw);
             return parsed.success ? parsed.data : undefined;
@@ -1125,17 +1267,34 @@ export function registerResearchTools(
           grounding: VisualGroundingSnapshot | undefined,
           applied: boolean,
           drawCoordinateGrid: boolean,
+          gridStep?: number,
         ): string => {
           if (!grounding || !applied) return "";
           const parts = [
-            `som_marks=${grounding.marks.length}`,
+            `visual_level=${grounding.level ?? (area === "region" ? "detail" : "overview")}`,
+            `som_marks=${grounding.marks.length}${grounding.totalForegroundMarks !== undefined ? `/${grounding.totalForegroundMarks}` : ""}`,
             `snapshot_revision=${grounding.revision}`,
-            `grid=${drawCoordinateGrid ? "on" : "off"}`,
+            `grid=${drawCoordinateGrid ? (gridStep ? `${gridStep}` : "0.1") : "off"}`,
           ];
+          if (grounding.regions && grounding.regions.length > 0) {
+            parts.push(
+              `regions=[${grounding.regions.map((r) => `${r.id}:${r.label}(${r.markCount})`).join(",")}]`,
+            );
+          }
+          if (grounding.cropViewportRect) {
+            const c = grounding.cropViewportRect;
+            const x0 = (c.x / grounding.viewportWidth).toFixed(2);
+            const y0 = (c.y / grounding.viewportHeight).toFixed(2);
+            const x1 = ((c.x + c.width) / grounding.viewportWidth).toFixed(2);
+            const y1 = ((c.y + c.height) / grounding.viewportHeight).toFixed(2);
+            parts.push(`crop_norm=[x:${x0}..${x1},y:${y0}..${y1}]`);
+          }
           const guidance =
-            grounding.marks.length > 0
-              ? "图上彩色编号框 #idx 与 page_snapshot/click_element 完全同源，可直接调用 click_element({ idx })；若目标位于无 DOM 的 Canvas/画板区域，请对照边缘 0.1 刻度网格使用 click_at(x, y, space='normalized')"
-              : "图上已叠加 0.1 归一化坐标刻度网格，请对照边缘刻度直接调用 click_at(x, y, space='normalized')";
+            area === "region"
+              ? "局部高清放大图已标注该区域全部 #idx（直接调 click_element({ idx })）；边缘刻度为全屏 0..1 归一化坐标，Canvas 目标直接按刻度调 click_at(x, y, space='normalized') 无需换算"
+              : grounding.regions && grounding.regions.length > 0
+                ? "当前为 Level 0 概览（仅标核心锚点与宏观分区 R1..Rn）；若目标在某分区内未被标号或需要放大精点 Canvas，可调 take_screenshot({ area: 'region', region_id: 'R1' }) 或传归一化 region 放大精标"
+                : "图上彩色编号框 #idx 与 click_element 完全同源，可直接调用 click_element({ idx })";
           return `; ${parts.join("; ")}; ${guidance}`;
         };
         const captureWithScreenshotUiHidden = <T>(capture: () => Promise<T>): Promise<T> =>
@@ -1143,7 +1302,7 @@ export function registerResearchTools(
             ? dependencies.withScreenshotUiHidden(target, signal, capture)
             : capture();
         const captureVisibleViewport = dependencies.captureVisibleViewport;
-        if (area === "viewport" && captureVisibleViewport) {
+        if (isViewportLike && captureVisibleViewport) {
           // Round 3: avoid attaching the debugger (and its infobar) for plain viewport shots.
           // Bound captureVisibleViewport with signal + 25s cap so a frozen renderer cannot wedge the run.
           const raceCapture = <T>(promise: Promise<T>): Promise<T | undefined> =>
@@ -1178,7 +1337,7 @@ export function registerResearchTools(
               {
                 kind: "screenshot",
                 mimeType: "image/png",
-                name: "viewport.png",
+                name: area === "region" ? "region-base.png" : "viewport.png",
                 blob: captured.blob,
               },
               signal,
@@ -1188,7 +1347,7 @@ export function registerResearchTools(
                   {
                     kind: "screenshot",
                     mimeType: "image/png",
-                    name: "viewport-som.png",
+                    name: area === "region" ? "region-som.png" : "viewport-som.png",
                     blob: annotated.blob,
                   },
                   signal,
@@ -1208,12 +1367,13 @@ export function registerResearchTools(
               captured.imageHeight !== undefined &&
               captured.viewportWidth !== undefined &&
               captured.viewportHeight !== undefined
-                ? `; image_size=${captured.imageWidth}x${captured.imageHeight}; viewport_size=${captured.viewportWidth}x${captured.viewportHeight}`
+                ? `; image_size=${annotated.outWidth ?? captured.imageWidth}x${annotated.outHeight ?? captured.imageHeight}; viewport_size=${captured.viewportWidth}x${captured.viewportHeight}`
                 : "";
             const groundingSuffix = formatGroundingSuffix(
               grounding,
               annotated.applied,
               annotated.drawCoordinateGrid,
+              annotated.gridStep,
             );
             const hint = `coord_scale=${Number(captured.coordScale.toFixed(3))}; coord_space=viewport${sizeMeta}; 可直接用 click_at(x, y, space="normalized") 传 0..1 视口相对坐标，或将图内像素坐标乘 coord_scale 后调用 click_at${groundingSuffix}`;
             return {
@@ -1307,7 +1467,13 @@ export function registerResearchTools(
             : { blob: rawModelBlob, applied: false, drawCoordinateGrid: false };
           const modelBlob = annotated.blob;
           const baseName =
-            area === "fullpage" ? "full-page" : area === "element" ? "element" : "viewport";
+            area === "fullpage"
+              ? "full-page"
+              : area === "element"
+                ? "element"
+                : area === "region"
+                  ? "region"
+                  : "viewport";
           const sameArtifact = modelBlob === hdBlob;
           const modelArtifact = await dependencies.artifacts.create(
             {
@@ -1348,6 +1514,7 @@ export function registerResearchTools(
             grounding,
             annotated.applied,
             annotated.drawCoordinateGrid,
+            annotated.gridStep,
           );
           const coordinateHint =
             area === "fullpage"

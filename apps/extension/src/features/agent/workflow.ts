@@ -9591,12 +9591,58 @@ export class AgentWorkflow {
           const parsedModelArtifactIds = dispatched.modelArtifactIds?.map((id) =>
             ArtifactIdSchema.parse(id),
           );
+          let inlineImage: ManualLiveToolOutcome["inlineImage"];
+          if (
+            call.name === "take_screenshot" &&
+            parsedModelArtifactIds &&
+            parsedModelArtifactIds.length > 0 &&
+            typeof OffscreenCanvas !== "undefined" &&
+            typeof createImageBitmap === "function"
+          ) {
+            try {
+              const art = await this.options.database.artifacts.get(parsedModelArtifactIds[0]!);
+              const blobRow = art
+                ? await this.options.database.artifactBlobs.get(art.sha256)
+                : undefined;
+              if (blobRow?.blob) {
+                const bmp = await createImageBitmap(blobRow.blob);
+                try {
+                  const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+                  const ctx = canvas.getContext("2d");
+                  if (ctx) {
+                    ctx.drawImage(bmp, 0, 0);
+                    const jpegBlob = await canvas.convertToBlob({
+                      type: "image/jpeg",
+                      quality: 0.84,
+                    });
+                    const bytes = new Uint8Array(await jpegBlob.arrayBuffer());
+                    let bin = "";
+                    const chunk = 0x8000;
+                    for (let i = 0; i < bytes.length; i += chunk) {
+                      bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+                    }
+                    inlineImage = {
+                      dataBase64: btoa(bin),
+                      mediaType: "image/jpeg",
+                      width: bmp.width,
+                      height: bmp.height,
+                    };
+                  }
+                } finally {
+                  bmp.close();
+                }
+              }
+            } catch {
+              // Best-effort inline image conversion for Live stream.
+            }
+          }
           return {
             ok: true,
             observation: dispatched.observation,
             observationTrust: dispatched.outputTrust,
             ...(parsedArtifactIds ? { artifactIds: parsedArtifactIds } : {}),
             ...(parsedModelArtifactIds ? { modelArtifactIds: parsedModelArtifactIds } : {}),
+            ...(inlineImage ? { inlineImage } : {}),
           };
         }
         return {

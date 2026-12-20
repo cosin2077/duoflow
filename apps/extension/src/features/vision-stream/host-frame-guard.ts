@@ -226,7 +226,10 @@ export function createHostVisionFrameSource(
       jpegQuality: req.jpegQuality ?? 65,
       maxWidth: 1280,
       ...(grounding && grounding.marks.length > 0 ? { visualMarks: grounding.marks } : {}),
-      ...(grounding && (grounding.hasCanvas || grounding.marks.length < 4)
+      ...(grounding?.regions && grounding.regions.length > 0
+        ? { visualRegions: grounding.regions }
+        : {}),
+      ...(grounding && grounding.hasCanvas
         ? {
             drawCoordinateGrid: true,
             ...(grounding.canvasRects.length > 0 ? { canvasRects: grounding.canvasRects } : {}),
@@ -325,8 +328,10 @@ export function createHostVisionFrameSource(
               ...(initialGrounding && initialGrounding.marks.length > 0
                 ? { visualMarks: initialGrounding.marks }
                 : {}),
-              ...(initialGrounding &&
-              (initialGrounding.hasCanvas || initialGrounding.marks.length < 4)
+              ...(initialGrounding?.regions && initialGrounding.regions.length > 0
+                ? { visualRegions: initialGrounding.regions }
+                : {}),
+              ...(initialGrounding && initialGrounding.hasCanvas
                 ? {
                     drawCoordinateGrid: true,
                     ...(initialGrounding.canvasRects.length > 0
@@ -425,7 +430,10 @@ export function createHostVisionFrameSource(
                 ...(grounding && grounding.marks.length > 0
                   ? { visualMarks: grounding.marks }
                   : {}),
-                ...(grounding && (grounding.hasCanvas || grounding.marks.length < 4)
+                ...(grounding?.regions && grounding.regions.length > 0
+                  ? { visualRegions: grounding.regions }
+                  : {}),
+                ...(grounding && grounding.hasCanvas
                   ? {
                       drawCoordinateGrid: true,
                       ...(grounding.canvasRects.length > 0

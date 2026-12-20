@@ -1,1 +1,1 @@
-export const DUOFLOW_VERSION = "0.99.42";
+export const DUOFLOW_VERSION = "0.99.43";

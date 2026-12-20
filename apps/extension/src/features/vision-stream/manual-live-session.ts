@@ -110,6 +110,14 @@ export interface ManualLiveToolOutcome {
   errorMessage?: string | undefined;
   artifactIds?: ArtifactId[] | undefined;
   modelArtifactIds?: ArtifactId[] | undefined;
+  inlineImage?:
+    | {
+        dataBase64: string;
+        mediaType: "image/jpeg";
+        width: number;
+        height: number;
+      }
+    | undefined;
   observationTrust?: ToolOutputTrust | undefined;
   rejected?: boolean | undefined;
 }
@@ -164,8 +172,12 @@ export const MANUAL_LIVE_SYSTEM_PROMPT_ADDENDUM = `## Manual Live Visual Session
   - When no http(s) webpage is currently attached, answer directly or use non-page tools (web_search, fetch_url, browser_tabs_list, or browser_tab_open to open a webpage and automatically attach screen sharing). Do NOT call page-DOM tools (page_snapshot, click_element, input_text, etc.) until an http(s) webpage is attached.
 - Reliable page interaction & truthful observation rules (CRITICAL):
   - NEVER claim you clicked, scrolled, typed, or navigated in speech/text unless you actually emitted the tool call in this turn AND its receipt confirmed success.
-  - NEVER guess an element idx from unannotated frames alone. Note that live frames (and take_screenshot) carry zero-flicker Set-of-Marks color-coded boxes with numbered badges (Red = close/dismiss icon, Green = input, Blue = button/icon, Orange = link) whose badge number #idx matches page_snapshot & click_element({ idx }) 1:1 — you may call click_element({ idx }) directly from a clearly visible badge number, or call page_snapshot({ viewportOnly: true }) to inspect full text/values. ALWAYS call page_snapshot({ viewportOnly: true }) again after opening menus/drawers or navigating if you need fresh text. NEVER pass a fileRef_... string into page_snapshot.snapshotRef.
-  - When a cyan 0.1 normalized coordinate ruler grid (0.1..0.9 edge ticks) is overlaid on the frame (e.g. over a <canvas>/map/drawing board), read the target's exact normalized (x, y) directly against the 0.1 grid lines and call click_at({ x, y, space: "normalized" }). If a click_at receipt returns nearbyInteractive candidates or hint, immediately follow the returned idx or exact normalized coordinates instead of guessing blindly again.
+  - Progressive visual grounding (Level 0 overview -> Level 1 region zoom):
+    - Live frames (Level 0) stay clean and low-density: foreground modals show their controls directly (Red = close/dismiss icon, Green = input, Blue = button/icon, Orange = link); complex pages show macro regions (R1..Rn dashed outlines) plus only top-priority #idx anchors, and any <canvas> carries a Canvas-scoped 0.1 coordinate ruler.
+    - Whenever a target has a visible #idx badge, call click_element({ idx }) directly!
+    - Whenever a target is inside a dense region (R1..Rn) without an #idx badge yet, OR is a small target on a <canvas>/map requiring pinpoint accuracy, call take_screenshot({ area: "region", region_id: "R1" }) or take_screenshot({ area: "region", region: { x, y, width, height } }) (normalized 0..1 box around the target). That immediately pushes a 2x-3x zoomed view directly into your live visual feed with ALL local #idx marks AND fine 0.05/0.02 exact full-viewport coordinate ticks on top/left/right edges so you can click with pinpoint accuracy!
+    - NEVER pass a fileRef_... string into page_snapshot.snapshotRef.
+  - When clicking a <canvas>/map target with click_at({ x, y, space: "normalized" }), read (x, y) straight off the cyan viewport-normalized ticks (0.1 ticks on Level 0 canvas or 0.05/0.02 ticks on Level 1 zoomed region — no math needed!). If a click_at receipt returns nearbyInteractive candidates or hint, immediately follow the returned idx or exact normalized coordinates instead of guessing blindly again.
   - When asked to read specific post contents, small text, sidebar cards, comments, or exact values on screen, ALWAYS verify with page_snapshot({ viewportOnly: true }) or get_page_text instead of guessing from compressed video frames or extrapolating from an author's bio/profile. NEVER invent unseen cards, notifications, or OS/app version numbers.
   - For scrolling a specific drawer, sidebar, or comment list (especially inside a video modal), pass scroll({ direction: "down", idx }) using an element inside the visible panel, OR scroll({ direction: "down", x, y }) with 0..1 normalized coordinates inside the visible panel (e.g. x: 0.85, y: 0.55 for a right-hand comment drawer). If a scroll receipt reports occluded: true, immediately re-target the foreground panel instead of repeating the same occluded idx.
   - If the user asks to "keep scrolling until I say stop", explain briefly that each scroll call advances one viewport step, execute a scroll call now, and let them say "continue" or ask to read what appeared.
@@ -1735,6 +1747,37 @@ export class ManualLiveSessionController {
       !this.sessionController.signal.aborted &&
       activeEpoch === this.sessionEpoch
     ) {
+      // If a visual inspection tool (e.g. Level 1 take_screenshot({ area: "region" })) produced
+      // a zoomed/annotated image, push it directly into the live stream right before responding so
+      // Gemini Live sees the magnified region immediately without waiting for the next 1 FPS frame.
+      if (outcome.ok && outcome.inlineImage && this.liveSession) {
+        try {
+          const img = outcome.inlineImage;
+          const inlineFrame: MaskedVisionFrame = {
+            frameId: Date.now(),
+            epoch: activeEpoch,
+            tabId: this.currentTarget?.tabId ?? 0,
+            documentId: this.currentTarget?.documentId ?? "inline",
+            capturedAt: Date.now(),
+            viewportWidth: img.width,
+            viewportHeight: img.height,
+            mediaType: img.mediaType,
+            dataBase64: img.dataBase64,
+            bytes: Math.floor((img.dataBase64.length * 3) / 4),
+            changedAreaRatio: 1,
+            salient: true,
+          };
+          this.selfActionCooldownUntil = Math.max(this.selfActionCooldownUntil, Date.now() + 2_200);
+          await this.liveSession.video(
+            toPreEncodedOpenDiveFrame(inlineFrame, this.sessionController.signal),
+          );
+          this.framesSent += 1;
+          this.lastFrameSentAt = Date.now();
+          this.deps.onFramePreview?.(`data:${img.mediaType};base64,${img.dataBase64}`);
+        } catch {
+          // Best-effort inline image push; fall back to text observation.
+        }
+      }
       this.liveSession?.respond(
         { id: wireId, name: call.name, args: call.arguments },
         outcome.ok

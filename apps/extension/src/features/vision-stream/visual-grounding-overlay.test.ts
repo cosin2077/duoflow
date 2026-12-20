@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   drawCoordinateGridOverlay,
+  drawMacroRegionsOverlay,
   drawSetOfMarksOverlay,
   drawVisualGroundingOverlays,
 } from "./visual-grounding-overlay";
@@ -35,20 +36,44 @@ function createFake2dContext() {
 }
 
 describe("visual-grounding-overlay", () => {
-  it("draws 0.1..0.9 normalized coordinate grid lines and edge ruler labels", () => {
+  it("scopes Level 0 coordinate grid cleanly inside detected <canvas> rects and draws 0.1 viewport ticks", () => {
     const { ctx, calls } = createFake2dContext();
-    drawCoordinateGridOverlay(ctx, 1280, 840, {
-      canvasRects: [{ x: 300, y: 120, width: 860, height: 520 }],
+    const res = drawCoordinateGridOverlay(ctx, 1280, 840, {
+      canvasRects: [{ x: 320, y: 120, width: 860, height: 520 }],
       viewportWidth: 1280,
       viewportHeight: 840,
     });
+    expect(res.gridStep).toBe(0.1);
     const labels = calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
-    expect(labels).toContain("0.1");
-    expect(labels).toContain("0.5");
-    expect(labels).toContain("0.9");
-    // 9 top labels + 9 left labels + 9 right labels = 27 ruler tick labels
-    expect(labels).toHaveLength(27);
+    // Only ticks spanning the canvas viewport range (x: 0.25..0.92 -> 0.3..0.9; y: 0.14..0.76 -> 0.2..0.7)
+    expect(labels).toContain("0.3");
+    expect(labels).toContain("0.7");
+    expect(labels).not.toContain("0.1");
     expect(calls.some((c) => c.op === "strokeRect")).toBe(true);
+  });
+
+  it("draws Level 1 fine 0.05 exact full-viewport coordinate ticks on zoomed region crops", () => {
+    const { ctx, calls } = createFake2dContext();
+    const res = drawCoordinateGridOverlay(ctx, 800, 600, {
+      cropViewportRect: { x: 640, y: 336, width: 512, height: 420 },
+      viewportWidth: 1280,
+      viewportHeight: 840,
+    });
+    expect(res.gridStep).toBe(0.05);
+    const labels = calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+    expect(labels).toContain("0.55");
+    expect(labels).toContain("0.75");
+    expect(labels).toContain("0.60");
+  });
+
+  it("draws Level 0 macro region outlines with R1..Rn labels and mark counts", () => {
+    const { ctx, calls } = createFake2dContext();
+    drawMacroRegionsOverlay(ctx, 1280, 840, 1280, 840, [
+      { id: "R1", label: "顶部栏", x: 0, y: 0, width: 1280, height: 84, markCount: 14 },
+      { id: "R2", label: "主内容区", x: 240, y: 84, width: 1040, height: 756, markCount: 38 },
+    ]);
+    const labels = calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+    expect(labels).toEqual(["R1 顶部栏 · 14", "R2 主内容区 · 38"]);
   });
 
   it("draws color-coded Set-of-Marks boxes and numbered #idx badges with collision avoidance", () => {
@@ -62,22 +87,47 @@ describe("visual-grounding-overlay", () => {
       .filter((c) => c.op === "fillText")
       .map((c) => ({ text: c.args[0], x: c.args[1], y: c.args[2] }));
     expect(badgeTexts.map((b) => b.text)).toEqual(["1", "2", "3"]);
-    // Overlapping nearby marks 1 and 2 must resolve to distinct badge positions
     expect(badgeTexts[0]?.x !== badgeTexts[1]?.x || badgeTexts[0]?.y !== badgeTexts[1]?.y).toBe(
       true,
     );
   });
 
-  it("composites both coordinate grid and Set-of-Marks together cleanly", () => {
+  it("composites macro regions, coordinate grid, and Set-of-Marks cleanly", () => {
     const { ctx, calls } = createFake2dContext();
-    drawVisualGroundingOverlays(ctx, 1280, 840, {
+    const res = drawVisualGroundingOverlays(ctx, 1280, 840, {
       drawCoordinateGrid: true,
+      regions: [{ id: "R1", label: "顶部栏", x: 0, y: 0, width: 1280, height: 80, markCount: 9 }],
       marks: [{ idx: 7, x: 100, y: 100, width: 32, height: 32, category: "button" }],
       viewportWidth: 1280,
       viewportHeight: 840,
     });
+    expect(res.gridStep).toBe(0.1);
     const labels = calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+    expect(labels).toContain("R1 顶部栏 · 9");
     expect(labels).toContain("0.5");
     expect(labels).toContain("7");
+  });
+
+  it("moves macro region pills away from colliding top-left SoM badges and canvas top ticks", () => {
+    const { ctx, calls } = createFake2dContext();
+    drawVisualGroundingOverlays(ctx, 1280, 840, {
+      drawCoordinateGrid: true,
+      canvasRects: [{ x: 320, y: 120, width: 860, height: 520 }],
+      regions: [
+        { id: "R1", label: "顶部栏", x: 0, y: 0, width: 1280, height: 80, markCount: 6 },
+        { id: "R2", label: "画板区", x: 320, y: 120, width: 860, height: 520, markCount: 0 },
+      ],
+      marks: [{ idx: 1, x: 8, y: 8, width: 64, height: 32, category: "link" }],
+      viewportWidth: 1280,
+      viewportHeight: 840,
+    });
+    const r1Call = calls.find((c) => c.op === "fillText" && c.args[0] === "R1 顶部栏 · 6");
+    const r2Call = calls.find((c) => c.op === "fillText" && c.args[0] === "R2 画板区");
+    expect(r1Call).toBeDefined();
+    expect(r2Call).toBeDefined();
+    // R1 should avoid the top-left corner occupied by mark #1 (x=8,y=8)
+    expect((r1Call!.args[1] as number) > 70 || (r1Call!.args[2] as number) > 45).toBe(true);
+    // R2 canvas pill should sit near bottom edge of canvas (y=640), far from top coordinate ticks (y=120)
+    expect((r2Call!.args[2] as number) > 580).toBe(true);
   });
 });
