@@ -70,6 +70,18 @@ describe("presentError", () => {
     expect(presentError("请求失败：模型服务暂时不可用").summary).toBe("模型服务暂时不可用");
   });
 
+  it("strips raw Provider stream error prefix from Chinese provider messages while preserving detail", () => {
+    const raw =
+      "请求失败：Provider stream error: 1301 系统检测到输入或生成内容可能包含不安全或敏感内容，请您避免输入易产生敏感内容的提示语，感谢您的配合。";
+    const presented = presentError(raw);
+    expect(presented.summary).toBe(
+      "1301 系统检测到输入或生成内容可能包含不安全或敏感内容，请您避免输入易产生敏感内容的提示语，感谢您的配合。",
+    );
+    expect(presented.detail).toBe(
+      "Provider stream error: 1301 系统检测到输入或生成内容可能包含不安全或敏感内容，请您避免输入易产生敏感内容的提示语，感谢您的配合。",
+    );
+  });
+
   it("classifies unknown or unregistered tool failures without directing users to model settings", () => {
     for (const message of [
       "Model requested an unknown tool: click",

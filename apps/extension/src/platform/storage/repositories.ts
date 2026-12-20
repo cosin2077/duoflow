@@ -492,6 +492,44 @@ export class ConversationRepository {
     });
   }
 
+  async dismissNoticeMessage(
+    conversationId: ConversationId,
+    messageId: CanonicalMessage["id"],
+  ): Promise<boolean> {
+    return this.database.transaction(
+      "rw",
+      [this.database.conversations, this.database.messages],
+      async () => {
+        const storedConversation = await this.database.conversations.get(conversationId);
+        if (storedConversation === undefined) return false;
+        const conversation = ConversationSchema.parse(storedConversation);
+        if (!conversation.messageIds.includes(messageId)) return false;
+
+        const storedMessage = await this.database.messages.get(messageId);
+        if (storedMessage !== undefined) {
+          const message = parseStoredCanonicalMessage(storedMessage);
+          if (
+            message.kind !== "notice" ||
+            message.userInput !== undefined ||
+            message.contextSummary !== undefined
+          ) {
+            throw domainError("INVALID_MESSAGE", "Only notice messages can be dismissed");
+          }
+        }
+
+        const nextMessageIds = conversation.messageIds.filter((id) => id !== messageId);
+        const nextConversation = ConversationSchema.parse({
+          ...conversation,
+          messageIds: nextMessageIds,
+          revision: conversation.revision + 1,
+        });
+        await this.database.messages.delete(messageId);
+        await this.database.conversations.put(nextConversation);
+        return true;
+      },
+    );
+  }
+
   async get(id: ConversationId): Promise<ConversationAggregate | undefined> {
     return this.database.transaction(
       "r",

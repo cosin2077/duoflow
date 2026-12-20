@@ -173,6 +173,7 @@ export const AGENT_RPC_PARAM_SCHEMAS = {
   "agent.fork": AgentRpcMessageActionParamsSchema,
   "agent.restart": AgentRpcRestartParamsSchema,
   "agent.message.collapse": AgentRpcMessageCollapsedParamsSchema,
+  "agent.message.dismiss-notice": AgentRpcMessageActionParamsSchema,
   "agent.auto-steering-prompt.get": AgentRpcRunParamsSchema,
   "agent.auto-steering-prompt.set": AgentRpcAutoSteeringPromptParamsSchema,
   "agent.approval.get": AgentRpcRunParamsSchema,

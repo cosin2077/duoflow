@@ -840,6 +840,73 @@ describe("storage repositories", () => {
     });
   });
 
+  it("dismisses notice messages while preserving conversation updatedAt and rejecting non-notices", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database, () => 200);
+    const conversationId = createId("conversation");
+    const userMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "继续",
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const errorNotice = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "system",
+      kind: "notice",
+      noticeLevel: "error",
+      content: "请求失败：Provider stream error: 1301 内容拦截",
+      createdAt: 11,
+      updatedAt: 11,
+    });
+    const warnNotice = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "system",
+      kind: "notice",
+      noticeLevel: "warn",
+      content: "助手未返回任何内容",
+      createdAt: 12,
+      updatedAt: 12,
+    });
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Notice cleanup",
+      messageIds: [userMessage.id, errorNotice.id, warnNotice.id],
+      createdAt: 10,
+      updatedAt: 12,
+      revision: 3,
+    });
+
+    await repository.save(conversation, [userMessage, errorNotice, warnNotice]);
+
+    await expect(
+      repository.dismissNoticeMessage(conversationId, userMessage.id),
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+
+    await expect(repository.dismissNoticeMessage(conversationId, errorNotice.id)).resolves.toBe(
+      true,
+    );
+    await expect(repository.dismissNoticeMessage(conversationId, errorNotice.id)).resolves.toBe(
+      false,
+    );
+
+    const afterFirst = await repository.get(conversationId);
+    expect(afterFirst?.conversation.revision).toBe(4);
+    expect(afterFirst?.conversation.updatedAt).toBe(12);
+    expect(afterFirst?.messages.map(({ id }) => id)).toEqual([userMessage.id, warnNotice.id]);
+    await expect(database.messages.get(errorNotice.id)).resolves.toBeUndefined();
+
+    await expect(repository.dismissNoticeMessage(conversationId, warnNotice.id)).resolves.toBe(
+      true,
+    );
+    const afterSecond = await repository.get(conversationId);
+    expect(afterSecond?.messages.map(({ id }) => id)).toEqual([userMessage.id]);
+  });
+
   it("rejects an aggregate write after its matching conversation lease expires", async () => {
     const database = createDatabase();
     const repository = new ConversationRepository(database, () => 100);

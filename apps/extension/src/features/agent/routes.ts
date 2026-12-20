@@ -110,6 +110,7 @@ interface AgentRouteWorkflow {
     messageId: string,
     collapsed: boolean,
   ): Promise<AgentSessionSnapshot>;
+  dismissNoticeMessage?(runId: AgentRun["id"], messageId: string): Promise<AgentSessionSnapshot>;
   setAutoSteeringPrompt(
     runId: AgentRun["id"],
     prompt: string | undefined,
@@ -1409,6 +1410,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.rename":
         case "agent.pin":
         case "agent.message.collapse":
+        case "agent.message.dismiss-notice":
         case "agent.auto-steering-prompt.get":
         case "agent.auto-steering-prompt.set":
         case "agent.model.get":
@@ -1451,7 +1453,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                           ? AutoSteeringPromptSchema.parse(request.params)
                           : request.method === "agent.restart"
                             ? RestartSchema.parse(request.params)
-                            : request.method === "agent.fork"
+                            : request.method === "agent.fork" ||
+                                request.method === "agent.message.dismiss-notice"
                               ? MessageActionSchema.parse(request.params)
                               : RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(parsedRun.runId);
@@ -1518,6 +1521,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             return success(
               request,
               await workflow.setMessageCollapsed(parsedRun.runId, messageId, collapsed),
+            );
+          }
+          if (request.method === "agent.message.dismiss-notice") {
+            if (!workflow.dismissNoticeMessage)
+              throw domainError("NOT_FOUND", "消息提示关闭服务未启动");
+            const { messageId } = MessageActionSchema.parse(request.params);
+            return success(
+              request,
+              await workflow.dismissNoticeMessage(parsedRun.runId, messageId),
             );
           }
           if (request.method === "agent.auto-steering-prompt.get") {

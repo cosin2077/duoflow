@@ -143,6 +143,7 @@ const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: bo
 ];
 
 const PREFIX = /^(请求失败|模型请求失败|Agent 运行失败)[：:]\s*/u;
+const STREAM_ERROR_PREFIX = /^Provider stream error:\s*/iu;
 
 export function presentError(raw: string | undefined, locale?: string): PresentedError {
   const detail = String(raw ?? "")
@@ -176,13 +177,19 @@ export function presentError(raw: string | undefined, locale?: string): Presente
         settingsRelated: rule.settings === true,
       };
   }
-  // Short Chinese messages that reached the app as guidance stay verbatim. Anything carrying a
-  // long Latin detail falls through to the generic summary below.
-  if (/[\u4e00-\u9fff]/u.test(detail) && detail.length <= 120 && !/[A-Za-z]{12,}/u.test(detail))
+  // Short Chinese messages that reached the app as guidance stay verbatim (minus the raw
+  // "Provider stream error:" transport wrapper). Anything carrying a long Latin detail falls
+  // through to the generic summary below.
+  const displayDetail = detail.replace(STREAM_ERROR_PREFIX, "").trim() || detail;
+  if (
+    /[\u4e00-\u9fff]/u.test(displayDetail) &&
+    displayDetail.length <= 120 &&
+    !/[A-Za-z]{12,}/u.test(displayDetail)
+  )
     return {
-      summary: detail,
+      summary: displayDetail,
       detail,
-      settingsRelated: /密钥|API|模型|配置|地址/u.test(detail),
+      settingsRelated: /密钥|API|模型|配置|地址/u.test(displayDetail),
     };
   for (const rule of RULES) {
     if (rule.test.test(detail))
@@ -194,9 +201,9 @@ export function presentError(raw: string | undefined, locale?: string): Presente
       };
   }
   // Already-Chinese messages are shown as-is; anything else gets a generic summary.
-  const looksChinese = /[\u4e00-\u9fff]/u.test(detail) && detail.length <= 120;
+  const looksChinese = /[\u4e00-\u9fff]/u.test(displayDetail) && displayDetail.length <= 120;
   return {
-    summary: looksChinese ? detail : "请求失败",
+    summary: looksChinese ? displayDetail : "请求失败",
     ...(looksChinese ? {} : { hint: "可以重试，或查看详情排查原因。" }),
     detail,
     // An unclassified provider failure most often comes from how the model endpoint is

@@ -254,6 +254,7 @@ export interface ChatShellProps {
   onToggleMessageCollapsed?:
     | ((message: CanonicalMessage, collapsed: boolean) => MessageActionResult)
     | undefined;
+  onDismissNotice?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   completedTaskOrigin?:
@@ -423,6 +424,7 @@ export function ChatShell({
   onRegenerate,
   onUserInputChange,
   onToggleMessageCollapsed,
+  onDismissNotice,
   onEdit,
   onFork,
   completedTaskOrigin,
@@ -751,6 +753,20 @@ export function ChatShell({
   const displayTitle = displayConversationTitle(effectiveTitle);
   const [dismissedErrorKey, setDismissedErrorKey] = useState<string>();
   const errorKey = error ? `${activeRunId ?? "draft"}:${error}` : undefined;
+  const handleDismissNotice = useMemo(
+    () =>
+      onDismissNotice
+        ? async (message: CanonicalMessage) => {
+            const dismissed = await onDismissNotice(message);
+            if (dismissed !== false && error && message.content === error) {
+              setDismissedErrorKey(errorKey);
+              onDismissError?.();
+            }
+            return dismissed;
+          }
+        : undefined,
+    [error, errorKey, onDismissError, onDismissNotice],
+  );
   useEffect(() => {
     if (!error) setDismissedErrorKey(undefined);
   }, [error]);
@@ -1303,6 +1319,7 @@ export function ChatShell({
         onRetryCompact={handleRetryCompact}
         onRegenerate={isManualLiveMode ? undefined : handleRegenerate}
         onToggleMessageCollapsed={onToggleMessageCollapsed}
+        onDismissNotice={handleDismissNotice}
         onEdit={isManualLiveMode ? undefined : handleEdit}
         onFork={isManualLiveMode ? undefined : onFork}
         onQuoteReply={isManualLiveMode ? undefined : onQuoteReply}

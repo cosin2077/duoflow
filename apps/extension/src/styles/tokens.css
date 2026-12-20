@@ -679,6 +679,49 @@
   background: color-mix(in srgb, var(--wa-error) 4%, var(--wa-paper-raised));
   box-shadow: var(--wa-shadow-sm);
 }
+.wa-message-notice.is-error.is-historical {
+  border-color: color-mix(in srgb, var(--wa-error) 14%, var(--wa-line));
+  border-radius: var(--wa-radius-md);
+  background: color-mix(in srgb, var(--wa-error) 2%, var(--wa-paper-muted));
+  box-shadow: none;
+}
+.wa-notice-body {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+}
+.wa-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wa-notice-dismiss {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -2px -4px -2px 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  color: currentColor;
+  opacity: 0.64;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    opacity var(--wa-dur-fast, 120ms) ease,
+    background-color var(--wa-dur-fast, 120ms) ease;
+}
+.wa-notice-dismiss:hover:not(:disabled),
+.wa-notice-dismiss:focus-visible {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.wa-notice-dismiss:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 .wa-history-load-row {
   display: flex;
   align-items: center;
@@ -6853,6 +6896,16 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   display: grid;
   gap: var(--wa-space-6);
 }
+.wa-message-notice.is-error .wa-error-card:not(.has-dismiss) {
+  padding-right: 14px;
+}
+.wa-error-card.is-historical {
+  padding: var(--wa-sm) 12px;
+  gap: var(--wa-space-2, 2px);
+}
+.wa-error-card.is-historical.has-dismiss {
+  padding-right: 34px;
+}
 .wa-error-card .wa-error-dismiss {
   position: absolute;
   top: 6px;
@@ -6868,14 +6921,30 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   background: transparent;
   cursor: pointer;
 }
-.wa-error-card .wa-error-dismiss:hover,
+.wa-error-card.is-historical .wa-error-dismiss {
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+}
+.wa-error-card .wa-error-dismiss:hover:not(:disabled),
 .wa-error-card .wa-error-dismiss:focus-visible {
   color: var(--wa-ink);
   background: var(--wa-paper-muted);
 }
+.wa-error-card .wa-error-dismiss:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 .wa-error-card > strong {
   color: var(--wa-error-ink);
   font-weight: 650;
+}
+.wa-error-card.is-historical > strong {
+  color: color-mix(in srgb, var(--wa-error-ink) 78%, var(--wa-ink-soft));
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  line-height: 1.45;
 }
 .wa-error-hint {
   color: var(--wa-ink-soft);

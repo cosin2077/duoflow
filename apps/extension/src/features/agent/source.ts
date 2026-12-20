@@ -83,6 +83,10 @@ export interface AgentSource {
     messageId: CanonicalMessage["id"],
     collapsed: boolean,
   ): Promise<AgentSessionSnapshot>;
+  dismissNoticeMessage?(
+    runId: AgentRun["id"],
+    messageId: CanonicalMessage["id"],
+  ): Promise<AgentSessionSnapshot>;
   getAutoSteeringPrompt(
     runId: AgentRun["id"],
   ): Promise<{ text: string; source: "session" | "global" | "builtin" }>;
@@ -371,6 +375,14 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
           runId,
           messageId,
           collapsed,
+        }),
+      );
+    },
+    async dismissNoticeMessage(runId, messageId) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.message.dismiss-notice", {
+          runId,
+          messageId,
         }),
       );
     },

@@ -1604,6 +1604,56 @@ describe("MessageList", () => {
     expect(screen.getByDisplayValue("总结页面")).toBeInTheDocument();
   });
 
+  it("dismisses an inline error notice without resurfacing the duplicate RunErrorBar", async () => {
+    const user = userEvent.setup();
+    const ask = message("user", "总结页面");
+    const errorContent = "请求失败：模型服务暂时不可用";
+    const notice = CanonicalMessageSchema.parse({
+      ...message("system", errorContent),
+      kind: "notice",
+      noticeLevel: "error",
+    });
+    const onDismissError = vi.fn();
+    const onDismissNotice = vi.fn(async () => true);
+    const harness = createDraftTestHarness();
+
+    const view = render(
+      <ChatShell
+        conversationId={harness.conversationId}
+        draftController={harness.controller}
+        title="测试会话"
+        messages={[ask, notice]}
+        status="failed"
+        error={errorContent}
+        onDismissError={onDismissError}
+        onDismissNotice={onDismissNotice}
+        onSend={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "关闭错误提示" }));
+
+    expect(onDismissNotice).toHaveBeenCalledWith(notice);
+    expect(onDismissError).toHaveBeenCalledTimes(1);
+
+    // Even before parent clears `error`, once the notice disappears RunErrorBar stays dismissed.
+    view.rerender(
+      <ChatShell
+        conversationId={harness.conversationId}
+        draftController={harness.controller}
+        title="测试会话"
+        messages={[ask]}
+        status="failed"
+        error={errorContent}
+        onDismissError={onDismissError}
+        onDismissNotice={onDismissNotice}
+        onSend={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("renders only approved Markdown images without leaking the page referrer", () => {
     const remote = message(
       "assistant",

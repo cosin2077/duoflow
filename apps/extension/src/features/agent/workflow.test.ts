@@ -2018,6 +2018,50 @@ describe("AgentWorkflow", () => {
     expect(expanded.messages.at(-1)).toMatchObject({ id: assistant.id, collapsed: false });
   });
 
+  it("dismisses persisted notice messages via workflow and rejects non-notice messages", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        stream: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: async () => {
+              throw new Error("Provider stream error: 1301 内容不安全");
+            },
+          }),
+        }),
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "提问", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const failed = await workflow.getSnapshot(started.run.id);
+    const userMsg = failed?.messages.find((message) => message.role === "user");
+    const noticeMsg = failed?.messages.find(
+      (message) => message.kind === "notice" && message.noticeLevel === "error",
+    );
+    if (!userMsg || !noticeMsg) throw new Error("expected user and error notice messages");
+
+    await expect(workflow.dismissNoticeMessage(started.run.id, userMsg.id)).rejects.toMatchObject({
+      code: "INVALID_MESSAGE",
+    });
+
+    const dismissed = await workflow.dismissNoticeMessage(started.run.id, noticeMsg.id);
+    expect(dismissed.messages.some((message) => message.id === noticeMsg.id)).toBe(false);
+
+    // Idempotent second call succeeds and returns the cleaned snapshot.
+    const dismissedAgain = await workflow.dismissNoticeMessage(started.run.id, noticeMsg.id);
+    expect(dismissedAgain.messages.map((message) => message.id)).toEqual(
+      dismissed.messages.map((message) => message.id),
+    );
+  });
+
   it("uses the current execution setting for new runs and drafts", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

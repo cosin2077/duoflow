@@ -2014,6 +2014,7 @@ describe("agent message routes", () => {
       messages: [],
     };
     const setMessageCollapsed = vi.fn(async () => snapshot);
+    const dismissNoticeMessage = vi.fn(async () => snapshot);
     const workflow = {
       ...unusedConversationMethods(),
       start: vi.fn(),
@@ -2022,6 +2023,7 @@ describe("agent message routes", () => {
       steer: vi.fn(),
       stop: vi.fn(),
       setMessageCollapsed,
+      dismissNoticeMessage,
     };
     const documents = {
       get: vi.fn((tabId: number) => ({
@@ -2050,6 +2052,16 @@ describe("agent message routes", () => {
     expect(sidepanelRes).toMatchObject({ ok: true });
     expect(setMessageCollapsed).toHaveBeenCalledWith(runId, messageId, false);
 
+    const dismissSidepanelRes = await handler(
+      request("agent.message.dismiss-notice", { runId, messageId, targetTabId: 99 }),
+      {
+        id: "extension-id",
+        url: "chrome-extension://extension-id/sidepanel.html",
+      },
+    );
+    expect(dismissSidepanelRes).toMatchObject({ ok: true });
+    expect(dismissNoticeMessage).toHaveBeenCalledWith(runId, messageId);
+
     // Untrusted page content script on tab 99 must still be blocked from mutating tab 7's run.
     const untrustedRes = await handler(
       request("agent.message.collapse", { runId, messageId, collapsed: true }),
@@ -2060,6 +2072,19 @@ describe("agent message routes", () => {
       },
     );
     expect(untrustedRes).toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED", message: "Run belongs to another tab" },
+    });
+
+    const untrustedDismissRes = await handler(
+      request("agent.message.dismiss-notice", { runId, messageId }),
+      {
+        id: "extension-id",
+        url: "https://tab-99.test/",
+        tab: { id: 99 },
+      },
+    );
+    expect(untrustedDismissRes).toMatchObject({
       ok: false,
       error: { code: "PERMISSION_DENIED", message: "Run belongs to another tab" },
     });

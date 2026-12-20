@@ -3649,6 +3649,29 @@ export class AgentWorkflow {
     return this.requireSnapshot(runId);
   }
 
+  async dismissNoticeMessage(
+    runId: AgentRun["id"],
+    messageId: CanonicalMessage["id"],
+  ): Promise<AgentSessionSnapshot> {
+    const snapshot = await this.requireSnapshot(runId);
+    return this.conversationLease.run(snapshot.conversation.id, async () => {
+      const current = await this.requireSnapshot(runId);
+      const target = current.messages.find((message) => message.id === messageId);
+      if (!target) {
+        return current;
+      }
+      if (
+        target.kind !== "notice" ||
+        target.userInput !== undefined ||
+        target.contextSummary !== undefined
+      ) {
+        throw domainError("INVALID_MESSAGE", "Only notice messages can be dismissed");
+      }
+      await this.conversations.dismissNoticeMessage(current.conversation.id, messageId);
+      return this.requireSnapshot(runId);
+    });
+  }
+
   async findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined> {
     // The public conversation list hides ephemeral background-tab transcripts,
     // but the owning tab still needs to reopen its live child run after a

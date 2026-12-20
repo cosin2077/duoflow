@@ -3354,6 +3354,25 @@ export function SidePanelChat({
               }
             : undefined
         }
+        onDismissNotice={
+          session && activeSource?.dismissNoticeMessage
+            ? async (message) => {
+                const currentRunId = sessionRef.current?.run.id;
+                const dismissNotice = activeSource.dismissNoticeMessage;
+                if (!currentRunId || !dismissNotice) return false;
+                try {
+                  const snapshot = await dismissNotice(currentRunId, message.id);
+                  applySessionReceipt(snapshot);
+                  setError((current) => (current === message.content ? undefined : current));
+                  return true;
+                } catch (cause) {
+                  if (sessionRef.current?.run.id === currentRunId)
+                    setError(errorText(cause, t("chat.error.dismissNotice"), t));
+                  return false;
+                }
+              }
+            : undefined
+        }
         recoveryPending={runId !== undefined && recoveryRunId === runId}
         recoveryCanResume={runStatus !== "uncertain" && runStatus !== "paused"}
         onResolveRecovery={

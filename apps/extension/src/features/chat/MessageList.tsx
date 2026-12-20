@@ -23,6 +23,7 @@ import {
   Quote,
   RefreshCw,
   RotateCcw,
+  X,
 } from "lucide-react";
 import {
   Fragment,
@@ -100,6 +101,7 @@ export interface MessageListProps {
   onToggleMessageCollapsed?:
     | ((message: CanonicalMessage, collapsed: boolean) => MessageActionResult)
     | undefined;
+  onDismissNotice?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   completedTaskOrigin?:
@@ -158,6 +160,7 @@ export const MessageList = memo(function MessageList({
   conversationKey = "default",
   onRegenerate,
   onToggleMessageCollapsed,
+  onDismissNotice,
   onEdit,
   onFork,
   speechPlayback,
@@ -201,6 +204,29 @@ export const MessageList = memo(function MessageList({
   const [draft, setDraft] = useState("");
   const [editingPending, setEditingPending] = useState(false);
   const [editError, setEditError] = useState<string>();
+  const [dismissingNoticeIds, setDismissingNoticeIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const handleDismissNotice = useCallback(
+    (message: CanonicalMessage) => {
+      if (!onDismissNotice) return;
+      setDismissingNoticeIds((current) => {
+        if (current.has(message.id)) return current;
+        const next = new Set(current);
+        next.add(message.id);
+        return next;
+      });
+      void Promise.resolve(onDismissNotice(message)).finally(() => {
+        setDismissingNoticeIds((current) => {
+          if (!current.has(message.id)) return current;
+          const next = new Set(current);
+          next.delete(message.id);
+          return next;
+        });
+      });
+    },
+    [onDismissNotice],
+  );
   const latestErrorNoticeId = useMemo(() => {
     const last = messages.at(-1);
     return last?.kind === "notice" && last.noticeLevel === "error" ? last.id : undefined;
@@ -765,13 +791,22 @@ export const MessageList = memo(function MessageList({
                   : -1;
                 const editorRemaining =
                   editorRemainingIndex < 0 ? 0 : messages.length - editorRemainingIndex - 1;
+                const isLatestErrorNotice =
+                  message.kind === "notice" &&
+                  message.noticeLevel === "error" &&
+                  message.id === latestErrorNoticeId &&
+                  !streaming;
                 const item = message.contextSummary ? (
                   <li className="wa-summary-entry">
                     <ContextSummaryCard message={message} />
                   </li>
                 ) : message.kind === "notice" ? (
                   <li
-                    className={`wa-message-notice is-${message.noticeLevel ?? "info"}`}
+                    className={`wa-message-notice is-${message.noticeLevel ?? "info"}${
+                      message.noticeLevel === "error" && !isLatestErrorNotice
+                        ? " is-historical"
+                        : ""
+                    }`}
                     role={message.noticeLevel === "error" ? "alert" : "status"}
                   >
                     {message.userInput ? (
@@ -779,7 +814,7 @@ export const MessageList = memo(function MessageList({
                     ) : message.noticeLevel === "error" ? (
                       <ErrorNotice
                         message={message}
-                        latest={message.id === latestErrorNoticeId && !streaming}
+                        latest={isLatestErrorNotice}
                         onRetry={
                           lastUserMessage && onEdit
                             ? () => onEdit(lastUserMessage, lastUserMessage.content)
@@ -794,9 +829,24 @@ export const MessageList = memo(function MessageList({
                             : undefined
                         }
                         onOpenSettings={onOpenSettings}
+                        onDismiss={onDismissNotice ? () => onDismissNotice(message) : undefined}
                       />
                     ) : (
-                      message.content
+                      <div className={`wa-notice-body${onDismissNotice ? " has-dismiss" : ""}`}>
+                        <span className="wa-notice-text">{message.content}</span>
+                        {onDismissNotice ? (
+                          <button
+                            type="button"
+                            className="wa-notice-dismiss"
+                            aria-label={t("chat.noticeDismiss")}
+                            title={t("chat.noticeDismiss")}
+                            disabled={dismissingNoticeIds.has(message.id)}
+                            onClick={() => handleDismissNotice(message)}
+                          >
+                            <X size={14} strokeWidth={1.75} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
                     )}
                   </li>
                 ) : (

@@ -599,6 +599,37 @@ describe("reply-level actions", () => {
     ).toBeVisible();
   });
 
+  it("allows dismissing error and warning notices and marks non-latest errors as historical", async () => {
+    const user = userEvent.setup();
+    const onDismissNotice = vi.fn(async () => true);
+    const errorNotice = parseStep(
+      "system",
+      "请求失败：Provider stream error: 1301 系统检测到敏感内容。",
+      {
+        kind: "notice",
+        noticeLevel: "error",
+      },
+    );
+    const warnNotice = parseStep("system", "助手未返回任何内容", {
+      kind: "notice",
+      noticeLevel: "warn",
+    });
+    const followUp = message("user", "继续");
+
+    renderList([errorNotice, warnNotice, followUp], { onDismissNotice });
+
+    const errorAlert = screen.getByRole("alert");
+    expect(errorAlert).toHaveClass("is-historical");
+    expect(errorAlert).toHaveTextContent("1301 系统检测到敏感内容。");
+    expect(errorAlert).not.toHaveTextContent("Provider stream error:");
+
+    await user.click(screen.getByRole("button", { name: "关闭错误提示" }));
+    expect(onDismissNotice).toHaveBeenCalledWith(errorNotice);
+
+    await user.click(screen.getByRole("button", { name: "关闭提示" }));
+    expect(onDismissNotice).toHaveBeenCalledWith(warnNotice);
+  });
+
   it("snaps to bottom again when streaming finishes and footer actions expand height", () => {
     const userMsg = message("user", "分析页面");
     const reply = message("assistant", "这是最终分析结果。");
