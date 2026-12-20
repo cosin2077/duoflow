@@ -1182,9 +1182,14 @@ export function registerPageTools(
               : {}),
           });
         }
+        const effectiveViewportOnly =
+          input.viewportOnly ??
+          (typeof input.snapshotRef === "string" && /^fileRef_/u.test(input.snapshotRef)
+            ? true
+            : undefined);
         const raw = await execute(context, {
           type: "snapshot",
-          ...(input.viewportOnly === undefined ? {} : { viewportOnly: input.viewportOnly }),
+          ...(effectiveViewportOnly === undefined ? {} : { viewportOnly: effectiveViewportOnly }),
           ...(input.selector === undefined ? {} : { selector: input.selector }),
         });
         if (typeof raw.observation === "string" && raw.observation.startsWith("{")) {
@@ -1269,13 +1274,14 @@ export function registerPageTools(
         const input = ClickAtArgumentsSchema.parse(call.arguments);
         const approvalContext =
           context.approvalContext?.kind === "click_at_target" ? context.approvalContext : undefined;
+        const ignoreOrigin = input.space === "normalized";
         return execute(context, {
           type: "clickAt",
           x: input.x,
           y: input.y,
           space: input.space,
-          ...(input.origin_x === undefined ? {} : { originX: input.origin_x }),
-          ...(input.origin_y === undefined ? {} : { originY: input.origin_y }),
+          ...(ignoreOrigin || input.origin_x === undefined ? {} : { originX: input.origin_x }),
+          ...(ignoreOrigin || input.origin_y === undefined ? {} : { originY: input.origin_y }),
           button: input.button,
           clickCount: input.clickCount,
           modifiers: input.modifiers,

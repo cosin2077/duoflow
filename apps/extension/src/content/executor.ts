@@ -1955,7 +1955,11 @@ export class ContentPageExecutor {
           return undefined;
         };
         const findScrollableAtPoint = (x: number, y: number): HTMLElement | undefined => {
-          let current: Element | null = deepElementFromPoint(this.document, x, y);
+          const vw = view?.innerWidth || docEl.clientWidth || 0;
+          const vh = view?.innerHeight || docEl.clientHeight || 0;
+          const px = x > 0 && x <= 1 && y > 0 && y <= 1 && vw > 0 && vh > 0 ? x * vw : x;
+          const py = x > 0 && x <= 1 && y > 0 && y <= 1 && vw > 0 && vh > 0 ? y * vh : y;
+          let current: Element | null = deepElementFromPoint(this.document, px, py);
           while (current) {
             if (isScrollableElement(current)) return current;
             const root = current.getRootNode();
@@ -1963,11 +1967,65 @@ export class ContentPageExecutor {
           }
           return undefined;
         };
+        const visibleViewportArea = (
+          element: HTMLElement,
+        ): { area: number; left: number; top: number; right: number; bottom: number } => {
+          const rect = element.getBoundingClientRect();
+          const vw = view?.innerWidth || docEl.clientWidth || 0;
+          const vh = view?.innerHeight || docEl.clientHeight || 0;
+          if (vw <= 0 || vh <= 0) {
+            return {
+              area: Math.max(0, rect.width * rect.height),
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+            };
+          }
+          const left = Math.max(0, rect.left);
+          const top = Math.max(0, rect.top);
+          const right = Math.min(vw, rect.right);
+          const bottom = Math.min(vh, rect.bottom);
+          const width = Math.max(0, right - left);
+          const height = Math.max(0, bottom - top);
+          return { area: width * height, left, top, right, bottom };
+        };
+        const isContainerVisuallyReachable = (container: HTMLElement): boolean => {
+          if (typeof this.document.elementFromPoint !== "function") return true;
+          const vw = view?.innerWidth || docEl.clientWidth || 0;
+          const vh = view?.innerHeight || docEl.clientHeight || 0;
+          if (vw <= 0 || vh <= 0) return true;
+          const vis = visibleViewportArea(container);
+          const visW = vis.right - vis.left;
+          const visH = vis.bottom - vis.top;
+          if (visW < 16 || visH < 16) return false;
+          const probes: Array<[number, number]> = [
+            [vis.left + visW * 0.5, vis.top + visH * 0.5],
+            [vis.left + visW * 0.25, vis.top + visH * 0.5],
+            [vis.left + visW * 0.75, vis.top + visH * 0.5],
+            [vis.left + visW * 0.5, vis.top + visH * 0.25],
+            [vis.left + visW * 0.5, vis.top + visH * 0.75],
+          ];
+          let sawAnyHit = false;
+          for (const [px, py] of probes) {
+            const hit = deepElementFromPoint(
+              this.document,
+              Math.min(vw - 1, Math.max(0, px)),
+              Math.min(vh - 1, Math.max(0, py)),
+            );
+            if (!hit) continue;
+            sawAnyHit = true;
+            if (hit === container || container.contains(hit)) return true;
+          }
+          // In non-layout test environments (e.g. JSDOM), elementFromPoint may always return null.
+          return !sawAnyHit;
+        };
         const scrollContainerSync = (
           container: HTMLElement,
           direction: "up" | "down" | "top" | "bottom" | undefined,
           stepY: number | undefined,
         ) => {
+          const occluded = !isContainerVisuallyReachable(container);
           const beforeTop = container.scrollTop;
           const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
           let nextTop = beforeTop;
@@ -1993,6 +2051,12 @@ export class ContentPageExecutor {
             maxScrollTop: Math.round(maxTop),
             atTop: afterTop <= 1,
             atBottom: afterTop >= maxTop - 1,
+            ...(occluded
+              ? {
+                  occluded: true,
+                  hint: "该滚动容器当前被上层弹窗/遮罩覆盖，屏幕上可能看不到变化；请调用 page_snapshot({ viewportOnly: true }) 定位前台可见区域元素，或调用 scroll({ direction, x, y }) 直接传入目标区域的屏幕坐标",
+                }
+              : {}),
           };
         };
 
@@ -2004,6 +2068,8 @@ export class ContentPageExecutor {
               maxScrollTop: number;
               atTop: boolean;
               atBottom: boolean;
+              occluded?: boolean;
+              hint?: string;
             }
           | undefined;
         if (command.index !== undefined) {
@@ -2057,27 +2123,71 @@ export class ContentPageExecutor {
               view !== null &&
               view !== undefined &&
               docEl.scrollHeight > (view.innerHeight || 0) + 4;
-            const findInnerScrollable = (): HTMLElement | undefined => {
+            const findInnerScrollable = (
+              root: ParentNode = this.document,
+            ): HTMLElement | undefined => {
               if (!view) return undefined;
-              let best: HTMLElement | undefined;
-              let bestArea = 0;
-              const candidates = this.document.querySelectorAll("*");
+              let bestVisible: HTMLElement | undefined;
+              let bestVisibleArea = 0;
+              let bestFallback: HTMLElement | undefined;
+              let bestFallbackArea = 0;
+              const candidates = root.querySelectorAll("*");
               for (const candidate of candidates) {
                 if (!isScrollableElement(candidate)) continue;
-                const rect = candidate.getBoundingClientRect();
-                const area = rect.width * rect.height;
-                if (area > bestArea) {
-                  bestArea = area;
-                  best = candidate;
+                const vis = visibleViewportArea(candidate);
+                if (isContainerVisuallyReachable(candidate)) {
+                  if (vis.area >= bestVisibleArea) {
+                    bestVisibleArea = vis.area;
+                    bestVisible = candidate;
+                  }
+                } else {
+                  const rect = candidate.getBoundingClientRect();
+                  const area = rect.width * rect.height;
+                  if (area > bestFallbackArea) {
+                    bestFallbackArea = area;
+                    bestFallback = candidate;
+                  }
                 }
               }
-              return best;
+              return bestVisible ?? bestFallback;
             };
-            const scrollTarget = docScrollable ? undefined : findInnerScrollable();
+            const findForegroundModalScrollable = (): HTMLElement | undefined => {
+              if (!view || typeof this.document.elementFromPoint !== "function") return undefined;
+              const vw = view.innerWidth || docEl.clientWidth || 0;
+              const vh = view.innerHeight || docEl.clientHeight || 0;
+              if (vw <= 0 || vh <= 0) return undefined;
+              let current: Element | null = deepElementFromPoint(this.document, vw * 0.5, vh * 0.5);
+              while (current && current !== this.document.body && current !== docEl) {
+                if (current instanceof HTMLElement && !isExtensionMutationTarget(current)) {
+                  const style = view.getComputedStyle(current);
+                  const isModalLayer =
+                    current.getAttribute("role") === "dialog" ||
+                    current.getAttribute("aria-modal") === "true" ||
+                    (style.position === "fixed" &&
+                      visibleViewportArea(current).area >= vw * vh * 0.25);
+                  if (isModalLayer) {
+                    if (isScrollableElement(current) && isContainerVisuallyReachable(current)) {
+                      return current;
+                    }
+                    const modalScrollable = findInnerScrollable(current);
+                    if (modalScrollable && isContainerVisuallyReachable(modalScrollable)) {
+                      return modalScrollable;
+                    }
+                    return undefined;
+                  }
+                }
+                current = current.parentElement;
+              }
+              return undefined;
+            };
+            const scrollTarget =
+              findForegroundModalScrollable() ??
+              (docScrollable ? undefined : findInnerScrollable());
             const pointerForScroll = this.getOperationPointer();
-            const scrollBehavior: ScrollBehavior = pointerForScroll?.reducedMotion
-              ? "auto"
-              : "smooth";
+            const scrollBehavior: ScrollBehavior =
+              pointerForScroll?.reducedMotion || this.document.visibilityState === "hidden"
+                ? "auto"
+                : "smooth";
             const explicitStepY =
               command.y !== undefined && Number.isFinite(command.y) && Math.abs(command.y) > 0
                 ? Math.abs(command.y)

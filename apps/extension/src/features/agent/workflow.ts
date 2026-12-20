@@ -8630,6 +8630,12 @@ export class AgentWorkflow {
     }
   }
 
+  handleTabTitleUpdated(tabId: number, nextTitle: string | undefined): void {
+    const controller = this.liveController;
+    if (!controller?.isActive() || !nextTitle) return;
+    controller.syncTargetTitle(tabId, nextTitle);
+  }
+
   private getOrCreateLiveHandoffState(conversationId: ConversationId): LiveHandoffSessionState {
     let existing = this.liveHandoffSessions.get(conversationId);
     if (!existing) {
@@ -9198,9 +9204,28 @@ export class AgentWorkflow {
       const liveTools = preparedContext.tools.filter(
         (tool) => !LIVE_EXCLUDED_TOOL_NAMES.has(tool.name),
       );
+      const rawSkillContextMessages = (runtime?.contextMessages ?? []).filter((msg) =>
+        msg.includes('<wa_context source="skills"'),
+      );
+      const liveSkillContextMessages = rawSkillContextMessages.map((msg) =>
+        msg.replace(
+          /优先调用 search_tools\(query='run_skill_guide'\) 后用 call_tool 执行 run_skill_guide\(name, parameters\)/gu,
+          "直接调用 run_skill_guide({ name, mode: 'guide' })",
+        ),
+      );
+      if (
+        liveSkillContextMessages.length > 0 &&
+        !liveTools.some((t) => t.name === "run_skill_guide")
+      ) {
+        const skillGuideTool = preparedContext.allTools.find((t) => t.name === "run_skill_guide");
+        if (skillGuideTool) {
+          liveTools.push(skillGuideTool);
+        }
+      }
       const priorContextSummary = buildLivePriorContextSummary(existingMessages);
       const liveSystemParts = [
         ...(runtime?.systemPrompt ? [runtime.systemPrompt] : []),
+        ...liveSkillContextMessages,
         ...(target && isPdfViewerUrl(targetUrl) ? [PDF_RUNTIME_SYSTEM_NOTE] : []),
         ...(!target
           ? [
@@ -9291,7 +9316,6 @@ export class AgentWorkflow {
         });
       };
 
-      const fileReadBudgetState = createToolFileReadBudgetState();
       const resolveLiveTarget = (): PageTarget | undefined => {
         const current = this.liveController?.target ?? target;
         if (!current) return undefined;
@@ -9315,7 +9339,9 @@ export class AgentWorkflow {
           conversationId,
           sessionId: conversationId,
           researchMode: false,
-          fileReadBudgetState,
+          // Reset per Live tool dispatch (mirroring afterToolRound in normal Agent runs)
+          // so long multi-turn Live sessions never deplete the preview budget to 0.
+          fileReadBudgetState: createToolFileReadBudgetState(),
           ...(liveTarget === undefined ? {} : { target: liveTarget }),
           signal,
           verifyLease: () => this.verifyOrRecoverConversationLease(conversationId),
@@ -9328,8 +9354,43 @@ export class AgentWorkflow {
         _def: ToolDefinition,
         signal: AbortSignal,
       ): Promise<ManualLiveToolOutcome> => {
+        const normalizedInitialCall = (() => {
+          if (initialCall.name === "page_snapshot") {
+            const args = { ...initialCall.arguments };
+            if (typeof args.snapshotRef === "string" && /^fileRef_/u.test(args.snapshotRef)) {
+              delete args.snapshotRef;
+              args.viewportOnly = true;
+            } else if (
+              args.viewportOnly === undefined &&
+              args.selector === undefined &&
+              args.snapshotRef === undefined
+            ) {
+              args.viewportOnly = true;
+            }
+            return ToolCallSchema.parse({ ...initialCall, arguments: args });
+          }
+          // In Manual Live mode, opening or switching to a tab must activate it so
+          // captureVisibleTab streams the new page and SPAs (e.g. TikTok/YouTube) hydrate
+          // instead of sitting throttled in a hidden background tab.
+          if (initialCall.name === "browser_tab_open") {
+            if (initialCall.arguments.active !== true) {
+              return ToolCallSchema.parse({
+                ...initialCall,
+                arguments: { ...initialCall.arguments, active: true },
+              });
+            }
+          } else if (initialCall.name === "switch_tab") {
+            if (initialCall.arguments.activate !== true) {
+              return ToolCallSchema.parse({
+                ...initialCall,
+                arguments: { ...initialCall.arguments, activate: true },
+              });
+            }
+          }
+          return initialCall;
+        })();
         const context = buildLiveDispatchContext(signal);
-        let call = await this.withEffectiveCapability(initialCall, context);
+        let call = await this.withEffectiveCapability(normalizedInitialCall, context);
         const invalid = await this.options.preflightTool?.(call, context);
         if (invalid && !invalid.ok) {
           return { ok: false, errorMessage: invalid.error.message };

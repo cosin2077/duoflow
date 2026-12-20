@@ -5950,6 +5950,10 @@ export default defineBackground(() => {
       void skillRecordingService
         .recordNavigation({ tabId, url: changeInfo.url })
         .catch(() => undefined);
+    } else if (changeInfo.title && changeInfo.status !== "complete") {
+      void workflow
+        .then((wf) => wf.handleTabTitleUpdated(tabId, changeInfo.title))
+        .catch(() => undefined);
     }
     if (changeInfo.status === "complete") {
       if (tab.url) {

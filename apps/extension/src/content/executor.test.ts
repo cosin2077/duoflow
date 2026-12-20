@@ -3696,4 +3696,112 @@ describe("ContentPageExecutor", () => {
       executor.dispose();
     }
   });
+
+  it("prefers unoccluded foreground modal scrollable containers over larger occluded background feeds and flags occluded index scrolls", async () => {
+    document.body.innerHTML = `
+      <div id="bg-feed" style="overflow-y:auto;height:700px;width:1200px">
+        <div id="bg-item" style="height:3000px">Background Feed</div>
+      </div>
+      <div id="video-modal" role="dialog" aria-modal="true" style="position:fixed;inset:0;width:1200px;height:700px">
+        <div id="comment-list" style="overflow-y:auto;height:600px;width:360px">
+          <div style="height:2400px">Comment items</div>
+        </div>
+      </div>
+    `;
+    const bgFeed = document.getElementById("bg-feed") as HTMLElement;
+    const modal = document.getElementById("video-modal") as HTMLElement;
+    const commentList = document.getElementById("comment-list") as HTMLElement;
+    const defineBox = (
+      el: HTMLElement,
+      box: { left: number; top: number; width: number; height: number; scrollHeight: number },
+    ) => {
+      Object.defineProperty(el, "clientHeight", { configurable: true, get: () => box.height });
+      Object.defineProperty(el, "scrollHeight", {
+        configurable: true,
+        get: () => box.scrollHeight,
+      });
+      el.getBoundingClientRect = () =>
+        ({
+          left: box.left,
+          top: box.top,
+          right: box.left + box.width,
+          bottom: box.top + box.height,
+          width: box.width,
+          height: box.height,
+          x: box.left,
+          y: box.top,
+          toJSON: () => ({}),
+        }) as DOMRect;
+    };
+    defineBox(bgFeed, { left: 0, top: 0, width: 1200, height: 700, scrollHeight: 3000 });
+    defineBox(modal, { left: 0, top: 0, width: 1200, height: 700, scrollHeight: 700 });
+    defineBox(commentList, { left: 840, top: 50, width: 360, height: 600, scrollHeight: 2400 });
+
+    const origInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const origElementFromPoint = document.elementFromPoint;
+    Object.defineProperty(window, "innerWidth", { configurable: true, get: () => 1200 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, get: () => 700 });
+    // Video modal covers the entire viewport; right side (x >= 840) hits commentList, left hits modal.
+    document.elementFromPoint = (x: number) => (x >= 840 ? commentList : modal);
+
+    const executor = new ContentPageExecutor(document, "document-modal-scroll");
+    try {
+      // Unindexed scroll must scroll foreground commentList, NOT the larger occluded bgFeed!
+      const receipt = await executor.execute({ type: "scroll", direction: "down" });
+      expect(receipt).toMatchObject({
+        scrolled: true,
+        target: "div#comment-list",
+        moved: true,
+      });
+      expect(commentList.scrollTop).toBeGreaterThan(0);
+      expect(bgFeed.scrollTop).toBe(0);
+
+      // Normalized (x, y) point scroll targeting the right comment drawer (0.85, 0.5) also scrolls commentList.
+      const beforeTop = commentList.scrollTop;
+      const pointReceipt = await executor.execute({
+        type: "scroll",
+        direction: "down",
+        x: 0.85,
+        y: 0.5,
+      });
+      expect(pointReceipt).toMatchObject({
+        scrolled: true,
+        target: "div#comment-list",
+        moved: true,
+      });
+      expect(commentList.scrollTop).toBeGreaterThan(beforeTop);
+    } finally {
+      document.elementFromPoint = origElementFromPoint;
+      if (origInnerWidth) Object.defineProperty(window, "innerWidth", origInnerWidth);
+      if (origInnerHeight) Object.defineProperty(window, "innerHeight", origInnerHeight);
+      executor.dispose();
+    }
+  });
+
+  it("uses instant auto scroll behavior on hidden background tabs instead of throttled smooth scrolling", async () => {
+    const origVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    const scrollBySpy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const executor = new ContentPageExecutor(document, "document-hidden-scroll");
+    try {
+      await executor.execute({ type: "scroll", direction: "down" });
+      expect(scrollBySpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          behavior: "auto",
+        }),
+      );
+    } finally {
+      scrollBySpy.mockRestore();
+      if (origVisibility) {
+        Object.defineProperty(document, "visibilityState", origVisibility);
+      } else {
+        Reflect.deleteProperty(document, "visibilityState");
+      }
+      executor.dispose();
+    }
+  });
 });

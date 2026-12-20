@@ -275,6 +275,7 @@ async function createTestWorkflow(options?: {
   >;
   onManualLiveFramePreview?: (dataUrl: string | undefined) => void;
   fetch?: typeof fetch;
+  loadRuntimeContext?: ConstructorParameters<typeof AgentWorkflow>[0]["loadRuntimeContext"];
 }) {
   const db = new DuoFlowDatabase(`manual-live-test-${crypto.randomUUID()}`);
   const supervisor = await AgentSupervisor.open(db);
@@ -323,6 +324,7 @@ async function createTestWorkflow(options?: {
     ...(options?.onManualLiveFramePreview
       ? { onManualLiveFramePreview: options.onManualLiveFramePreview }
       : {}),
+    ...(options?.loadRuntimeContext ? { loadRuntimeContext: options.loadRuntimeContext } : {}),
     tools: options?.tools ?? [READ_TOOL, CLICK_TOOL],
     loadProviderProfile: async () => primaryProfile,
     createProvider: (profile) => ({
@@ -1760,7 +1762,7 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
 
     // Verify anti-hallucination prompt rules are included in system_instruction
     const sysInstruction = String(createdBodies[0]?.system_instruction ?? "");
-    expect(sysInstruction).toContain("NEVER claim you are clicking, scrolling");
+    expect(sysInstruction).toContain("NEVER claim you clicked, scrolled, typed, or navigated");
     expect(sysInstruction).toContain("NEVER invent unseen cards");
 
     await controller.stop("user_stopped");
@@ -1881,5 +1883,215 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     expect(result.snapshot.run.status).toBe("completed");
     expect(result.snapshot.run.taskError).toBeUndefined();
     expect(harness.workflow.getManualLiveState().error).toBeUndefined();
+  });
+
+  it("resets fileReadBudgetState per Live tool call, defaults page_snapshot to viewportOnly, strips fileRef snapshotRef, and exposes published skills + run_skill_guide to Live", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const seenContexts: Array<{ remaining: number; args: Record<string, unknown> }> = [];
+    const runSkillTool = ToolDefinitionSchema.parse({
+      name: "run_skill_guide",
+      description: "Run published skill guide",
+      parameters: {
+        type: "object",
+        properties: { name: { type: "string" }, mode: { type: "string" } },
+      },
+      capability: {
+        scope: "local",
+        effect: "read",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+    const dispatchTool = vi.fn(async (call, context) => {
+      const budget = context.fileReadBudgetState;
+      seenContexts.push({ remaining: budget?.remaining ?? -1, args: call.arguments });
+      // Simulate a big spilled tool result consuming the entire budget on call #1.
+      if (budget) {
+        budget.consumed = budget.remaining;
+        budget.remaining = 0;
+      }
+      return {
+        ok: true as const,
+        observation: `snapshot:${JSON.stringify(call.arguments)}`,
+        outputTrust: "page" as const,
+        durationMs: 4,
+      };
+    });
+    const harness = await createTestWorkflow({
+      sockets,
+      createdBodies,
+      tools: [READ_TOOL, CLICK_TOOL, runSkillTool],
+      dispatchTool,
+      loadRuntimeContext: async () => ({
+        systemPrompt: "Base system prompt",
+        contextMessages: [
+          '<system-reminder>\n<wa_context source="skills" trust="persistent" instruction="优先调用 search_tools(query=\'run_skill_guide\') 后用 call_tool 执行 run_skill_guide(name, parameters)">\n{"skills":[{"name":"douyin-send-dm","scope":"site"}]}\n</wa_context>\n</system-reminder>',
+        ],
+      }),
+    });
+    const target = PageTargetSchema.parse({
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_douyin_1",
+      url: "https://www.douyin.com/jingxuan",
+    });
+
+    await harness.workflow.startManualLive({ target });
+    const ws = sockets[0]!;
+    const sysInstruction = String(createdBodies[0]?.system_instruction ?? "");
+    expect(sysInstruction).toContain("douyin-send-dm");
+    expect(sysInstruction).toContain("直接调用 run_skill_guide");
+    const declaredTools = (createdBodies[0]?.tools as Array<{ name?: string }>) ?? [];
+    expect(declaredTools.map((t) => t.name)).toContain("run_skill_guide");
+
+    await harness.workflow.sendManualLiveMessage({ text: "看下页面" });
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "snap_1",
+      name: "page_snapshot",
+      arguments: {},
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "snap_1"),
+    );
+
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "snap_2",
+      name: "page_snapshot",
+      arguments: { snapshotRef: "fileRef_12345" },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "snap_2"),
+    );
+
+    expect(seenContexts).toHaveLength(2);
+    // Call #1 defaulted to viewportOnly: true
+    expect(seenContexts[0]?.args).toEqual({ viewportOnly: true });
+    // Call #2 got a FRESH budget (not 0!) and stripped bogus fileRef snapshotRef
+    expect(seenContexts[1]?.remaining).toBeGreaterThan(0);
+    expect(seenContexts[1]?.args).toEqual({ viewportOnly: true });
+
+    await harness.workflow.stopManualLive("user_stopped");
+  });
+
+  it("forces active/activate=true on browser_tab_open and switch_tab in Live mode and syncs SPA title-only tab updates", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    const dispatchedCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const tabOpenTool = ToolDefinitionSchema.parse({
+      name: "browser_tab_open",
+      description: "Open a tab",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string" },
+          active: { type: "boolean" },
+        },
+        required: ["url"],
+      },
+      capability: {
+        scope: "browser",
+        effect: "reversible-write",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+    const switchTabTool = ToolDefinitionSchema.parse({
+      name: "switch_tab",
+      description: "Switch active tab",
+      parameters: {
+        type: "object",
+        properties: {
+          tab_id: { type: "integer" },
+          activate: { type: "boolean" },
+        },
+        required: ["tab_id"],
+      },
+      capability: {
+        scope: "browser",
+        effect: "reversible-write",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+    const dispatchTool = vi.fn(async (call) => {
+      dispatchedCalls.push({ name: call.name, args: { ...call.arguments } });
+      return {
+        ok: true as const,
+        observation: JSON.stringify({ ok: true }),
+        outputTrust: "trusted-status" as const,
+        durationMs: 2,
+      };
+    });
+    const harness = await createTestWorkflow({
+      sockets,
+      tools: [READ_TOOL, tabOpenTool, switchTabTool],
+      dispatchTool,
+    });
+    const target = PageTargetSchema.parse({
+      tabId: 88,
+      frameId: 0,
+      documentId: "doc_yt_1",
+      url: "https://www.youtube.com/results?search_query=Codex",
+    });
+
+    await harness.workflow.startManualLive({ target });
+    harness.workflow.handleTabTitleUpdated(88, "Codex - YouTube");
+    expect(harness.workflow.getManualLiveState().pageTitle).toBe("Codex - YouTube");
+
+    // SPA title-only update (e.g. YouTube watch page setting document.title after pushState)
+    harness.workflow.handleTabTitleUpdated(88, "How to Use OpenAI Codex - YouTube");
+    expect(harness.workflow.getManualLiveState().pageTitle).toBe(
+      "How to Use OpenAI Codex - YouTube",
+    );
+    // Unrelated tab title updates must not overwrite the bound Live tab title
+    harness.workflow.handleTabTitleUpdated(999, "Other Tab");
+    expect(harness.workflow.getManualLiveState().pageTitle).toBe(
+      "How to Use OpenAI Codex - YouTube",
+    );
+
+    const ws = sockets[0]!;
+    await harness.workflow.sendManualLiveMessage({ text: "打开 TikTok 并切换过去" });
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "open_1",
+      name: "browser_tab_open",
+      arguments: { url: "https://www.tiktok.com/explore", active: false },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "open_1"),
+    );
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "sw_1",
+      name: "switch_tab",
+      arguments: { tab_id: 99, activate: false },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "sw_1"),
+    );
+
+    expect(dispatchedCalls).toEqual([
+      {
+        name: "browser_tab_open",
+        args: { url: "https://www.tiktok.com/explore", active: true },
+      },
+      {
+        name: "switch_tab",
+        args: { tab_id: 99, activate: true },
+      },
+    ]);
+
+    await harness.workflow.stopManualLive("user_stopped");
   });
 });

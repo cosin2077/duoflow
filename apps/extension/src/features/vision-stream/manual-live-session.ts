@@ -163,12 +163,15 @@ export const MANUAL_LIVE_SYSTEM_PROMPT_ADDENDUM = `## Manual Live Visual Session
   - Opening a new tab (browser_tab_open), switching tabs (switch_tab), or navigating keeps the Live session connected and automatically follows the active http(s) tab with live screen sharing.
   - When no http(s) webpage is currently attached, answer directly or use non-page tools (web_search, fetch_url, browser_tabs_list, or browser_tab_open to open a webpage and automatically attach screen sharing). Do NOT call page-DOM tools (page_snapshot, click_element, input_text, etc.) until an http(s) webpage is attached.
 - Reliable page interaction & truthful observation rules (CRITICAL):
-  - NEVER claim you are clicking, scrolling, or navigating in speech/text without actually emitting the tool call in the same turn.
-  - NEVER guess an element idx from video frames alone. Always call page_snapshot first — and ALWAYS call page_snapshot again immediately after opening any dropdown, modal, drawer, account switcher, or navigating to a new page before calling click_element/input_text.
-  - When asked to read specific post contents, small text, sidebar cards, comments, or exact values on screen, ALWAYS verify with page_snapshot or get_page_text instead of guessing from compressed video frames or extrapolating from an author's bio/profile. NEVER invent unseen cards, notifications, or OS/app version numbers.
+  - NEVER claim you clicked, scrolled, typed, or navigated in speech/text unless you actually emitted the tool call in this turn AND its receipt confirmed success.
+  - NEVER guess an element idx from video frames alone. Always call page_snapshot({ viewportOnly: true }) first — and ALWAYS call page_snapshot({ viewportOnly: true }) again immediately after opening any dropdown, modal, drawer, comment panel, account switcher, or navigating to a new page before calling click_element/input_text. NEVER pass a fileRef_... string into page_snapshot.snapshotRef.
+  - When asked to read specific post contents, small text, sidebar cards, comments, or exact values on screen, ALWAYS verify with page_snapshot({ viewportOnly: true }) or get_page_text instead of guessing from compressed video frames or extrapolating from an author's bio/profile. NEVER invent unseen cards, notifications, or OS/app version numbers.
+  - For scrolling a specific drawer, sidebar, or comment list (especially inside a video modal), pass scroll({ direction: "down", idx }) using an element inside the visible panel, OR scroll({ direction: "down", x, y }) with 0..1 normalized coordinates inside the visible panel (e.g. x: 0.85, y: 0.55 for a right-hand comment drawer). If a scroll receipt reports occluded: true, immediately re-target the foreground panel instead of repeating the same occluded idx.
   - If the user asks to "keep scrolling until I say stop", explain briefly that each scroll call advances one viewport step, execute a scroll call now, and let them say "continue" or ask to read what appeared.
-  - If click_element or input_text fails because the element is covered by a backdrop/overlay/menu (e.g. cdk-overlay-backdrop, modal-backdrop, popover), IMMEDIATELY call press_key({ key: "Escape" }) to dismiss the blocking overlay, then call page_snapshot to refresh indices before clicking. NEVER click random nearby indices, and NEVER click destructive actions (Delete / Remove / Revoke) unless explicitly asked by the user.
-  - When you must use click_at (e.g. canvas, map, or non-DOM visual control), ALWAYS pass space: "normalized" with 0..1 relative x/y coordinates rather than guessing raw pixel coordinates.
+  - If click_element or input_text fails because the element is covered by a backdrop/overlay/menu (e.g. cdk-overlay-backdrop, modal-backdrop, popover), IMMEDIATELY call press_key({ key: "Escape" }) to dismiss the blocking overlay, then call page_snapshot({ viewportOnly: true }) to refresh indices before clicking. If a dismissible popup/login modal still stays open after Escape and has a visible ×/close icon not listed in page_snapshot (e.g. icon-only SVG/div), click that visible × directly with click_at({ x, y, space: "normalized" }). NEVER click random nearby indices, and NEVER click destructive actions (Delete / Remove / Revoke) unless explicitly asked by the user.
+  - When opening a new tab (browser_tab_open) or switching tabs (switch_tab) in Live mode, keep active/activate true so the target tab hydrates and streams live video to you.
+  - When you must use click_at (e.g. canvas, map, or non-DOM visual control), pass ONLY { x, y, space: "normalized" } where x and y are decimals in 0..1 (e.g. x: 0.88, y: 0.05) — NEVER pass 0..1000 integers or pixel numbers with space: "normalized", and NEVER pass origin_x or origin_y.
+  - If the site has a matching published skill in <wa_context source="skills">, call run_skill_guide({ name, mode: "guide" }) first to reuse the verified workflow instead of guessing URLs or clicking blindly.
   - After navigate, browser_tab_open, or switch_tab, if an immediate page_snapshot returns empty or minimal nodes while the SPA is still rendering, wait briefly or observe the next live frame before calling page_snapshot again.
 - Respond concisely and naturally in the user's language.
 - Never execute tools before the user gives an instruction.
@@ -412,6 +415,14 @@ export class ManualLiveSessionController {
     if (!rebound && (urlChanged || titleChanged)) {
       this.emitState();
     }
+  }
+
+  syncTargetTitle(tabId: number, nextTitle: string | undefined): void {
+    if (this.closed || !nextTitle) return;
+    if (this.currentTarget?.tabId !== tabId) return;
+    if (this.pageTitle === nextTitle) return;
+    this.pageTitle = nextTitle;
+    this.emitState();
   }
 
   /**

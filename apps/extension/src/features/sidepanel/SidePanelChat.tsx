@@ -2259,6 +2259,9 @@ export function SidePanelChat({
         (prevStatus === "active" || prevStatus === "connecting" || prevStatus === "stopping") &&
         (next.status === "idle" || next.status === "error")
       ) {
+        if (next.stopReason === "user_stopped" && next.runId) {
+          notifiedCrossTabCompletionRef.current.add(next.runId);
+        }
         if (next.status === "error" && next.error && next.stopReason !== "user_stopped") {
           setError(next.error);
         }
@@ -2567,6 +2570,10 @@ export function SidePanelChat({
       if (currentLive.status === "active" || currentLive.status === "connecting") {
         const stopSource = activeSource ?? historySource ?? source;
         if (!stopSource?.stopLive) return;
+        const stoppingRunId = currentLive.runId ?? sessionRef.current?.run.id;
+        if (stoppingRunId) {
+          notifiedCrossTabCompletionRef.current.add(stoppingRunId);
+        }
         stopLocalLiveAudio(true);
         setLiveFramePreview(undefined);
         setLiveMicError(undefined);
