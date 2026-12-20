@@ -28,6 +28,7 @@ import {
   mergeLlmHeaders,
   NativeRequestSchema,
   nativeCapabilityForMethod,
+  normalizeToolArgumentsToSchema,
   PageProvidedToolSchema,
   ProviderProfileSchema,
   ProviderSettingsSchema,
@@ -1404,5 +1405,60 @@ describe("unbound runs and context references", () => {
         },
       ),
     ).toThrow(/类型不符合schema（期望 integer，实际为 string）/);
+  });
+
+  it("normalizes snake_case <-> camelCase argument keys to canonical schema properties without masking unknown keys", () => {
+    const batchSchema = {
+      type: "object",
+      properties: {
+        queries: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              query: { type: "string" },
+              subDomain: { type: "string" },
+              contentTypes: { type: "array", items: { type: "string" } },
+              maxResults: { type: "integer", minimum: 1, maximum: 10 },
+            },
+            required: ["query"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["queries"],
+      additionalProperties: false,
+    };
+    const normalized = normalizeToolArgumentsToSchema(
+      {
+        queries: [
+          {
+            query: "DuoFlow",
+            max_results: 5,
+            sub_domain: "tech",
+            content_types: ["news"],
+          },
+        ],
+      },
+      batchSchema,
+    );
+    expect(normalized).toEqual({
+      queries: [
+        {
+          query: "DuoFlow",
+          maxResults: 5,
+          subDomain: "tech",
+          contentTypes: ["news"],
+        },
+      ],
+    });
+    expect(() => validateToolArguments(normalized, batchSchema)).not.toThrow();
+
+    // Truly unknown keys are NOT silently stripped and still fail strict validation.
+    const withUnknown = normalizeToolArgumentsToSchema(
+      { queries: [{ query: "DuoFlow", bogus_field: 1 }] },
+      batchSchema,
+    );
+    expect(() => validateToolArguments(withUnknown, batchSchema)).toThrow(/bogus_field/);
   });
 });

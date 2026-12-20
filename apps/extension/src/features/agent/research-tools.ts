@@ -1005,6 +1005,34 @@ export function registerResearchTools(
             .text,
         };
       },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (raw) => {
+        const next: Record<string, unknown> = { ...raw };
+        if (next.max_results === undefined && next.maxResults !== undefined) {
+          next.max_results = next.maxResults;
+          delete next.maxResults;
+        }
+        if (next.subDomain === undefined && next.sub_domain !== undefined) {
+          next.subDomain = next.sub_domain;
+          delete next.sub_domain;
+        }
+        if (next.subDomainParams === undefined && next.sub_domain_params !== undefined) {
+          next.subDomainParams = next.sub_domain_params;
+          delete next.sub_domain_params;
+        }
+        if (next.content_types === undefined && next.contentTypes !== undefined) {
+          next.content_types = Array.isArray(next.contentTypes)
+            ? next.contentTypes.map(String).join(",")
+            : next.contentTypes;
+          delete next.contentTypes;
+        } else if (Array.isArray(next.content_types)) {
+          next.content_types = next.content_types.map(String).join(",");
+        }
+        return next;
+      },
     )
     .register(
       defineTool(
@@ -1048,6 +1076,42 @@ export function registerResearchTools(
           )
         ).text,
       }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (raw) => {
+        if (!Array.isArray(raw.queries)) return raw;
+        const normalizedQueries = raw.queries.map((item) => {
+          if (typeof item === "string") return { query: item };
+          if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+          const entry: Record<string, unknown> = { ...(item as Record<string, unknown>) };
+          if (entry.maxResults === undefined && entry.max_results !== undefined) {
+            entry.maxResults = entry.max_results;
+            delete entry.max_results;
+          }
+          if (entry.subDomain === undefined && entry.sub_domain !== undefined) {
+            entry.subDomain = entry.sub_domain;
+            delete entry.sub_domain;
+          }
+          if (entry.subDomainParams === undefined && entry.sub_domain_params !== undefined) {
+            entry.subDomainParams = entry.sub_domain_params;
+            delete entry.sub_domain_params;
+          }
+          if (entry.contentTypes === undefined && entry.content_types !== undefined) {
+            entry.contentTypes = entry.content_types;
+            delete entry.content_types;
+          }
+          if (typeof entry.contentTypes === "string") {
+            entry.contentTypes = entry.contentTypes
+              .split(",")
+              .map((v) => v.trim())
+              .filter(Boolean);
+          }
+          return entry;
+        });
+        return { ...raw, queries: normalizedQueries };
+      },
     )
     .register(
       defineTool(

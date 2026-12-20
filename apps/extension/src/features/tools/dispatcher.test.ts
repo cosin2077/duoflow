@@ -1014,6 +1014,61 @@ describe("full access policy", () => {
       expect(res.error.message).toContain("dismissed");
     }
   });
+
+  it("auto-normalizes snake_case <-> camelCase nested tool arguments (e.g. web_search_batch queries[0].max_results)", async () => {
+    const registry = new ToolRegistry();
+    const received: Record<string, unknown>[] = [];
+    const batchTool = ToolDefinitionSchema.parse({
+      name: "web_search_batch",
+      description: "batch search",
+      parameters: {
+        type: "object",
+        properties: {
+          queries: {
+            type: "array",
+            minItems: 1,
+            maxItems: 5,
+            items: {
+              type: "object",
+              properties: {
+                query: { type: "string" },
+                subDomain: { type: "string" },
+                maxResults: { type: "integer", minimum: 1, maximum: 10 },
+              },
+              required: ["query"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["queries"],
+        additionalProperties: false,
+      },
+      capability: {
+        scope: "browser",
+        effect: "read",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "web", timeoutMs: 10_000, surfaces: ["agent"] },
+    });
+    registry.register(batchTool, async (call) => {
+      received.push(call.arguments);
+      return { observation: "ok" };
+    });
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const res = await dispatcher.dispatch(
+      await callFor(batchTool, {
+        queries: [{ query: "TypeScript", max_results: 5, sub_domain: "docs" }],
+      }),
+      { site: "https://example.com", mode: "autonomous" },
+    );
+    expect(res.ok).toBe(true);
+    expect(received).toEqual([
+      { queries: [{ query: "TypeScript", maxResults: 5, subDomain: "docs" }] },
+    ]);
+  });
 });
 
 function memoryStorage(): chrome.storage.StorageArea {

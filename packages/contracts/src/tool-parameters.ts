@@ -420,3 +420,117 @@ export function validateToolArguments(
   };
   check(value, root, path, 0);
 }
+
+function snakeToCamelKey(key: string): string {
+  return key.replace(/_([a-z0-9])/gu, (_, ch: string) => ch.toUpperCase());
+}
+
+function camelToSnakeKey(key: string): string {
+  return key.replace(/([a-z0-9])([A-Z])/gu, "$1_$2").toLowerCase();
+}
+
+/**
+ * Recursively remaps unambiguous `snake_case` <-> `camelCase` object keys (e.g. `max_results` -> `maxResults`)
+ * to match canonical keys declared in `schema.properties`.
+ * - Never overwrites a canonical key that is already present on the object.
+ * - Never touches unknown keys whose casing counterpart is not in `schema.properties`
+ *   (so truly invalid arguments still fail strict validation cleanly).
+ */
+export function normalizeToolArgumentsToSchema(
+  value: Record<string, unknown>,
+  root: Record<string, unknown>,
+): Record<string, unknown> {
+  const resolveRef = (ref: string): Record<string, unknown> | undefined => {
+    if (!ref.startsWith("#/")) return undefined;
+    const parts = ref.slice(2).split("/");
+    let current: unknown = root;
+    for (const part of parts) {
+      if (!record(current)) return undefined;
+      current = current[part.replace(/~1/gu, "/").replace(/~0/gu, "~")];
+    }
+    return record(current) ? current : undefined;
+  };
+
+  const visit = (input: unknown, schema: Record<string, unknown>, depth: number): unknown => {
+    if (depth > 32) return input;
+    if (typeof schema.$ref === "string") {
+      const target = resolveRef(schema.$ref);
+      if (target) return visit(input, target, depth + 1);
+    }
+    if (Array.isArray(input)) {
+      if (record(schema.items)) {
+        let changed = false;
+        const itemSchema = schema.items;
+        const next = input.map((item) => {
+          const updated = visit(item, itemSchema, depth + 1);
+          if (updated !== item) changed = true;
+          return updated;
+        });
+        return changed ? next : input;
+      }
+      return input;
+    }
+    if (!record(input)) return input;
+
+    // Collect candidate properties from this schema and any allOf/anyOf/oneOf object branches
+    const mergedProps: Record<string, Record<string, unknown>> = {};
+    const collectProps = (s: Record<string, unknown>, branchDepth: number) => {
+      if (branchDepth > 6) return;
+      if (typeof s.$ref === "string") {
+        const target = resolveRef(s.$ref);
+        if (target) collectProps(target, branchDepth + 1);
+      }
+      if (record(s.properties)) {
+        for (const [k, v] of Object.entries(s.properties)) {
+          if (record(v) && !Object.hasOwn(mergedProps, k)) {
+            mergedProps[k] = v;
+          }
+        }
+      }
+      for (const keyword of ["allOf", "anyOf", "oneOf"] as const) {
+        const branches = s[keyword];
+        if (Array.isArray(branches)) {
+          for (const branch of branches) {
+            if (record(branch)) collectProps(branch, branchDepth + 1);
+          }
+        }
+      }
+    };
+    collectProps(schema, 0);
+
+    let changed = false;
+    const out: Record<string, unknown> = {};
+    for (const [rawKey, rawVal] of Object.entries(input)) {
+      let key = rawKey;
+      if (!Object.hasOwn(mergedProps, rawKey)) {
+        const camel = snakeToCamelKey(rawKey);
+        const snake = camelToSnakeKey(rawKey);
+        if (
+          camel !== rawKey &&
+          Object.hasOwn(mergedProps, camel) &&
+          !Object.hasOwn(input, camel) &&
+          !Object.hasOwn(out, camel)
+        ) {
+          key = camel;
+          changed = true;
+        } else if (
+          snake !== rawKey &&
+          Object.hasOwn(mergedProps, snake) &&
+          !Object.hasOwn(input, snake) &&
+          !Object.hasOwn(out, snake)
+        ) {
+          key = snake;
+          changed = true;
+        }
+      }
+      const childSchema = Object.hasOwn(mergedProps, key) ? mergedProps[key] : undefined;
+      const nextVal = childSchema ? visit(rawVal, childSchema, depth + 1) : rawVal;
+      if (nextVal !== rawVal) changed = true;
+      out[key] = nextVal;
+    }
+    return changed ? out : input;
+  };
+
+  const normalized = visit(value, root, 0);
+  return record(normalized) ? normalized : value;
+}

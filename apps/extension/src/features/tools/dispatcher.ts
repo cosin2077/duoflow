@@ -2,6 +2,7 @@ import {
   type DomainError,
   DomainErrorSchema,
   domainError,
+  normalizeToolArgumentsToSchema,
   type PageTarget,
   type RunMode,
   type ToolApprovalContext,
@@ -374,9 +375,13 @@ export class ToolDispatcher {
     const registered =
       this.registry.get(call.name) ?? (await this.resolveTool?.(call.name, effectiveContext));
     if (!registered) return undefined;
-    const normalizedArguments = registered.normalizeArguments
+    const toolNormalized = registered.normalizeArguments
       ? registered.normalizeArguments(call.arguments)
       : call.arguments;
+    const normalizedArguments = normalizeToolArgumentsToSchema(
+      toolNormalized,
+      registered.definition.parameters,
+    );
     const normalizedCall =
       normalizedArguments === call.arguments ? call : { ...call, arguments: normalizedArguments };
     return registered.classifyCapability?.(normalizedCall) ?? registered.definition.capability;
@@ -481,9 +486,13 @@ export class ToolDispatcher {
         },
       };
     }
-    const normalizedArguments = registered.normalizeArguments
+    const toolNormalized = registered.normalizeArguments
       ? registered.normalizeArguments(call.arguments)
       : call.arguments;
+    const normalizedArguments = normalizeToolArgumentsToSchema(
+      toolNormalized,
+      registered.definition.parameters,
+    );
     const normalizedCall =
       normalizedArguments === call.arguments ? call : { ...call, arguments: normalizedArguments };
     const capability = registered.classifyCapability?.(normalizedCall) ?? call.capability;
