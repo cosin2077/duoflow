@@ -11,7 +11,8 @@
 
 - 在独立功能分支或 worktree 中开发，避免多人/多 Agent 同时写同一个工作区。
 - 提交前只暂存本轮相关的改动，不夹带无关的本地临时文件或测试凭据。
-- 面向公开仓库的改动请通过 Pull Request 提交，不要直接强制推送 `main`；版本号变更与发布打包由维护者在发布前统一核对（如需同步扩展版本号，须同时更新 `apps/extension/package.json` 的 `version` 与 `apps/extension/src/version.ts` 的 `DUOFLOW_VERSION`）。
+- 面向公开仓库的改动请通过 Pull Request 提交，不要直接强制推送 `main`。
+- **版本号同步**：每次涉及扩展功能、修复或 UI 行为的改动，都应按语义适当递增扩展版本号（通常 patch +1），并**同时更新** `apps/extension/package.json` 的 `version` 与 `apps/extension/src/version.ts` 的 `DUOFLOW_VERSION`，同时重新执行扩展构建（`pnpm --filter @duoflow/extension build`），避免浏览器加载旧版本产物混淆。
 - 超过 1KB、含换行或引号的任务输入请写入临时文件传递，避免 shell 转义问题。
 
 ## UI/UX 与验证
