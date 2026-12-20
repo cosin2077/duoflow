@@ -95,6 +95,29 @@ type TrajectoryRunEnd = {
   auxiliaryPending?: number;
 };
 
+export interface TrajectoryRunFinalizedEvent {
+  runId: string;
+  traceId: string;
+  traceRecordId: string;
+  conversationId: string;
+  origin: string;
+  status: string;
+}
+
+export function isServerTrajectoryUploadActive(settings: SettingsSnapshot): boolean {
+  return (
+    settings.agent.trajectoryServerUploadEnabled && settings.services.server.url.trim().length > 0
+  );
+}
+
+export function isFullTrajectoryCaptureActive(settings: SettingsSnapshot): boolean {
+  return settings.agent.trajectoryEnabled || isServerTrajectoryUploadActive(settings);
+}
+
+export function isAnyTrajectoryCaptureActive(settings: SettingsSnapshot): boolean {
+  return isFullTrajectoryCaptureActive(settings) || settings.agent.llmRequestRecordingEnabled;
+}
+
 const MAX_EVENT_BYTES = 48 * 1024;
 const MAX_PAYLOAD_BYTES = 96 * 1024;
 const MAX_PENDING_PER_TRACE = 64 * 1024 * 1024;
@@ -550,25 +573,27 @@ export class TrajectoryRecorder {
     settings: unknown,
     private readonly now: () => number = Date.now,
     private readonly onFailure?: (traceId: string, reason: string) => void,
+    private readonly onRunFinalized?: (event: TrajectoryRunFinalizedEvent) => void,
   ) {
     this.settings = SettingsSnapshotSchema.parse(settings);
   }
 
   updateSettings(input: unknown): void {
     const next = SettingsSnapshotSchema.parse(input);
-    const previous = this.settings.agent;
+    const wasFull = isFullTrajectoryCaptureActive(this.settings);
+    const nextFull = isFullTrajectoryCaptureActive(next);
     this.settings = next;
-    if (!next.agent.trajectoryEnabled && !next.agent.llmRequestRecordingEnabled) {
+    if (!isAnyTrajectoryCaptureActive(next)) {
       this.stopRecording("disabled");
       return;
     }
-    if (previous.trajectoryEnabled && !next.agent.trajectoryEnabled) {
+    if (wasFull && !nextFull) {
       for (const context of this.contexts.values()) {
         this.recordEvent(context, "recording_stopped", { reason: "full_capture_disabled" }, true);
         context.captureMode = "requests";
       }
     }
-    if (!previous.trajectoryEnabled && next.agent.trajectoryEnabled) {
+    if (!wasFull && nextFull) {
       for (const context of this.contexts.values()) this.upgradeFullCapture(context);
     }
   }
@@ -633,15 +658,11 @@ export class TrajectoryRecorder {
       });
       this.trimKnownRuns();
     }
-    if (
-      this.disposed ||
-      (!this.settings.agent.trajectoryEnabled && !this.settings.agent.llmRequestRecordingEnabled)
-    )
-      return null;
+    if (this.disposed || !isAnyTrajectoryCaptureActive(this.settings)) return null;
     const runId = String(input.run.id);
     const existing = this.contexts.get(runId);
     if (existing) {
-      if (this.settings.agent.trajectoryEnabled) this.upgradeFullCapture(existing);
+      if (isFullTrajectoryCaptureActive(this.settings)) this.upgradeFullCapture(existing);
       return existing;
     }
     const parentRunId = input.parentRunId ?? "";
@@ -671,7 +692,7 @@ export class TrajectoryRecorder {
       rootOrigin: parent?.rootOrigin ?? origin,
       startedAt: this.now(),
       partialStart: input.partialStart === true,
-      captureMode: this.settings.agent.trajectoryEnabled ? "full" : "requests",
+      captureMode: isFullTrajectoryCaptureActive(this.settings) ? "full" : "requests",
       ...(input.run.target ? { target: input.run.target } : {}),
     };
     this.contexts.set(runId, context);
@@ -901,7 +922,8 @@ export class TrajectoryRecorder {
         )
       )
         return false;
-      if (context.captureMode === "full" && !this.settings.agent.trajectoryEnabled) return false;
+      if (context.captureMode === "full" && !isFullTrajectoryCaptureActive(this.settings))
+        return false;
       if (["model.sse", "model.checkpoint"].includes(type)) return false;
     }
     if (
@@ -1085,11 +1107,31 @@ export class TrajectoryRecorder {
         }
       });
     });
+    const finalizedEvent: TrajectoryRunFinalizedEvent = {
+      runId,
+      traceId: context.traceId,
+      traceRecordId: context.traceRecordId,
+      conversationId: context.conversationId,
+      origin: context.origin,
+      status: result.status ?? "completed",
+    };
+    const finalizedChain = this.chains.get(context.traceRecordId) ?? Promise.resolve();
     this.contexts.delete(runId);
     const timer = this.leaseTimers.get(runId);
     if (timer) clearInterval(timer);
     this.leaseTimers.delete(runId);
     this.forgetRun(runId);
+    if (this.onRunFinalized) {
+      const notify = this.onRunFinalized;
+      void finalizedChain.then(() => {
+        if (this.disposed) return;
+        try {
+          notify(finalizedEvent);
+        } catch {
+          /* Finalization observers cannot break the recorder. */
+        }
+      });
+    }
   }
 
   /**
@@ -1217,8 +1259,7 @@ export class TrajectoryRecorder {
           },
         );
       }
-      if (!this.settings.agent.trajectoryEnabled && !this.settings.agent.llmRequestRecordingEnabled)
-        continue;
+      if (!isAnyTrajectoryCaptureActive(this.settings)) continue;
       this.sequences.set(trace.id, trace.eventCount);
       for (const active of trace.activeRuns) {
         if (active.leaseUntil <= now) continue;
@@ -1236,7 +1277,7 @@ export class TrajectoryRecorder {
           rootOrigin: trace.rootOrigin,
           startedAt: active.startedAt,
           partialStart: true,
-          captureMode: this.settings.agent.trajectoryEnabled ? "full" : "requests",
+          captureMode: isFullTrajectoryCaptureActive(this.settings) ? "full" : "requests",
           ...(active.target ? { target: active.target } : {}),
         };
         if (!this.knownRuns.has(context.runId))

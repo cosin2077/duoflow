@@ -707,6 +707,14 @@ export function SettingsView({
                     };
                     save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
                   }}
+                  trajectoryServerUploadEnabled={settings.agent.trajectoryServerUploadEnabled}
+                  onTrajectoryServerUploadChange={(trajectoryServerUploadEnabled) => {
+                    const agent = {
+                      ...settingsRef.current.agent,
+                      trajectoryServerUploadEnabled,
+                    };
+                    save({ ...settingsRef.current, agent }, persistAgent(agent));
+                  }}
                   onSave={(server) => saveServices({ server })}
                   onArchiveChange={(archive) => saveServices({ archive })}
                   onRestore={applyRestoredSettings}

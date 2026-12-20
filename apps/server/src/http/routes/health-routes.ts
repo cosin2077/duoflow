@@ -24,6 +24,7 @@ const BASE_CAPABILITIES = [
   "remote_control",
   "archive_v5",
   "config_sync",
+  "trajectories",
 ] as const;
 
 // capabilities 按配置计算：VPS 能力开启（含 judge 可用）才追加 vps

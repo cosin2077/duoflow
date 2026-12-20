@@ -919,6 +919,7 @@ describe("shared contracts", () => {
       reasoningBankEnabled: false,
       trajectoryEnabled: false,
       llmRequestRecordingEnabled: false,
+      trajectoryServerUploadEnabled: true,
       trajectoryMaxMiB: 128,
       trajectoryRetentionDays: 7,
       trajectoryScope: "site",

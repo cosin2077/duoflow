@@ -454,4 +454,27 @@ describe("ServerView probe failure", () => {
       ),
     );
   });
+
+  it("renders trajectory JSON server auto-upload enabled by default and propagates toggle changes", () => {
+    const onTrajectoryServerUploadChange = vi.fn();
+    render(
+      <ServerView
+        settings={{
+          url: "https://server.example",
+          authMode: "token",
+          token: "secret-token",
+          username: "",
+          password: "",
+        }}
+        onSave={async () => undefined}
+        onTrajectoryServerUploadChange={onTrajectoryServerUploadChange}
+      />,
+    );
+
+    const checkbox = screen.getByLabelText("自动上传运行轨迹（JSON）到 Server") as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(checkbox);
+    expect(onTrajectoryServerUploadChange).toHaveBeenCalledWith(false);
+  });
 });

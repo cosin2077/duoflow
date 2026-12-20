@@ -124,6 +124,8 @@ export function ServerView({
   remoteClientName = `${PRODUCT_NAME} Browser`,
   onRemoteControlChange,
   onRemoteClientNameChange,
+  trajectoryServerUploadEnabled = true,
+  onTrajectoryServerUploadChange,
   onRestore,
 }: {
   settings: ServiceSettings["server"];
@@ -136,6 +138,8 @@ export function ServerView({
   remoteClientName?: string;
   onRemoteControlChange?(enabled: boolean): void;
   onRemoteClientNameChange?(value: string): void;
+  trajectoryServerUploadEnabled?: boolean;
+  onTrajectoryServerUploadChange?(enabled: boolean): void;
   onRestore?(settings: SettingsSnapshot): void;
 }) {
   const pendingSave = useRef<Promise<unknown>>(Promise.resolve());
@@ -1030,6 +1034,28 @@ export function ServerView({
                 ? "与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。"
                 : "Runs independently of encrypted config backups; schedules a coalesced archive after session changes."}
             </div>
+          </div>
+        </div>
+      ) : null}
+      {onTrajectoryServerUploadChange ? (
+        <div className="wa-field" data-server-trajectory-upload>
+          <div className="wa-shortcut-check-row wa-server-remote-row">
+            <input
+              id="wa-server-trajectory-upload"
+              type="checkbox"
+              checked={trajectoryServerUploadEnabled}
+              onChange={(event) => onTrajectoryServerUploadChange(event.currentTarget.checked)}
+            />
+            <label htmlFor="wa-server-trajectory-upload">
+              {isZh
+                ? "自动上传运行轨迹（JSON）到 Server"
+                : "Auto-upload runtime trajectories (JSON) to Server"}
+            </label>
+          </div>
+          <div className="wa-hint">
+            {isZh
+              ? "开发阶段默认开启。配置 Server 后，每次任务结束会自动上传脱敏后的完整 JSON 轨迹到服务端（/trajectories），便于查看、评估与训练优化。"
+              : "Enabled by default during pre-release development. When a Server is configured, each completed run automatically uploads its redacted JSON trajectory to /trajectories for inspection and training."}
           </div>
         </div>
       ) : null}

@@ -17,6 +17,7 @@ import { registerDriveAuthRoutes } from "./http/routes/drive-auth-routes.js";
 import { registerFetchFileRoutes } from "./http/routes/fetch-file-routes.js";
 import { registerHealthRoutes } from "./http/routes/health-routes.js";
 import { registerRemoteControlRoutes } from "./http/routes/remote-control-routes.js";
+import { registerTrajectoryRoutes } from "./http/routes/trajectory-routes.js";
 import { registerTtsRoutes } from "./http/routes/tts-routes.js";
 import { registerVpsRoutes } from "./http/routes/vps-routes.js";
 import { MetricsRegistry, type MetricsSnapshot } from "./observability/metrics.js";
@@ -517,6 +518,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await registerFetchFileRoutes(app, routeContext);
   await registerArchiveRoutes(app, routeContext);
   await registerConfigSyncRoutes(app, routeContext);
+  await registerTrajectoryRoutes(app, routeContext);
   if (driveAuthBroker) await registerDriveAuthRoutes(app, routeContext);
   await registerTtsRoutes(app, routeContext);
   await registerVpsRoutes(app, routeContext);

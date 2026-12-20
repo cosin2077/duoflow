@@ -556,12 +556,18 @@ export function buildOptionsSearchItems({
         "history",
         "retention",
         "storage",
+        "json",
+        "upload",
+        "server",
+        "training",
         "执行轨迹",
         "执行记录",
         "会话执行记录",
         "轨迹",
+        "轨迹上传",
         "日志",
         "保留时间",
+        "训练",
       ],
       onSelect: () => jumpToSection("services", "trajectory"),
     },
@@ -667,6 +673,31 @@ export function buildOptionsSearchItems({
         "管理备份",
         "一键上传",
         "一键还原",
+      ],
+      onSelect: () => {
+        openServer?.();
+        jumpToSection("integrations", "services");
+      },
+    },
+    {
+      id: "server-trajectory-upload",
+      label: isZh
+        ? "自动上传运行轨迹（JSON）到 Server"
+        : "Auto-upload runtime trajectories (JSON) to Server",
+      categoryLabel: integrationsLabel,
+      keywords: [
+        "trajectory",
+        "trace",
+        "json",
+        "upload",
+        "server",
+        "training",
+        "eval",
+        "轨迹",
+        "运行轨迹",
+        "上传轨迹",
+        "服务端轨迹",
+        "训练",
       ],
       onSelect: () => {
         openServer?.();

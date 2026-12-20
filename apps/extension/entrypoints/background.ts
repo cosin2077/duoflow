@@ -283,7 +283,11 @@ import { buildTrajectoryZip, trajectoryFilename } from "../src/features/trajecto
 import { buildExportedLlmRequestPayload } from "../src/features/trajectory/export-latest-request";
 import { ObservationCoordinator } from "../src/features/trajectory/observation-coordinator";
 import { instrumentModelProvider } from "../src/features/trajectory/provider";
-import { TrajectoryRecorder } from "../src/features/trajectory/recorder";
+import {
+  isAnyTrajectoryCaptureActive,
+  TrajectoryRecorder,
+} from "../src/features/trajectory/recorder";
+import { uploadFinalizedTrajectoryToServer } from "../src/features/trajectory/server-upload";
 import {
   checkManualLiveReadiness,
   createHostVisionFrameSource,
@@ -689,9 +693,22 @@ export default defineBackground(() => {
     .catch(() => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }))
     .then(async (snapshot) => {
       reflectionSettings = snapshot;
-      const recorder = new TrajectoryRecorder(database, snapshot, Date.now, (traceId, reason) => {
-        console.warn("[duoflow] Trajectory recording stopped", { traceId, reason });
-      });
+      const recorder = new TrajectoryRecorder(
+        database,
+        snapshot,
+        Date.now,
+        (traceId, reason) => {
+          console.warn("[duoflow] Trajectory recording stopped", { traceId, reason });
+        },
+        (event) => {
+          void uploadFinalizedTrajectoryToServer({
+            event,
+            recorder,
+            getSettings: () => settings.getSnapshot(),
+            serverClient: server,
+          });
+        },
+      );
       await recorder.restoreActiveRuns().catch(() => undefined);
       return recorder;
     });
@@ -736,7 +753,7 @@ export default defineBackground(() => {
           .activeContexts()
           .flatMap((context) => (context.target ? [context.target] : []));
         recorder.updateSettings(parsed.data);
-        if (parsed.data.agent.trajectoryEnabled || parsed.data.agent.llmRequestRecordingEnabled) {
+        if (isAnyTrajectoryCaptureActive(parsed.data)) {
           const ready = await workflow;
           for (const run of await database.runs.toArray())
             if (

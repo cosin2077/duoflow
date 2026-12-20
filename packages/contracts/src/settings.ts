@@ -206,6 +206,8 @@ export const AgentBehaviorSettingsSchema = z
     conversationExportIncludeAttachments: z.boolean().default(false),
     trajectoryEnabled: z.boolean().default(false),
     llmRequestRecordingEnabled: z.boolean().default(false),
+    // Pre-release default: automatically upload redacted JSON trajectories to configured DuoFlow Server.
+    trajectoryServerUploadEnabled: z.boolean().default(true),
     trajectoryScope: z.enum(["site", "global"]).default("site"),
     trajectoryRetentionDays: z.number().int().min(1).max(365).default(7),
     trajectoryMaxMiB: z.number().int().min(8).max(128).default(128),
@@ -490,6 +492,7 @@ export const SettingsSnapshotSchema = z
       conversationExportIncludeAttachments: false,
       trajectoryEnabled: false,
       llmRequestRecordingEnabled: false,
+      trajectoryServerUploadEnabled: true,
       trajectoryScope: "site",
       trajectoryRetentionDays: 7,
       trajectoryMaxMiB: 128,

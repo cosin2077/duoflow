@@ -8,7 +8,7 @@ import { DuoFlowDatabase } from "../../platform/storage/database";
 import { Select } from "../../platform/ui/Select";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { buildTrajectoryZip, trajectoryFilename } from "../trajectory/export";
-import { TrajectoryRecorder } from "../trajectory/recorder";
+import { isServerTrajectoryUploadActive, TrajectoryRecorder } from "../trajectory/recorder";
 import { SettingsSection } from "./SettingsDesign";
 import { SettingsHelp } from "./SettingsHelp";
 
@@ -151,6 +151,9 @@ export function TrajectoryView({
     setManagerOpen(false);
   };
 
+  const serverUrlConfigured = settings.services.server.url.trim().length > 0;
+  const serverUploadActive = isServerTrajectoryUploadActive(settings);
+
   return (
     <SettingsSection
       className="wa-settings-section wa-trajectory-settings"
@@ -163,14 +166,45 @@ export function TrajectoryView({
           <h2 id="trajectory-title">会话执行记录</h2>
           <span
             className={
-              settings.agent.trajectoryEnabled ? "wa-status-pill is-ready" : "wa-status-pill"
+              settings.agent.trajectoryEnabled || serverUploadActive
+                ? "wa-status-pill is-ready"
+                : "wa-status-pill"
             }
           >
-            {settings.agent.trajectoryEnabled ? "记录已启用" : "默认关闭"}
+            {settings.agent.trajectoryEnabled
+              ? "记录已启用"
+              : serverUploadActive
+                ? "已开启服务端上传"
+                : "默认关闭"}
           </span>
         </header>
       }
     >
+      <div className="wa-capability-row wa-trajectory-toggle">
+        <label className="wa-capability-copy" htmlFor="wa-trajectory-server-upload">
+          <strong id="wa-trajectory-server-upload-label" className="wa-capability-title">
+            自动上传 JSON 轨迹到 DuoFlow Server
+          </strong>
+          <span id="wa-trajectory-server-upload-description" className="wa-capability-description">
+            开发阶段默认开启。每次任务运行结束后，自动将凭据脱敏后的标准 JSON 轨迹上传至已配置的
+            DuoFlow Server 保存，用于能力评估与训练增强。
+            {serverUrlConfigured ? "" : "（当前未配置 Server 地址，配置后自动生效）"}
+          </span>
+        </label>
+        <label className="wa-switch" htmlFor="wa-trajectory-server-upload">
+          <input
+            id="wa-trajectory-server-upload"
+            type="checkbox"
+            aria-labelledby="wa-trajectory-server-upload-label"
+            aria-describedby="wa-trajectory-server-upload-description"
+            checked={settings.agent.trajectoryServerUploadEnabled}
+            onChange={(event) =>
+              updateAgent({ trajectoryServerUploadEnabled: event.currentTarget.checked })
+            }
+          />
+          <span className="wa-switch-track" aria-hidden="true" />
+        </label>
+      </div>
       <div className="wa-capability-row wa-trajectory-toggle">
         <label className="wa-capability-copy" htmlFor="wa-trajectory-enabled">
           <strong id="wa-trajectory-enabled-label" className="wa-capability-title">
