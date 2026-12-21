@@ -54,7 +54,11 @@ import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
 import { LiveAudioPlayer, LiveMicrophoneCapture } from "../vision-stream/live-audio-io";
 import type { LiveHandoffProposalPayload } from "../vision-stream/live-handoff";
-import { MIC_PERMISSION_GRANTED_MESSAGE } from "../vision-stream/MicPermissionView";
+import {
+  classifyMicrophoneError,
+  MIC_PERMISSION_GRANTED_MESSAGE,
+  queryMicrophonePermissionState,
+} from "../vision-stream/MicPermissionView";
 import type { ManualLiveStateSnapshot } from "../vision-stream/manual-live-session";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
 import {
@@ -2421,21 +2425,31 @@ export function SidePanelChat({
   const openMicPermissionPopup = useCallback(() => {
     if (!hasChrome || !chrome.runtime?.getURL) return;
     const url = chrome.runtime.getURL("options.html?micPermission=1");
-    if (chrome.windows?.create) {
-      void chrome.windows
-        .create({
-          url,
-          type: "popup",
-          width: 420,
-          height: 320,
-          focused: true,
-        })
-        .catch(() => {
-          void chrome.tabs?.create?.({ url, active: true }).catch(() => undefined);
-        });
-      return;
-    }
-    void chrome.tabs?.create?.({ url, active: true }).catch(() => undefined);
+    // Always open in a normal browser tab (with a real address bar), NOT a frameless
+    // `type: "popup"` window: Chrome anchors permission prompts to the tab omnibox and
+    // users need the address bar / site settings link to unblock previously denied access.
+    void (async () => {
+      try {
+        if (chrome.tabs?.query) {
+          const existing = await chrome.tabs.query({ url });
+          const reused = existing.find((tab) => typeof tab.id === "number");
+          if (reused?.id !== undefined && chrome.tabs.update) {
+            await chrome.tabs.update(reused.id, { active: true });
+            if (typeof reused.windowId === "number" && chrome.windows?.update) {
+              await chrome.windows
+                .update(reused.windowId, { focused: true })
+                .catch(() => undefined);
+            }
+            return;
+          }
+        }
+      } catch {
+        // Fall through to creating a new tab.
+      }
+      if (chrome.tabs?.create) {
+        await chrome.tabs.create({ url, active: true }).catch(() => undefined);
+      }
+    })();
   }, [hasChrome]);
 
   const startLiveMicCapture = useCallback(async () => {
@@ -2469,15 +2483,21 @@ export function SidePanelChat({
         // Ignore if port disconnected.
       }
     } catch (cause) {
-      const raw = cause instanceof Error ? cause.message : String(cause);
-      const isDismissedInSidePanel = /dismissed/iu.test(raw);
-      if (isDismissedInSidePanel && hasChrome) {
+      const permState = await queryMicrophonePermissionState();
+      const classified = classifyMicrophoneError(cause, permState);
+      if (classified.kind === "dismissed" && hasChrome) {
         openMicPermissionPopup();
         setLiveMicError(t("live.micPermissionPromptOpened"));
+      } else if (classified.kind === "blocked_system") {
+        setLiveMicError(t("live.micPermissionBlockedBySystem"));
+      } else if (classified.kind === "not_found") {
+        setLiveMicError(t("live.micPermissionNotFound"));
+      } else if (classified.kind === "device_busy") {
+        setLiveMicError(t("live.micPermissionDeviceBusy"));
+      } else if (classified.kind === "blocked_browser") {
+        setLiveMicError(t("live.micPermissionDenied"));
       } else {
-        setLiveMicError(
-          /permission|denied|notallowed/iu.test(raw) ? t("live.micPermissionDenied") : raw,
-        );
+        setLiveMicError(classified.rawMessage || t("live.micPermissionDenied"));
       }
       stopLocalLiveAudio(true);
     } finally {
@@ -2519,24 +2539,18 @@ export function SidePanelChat({
         return;
       }
       // Chrome native Side Panel suppresses getUserMedia permission prompts ("Permission dismissed").
-      // When permission state is still "prompt", open a lightweight extension popup window so Chrome
-      // displays the real system prompt and auto-starts the mic as soon as the user clicks Allow.
-      if (hasChrome && typeof navigator !== "undefined" && navigator.permissions?.query) {
-        try {
-          const status = await navigator.permissions.query({
-            name: "microphone" as PermissionName,
-          });
-          if (status.state === "prompt") {
-            openMicPermissionPopup();
-            setLiveMicError(t("live.micPermissionPromptOpened"));
-            return;
-          }
-          if (status.state === "denied") {
-            setLiveMicError(t("live.micPermissionDenied"));
-            return;
-          }
-        } catch {
-          // Permissions API unavailable; fall through to direct capture attempt.
+      // For both "prompt" and "denied" states, open the dedicated extension tab (with a real
+      // omnibox) so Chrome can display the native prompt or provide a 1-click link to site settings.
+      if (hasChrome) {
+        const permState = await queryMicrophonePermissionState();
+        if (permState === "prompt" || permState === "denied") {
+          openMicPermissionPopup();
+          setLiveMicError(
+            permState === "denied"
+              ? t("live.micPermissionDenied")
+              : t("live.micPermissionPromptOpened"),
+          );
+          return;
         }
       }
       await startLiveMicCapture();

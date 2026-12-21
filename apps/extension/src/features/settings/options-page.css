@@ -3823,13 +3823,13 @@
 }
 .wa-mic-perm-card {
   width: 100%;
-  max-width: 360px;
+  max-width: 440px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   gap: 12px;
-  padding: 22px 20px;
+  padding: 24px 22px;
   border-radius: 16px;
   border: 1px solid var(--wa-line);
   background: var(--wa-surface-elevated, var(--wa-surface));
@@ -3866,6 +3866,7 @@
 }
 .wa-mic-perm-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 8px;

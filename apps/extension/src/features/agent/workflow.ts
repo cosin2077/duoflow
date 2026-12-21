@@ -9227,6 +9227,20 @@ export class AgentWorkflow {
         }),
       );
       await this.options.supervisor.transition(run.id, "started", { source: "manual-live" });
+      const startedRun = (await this.options.supervisor.getRun(run.id)) ?? run;
+      this.options.onRunStarted?.(
+        {
+          run: startedRun,
+          conversation: conversation!,
+          messages: existingMessages,
+        },
+        "start",
+      );
+      this.recordTrajectory(run.id, "runtime.configuration", {
+        mode: "manual-live",
+        model: startedRun.providerModel,
+        targetUrl: target?.url ?? "about:blank",
+      });
 
       const targetUrl = target?.url ?? "about:blank";
       const runtime = await this.options.loadRuntimeContext?.(targetUrl, target);
@@ -9761,6 +9775,27 @@ export class AgentWorkflow {
           : undefined,
         dispatchToolCall: dispatchLiveToolCall,
         checkpoint: async (cp) => {
+          if (cp.type === "assistant") {
+            this.recordTrajectory(run.id, "live.assistant_turn", {
+              messageId: cp.message.id,
+              content: cp.message.content,
+              toolCalls: cp.message.toolCalls?.map((item) => ({
+                id: item.id,
+                name: item.name,
+                arguments: item.arguments,
+              })),
+              durationMs: cp.durationMs,
+              ...(cp.usage ? { usage: cp.usage } : {}),
+            });
+          } else if (cp.type === "tool-result") {
+            this.recordTrajectory(run.id, "live.tool_result", {
+              toolCallId: cp.call.id,
+              name: cp.call.name,
+              ok: cp.result.ok,
+              durationMs: cp.durationMs,
+              observation: cp.result.ok ? cp.result.observation : cp.result.error?.message,
+            });
+          }
           await this.checkpoint(
             run.id,
             cp,
@@ -9772,6 +9807,7 @@ export class AgentWorkflow {
         onUserSpeechTranscript: async (spokenText) => {
           const clean = spokenText.trim();
           if (!clean) return;
+          this.recordTrajectory(run.id, "live.user_transcript", { text: clean });
           const saved = await this.conversationLease.run(conversationId, async () => {
             const nowTs = this.now();
             const latest = await this.conversations.get(conversationId);
@@ -9973,6 +10009,11 @@ export class AgentWorkflow {
       .catch(() => undefined);
 
     const live = await controller.sendText(text);
+    this.recordTrajectory(controller.runId, "live.user_message", {
+      messageId: saved.messageId,
+      text,
+      screenMode: live.screenMode,
+    });
     const snapshot = await this.requireSnapshot(controller.runId);
     return { live, snapshot };
   }

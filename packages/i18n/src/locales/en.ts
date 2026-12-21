@@ -1295,13 +1295,25 @@ export const en = {
   "live.micAriaOn": "Turn microphone on for Live voice",
   "live.micAriaOff": "Turn microphone off",
   "live.micPermissionDenied":
-    "Microphone permission denied. Allow microphone access in browser settings.",
+    "Microphone access is not enabled yet. Click Grant to diagnose and allow it.",
   "live.micPermissionPromptOpened":
-    "Opened microphone permission window. Click Allow and your mic will turn on automatically.",
+    "Opened microphone permission tab. Allow access there and your mic will turn on automatically.",
   "live.micPermissionGrantAction": "Grant",
   "live.micPermissionWindowTitle": "Allow DuoFlow to use your microphone",
   "live.micPermissionWindowDesc":
-    "Chrome side panels cannot show microphone prompts directly. Click Allow in the browser dialog — audio is only captured when you manually turn on Mic in Live.",
+    "Chrome side panels cannot display microphone prompts directly. Click the button below and choose Allow in the browser prompt — audio is only captured when you manually turn on Mic in Live.",
+  "live.micPermissionChecking": "Checking browser and system microphone permissions…",
+  "live.micPermissionBlockedInChrome":
+    "Chrome has remembered blocking microphone access for this extension, so no browser prompt will appear. Click Open extension site settings below, change Microphone to Allow, and return here.",
+  "live.micPermissionBlockedBySystem":
+    "Chrome is blocked from accessing the microphone by your operating system (e.g. macOS System Settings → Privacy & Security → Microphone). Enable Chrome there and retry.",
+  "live.micPermissionDismissed":
+    "The browser permission prompt was dismissed. Click Request microphone access below to trigger it again.",
+  "live.micPermissionNotFound":
+    "No microphone input device was detected. Check your microphone connection or system audio input settings.",
+  "live.micPermissionDeviceBusy":
+    "Your microphone is currently in use by another application or could not be started. Close the conflicting app and retry.",
+  "live.micPermissionOpenSiteSettings": "Open extension site settings",
   "live.micPermissionGrantedReturning": "Microphone allowed. Returning to your Live session…",
   "live.micPermissionRetry": "Request microphone access",
   "live.micPermissionUnsupported": "Microphone capture is not supported in this browser.",

@@ -1223,12 +1223,23 @@ export const zhCN = {
   "live.micOff": "开麦",
   "live.micAriaOn": "开启麦克风与 Live 语音对话",
   "live.micAriaOff": "关闭麦克风",
-  "live.micPermissionDenied": "麦克风权限被拒绝，请在浏览器地址栏或扩展权限中允许麦克风访问。",
-  "live.micPermissionPromptOpened": "已在独立窗口弹出麦克风授权请求，点击「允许」后将自动开麦。",
+  "live.micPermissionDenied": "麦克风权限未开启，点击「去授权」查看具体原因并一键授权。",
+  "live.micPermissionPromptOpened": "已在新标签页打开麦克风授权页，完成授权后将自动开麦。",
   "live.micPermissionGrantAction": "去授权",
   "live.micPermissionWindowTitle": "允许 DuoFlow 使用麦克风",
   "live.micPermissionWindowDesc":
-    "Chrome 侧边栏无法直接弹出麦克风授权框。请在浏览器提示中点击「允许」，仅在你手动点击 Live「开麦」时采集语音。",
+    "Chrome 侧边栏不支持直接弹出麦克风授权框。点击下方按钮后，在浏览器地址栏下方提示中点击「允许」即可（仅在你手动点击 Live「开麦」时采集语音）。",
+  "live.micPermissionChecking": "正在检测当前浏览器与系统麦克风权限状态…",
+  "live.micPermissionBlockedInChrome":
+    "Chrome 已记住拒绝此扩展使用麦克风，因此不会再弹出确认框。请点击下方「打开扩展权限设置」，将「麦克风」改为「允许」，切回此页后将自动恢复开麦。",
+  "live.micPermissionBlockedBySystem":
+    "浏览器本身未拦截，但操作系统拒绝了 Chrome 访问麦克风（例如 macOS「系统设置 → 隐私与安全性 → 麦克风」未勾选 Chrome）。请先在系统设置中开启后重试。",
+  "live.micPermissionDismissed":
+    "浏览器授权提示已关闭，点击下方「请求麦克风权限」可再次触发地址栏授权弹框。",
+  "live.micPermissionNotFound":
+    "未检测到可用的麦克风设备，请检查麦克风连接或系统音频输入设置后重试。",
+  "live.micPermissionDeviceBusy": "麦克风当前正被其他应用占用或无法启动，请关闭占用程序后重试。",
+  "live.micPermissionOpenSiteSettings": "打开扩展权限设置",
   "live.micPermissionGrantedReturning": "已获得麦克风权限，正在自动返回 Live 会话…",
   "live.micPermissionRetry": "请求麦克风权限",
   "live.micPermissionUnsupported": "当前浏览器环境不支持麦克风采集。",

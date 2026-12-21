@@ -20,7 +20,7 @@ import {
 } from "./adapters/opendive/demo-learning";
 import type { LiveWebSocketLike } from "./adapters/opendive/live-runner";
 import { createHostVisionFrameSource } from "./host-frame-guard";
-import { ManualLiveSessionController } from "./manual-live-session";
+import { isRepeatableLiveNavigationTool, ManualLiveSessionController } from "./manual-live-session";
 import { createVisionPluginRegistry } from "./registry";
 import { createVisionStreamRunSession } from "./run-bridge";
 
@@ -2093,5 +2093,185 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     ]);
 
     await harness.workflow.stopManualLive("user_stopped");
+  });
+
+  it("allows repeated scroll calls in the same turn, pushes a fresh post-scroll frame before function_result, and records Live trajectory lifecycle", async () => {
+    expect(isRepeatableLiveNavigationTool("scroll", { direction: "down" })).toBe(true);
+    expect(isRepeatableLiveNavigationTool("wait", { ms: 1500 })).toBe(true);
+    expect(isRepeatableLiveNavigationTool("press_key", { key: "PageDown", modifiers: [] })).toBe(
+      true,
+    );
+    expect(isRepeatableLiveNavigationTool("press_key", { key: "a", modifiers: ["ctrl"] })).toBe(
+      false,
+    );
+    expect(isRepeatableLiveNavigationTool("click_element", { index: 1 })).toBe(false);
+
+    const sockets: FakeLiveSocket[] = [];
+    const scrollTool = ToolDefinitionSchema.parse({
+      name: "scroll",
+      description: "Scroll viewport",
+      parameters: {
+        type: "object",
+        properties: { direction: { type: "string" } },
+        required: ["direction"],
+      },
+      capability: {
+        scope: "page",
+        effect: "reversible-write",
+        risk: "medium",
+        executor: "content",
+        replay: "reconcile",
+        permissions: [],
+      },
+      runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
+    });
+
+    const onRunStarted = vi.fn(() => true);
+    const onTrajectoryEvent = vi.fn();
+    const onRunTerminal = vi.fn(async () => undefined);
+    const scrollDispatches: Array<Record<string, unknown>> = [];
+    let captureSeq = 0;
+
+    const database = new DuoFlowDatabase(`manual-live-scroll-${crypto.randomUUID()}`);
+    const supervisor = await AgentSupervisor.open(database);
+    const target = PageTargetSchema.parse({
+      tabId: 101,
+      frameId: 0,
+      documentId: "doc-feed-101",
+      url: "https://x.com/home",
+    });
+
+    const visionSettings = VisionStreamSettingsSchema.parse({
+      mode: "live",
+      duplexModel: { enabled: true, model: "gemini-live-1", apiKey: "test-gemini-key" },
+    });
+    const fallbackProfile = ProviderProfileSchema.parse({
+      id: "prof_scroll",
+      name: "Primary",
+      kind: "openai-compatible",
+      baseUrl: "https://api.example.test/v1",
+      model: "dsv4",
+      apiKey: "sk-test",
+    });
+
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      tools: [scrollTool],
+      loadProviderProfile: async () => fallbackProfile,
+      createProvider: () => {
+        throw new Error("Primary provider should not be invoked during manual Live");
+      },
+      dispatchTool: async (call) => {
+        scrollDispatches.push(call.arguments);
+        return {
+          ok: true,
+          observation: `scrolled #${scrollDispatches.length}`,
+          outputTrust: "page",
+          durationMs: 5,
+        };
+      },
+      loadRuntimeContext: async () => ({
+        systemPrompt: "You are DuoFlow.",
+        contextMessages: [],
+        tools: [],
+      }),
+      loadAgentSettings: async () => ({}),
+      onRunStarted,
+      onTrajectoryEvent,
+      onRunTerminal,
+      visionStreamBridge: {
+        registry: createVisionPluginRegistry(),
+        loadSettings: async () => visionSettings,
+        createFrameSource: () => ({
+          captureOnce: async () => {
+            captureSeq += 1;
+            return createFakeFrame(captureSeq, {
+              tabId: target.tabId,
+              documentId: target.documentId ?? "doc-feed-101",
+              dataBase64: btoa(`scroll-frame-${captureSeq}`),
+            });
+          },
+          openStream: async () => {
+            let resolveEnd: (() => void) | undefined;
+            return {
+              [Symbol.asyncIterator]: () => ({
+                next: () =>
+                  new Promise<IteratorResult<MaskedVisionFrame>>((resolve) => {
+                    resolveEnd = () => resolve({ done: true, value: undefined });
+                  }),
+              }),
+              close: async () => {
+                resolveEnd?.();
+              },
+            };
+          },
+          invalidate: () => undefined,
+          dispose: async () => undefined,
+        }),
+        createWebSocket: () => {
+          const ws = new FakeLiveSocket();
+          sockets.push(ws);
+          queueMicrotask(() => ws.open());
+          return ws;
+        },
+        fetch: createFakeInteractionsFetch([]),
+      },
+    });
+
+    await workflow.startManualLive({ target });
+    expect(onRunStarted).toHaveBeenCalledTimes(1);
+    expect(onTrajectoryEvent).toHaveBeenCalledWith(
+      expect.any(String),
+      "runtime.configuration",
+      expect.objectContaining({ mode: "manual-live" }),
+    );
+
+    const ws = sockets[0]!;
+    await workflow.sendManualLiveMessage({ text: "慢慢往下刷推" });
+    expect(onTrajectoryEvent).toHaveBeenCalledWith(
+      expect.any(String),
+      "live.user_message",
+      expect.objectContaining({ text: "慢慢往下刷推" }),
+    );
+
+    // 1st scroll call
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "scroll_1",
+      name: "scroll",
+      arguments: { direction: "down" },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "scroll_1"),
+    );
+    const firstResultIdx = ws.sent.findIndex(
+      (m) => m.event_type === "function_result" && m.call_id === "scroll_1",
+    );
+    const postScrollVideoBeforeResult = ws.sent
+      .slice(0, firstResultIdx)
+      .some((m) => m.event_type === "input.video.append");
+    expect(postScrollVideoBeforeResult).toBe(true);
+
+    // Wait past 350ms debounce and emit 2nd identical scroll call in the SAME user turn -> MUST execute!
+    await new Promise((resolve) => setTimeout(resolve, 380));
+    ws.emitServer({
+      event_type: "function_call",
+      call_id: "scroll_2",
+      name: "scroll",
+      arguments: { direction: "down" },
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.event_type === "function_result" && m.call_id === "scroll_2"),
+    );
+    expect(scrollDispatches).toHaveLength(2);
+    const secondResult = ws.sent.find(
+      (m) => m.event_type === "function_result" && m.call_id === "scroll_2",
+    );
+    expect((secondResult?.result as { output?: string } | undefined)?.output).toBe("scrolled #2");
+
+    await workflow.stopManualLive("user_stopped");
+    expect(onRunTerminal).toHaveBeenCalledTimes(1);
+    await database.delete();
   });
 });

@@ -180,7 +180,10 @@ export const MANUAL_LIVE_SYSTEM_PROMPT_ADDENDUM = `## Manual Live Visual Session
   - When clicking a <canvas>/map target with click_at({ x, y, space: "normalized" }), read (x, y) straight off the cyan viewport-normalized ticks (0.1 ticks on Level 0 canvas or 0.05/0.02 ticks on Level 1 zoomed region — no math needed!). If a click_at receipt returns nearbyInteractive candidates or hint, immediately follow the returned idx or exact normalized coordinates instead of guessing blindly again.
   - When asked to read specific post contents, small text, sidebar cards, comments, or exact values on screen, ALWAYS verify with page_snapshot({ viewportOnly: true }) or get_page_text instead of guessing from compressed video frames or extrapolating from an author's bio/profile. NEVER invent unseen cards, notifications, or OS/app version numbers.
   - For scrolling a specific drawer, sidebar, or comment list (especially inside a video modal), pass scroll({ direction: "down", idx }) using an element inside the visible panel, OR scroll({ direction: "down", x, y }) with 0..1 normalized coordinates inside the visible panel (e.g. x: 0.85, y: 0.55 for a right-hand comment drawer). If a scroll receipt reports occluded: true, immediately re-target the foreground panel instead of repeating the same occluded idx.
-  - If the user asks to "keep scrolling until I say stop", explain briefly that each scroll call advances one viewport step, execute a scroll call now, and let them say "continue" or ask to read what appeared.
+  - Continuous browsing & live narration (e.g. "slowly scroll like a human", "browse 20 posts", "keep scrolling and narrate what you see"):
+    - You CAN and SHOULD execute multi-step browsing loops within the SAME turn by chaining scroll, wait, and page_snapshot({ viewportOnly: true }) / get_page_text calls repeatedly until the requested count or goal is reached (or the user interrupts/stops you).
+    - Do NOT stop after a single scroll with a vague acknowledgement like "Sure, I'll start scrolling" — in Gemini Live, finishing your turn goes idle and will NOT resume automatically from video frames alone!
+    - Instead, follow a natural human rhythm inside the active turn: read/summarize the new visible items concisely -> call wait({ ms: 1500..2500 }) -> call scroll({ direction: "down" }) (which immediately refreshes your visual feed before returning) -> read/summarize the next items -> repeat until the requested number of items (or bottom of feed) is reached, then give a brief closing summary.
   - If click_element or input_text fails because the element is covered by a backdrop/overlay/menu (e.g. cdk-overlay-backdrop, modal-backdrop, popover), IMMEDIATELY call press_key({ key: "Escape" }) to dismiss the blocking overlay, then call page_snapshot({ viewportOnly: true }) to refresh indices before clicking. If a dismissible popup/login modal still stays open after Escape and has a visible ×/close icon not listed in page_snapshot (e.g. icon-only SVG/div), click that visible × directly with click_at({ x, y, space: "normalized" }). NEVER click random nearby indices, and NEVER click destructive actions (Delete / Remove / Revoke) unless explicitly asked by the user.
   - When opening a new tab (browser_tab_open) or switching tabs (switch_tab) in Live mode, keep active/activate true so the target tab hydrates and streams live video to you.
   - When you must use click_at (e.g. canvas, map, or non-DOM visual control), pass ONLY { x, y, space: "normalized" } where x and y are decimals in 0..1 (e.g. x: 0.88, y: 0.05) — NEVER pass 0..1000 integers or pixel numbers with space: "normalized", and NEVER pass origin_x or origin_y.
@@ -188,12 +191,42 @@ export const MANUAL_LIVE_SYSTEM_PROMPT_ADDENDUM = `## Manual Live Visual Session
   - After navigate, browser_tab_open, or switch_tab, if an immediate page_snapshot returns empty or minimal nodes while the SPA is still rendering, wait briefly or observe the next live frame before calling page_snapshot again.
 - Respond concisely and naturally in the user's language.
 - Never execute tools before the user gives an instruction.
-- Never repeat an identical page write/click/input action for the same user instruction when subsequent video frames arrive; observe the updated screen first and report completion once done.
+- Never repeat an identical state-mutating click/input/form-submit action for the same user instruction when subsequent video frames arrive; observe the updated screen first and report completion once done. (Repeated scroll, wait, and navigation key presses ARE allowed when browsing or paginating.)
 - Do not call take_screenshot unless explicitly asked for a raw capture, since you already receive live masked frames when screen sharing is active.`;
 
 const DEFAULT_SETUP_TIMEOUT_MS = 15_000;
 const DEFAULT_FRAME_INTERVAL_MS = 1_000;
 const DEFAULT_SELF_ACTION_COOLDOWN_MS = 1_000;
+const REPEATABLE_NAV_DEBOUNCE_MS = 350;
+const MAX_REPEATABLE_NAV_CALLS_PER_TURN = 30;
+const REPEATABLE_NAVIGATION_KEYS = new Set([
+  "pagedown",
+  "pageup",
+  "arrowdown",
+  "arrowup",
+  "arrowleft",
+  "arrowright",
+  "home",
+  "end",
+  "space",
+  " ",
+]);
+
+export function isRepeatableLiveNavigationTool(
+  toolName: string,
+  args: Record<string, unknown>,
+): boolean {
+  if (toolName === "scroll" || toolName === "wait") return true;
+  if (toolName === "press_key") {
+    const rawKey = typeof args.key === "string" ? args.key.trim().toLowerCase() : "";
+    const modifiers = Array.isArray(args.modifiers) ? args.modifiers : [];
+    const hasMutatingModifier = modifiers.some((m) =>
+      ["ctrl", "control", "meta", "cmd", "alt"].includes(String(m).toLowerCase()),
+    );
+    return !hasMutatingModifier && REPEATABLE_NAVIGATION_KEYS.has(rawKey);
+  }
+  return false;
+}
 
 function redactSecret(text: string, secret: string | undefined): string {
   const clean = secret?.trim();
@@ -337,6 +370,8 @@ export class ManualLiveSessionController {
   private readonly cancelledIds = new Set<string>();
   private readonly seenWireCallIds = new Set<string>();
   private readonly seenWriteSignaturesInTurn = new Map<string, string>();
+  private readonly recentRepeatableNavAt = new Map<string, number>();
+  private repeatableNavCountInTurn = 0;
   private readonly captions = createRollingCaptions({ maxRows: 3, silenceSplitMs: 900 });
 
   private status: ManualLiveStatus = "idle";
@@ -820,6 +855,8 @@ export class ManualLiveSessionController {
     if (this.microphoneEnabled && !prev) {
       this.turnSeq += 1;
       this.seenWriteSignaturesInTurn.clear();
+      this.recentRepeatableNavAt.clear();
+      this.repeatableNavCountInTurn = 0;
       this.emittedToolInTurn = false;
       this.lastTurnStartedAt = Date.now();
       if (this.screenMode === "sharing" && Date.now() - this.lastFrameSentAt > 1_200) {
@@ -850,6 +887,8 @@ export class ManualLiveSessionController {
       if (this.turnSeq === 0) {
         this.turnSeq = 1;
         this.seenWriteSignaturesInTurn.clear();
+        this.recentRepeatableNavAt.clear();
+        this.repeatableNavCountInTurn = 0;
       }
       return Boolean(
         this.liveSession.audio?.({
@@ -1081,6 +1120,8 @@ export class ManualLiveSessionController {
     // so an intentional repeat request from the user is allowed.
     this.turnSeq += 1;
     this.seenWriteSignaturesInTurn.clear();
+    this.recentRepeatableNavAt.clear();
+    this.repeatableNavCountInTurn = 0;
     this.emittedToolInTurn = false;
     this.assistantText = "";
     this.lastCompletedMessageId = undefined;
@@ -1397,6 +1438,8 @@ export class ManualLiveSessionController {
       if (this.turnSeq === 0) {
         this.turnSeq = 1;
         this.seenWriteSignaturesInTurn.clear();
+        this.recentRepeatableNavAt.clear();
+        this.repeatableNavCountInTurn = 0;
       }
       this.liveUserTranscript += event.text;
       if (
@@ -1582,27 +1625,63 @@ export class ManualLiveSessionController {
 
     // Real-world Gemini Live 1 safeguard: subsequent video frames during the same user
     // instruction can cause Gemini Live 1 to re-emit the exact same page-write tool with
-    // identical args under a NEW call_id. Block duplicate non-read writes within the same turn.
+    // identical args under a NEW call_id. Block duplicate non-read writes within the same turn,
+    // while allowing repeatable viewport navigation / pacing tools (scroll, wait, PageDown/ArrowDown)
+    // with short debounce + per-turn loop cap so continuous browsing & narration works smoothly.
     const isMutatingTool = def.capability.effect !== "read";
     if (isMutatingTool) {
       const signature = buildLiveToolSignature(def.name, args);
-      if (this.seenWriteSignaturesInTurn.has(signature)) {
-        this.duplicateToolCallsSkipped += 1;
-        this.emitState();
-        if (!this.closed && activeEpoch === this.sessionEpoch) {
-          this.liveSession?.respond(
-            { id: wireId, name: def.name, args },
-            {
-              output: "duplicate_write_skipped",
-              alreadyExecuted: true,
-              message:
-                "This exact write action was already executed for the current user instruction. Inspect the current screen and proceed without repeating it.",
-            },
-          );
+      if (isRepeatableLiveNavigationTool(def.name, args)) {
+        const nowMs = Date.now();
+        const lastAt = this.recentRepeatableNavAt.get(signature) ?? 0;
+        if (nowMs - lastAt < REPEATABLE_NAV_DEBOUNCE_MS) {
+          this.duplicateToolCallsSkipped += 1;
+          this.emitState();
+          if (!this.closed && activeEpoch === this.sessionEpoch) {
+            this.liveSession?.respond(
+              { id: wireId, name: def.name, args },
+              {
+                output: "duplicate_nav_debounced",
+                message:
+                  "This navigation step was just executed milliseconds ago. Observe the updated viewport before scrolling again.",
+              },
+            );
+          }
+          return;
         }
-        return;
+        if (this.repeatableNavCountInTurn >= MAX_REPEATABLE_NAV_CALLS_PER_TURN) {
+          if (!this.closed && activeEpoch === this.sessionEpoch) {
+            this.liveSession?.respond(
+              { id: wireId, name: def.name, args },
+              {
+                output: "browsing_step_limit_reached",
+                message: `Reached the per-turn continuous browsing safety limit (${MAX_REPEATABLE_NAV_CALLS_PER_TURN} steps). Summarize what you have browsed so far and ask the user if they want to continue.`,
+              },
+            );
+          }
+          return;
+        }
+        this.recentRepeatableNavAt.set(signature, nowMs);
+        this.repeatableNavCountInTurn += 1;
+      } else {
+        if (this.seenWriteSignaturesInTurn.has(signature)) {
+          this.duplicateToolCallsSkipped += 1;
+          this.emitState();
+          if (!this.closed && activeEpoch === this.sessionEpoch) {
+            this.liveSession?.respond(
+              { id: wireId, name: def.name, args },
+              {
+                output: "duplicate_write_skipped",
+                alreadyExecuted: true,
+                message:
+                  "This exact write action was already executed for the current user instruction. Inspect the current screen and proceed without repeating it.",
+              },
+            );
+          }
+          return;
+        }
+        this.seenWriteSignaturesInTurn.set(signature, wireId);
       }
-      this.seenWriteSignaturesInTurn.set(signature, wireId);
     }
 
     const now = Date.now();
@@ -1765,6 +1844,40 @@ export class ManualLiveSessionController {
     });
 
     this.emitState();
+
+    // For scroll actions, briefly let smooth scrolling settle and push a fresh post-scroll frame
+    // BEFORE sending function_result so Gemini Live immediately sees the newly revealed content
+    // instead of staring at stale pre-scroll pixels.
+    if (
+      outcome.ok &&
+      def.name === "scroll" &&
+      !outcome.inlineImage &&
+      this.screenMode === "sharing" &&
+      this.currentTarget?.documentId &&
+      !this.closed &&
+      !this.sessionController.signal.aborted &&
+      activeEpoch === this.sessionEpoch
+    ) {
+      const settleMs = Math.min(260, Math.max(40, Math.round(cooldownMs * 0.26)));
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, settleMs);
+        this.sessionController.signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+      if (
+        !this.closed &&
+        !this.sessionController.signal.aborted &&
+        activeEpoch === this.sessionEpoch
+      ) {
+        await this.triggerFreshFrameCapture(true);
+      }
+    }
 
     // Schedule a settled post-action visual refresh for page-mutating / scroll / navigation tools
     // so the model always sees the exact final viewport even if smooth scroll finishes after cooldown.
