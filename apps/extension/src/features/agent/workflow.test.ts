@@ -28,7 +28,7 @@ import {
 } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-
+import { buildMinimalPdfBytes } from "../../../tests/pdf-fixture";
 import { DuoFlowDatabase, toolVariableRecordId } from "../../platform/storage/database";
 import {
   ConversationAutomationRepository,
@@ -36,6 +36,8 @@ import {
   ConversationRepository,
 } from "../../platform/storage/repositories";
 import { ArtifactService } from "../artifacts/service";
+import { createOffscreenAttachmentReader } from "../pdf/offscreen-client";
+import { handleOffscreenPdfMessage } from "../pdf/offscreen-handler";
 import { AgentSupervisor } from "../supervisor/supervisor";
 import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
 import { ToolRegistry } from "../tools/registry";
@@ -5304,6 +5306,56 @@ describe("AgentWorkflow", () => {
     expect(summaryMessage?.contextSummary?.sourceTokens).not.toBe(
       summaryMessage?.contextSummary?.estimatedTokens,
     );
+  });
+
+  it("includes user PDF text and a scoped continuation reference in the compaction request", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const readPdf = createOffscreenAttachmentReader({
+      coordinator: { acquire: async () => async () => {} },
+      runtime: { sendMessage: handleOffscreenPdfMessage },
+    });
+    const artifacts = new ArtifactService(database, Date.now, readPdf);
+    const artifact = await artifacts.create({
+      kind: "file",
+      name: "cv.pdf",
+      mimeType: "application/pdf",
+      blob: new Blob([new Uint8Array(buildMinimalPdfBytes("Orion Experience"))], {
+        type: "application/pdf",
+      }),
+    });
+    expect(artifact.pdf?.state).toBe("ready");
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      readPdf,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          yield {
+            type: "text",
+            delta: requests.length === 1 ? "已阅读附件。".repeat(300) : validHandoffSummary(),
+          };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({
+      prompt: "请总结附件",
+      target: target(),
+      artifactIds: [artifact.id],
+    });
+    await workflow.waitForIdle(started.run.id);
+    await workflow.compact(started.run.id, "super");
+    const payload = requests.at(-1)?.messages.find((m) => m.role === "user")?.content;
+    expect(payload).toContain("Orion Experience");
+    expect(payload).toContain(`fileRef=${artifact.id}`);
+    expect(payload).toContain("read_pdf_attachment");
   });
 
   it("injects agentStatusAnchor and active workspaceFilesAnchor into compaction payload", async () => {
