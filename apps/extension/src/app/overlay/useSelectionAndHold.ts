@@ -152,7 +152,7 @@ export function useSelectionAndHold({
       interactingWithOwnUi = isInsideOwnUi(event);
     };
     const onPointerUp = (event: Event) => {
-      if (isInsideOwnUi(event)) {
+      if (interactingWithOwnUi || isInsideOwnUi(event)) {
         window.setTimeout(() => {
           interactingWithOwnUi = false;
         }, 0);
@@ -160,6 +160,9 @@ export function useSelectionAndHold({
       }
       interactingWithOwnUi = false;
       updateSelection(event);
+    };
+    const onPointerCancel = () => {
+      interactingWithOwnUi = false;
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.shiftKey || event.key === "Shift") updateSelection(event);
@@ -183,11 +186,13 @@ export function useSelectionAndHold({
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", onPointerCancel);
     document.addEventListener("keyup", onKeyUp);
     document.addEventListener("selectionchange", onSelectionChange);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerCancel);
       document.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("selectionchange", onSelectionChange);
     };

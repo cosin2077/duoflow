@@ -46,6 +46,7 @@ export interface SelectionSpeechState {
   id: string;
   text: string;
   position: ResearchPopoverPosition;
+  range?: Range;
 }
 
 export const DEFAULT_SHORTCUTS: ShortcutSettings = SettingsSnapshotSchema.parse({

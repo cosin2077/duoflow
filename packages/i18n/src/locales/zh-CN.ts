@@ -1450,6 +1450,8 @@ export const zhCN = {
   "selection.explain": "解释",
   "selection.askAgent": "问 Agent",
   "selection.speak": "朗读",
+  "selection.dragToolbarAria": "移动划词操作面板",
+  "selection.dragToolbarTitle": "拖拽调整弹出位置 · 双击恢复默认",
   "selection.disableToolbarAria": "关闭划词操作面板",
   "selection.disableConfirmTitle": "关闭划词操作面板？",
   "selection.disableConfirmDesc":

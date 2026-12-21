@@ -294,6 +294,7 @@ export function PageOverlayApp({
           text={selection.text}
           position={selection.toolbarPosition}
           range={selection.range}
+          offset={shell.selectionToolbarOffset}
           speakEnabled
           onHighlight={() => {
             void researchCtrl.handleSelectedHighlight(selection, selectionCtrl.dismissSelection);
@@ -335,12 +336,14 @@ export function PageOverlayApp({
               id: `selection:${Date.now()}`,
               text: selection.text,
               position: selection.toolbarPosition,
+              range: selection.range,
             };
             selectionCtrl.dismissSelection();
             selectionCtrl.setSelectionSpeech(next);
             speechPlayback.toggle(next.id, next.text);
           }}
           onDismiss={selectionCtrl.dismissSelection}
+          onOffsetChange={shell.saveSelectionToolbarOffset}
           onRequestDisable={() => {
             selectionCtrl.dismissSelection();
             setConfirmDisableToolbarOpen(true);
@@ -374,6 +377,8 @@ export function PageOverlayApp({
           className="wa-selection-speech"
           focusPrimary
           position={selectionSpeech.position}
+          range={selectionSpeech.range}
+          offset={shell.selectionToolbarOffset}
         >
           <span className="wa-selection-speech-text" title={selectionSpeech.text}>
             {selectionSpeech.text}

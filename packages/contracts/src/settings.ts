@@ -21,6 +21,15 @@ const ScreenPointSchema = z
   })
   .strict();
 
+export const SelectionToolbarOffsetSchema = z
+  .object({
+    anchor: z.enum(["top", "bottom"]),
+    dx: z.number().finite().min(-4000).max(4000),
+    dy: z.number().finite().min(-4000).max(4000),
+  })
+  .strict();
+export type SelectionToolbarOffset = z.infer<typeof SelectionToolbarOffsetSchema>;
+
 export const PageLayoutSettingsSchema = z
   .object({
     launcher: ScreenPointSchema.optional(),
@@ -39,6 +48,7 @@ export const PageLayoutSettingsSchema = z
     })
       .strict()
       .optional(),
+    selectionToolbarOffset: SelectionToolbarOffsetSchema.nullable().optional(),
   })
   .strict();
 

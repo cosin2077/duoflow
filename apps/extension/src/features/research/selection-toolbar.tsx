@@ -1,8 +1,10 @@
+import type { SelectionToolbarOffset } from "@duoflow/contracts";
 import {
   Globe,
   Highlighter,
   MessageCircle,
   MessageSquare,
+  Move,
   Sparkles,
   Volume2,
   X,
@@ -10,7 +12,12 @@ import {
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { stickyTopHeaderClearance } from "./research-card";
-import { fitSelectionBar } from "./selection-bar-placement";
+import {
+  clampSelectionBarRect,
+  computeSelectionToolbarOffset,
+  fitSelectionBar,
+  SELECTION_BAR_SELECTION_GAP,
+} from "./selection-bar-placement";
 import { translationActionLabel } from "./selection-language";
 
 type SelectionBarPosition = {
@@ -25,6 +32,7 @@ export interface SelectionToolbarProps {
   position: SelectionBarPosition;
   /** 选区 Range。未提供时读取文档当前选区（工具条自身 preventDefault，选区仍在）。 */
   range?: Range;
+  offset?: SelectionToolbarOffset | null;
   speakEnabled?: boolean;
   onHighlight(): void;
   onAnnotate(): void;
@@ -33,6 +41,7 @@ export interface SelectionToolbarProps {
   onSpeak(): void;
   onDismiss?(): void;
   onRequestDisable?(): void;
+  onOffsetChange?(offset: SelectionToolbarOffset | null): void;
 }
 
 /** 选区的第一块可见矩形（视口坐标）；跨行选区取首行，工具条贴首行不会跑出屏幕。 */
@@ -78,27 +87,39 @@ function currentDocumentRange(doc: Document | undefined): Range | undefined {
   return selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : undefined;
 }
 
+const DRAG_START_THRESHOLD_PX = 3;
+
 export function SelectionBar({
   ariaLabel,
   range,
   position,
+  offset,
   children,
   id,
   className = "",
   focusPrimary = false,
   onDismiss,
+  onOffsetChange,
 }: {
   ariaLabel: string;
   position?: SelectionBarPosition;
+  offset?: SelectionToolbarOffset | null | undefined;
   id?: string;
   range?: Range | undefined;
   children: ReactNode;
   className?: string;
   focusPrimary?: boolean;
   onDismiss?: (() => void) | undefined;
+  onOffsetChange?: ((offset: SelectionToolbarOffset | null) => void) | undefined;
 }) {
+  const { t } = useI18n();
   const barRef = useRef<HTMLDivElement>(null);
   const [barSize, setBarSize] = useState<{ width: number; height: number }>();
+  const [dragPosition, setDragPosition] = useState<{ x: number; y: number }>();
+  const [, setViewportTick] = useState(0);
+  const dragCleanupRef = useRef<(() => void) | undefined>(undefined);
+  const onOffsetChangeRef = useRef(onOffsetChange);
+  onOffsetChangeRef.current = onOffsetChange;
 
   // Popover 的 top layer 不受 shadow host 的层叠上下文约束（WA-054），
   // 但它也随之脱离普通文档流的可见性；显示与隐藏都要显式驱动。
@@ -128,6 +149,40 @@ export function SelectionBar({
   useLayoutEffect(() => {
     if (focusPrimary) barRef.current?.querySelector("button")?.focus({ preventScroll: true });
   }, [focusPrimary]);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = undefined;
+    };
+  }, []);
+
+  useEffect(() => {
+    const element = barRef.current;
+    if (!element || !position) return;
+    const doc = element.ownerDocument;
+    const win = doc.defaultView;
+    if (!win) return;
+    let rafId: number | undefined;
+    const schedule = () => {
+      if (rafId !== undefined) return;
+      rafId = win.requestAnimationFrame(() => {
+        rafId = undefined;
+        setViewportTick((tick) => tick + 1);
+      });
+    };
+    doc.addEventListener("scroll", schedule, { capture: true, passive: true });
+    win.addEventListener("resize", schedule, { passive: true });
+    win.visualViewport?.addEventListener("scroll", schedule, { passive: true });
+    win.visualViewport?.addEventListener("resize", schedule, { passive: true });
+    return () => {
+      if (rafId !== undefined) win.cancelAnimationFrame(rafId);
+      doc.removeEventListener("scroll", schedule, true);
+      win.removeEventListener("resize", schedule);
+      win.visualViewport?.removeEventListener("scroll", schedule);
+      win.visualViewport?.removeEventListener("resize", schedule);
+    };
+  }, [position]);
 
   useEffect(() => {
     const bar = barRef.current;
@@ -188,23 +243,136 @@ export function SelectionBar({
             topInset: stickyTopHeaderClearance(view.document),
           },
           barSize,
+          offset,
         )
       : undefined;
-  const placement = fitted?.placement ?? position?.placement ?? "bottom";
+  const placement = dragPosition
+    ? "bottom"
+    : (fitted?.placement ?? position?.placement ?? "bottom");
   // fitSelectionBar returns the bottom edge for `top`; left alignment disables the CSS
   // translateY(-100%), so convert that edge to the top coordinate expected by this component.
   const fittedTop =
     fitted?.placement === "top" && position?.alignment === "left"
       ? fitted.y - (barSize?.height ?? 0)
       : fitted?.y;
-  const reset = position?.alignment === "left" ? { transform: "none" } : undefined;
+  const resolvedLeft = dragPosition?.x ?? fitted?.x ?? position?.x;
+  const resolvedTop = dragPosition?.y ?? fittedTop ?? position?.y;
+  const reset = position?.alignment === "left" || dragPosition ? { transform: "none" } : undefined;
+  const dragging = dragPosition !== undefined;
+
+  const startDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || !onOffsetChangeRef.current) return;
+    const bar = barRef.current;
+    const win = bar?.ownerDocument.defaultView;
+    if (!bar || !win) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    dragCleanupRef.current?.();
+    const handle = event.currentTarget;
+    const pointerId = event.pointerId;
+    const rect = bar.getBoundingClientRect();
+    const originLeft = rect.width > 0 || rect.left !== 0 ? rect.left : (resolvedLeft ?? 0);
+    const originTop = rect.height > 0 || rect.top !== 0 ? rect.top : (resolvedTop ?? 0);
+    const width = rect.width || barSize?.width || 0;
+    const height = rect.height || barSize?.height || 0;
+    const startClientX = event.clientX;
+    const startClientY = event.clientY;
+    let moved = false;
+    let lastPosition: { x: number; y: number } | undefined;
+
+    try {
+      handle.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic events or unsupported environments may reject pointer capture.
+    }
+
+    const cleanup = () => {
+      win.removeEventListener("pointermove", onPointerMove);
+      win.removeEventListener("pointerup", onPointerUp);
+      win.removeEventListener("pointercancel", onPointerCancel);
+      try {
+        if (handle.hasPointerCapture?.(pointerId)) {
+          handle.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // Ignore release errors when the handle unmounted mid-drag.
+      }
+      dragCleanupRef.current = undefined;
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      const deltaX = moveEvent.clientX - startClientX;
+      const deltaY = moveEvent.clientY - startClientY;
+      if (!moved && Math.hypot(deltaX, deltaY) < DRAG_START_THRESHOLD_PX) return;
+      moved = true;
+      const clamped = clampSelectionBarRect(
+        originLeft + deltaX,
+        originTop + deltaY,
+        {
+          width: win.innerWidth,
+          height: win.innerHeight,
+          topInset: stickyTopHeaderClearance(win.document),
+        },
+        { width, height },
+      );
+      lastPosition = clamped;
+      setDragPosition(clamped);
+    };
+
+    const finishDrag = (commit: boolean) => {
+      cleanup();
+      setDragPosition(undefined);
+      if (!commit || !moved || !lastPosition) return;
+      const liveRange = range ?? currentDocumentRange(win.document);
+      const liveSelectionRect =
+        visibleRangeRect(liveRange) ??
+        (position
+          ? {
+              left: position.x,
+              top:
+                position.placement === "top"
+                  ? position.y + SELECTION_BAR_SELECTION_GAP
+                  : Math.max(0, position.y - SELECTION_BAR_SELECTION_GAP - 20),
+              bottom:
+                position.placement === "top"
+                  ? position.y + SELECTION_BAR_SELECTION_GAP + 20
+                  : position.y - SELECTION_BAR_SELECTION_GAP,
+              width: 0,
+            }
+          : undefined);
+      if (!liveSelectionRect) return;
+      const nextOffset = computeSelectionToolbarOffset(lastPosition, liveSelectionRect, {
+        width,
+        height,
+      });
+      onOffsetChangeRef.current?.(nextOffset);
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) return;
+      finishDrag(true);
+    };
+
+    const onPointerCancel = (cancelEvent: PointerEvent) => {
+      if (cancelEvent.pointerId !== pointerId) return;
+      finishDrag(false);
+    };
+
+    dragCleanupRef.current = cleanup;
+    win.addEventListener("pointermove", onPointerMove);
+    win.addEventListener("pointerup", onPointerUp);
+    win.addEventListener("pointercancel", onPointerCancel);
+  };
 
   return (
     <div
       ref={barRef}
       id={id}
       popover="manual"
-      className={`wa-sel-bar is-${placement}${position?.alignment === "left" ? " is-left" : ""} ${className}`}
+      className={`wa-sel-bar is-${placement}${position?.alignment === "left" ? " is-left" : ""}${dragging ? " is-dragging" : ""} ${className}`}
+      data-custom-offset={offset ? "true" : undefined}
       role="toolbar"
       aria-label={ariaLabel}
       style={{
@@ -214,8 +382,8 @@ export function SelectionBar({
         // 左对齐时 `.is-top.is-left` 会叠加 translateY(-100%)；用内联 transform 覆盖，
         // 让两种方式的 `y` 都表示「工具条顶边」，翻转到选区上方时不会压住选中文字。
         ...reset,
-        ...(position
-          ? { left: fitted?.x ?? position.x, top: fittedTop ?? position.y }
+        ...(position || dragPosition
+          ? { left: resolvedLeft, top: resolvedTop }
           : {
               left: "max(12px, env(safe-area-inset-left))",
               bottom: "max(12px, env(safe-area-inset-bottom))",
@@ -244,6 +412,32 @@ export function SelectionBar({
       }}
     >
       {children}
+      {onOffsetChange ? (
+        <button
+          type="button"
+          className="wa-sel-bar-drag"
+          aria-label={t("selection.dragToolbarAria")}
+          title={t("selection.dragToolbarTitle")}
+          onPointerDown={startDrag}
+          onClick={(event) => {
+            event.stopPropagation();
+          }}
+          onDoubleClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onOffsetChange(null);
+          }}
+          onKeyDown={(event) => {
+            if ((event.key === "Enter" || event.key === " ") && offset) {
+              event.preventDefault();
+              event.stopPropagation();
+              onOffsetChange(null);
+            }
+          }}
+        >
+          <Move size={10} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -252,6 +446,7 @@ export function SelectionToolbar({
   text,
   position,
   range,
+  offset,
   speakEnabled = false,
   onHighlight,
   onAnnotate,
@@ -260,6 +455,7 @@ export function SelectionToolbar({
   onSpeak,
   onDismiss,
   onRequestDisable,
+  onOffsetChange,
 }: SelectionToolbarProps) {
   const { t } = useI18n();
   // 中文选区不会得到译文，只输出释义，按钮与结果标题都必须如实标注。
@@ -271,7 +467,9 @@ export function SelectionToolbar({
       ariaLabel={t("selection.barAria", { text: text.slice(0, 80) })}
       position={position}
       range={range}
+      offset={offset}
       onDismiss={onDismiss}
+      onOffsetChange={onOffsetChange}
     >
       <button type="button" onClick={onHighlight}>
         <Highlighter size={14} strokeWidth={1.75} aria-hidden="true" />

@@ -1,8 +1,33 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 
 import { SelectionToolbar } from "./selection-toolbar";
+
+const NativePointerEvent = globalThis.PointerEvent;
+
+class TestPointerEvent extends MouseEvent {
+  readonly pointerId: number;
+
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init);
+    this.pointerId = init.pointerId ?? 0;
+  }
+}
+
+beforeAll(() => {
+  Object.defineProperty(globalThis, "PointerEvent", {
+    configurable: true,
+    value: TestPointerEvent,
+  });
+});
+
+afterAll(() => {
+  Object.defineProperty(globalThis, "PointerEvent", {
+    configurable: true,
+    value: NativePointerEvent,
+  });
+});
 
 afterEach(cleanup);
 
@@ -99,4 +124,73 @@ it("renders the hover-revealed disable button when onRequestDisable is provided"
   expect(disableBtn).toHaveClass("wa-sel-bar-disable");
   disableBtn.click();
   expect(onRequestDisable).toHaveBeenCalledTimes(1);
+});
+
+it("drags via the top-left handle to emit a relative offset and double-clicks to reset", () => {
+  const onOffsetChange = vi.fn();
+  const range = {
+    commonAncestorContainer: document.body,
+    startContainer: document.body,
+    getClientRects: () => [{ left: 200, top: 300, bottom: 324, width: 180, height: 24 }],
+    getBoundingClientRect: () => ({ left: 200, top: 300, bottom: 324, width: 180, height: 24 }),
+  } as unknown as Range;
+
+  const { rerender } = render(
+    <SelectionToolbar
+      text="Plain English selection"
+      position={{ x: 200, y: 262, placement: "top", alignment: "left" }}
+      range={range}
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+      onOffsetChange={onOffsetChange}
+    />,
+  );
+
+  const toolbar = screen.getByRole("toolbar");
+  vi.spyOn(toolbar, "getBoundingClientRect").mockReturnValue({
+    left: 200,
+    top: 262,
+    right: 520,
+    bottom: 292,
+    width: 320,
+    height: 30,
+    x: 200,
+    y: 262,
+    toJSON: () => ({}),
+  } as DOMRect);
+
+  const dragBtn = screen.getByRole("button", { name: "移动划词操作面板" });
+  expect(dragBtn).toHaveClass("wa-sel-bar-drag");
+
+  fireEvent.pointerDown(dragBtn, { button: 0, pointerId: 1, clientX: 200, clientY: 262 });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 310, clientY: 210 });
+  expect(toolbar).toHaveClass("is-dragging");
+  expect(toolbar.style.left).toBe("310px");
+  expect(toolbar.style.top).toBe("210px");
+
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 310, clientY: 210 });
+  expect(toolbar).not.toHaveClass("is-dragging");
+  expect(onOffsetChange).toHaveBeenCalledWith({ anchor: "top", dx: 110, dy: -52 });
+
+  rerender(
+    <SelectionToolbar
+      text="Plain English selection"
+      position={{ x: 200, y: 262, placement: "top", alignment: "left" }}
+      range={range}
+      offset={{ anchor: "top", dx: 110, dy: -52 }}
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+      onOffsetChange={onOffsetChange}
+    />,
+  );
+  expect(toolbar).toHaveAttribute("data-custom-offset", "true");
+
+  fireEvent.doubleClick(dragBtn);
+  expect(onOffsetChange).toHaveBeenLastCalledWith(null);
 });

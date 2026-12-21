@@ -366,6 +366,109 @@ describe("PageOverlayApp", () => {
     expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
   });
 
+  it("persists selection toolbar drag offset in pageLayout and resets on double-click without clearing selection", async () => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "前置 重点选区 后置";
+    document.body.append(paragraph);
+    const textNode = paragraph.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(textNode, 3);
+    range.setEnd(textNode, 7);
+    const originalGetClientRects = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getClientRects",
+    );
+    const originalGetBoundingClientRect = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getClientRects", {
+      configurable: true,
+      value: () => [{ left: 200, top: 300, bottom: 324, right: 320, width: 120, height: 24 }],
+    });
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({
+        left: 200,
+        top: 300,
+        bottom: 324,
+        right: 320,
+        width: 120,
+        height: 24,
+        x: 200,
+        y: 300,
+        toJSON: () => ({}),
+      }),
+    });
+    try {
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+
+      const publicSettings = createPublicSettingsSource({ selectionToolbarEnabled: true });
+      render(
+        <PageOverlayApp
+          agentSource={createAgentSource()}
+          researchSource={createResearchSource()}
+          publicSettingsSource={publicSettings}
+        />,
+      );
+
+      fireEvent.pointerUp(document);
+      const toolbar = await screen.findByRole("toolbar");
+      vi.spyOn(toolbar, "getBoundingClientRect").mockReturnValue({
+        left: 200,
+        top: 262,
+        right: 520,
+        bottom: 292,
+        width: 320,
+        height: 30,
+        x: 200,
+        y: 262,
+        toJSON: () => ({}),
+      } as DOMRect);
+
+      const dragBtn = screen.getByRole("button", { name: "移动划词操作面板" });
+      fireEvent.pointerDown(dragBtn, { button: 0, pointerId: 7, clientX: 200, clientY: 262 });
+      fireEvent.pointerMove(window, { pointerId: 7, clientX: 280, clientY: 214 });
+      fireEvent.pointerUp(window, { pointerId: 7, clientX: 280, clientY: 214 });
+
+      await waitFor(() =>
+        expect(publicSettings.patch).toHaveBeenCalledWith({
+          pageLayout: {
+            selectionToolbarOffset: { anchor: "top", dx: 80, dy: -48 },
+          },
+        }),
+      );
+      expect(toolbar).toHaveAttribute("data-custom-offset", "true");
+      expect(document.getSelection()?.toString()).toBe("重点选区");
+
+      fireEvent.doubleClick(dragBtn);
+      await waitFor(() =>
+        expect(publicSettings.patch).toHaveBeenLastCalledWith({
+          pageLayout: {
+            selectionToolbarOffset: null,
+          },
+        }),
+      );
+      expect(toolbar).not.toHaveAttribute("data-custom-offset");
+    } finally {
+      if (originalGetClientRects) {
+        Object.defineProperty(Range.prototype, "getClientRects", originalGetClientRects);
+      } else {
+        delete (Range.prototype as Partial<Range>).getClientRects;
+      }
+      if (originalGetBoundingClientRect) {
+        Object.defineProperty(
+          Range.prototype,
+          "getBoundingClientRect",
+          originalGetBoundingClientRect,
+        );
+      } else {
+        delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+      }
+    }
+  });
+
   it("translates selection in-page and promotes follow-up discussion to Side Panel", async () => {
     const paragraph = document.createElement("p");
     paragraph.textContent = "Read Chromium architecture carefully";

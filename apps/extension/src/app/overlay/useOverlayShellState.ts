@@ -1,5 +1,11 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
-import { type AgentRun, ConversationIdSchema, type ShortcutSettings } from "@duoflow/contracts";
+import {
+  type AgentRun,
+  ConversationIdSchema,
+  type SelectionToolbarOffset,
+  SelectionToolbarOffsetSchema,
+  type ShortcutSettings,
+} from "@duoflow/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { COACH_STEP_EXECUTE_EVENT, type CoachStepExecuteDetail } from "../../content/coach-overlay";
 import {
@@ -47,6 +53,8 @@ export function useOverlayShellState({
   const [extensionEnabled, setExtensionEnabled] = useState(true);
   const [fabEnabled, setFabEnabled] = useState(true);
   const [selectionToolbarEnabled, setSelectionToolbarEnabled] = useState(true);
+  const [selectionToolbarOffset, setSelectionToolbarOffset] =
+    useState<SelectionToolbarOffset | null>(null);
   const [holdToExplainEnabled, setHoldToExplainEnabled] = useState(true);
   const [shortcuts, setShortcuts] = useState<ShortcutSettings>(DEFAULT_SHORTCUTS);
   const [launcher, setLauncher] = useState<LauncherPosition>(() =>
@@ -99,6 +107,7 @@ export function useOverlayShellState({
       setExtensionEnabled(loaded.agent.extensionEnabled);
       setFabEnabled(loaded.agent.fabEnabled);
       setSelectionToolbarEnabled(loaded.agent.selectionToolbarEnabled);
+      setSelectionToolbarOffset(loaded.pageLayout.selectionToolbarOffset ?? null);
       setShortcuts((current) => ({ ...current, ...loaded.shortcuts }));
       if (loaded.pageLayout.launcher) {
         const vp = viewport();
@@ -125,6 +134,7 @@ export function useOverlayShellState({
           extensionEnabled?: unknown;
           fabEnabled?: unknown;
           selectionToolbarEnabled?: unknown;
+          selectionToolbarOffset?: unknown;
         };
         if (typeof detail.extensionEnabled === "boolean") {
           setExtensionEnabled(detail.extensionEnabled);
@@ -134,6 +144,18 @@ export function useOverlayShellState({
         }
         if (typeof detail.selectionToolbarEnabled === "boolean") {
           setSelectionToolbarEnabled(detail.selectionToolbarEnabled);
+        }
+        if ("selectionToolbarOffset" in detail) {
+          if (detail.selectionToolbarOffset === null) {
+            setSelectionToolbarOffset(null);
+          } else {
+            const parsedOffset = SelectionToolbarOffsetSchema.safeParse(
+              detail.selectionToolbarOffset,
+            );
+            if (parsedOffset.success) {
+              setSelectionToolbarOffset(parsedOffset.data);
+            }
+          }
         }
       }
       void loadSettings();
@@ -372,6 +394,16 @@ export function useOverlayShellState({
     [settings],
   );
 
+  const saveSelectionToolbarOffset = useCallback(
+    (offset: SelectionToolbarOffset | null) => {
+      setSelectionToolbarOffset(offset);
+      void settings
+        ?.patch({ pageLayout: { selectionToolbarOffset: offset } })
+        .catch(() => undefined);
+    },
+    [settings],
+  );
+
   const disableSelectionToolbar = useCallback(async () => {
     setSelectionToolbarEnabled(false);
     if (!settings?.patch) return true;
@@ -391,6 +423,7 @@ export function useOverlayShellState({
     extensionEnabled,
     fabEnabled,
     selectionToolbarEnabled,
+    selectionToolbarOffset,
     holdToExplainEnabled,
     shortcuts,
     launcher,
@@ -402,6 +435,7 @@ export function useOverlayShellState({
     clearPageToasts,
     triggerOpenSidePanel,
     saveLauncherPosition,
+    saveSelectionToolbarOffset,
     disableSelectionToolbar,
   };
 }

@@ -99,6 +99,17 @@ describe("public settings projection", () => {
     });
     expect((await store.getPublicSnapshot()).agent.starterTemplates).toEqual([]);
     expect((await store.getPublicSnapshot()).pageLayout.miniHud).toBeNull();
+
+    await store.savePublicSettings({
+      pageLayout: { selectionToolbarOffset: { anchor: "bottom", dx: 48, dy: 12 } },
+    });
+    expect((await store.getPublicSnapshot()).pageLayout.selectionToolbarOffset).toEqual({
+      anchor: "bottom",
+      dx: 48,
+      dy: 12,
+    });
+    await store.savePublicSettings({ pageLayout: { selectionToolbarOffset: null } });
+    expect((await store.getPublicSnapshot()).pageLayout.selectionToolbarOffset).toBeNull();
   });
 
   it("keeps previously saved public fields when separate partial patches are applied", async () => {

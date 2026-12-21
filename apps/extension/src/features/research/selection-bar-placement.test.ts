@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  clampSelectionBarRect,
+  computeSelectionToolbarOffset,
   fitSelectionBar,
   SELECTION_BAR_EDGE_GAP,
   SELECTION_BAR_SELECTION_GAP,
+  SELECTION_BAR_SNAP_THRESHOLD,
 } from "./selection-bar-placement";
 
 const viewport = { width: 1200, height: 800 };
@@ -105,5 +108,78 @@ describe("selection toolbar placement", () => {
 
     expect(fit.placement).toBe("bottom");
     expect(topEdge(fit, bar.height)).toBeGreaterThanOrEqual(92);
+  });
+
+  it("applies a remembered top-anchored relative offset to subsequent selections", () => {
+    const selection = { left: 260, top: 380, bottom: 404, width: 180, lineHeight: 24 };
+    const fit = fitSelectionBar({ x: 260, y: 372, placement: "top" }, selection, viewport, bar, {
+      anchor: "top",
+      dx: 90,
+      dy: -48,
+    });
+
+    expect(fit.placement).toBe("top");
+    expect(fit.x).toBe(260 + 90);
+    expect(topEdge(fit, bar.height)).toBe(
+      selection.top - SELECTION_BAR_SELECTION_GAP - bar.height - 48,
+    );
+  });
+
+  it("applies a remembered bottom-anchored relative offset below the selection", () => {
+    const selection = { left: 200, top: 300, bottom: 324, width: 180, lineHeight: 24 };
+    const fit = fitSelectionBar({ x: 200, y: 292, placement: "top" }, selection, viewport, bar, {
+      anchor: "bottom",
+      dx: -40,
+      dy: 16,
+    });
+
+    expect(fit.placement).toBe("bottom");
+    expect(fit.x).toBe(160);
+    expect(topEdge(fit, bar.height)).toBe(
+      selection.bottom + selection.lineHeight + SELECTION_BAR_SELECTION_GAP + 16,
+    );
+  });
+
+  it("clamps offset-adjusted positions inside viewport margins and below sticky headers", () => {
+    const selection = { left: 1080, top: 40, bottom: 64, width: 100, lineHeight: 24 };
+    const fit = fitSelectionBar(
+      { x: 1080, y: 32, placement: "top" },
+      selection,
+      { width: 1200, height: 800, topInset: 56 },
+      bar,
+      { anchor: "top", dx: 300, dy: -200 },
+    );
+
+    expect(fit.x).toBe(1200 - bar.width - SELECTION_BAR_EDGE_GAP);
+    expect(topEdge(fit, bar.height)).toBe(56 + 6);
+  });
+
+  it("computes top and bottom relative offsets and snaps small nudges back to default", () => {
+    const selection = { left: 200, top: 300, bottom: 324, width: 180, lineHeight: 24 };
+    const defaultTop = selection.top - SELECTION_BAR_SELECTION_GAP - bar.height;
+
+    expect(
+      computeSelectionToolbarOffset(
+        { x: 200 + SELECTION_BAR_SNAP_THRESHOLD, y: defaultTop },
+        selection,
+        bar,
+      ),
+    ).toBeNull();
+
+    expect(computeSelectionToolbarOffset({ x: 280, y: defaultTop - 44 }, selection, bar)).toEqual({
+      anchor: "top",
+      dx: 80,
+      dy: -44,
+    });
+
+    const defaultBelowTop = selection.bottom + selection.lineHeight + SELECTION_BAR_SELECTION_GAP;
+    expect(
+      computeSelectionToolbarOffset({ x: 150, y: defaultBelowTop + 12 }, selection, bar),
+    ).toEqual({ anchor: "bottom", dx: -50, dy: 12 });
+
+    expect(clampSelectionBarRect(-50, 900, viewport, bar)).toEqual({
+      x: SELECTION_BAR_EDGE_GAP,
+      y: viewport.height - bar.height - SELECTION_BAR_EDGE_GAP,
+    });
   });
 });

@@ -1532,6 +1532,8 @@ export const en = {
   "selection.explain": "Explain",
   "selection.askAgent": "Ask Agent",
   "selection.speak": "Read aloud",
+  "selection.dragToolbarAria": "Move selection toolbar",
+  "selection.dragToolbarTitle": "Drag to adjust position · Double-click to reset",
   "selection.disableToolbarAria": "Disable selection toolbar",
   "selection.disableConfirmTitle": "Disable selection toolbar?",
   "selection.disableConfirmDesc":
