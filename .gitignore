@@ -16,7 +16,8 @@ output/playwright/
 apps/extension/output/
 .playwright-mcp/
 
-# local secrets & credentials
+# local secrets, credentials & deployment notes
+.deploy-info.md
 *-LLM-key.md
 *.pem
 *.key
