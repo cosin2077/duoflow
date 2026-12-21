@@ -162,8 +162,12 @@ export const zhCN = {
   "settings.quick.testFailed": "连接失败：{reason}",
   "settings.quick.switchProfile": "快速切换配置",
   "settings.quick.capabilitiesGroup": "常用能力开关",
-  "settings.quick.reasoningBank": "经验记忆（ReasoningBank）",
-  "settings.quick.reasoningBankDesc": "自动沉淀站点操作经验，下次执行更稳更快",
+  "settings.quick.reasoningBank": "长期记忆与自动整理",
+  "settings.quick.reasoningBankDesc":
+    "自动召回历史记忆与原文，后台整理事实、画像与成功/避坑经验并自动覆写过期信息",
+  "settings.memory.consolidateNow": "立即整理记忆",
+  "settings.memory.consolidating": "整理中…",
+  "settings.memory.consolidateFailed": "整理记忆失败，请稍后重试",
   "settings.quick.aiPlaceholder": "告诉 Agent 想怎么改配置…",
   "settings.quick.aiSendAria": "让 Agent 修改配置",
   "settings.quick.aiRollbackHint": "支持随时撤销",
@@ -248,6 +252,12 @@ export const zhCN = {
   "welcome.unlockSearchMissing":
     "配置 Search API Key 后即可在 /research 中检索实时网页并附可溯源引用。",
   "welcome.unlockConfigSearch": "去配置搜索",
+  "welcome.unlockMemoryTitle": "长期认知记忆与自动整理（默认开启）",
+  "welcome.unlockMemoryReady":
+    "已默认开启。对话中自动按需召回相关记忆与原文依据，并在后台巩固偏好、事实与成功/避坑经验，新旧信息冲突时自动覆写过期记录（可在设置中随时开关或手动整理）。",
+  "welcome.unlockMemoryDisabled":
+    "当前已关闭自动整理与经验沉淀；可在设置中随时重新开启或手动触发「立即整理记忆」。",
+  "welcome.unlockMemoryManage": "管理记忆",
   "welcome.unlockStatusReady": "已就绪",
   "welcome.unlockStatusPending": "待开启",
   "welcome.unlockStatusOptional": "可选",
@@ -1130,7 +1140,7 @@ export const zhCN = {
   "settings.permissions.autoSteerRiskTip":
     "自动推进提示：对话停止后可能自动发送后续指令继续运行，会额外消耗模型额度并在后台操作页面。",
   "settings.permissions.reasoningBankRiskTip":
-    "额外调用提示：任务失败后会自动额外调用一次模型提炼经验并追加到长期记忆。",
+    "自动整理提示：会按需在空闲或任务结束后调用模型整理长期事实、画像与操作经验；可在设置中一键关闭或改为手动整理。",
   "settings.permissions.riskLiteDefaultTip": "高风险或自动执行选项，请了解影响后再开启。",
   "settings.permissions.groupAutoRun": "自动运行",
   "settings.permissions.resumeInterrupted": "刷新/重开后自动继续上次任务",
@@ -1145,9 +1155,9 @@ export const zhCN = {
   "settings.permissions.autoSteerComplete": "正常完成也判断",
   "settings.permissions.autoSteerCompleteDesc":
     "默认关闭：对话正常结束时不做判断（省一次请求）。勾选后正常完成也会评估，用于发现「声称完成但实际未完成」的任务",
-  "settings.permissions.reasoningBank": "失败后自动总结经验",
+  "settings.permissions.reasoningBank": "长期记忆与自动整理",
   "settings.permissions.reasoningBankDesc":
-    "请求因可迁移问题失败时，使用模型提炼一条受限经验并追加到长期记忆",
+    "默认开启：对话时自动按需召回历史记忆与原文，后台巩固事实、画像与成功/避坑操作经验，并在信息变更时自动覆写旧记录",
   "settings.permissions.groupDisplay": "请求与显示",
   "settings.permissions.usageStatsDesc":
     "展示本次任务轮次、当前上下文、本次用量和上轮耗时；上下文前的 ~ 表示估算。",

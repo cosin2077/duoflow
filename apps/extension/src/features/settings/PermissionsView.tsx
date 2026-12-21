@@ -710,9 +710,6 @@ export function PermissionsView({
               label={t("settings.permissions.reasoningBank")}
               description={t("settings.permissions.reasoningBankDesc")}
               checked={agent.reasoningBankEnabled}
-              riskLite
-              riskTip={t("settings.permissions.reasoningBankRiskTip")}
-              advanced
               onChange={(reasoningBankEnabled) => onAgentChange({ ...agent, reasoningBankEnabled })}
             />
             <SafetySubgroupTitle>{t("settings.permissions.groupDisplay")}</SafetySubgroupTitle>

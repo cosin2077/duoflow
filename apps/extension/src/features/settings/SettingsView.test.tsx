@@ -1950,12 +1950,12 @@ describe("SettingsView", () => {
     });
     const autoSteering = screen.getByRole("switch", { name: "启用 Auto Steering" });
     const autoSteerOnComplete = screen.getByRole("switch", { name: "正常完成也判断" });
-    const failureReflection = screen.getByRole("switch", { name: "失败后自动总结经验" });
+    const cognitiveMemory = screen.getByRole("switch", { name: "长期记忆与自动整理" });
     expect(recovery).not.toBeChecked();
     expect(crossTabAutoRun).not.toBeChecked();
     expect(autoSteering).not.toBeChecked();
     expect(autoSteerOnComplete).not.toBeChecked();
-    expect(failureReflection).not.toBeChecked();
+    expect(cognitiveMemory).toBeChecked();
     expect(within(executionMode).getByRole("button", { name: /按需确认/u })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -1971,14 +1971,14 @@ describe("SettingsView", () => {
     await user.click(autoSteering);
     await user.click(autoSteerOnComplete);
     await user.click(crossTabAutoRun);
-    await user.click(failureReflection);
+    await user.click(cognitiveMemory);
     await waitFor(() =>
       expect(source.saveAgent).toHaveBeenCalledWith(
         expect.objectContaining({
           autoSteering: true,
           autoSteerOnComplete: true,
           crossTabAutoRun: true,
-          reasoningBankEnabled: true,
+          reasoningBankEnabled: false,
         }),
       ),
     );
@@ -2494,14 +2494,10 @@ describe("SettingsView", () => {
     await user.click(screen.getByRole("button", { name: "Agent 安全护栏" }));
 
     const capabilities = await screen.findByRole("region", { name: "能力开关" });
-    for (const label of [
-      "启用 DOM 编辑工具组",
-      "允许跨 Tab Agent 自动运行",
-      "正常完成也判断",
-      "失败后自动总结经验",
-    ]) {
+    for (const label of ["启用 DOM 编辑工具组", "允许跨 Tab Agent 自动运行", "正常完成也判断"]) {
       expect(within(capabilities).queryByRole("switch", { name: label })).toBeNull();
     }
+    expect(within(capabilities).getByRole("switch", { name: "长期记忆与自动整理" })).toBeVisible();
     expect(within(capabilities).getByRole("switch", { name: "启用 run_js 工具" })).toBeVisible();
     expect(
       within(capabilities).getByRole("switch", { name: "刷新/重开后自动继续上次任务" }),
@@ -2515,7 +2511,7 @@ describe("SettingsView", () => {
       within(capabilities).getByRole("switch", { name: "允许跨 Tab Agent 自动运行" }),
     ).toBeVisible();
     expect(within(capabilities).getByRole("switch", { name: "正常完成也判断" })).toBeVisible();
-    expect(within(capabilities).getByRole("switch", { name: "失败后自动总结经验" })).toBeVisible();
+    expect(within(capabilities).getByRole("switch", { name: "长期记忆与自动整理" })).toBeVisible();
   });
 
   it("shows the full-power readiness banner with one-click enable and Chrome details shortcut", async () => {

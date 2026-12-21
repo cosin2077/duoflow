@@ -37,7 +37,10 @@ import {
   evaluateCommitActionApproval,
   evaluateCoordinateClickApproval,
 } from "../src/features/agent/coordinate-click-approval";
-import { createFailureReflector } from "../src/features/agent/failure-reflection";
+import {
+  createFailureReflector,
+  createSuccessProcedureDistiller,
+} from "../src/features/agent/failure-reflection";
 import {
   conversationFileSystemWorkspaceId,
   FileSystemService,
@@ -215,6 +218,7 @@ import {
   createReadingAidCache,
 } from "../src/features/research/completion";
 import { MemoryService } from "../src/features/research/memory";
+import { MEMORY_DREAM_ALARM, MemoryDreamService } from "../src/features/research/memory-dream";
 import { createMemorySummarizer } from "../src/features/research/memory-summarizer";
 import { registerResearchRoutes } from "../src/features/research/routes";
 import { normalizePageKey } from "../src/features/research/text-quote";
@@ -2349,6 +2353,19 @@ export default defineBackground(() => {
     loadSettings: async () => (await settings.getSnapshot()).agent,
     createProvider: createTrajectoryAwareModelProvider,
   });
+  const distillSuccessProcedure = createSuccessProcedureDistiller({
+    memories: runtimeMemories,
+    loadSettings: async () => (await settings.getSnapshot()).agent,
+    createProvider: createTrajectoryAwareModelProvider,
+  });
+  const memoryDreamService = new MemoryDreamService({
+    database,
+    memories: runtimeMemories,
+    loadAgentSettings: async () => (await settings.getSnapshot()).agent,
+    loadProviderProfile: async () => findActiveProvider(await settings.getSnapshot()),
+    createProvider: createTrajectoryAwareModelProvider,
+  });
+  void chrome.alarms.create(MEMORY_DREAM_ALARM, { periodInMinutes: 30 });
   const crossTabAgent = new CrossTabAgentService({
     database,
     documents,
@@ -2807,6 +2824,11 @@ export default defineBackground(() => {
     pageExtensions,
     loadSettings: () => settings.getSnapshot(),
     loadMemories: (site) => runtimeMemories.relevantTo(site),
+    loadRawMessages: (excludeConversationId) =>
+      runtimeMemories.loadRecentRawMessages({
+        maxMessages: 300,
+        ...(excludeConversationId ? { excludeConversationId } : {}),
+      }),
     loadSkillGuides: (site) => runtimeState.relevantSkillGuides(site),
     loadPageSiteTools: async (origin, target) => [
       ...(await siteToolRegistrations.listPersistentWithContext(origin)),
@@ -2828,7 +2850,7 @@ export default defineBackground(() => {
   const loadRuntimeCustomization = (
     site: string,
     target?: PageTarget,
-    options?: { estimateOnly?: boolean },
+    options?: { estimateOnly?: boolean; query?: string; conversationId?: string },
   ) => runtimeCustomization.load(site, target, options);
   const grants = new GrantService();
   const isMainApprovalConversation = async (id: string): Promise<boolean> => {
@@ -3611,6 +3633,10 @@ export default defineBackground(() => {
             })
           )?.messages,
         reflectOnFailure,
+        onRunCompleted: async (run, messages, profile) => {
+          await distillSuccessProcedure(run, messages, profile).catch(() => undefined);
+          void memoryDreamService.run({ manual: false }).catch(() => undefined);
+        },
         leaseOwner: `worker:${chrome.runtime.id}`,
         tools: alwaysBuiltInToolDefinitions,
         dispatchTool: async (call, context) => {
@@ -4358,6 +4384,24 @@ export default defineBackground(() => {
         return { deleted: true, id };
       },
     )
+    .register("settings.memory.dream.status", z.object({}).strict(), () =>
+      memoryDreamService.getStatus(),
+    )
+    .register("settings.memory.dream.run", z.object({}).strict(), async () => {
+      const summary = await memoryDreamService.run({ manual: true });
+      const status = await memoryDreamService.getStatus();
+      return { summary, status };
+    })
+    .register(
+      "settings.memory.feedback",
+      z
+        .object({
+          id: MemoryIdSchema,
+          action: z.enum(["upvote", "downvote", "retire", "restore"]),
+        })
+        .strict(),
+      ({ id, action }) => runtimeMemories.applyProceduralFeedback(id, action),
+    )
     .register("settings.skills.sites", z.object({}).strict(), () =>
       runtimeState.listSkillGuideSites(),
     )
@@ -4675,6 +4719,9 @@ export default defineBackground(() => {
       void backgroundTabTasks
         .expireStaleTasks()
         .catch((error: unknown) => reportBackgroundFailure("background-tab-task-expiry", error));
+    }
+    if (alarm.name === MEMORY_DREAM_ALARM) {
+      void memoryDreamService.run({ manual: false }).catch(() => undefined);
     }
   });
   const pagePluginRoute = createPagePluginRoute({

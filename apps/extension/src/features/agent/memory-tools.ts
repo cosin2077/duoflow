@@ -4,6 +4,7 @@ import {
   type ToolCall,
   type ToolCapability,
 } from "@duoflow/contracts";
+import { searchLexicalBm25 } from "@duoflow/memory-core";
 import { z } from "zod";
 
 import { MEMORY_SCOPE_MAX_CHARS, type MemoryService } from "../research/memory";
@@ -15,6 +16,19 @@ import {
 } from "./extension-management-tools";
 import type { FileSystemService } from "./file-system";
 import { defineTool, objectParameters } from "./tool-definition";
+
+const LookupMessagesSchema = z
+  .object({
+    query: z.string().trim().min(1).max(200).optional(),
+    conversation_id: z.string().trim().min(1).max(120).optional(),
+    message_id: z.string().trim().min(1).max(120).optional(),
+    window: z.number().int().min(0).max(5).default(1),
+    limit: z.number().int().min(1).max(12).default(6),
+  })
+  .strict()
+  .refine((input) => input.query !== undefined || input.conversation_id !== undefined, {
+    message: "必须提供 query 或 conversation_id",
+  });
 
 const MemorizeSchema = z
   .object({
@@ -330,31 +344,30 @@ export function registerMemoryTools(
           const records = (await memories.listRecords(context.site))
             .filter((record) => scopeContains(input.scope, record.scope))
             .filter((record) => input.includeInactive || record.active !== false);
-          const query = input.query.toLocaleLowerCase();
-          const chars = Array.from(query);
-          const grams =
-            chars.length < 3
-              ? [query]
-              : chars.slice(0, -1).map((char, index) => char + chars[index + 1]);
-          const hits = records
-            .map((record) => {
-              const text = `${record.title ?? ""} ${record.content}`.toLocaleLowerCase();
-              return {
-                record,
-                score: text.includes(query)
-                  ? 20
-                  : grams.reduce((sum, gram) => sum + Number(text.includes(gram)), 0),
-              };
-            })
-            .filter(({ score }) => score > 0)
-            .sort((a, b) => b.score - a.score);
+          const hits = searchLexicalBm25(
+            records.map((record) => ({
+              id: record.id,
+              text: `${record.title ?? ""} ${record.entityId ?? ""} ${record.content} ${(record.tags ?? []).join(" ")}`,
+              timestamp: record.updatedAt,
+            })),
+            input.query,
+            { limit: records.length || 1, recencyWeight: 0.1 },
+          );
+          const byId = new Map<string, (typeof records)[number]>(
+            records.map((record) => [record.id, record]),
+          );
+          const matched = hits.flatMap((hit) => {
+            const record = byId.get(hit.id);
+            return record ? [{ record, score: hit.score }] : [];
+          });
           return {
             observation: JSON.stringify({
               ok: true,
-              count: hits.length,
-              items: hits.slice(input.offset, input.offset + input.limit).map(({ record }) => ({
+              count: matched.length,
+              items: matched.slice(input.offset, input.offset + input.limit).map(({ record }) => ({
                 id: record.id,
                 scope: record.scope,
+                ...(record.kind ? { kind: record.kind } : {}),
                 title: record.title,
                 ...(record.site === undefined ? {} : { site: record.site }),
                 preview: record.content.slice(0, MEMORY_PREVIEW_MAX_CHARS),
@@ -362,7 +375,7 @@ export function registerMemoryTools(
                 revision: record.revision ?? 1,
               })),
               nextOffset:
-                input.offset + input.limit < hits.length ? input.offset + input.limit : null,
+                input.offset + input.limit < matched.length ? input.offset + input.limit : null,
             }),
           };
         }
@@ -432,5 +445,52 @@ export function registerMemoryTools(
       classifyManageMemoryCapability,
       (call) =>
         ["create", "update", "delete", "enable", "disable"].includes(String(call.arguments.action)),
+    )
+    .register(
+      defineTool(
+        "lookup_messages",
+        "按关键词或 conversation_id/message_id 精确查证历史对话原文与相邻上下文，用于核实记忆证据、避免编造过往细节（只读，无需审批）。",
+        objectParameters({
+          query: { type: "string", maxLength: 200, description: "检索历史原文的关键词" },
+          conversation_id: { type: "string", description: "精确查证指定历史会话 ID" },
+          message_id: {
+            type: "string",
+            description: "配合 conversation_id 定位某条消息及其相邻上下文",
+          },
+          window: {
+            type: "integer",
+            minimum: 0,
+            maximum: 5,
+            default: 1,
+            description: "前后相邻轮次窗口大小（默认 1）",
+          },
+          limit: { type: "integer", minimum: 1, maximum: 12, default: 6 },
+        }),
+        {
+          ...memoryReadCapability,
+          permissions: [...memoryReadCapability.permissions],
+          runtime: { outputTrust: "local-file", timeoutMs: 15_000, surfaces: ["agent"] },
+        },
+      ),
+      async (call, context) => {
+        const input = LookupMessagesSchema.parse(call.arguments);
+        const items = await memories.lookupMessages({
+          ...(input.query ? { query: input.query } : {}),
+          ...(input.conversation_id ? { conversationId: input.conversation_id } : {}),
+          ...(input.message_id ? { messageId: input.message_id } : {}),
+          window: input.window,
+          limit: input.limit,
+          ...(context.conversationId && !input.conversation_id
+            ? { excludeConversationId: context.conversationId }
+            : {}),
+        });
+        return {
+          observation: JSON.stringify({
+            ok: true,
+            count: items.length,
+            messages: items,
+          }),
+        };
+      },
     );
 }

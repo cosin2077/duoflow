@@ -107,6 +107,7 @@ export function WelcomeApp() {
     ? missingRecommendedPermissions(settingsSnapshot.permissions, userScriptsAvailable === true)
     : [];
   const searchConfigured = Boolean(settingsSnapshot?.services?.search?.apiKey?.trim());
+  const cognitiveMemoryEnabled = settingsSnapshot?.agent?.reasoningBankEnabled !== false;
 
   const handleOpenExtensionDetails = async () => {
     setUnlockError(undefined);
@@ -272,6 +273,36 @@ export function WelcomeApp() {
                 </button>
               </div>
             ) : null}
+          </li>
+
+          <li className={`wa-welcome-check-item${cognitiveMemoryEnabled ? " is-ready" : ""}`}>
+            <div className="wa-welcome-check-copy">
+              <div className="wa-welcome-check-head">
+                <h3>{t("welcome.unlockMemoryTitle")}</h3>
+                <span className={`wa-welcome-status${cognitiveMemoryEnabled ? " is-ready" : ""}`}>
+                  {cognitiveMemoryEnabled
+                    ? t("welcome.unlockStatusReady")
+                    : t("welcome.unlockStatusOptional")}
+                </span>
+              </div>
+              <p>
+                {cognitiveMemoryEnabled
+                  ? t("welcome.unlockMemoryReady")
+                  : t("welcome.unlockMemoryDisabled")}
+              </p>
+            </div>
+            <div className="wa-welcome-check-actions">
+              <button
+                type="button"
+                className="wa-welcome-quiet"
+                onClick={() => {
+                  setSettingsError(false);
+                  void chromeExtensionSource.openSettings().catch(() => setSettingsError(true));
+                }}
+              >
+                {t("welcome.unlockMemoryManage")}
+              </button>
+            </div>
           </li>
 
           <li className={`wa-welcome-check-item${searchConfigured ? " is-ready" : ""}`}>

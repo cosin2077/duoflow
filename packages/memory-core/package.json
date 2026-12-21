@@ -1,0 +1,25 @@
+{
+  "name": "@duoflow/memory-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-native cognitive memory core (BM25, weighted RRF, bi-temporal conflict guard, auto-hydrate, procedural v2) for DuoFlow",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@duoflow/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vitest": "catalog:"
+  },
+  "license": "MIT"
+}

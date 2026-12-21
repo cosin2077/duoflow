@@ -622,6 +622,16 @@ export function SettingsView({
         {settingsLoaded ? (
           <ExtensionsView
             settings={settings.extensions}
+            cognitiveMemoryEnabled={settings.agent.reasoningBankEnabled}
+            onCognitiveMemoryChange={(reasoningBankEnabled) =>
+              save(
+                {
+                  ...settingsRef.current,
+                  agent: { ...settingsRef.current.agent, reasoningBankEnabled },
+                },
+                persistAgent({ ...settingsRef.current.agent, reasoningBankEnabled }),
+              )
+            }
             {...(siteOrigin === undefined ? {} : { siteOrigin })}
             {...(initialExtensionSection === undefined
               ? {}

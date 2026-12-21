@@ -299,6 +299,7 @@ const DEFERRED_CATEGORY_RULES: Array<{ label: string; test: (name: string) => bo
       [
         "memorize",
         "manage_memory",
+        "lookup_messages",
         "global_store",
         "memo",
         "read_result",

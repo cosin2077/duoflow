@@ -5,6 +5,15 @@ import {
   MemoryEntrySchema,
   type NewMemoryInput,
 } from "@duoflow/contracts";
+import {
+  applyProcedureFeedback,
+  type ConsolidateProceduresPlan,
+  decideSemanticUpsert,
+  type ProcedureFeedbackAction,
+  planProceduralConsolidation,
+  type RawMessageForRecall,
+  searchLexicalBm25,
+} from "@duoflow/memory-core";
 
 import Dexie from "dexie";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
@@ -201,7 +210,10 @@ export class MemoryService {
         updatedAt: timestamp,
       });
       const duplicate = existing.find(
-        (candidate) => candidate.content.trim() === memory.content.trim(),
+        (candidate) =>
+          candidate.active !== false &&
+          candidate.validUntil === undefined &&
+          candidate.content.trim() === memory.content.trim(),
       );
       if (duplicate) return duplicate;
       const next = [...existing, memory].sort(compareMemoryOrder);
@@ -236,7 +248,13 @@ export class MemoryService {
     ]);
     return [...global, ...local]
       .map((memory) => MemoryEntrySchema.parse(memory))
-      .filter((memory) => memory.active !== false)
+      .filter(
+        (memory) =>
+          memory.active !== false &&
+          memory.validUntil === undefined &&
+          memory.procedureStatus !== "retired" &&
+          memory.procedureStatus !== "superseded",
+      )
       .sort(compareMemoryOrder);
   }
 
@@ -337,39 +355,39 @@ export class MemoryService {
       > & { preview: string }
     >
   > {
-    const normalized = query.trim().toLocaleLowerCase().slice(0, 160);
+    const normalized = query.trim().slice(0, 160);
     if (!normalized) return [];
-    const characters = Array.from(normalized.slice(0, 128));
-    const grams =
-      characters.length <= 2
-        ? [normalized]
-        : characters.slice(0, -1).map((character, index) => character + characters[index + 1]);
-    return (await (includeInactive ? this.listRecords(pageUrl) : this.relevantTo(pageUrl)))
-      .map((record) => {
-        const haystack = `${record.title ?? ""} ${record.content}`.toLocaleLowerCase();
-        const score = haystack.includes(normalized)
-          ? 20
-          : grams.reduce((total, gram) => total + Number(haystack.includes(gram)), 0);
-        return { record, score };
-      })
-      .filter(({ score }) => score > 0)
-      .sort(
-        (left, right) => right.score - left.score || compareMemoryOrder(left.record, right.record),
-      )
-      .slice(0, Math.min(20, Math.max(1, Math.floor(limit) || 8)))
-      .map(({ record }) => ({
+    const pool = await (includeInactive ? this.listRecords(pageUrl) : this.relevantTo(pageUrl));
+    const maxItems = Math.min(20, Math.max(1, Math.floor(limit) || 8));
+    const hits = searchLexicalBm25(
+      pool.map((record) => ({
         id: record.id,
-        scope: record.scope,
-        ...(record.site === undefined ? {} : { site: record.site }),
-        title: record.title ?? record.content.split("\n", 1)[0]?.slice(0, 100) ?? "",
-        preview: record.content.slice(0, 180),
-        active: record.active !== false,
-        revision: record.revision ?? 1,
-        ...(record.verifiedAt === undefined ? {} : { verifiedAt: record.verifiedAt }),
-        ...(record.sourceConversationId === undefined
-          ? {}
-          : { sourceConversationId: record.sourceConversationId }),
-      }));
+        text: `${record.title ?? ""} ${record.entityId ?? ""} ${record.content} ${(record.tags ?? []).join(" ")}`,
+        timestamp: record.updatedAt,
+      })),
+      normalized,
+      { limit: maxItems, recencyWeight: 0.1, now: this.now() },
+    );
+    const byId = new Map<string, MemoryEntry>(pool.map((record) => [record.id, record]));
+    return hits.flatMap((hit) => {
+      const record = byId.get(hit.id);
+      if (!record) return [];
+      return [
+        {
+          id: record.id,
+          scope: record.scope,
+          ...(record.site === undefined ? {} : { site: record.site }),
+          title: record.title ?? record.content.split("\n", 1)[0]?.slice(0, 100) ?? "",
+          preview: record.content.slice(0, 180),
+          active: record.active !== false,
+          revision: record.revision ?? 1,
+          ...(record.verifiedAt === undefined ? {} : { verifiedAt: record.verifiedAt }),
+          ...(record.sourceConversationId === undefined
+            ? {}
+            : { sourceConversationId: record.sourceConversationId }),
+        },
+      ];
+    });
   }
 
   async get(
@@ -515,6 +533,367 @@ export class MemoryService {
 
   async remove(id: MemoryEntry["id"]): Promise<void> {
     return this.enqueue(() => this.database.memories.delete(id));
+  }
+
+  /**
+   * Bi-temporal semantic fact upsert:
+   * - Reinforces identical/near-identical unchanged facts without creating duplicates.
+   * - Supersedes conflicting or updated facts by setting `validUntil`, `active: false`,
+   *   and `supersededBy` on the stale record while inserting the new valid record.
+   */
+  async upsertSemanticFact(input: {
+    scope: "global" | "site";
+    site?: string | undefined;
+    entityId?: string | undefined;
+    title?: string | undefined;
+    content: string;
+    confidence?: number | undefined;
+    isConflictOrUpdate?: boolean | undefined;
+    tags?: string[] | undefined;
+    provenance: string;
+    sourceConversationId?: MemoryEntry["sourceConversationId"];
+  }): Promise<{
+    action: "inserted" | "reinforced" | "superseded";
+    record: MemoryEntry;
+    supersededId?: string;
+  }> {
+    return this.enqueue(async () => {
+      const scope = input.scope === "site" && input.site ? "site" : "global";
+      const site = scope === "site" ? input.site : undefined;
+      const existing = await this.readScope(scope, site);
+      const activeSemantics = existing.filter(
+        (entry) =>
+          entry.active !== false &&
+          entry.validUntil === undefined &&
+          (entry.kind === undefined || entry.kind === "semantic"),
+      );
+      const decision = decideSemanticUpsert(
+        activeSemantics.map((entry) => ({
+          id: entry.id,
+          entityId: entry.entityId,
+          content: entry.content,
+        })),
+        {
+          entityId: input.entityId,
+          content: input.content,
+          isConflictOrUpdate: input.isConflictOrUpdate,
+        },
+      );
+      const now = Math.max(
+        this.now(),
+        existing.reduce((latest, entry) => Math.max(latest, entry.updatedAt + 1), 0),
+      );
+
+      if (decision.action === "reinforce") {
+        const matched = existing.find((entry) => entry.id === decision.matchedId);
+        if (matched) {
+          const reinforced = MemoryEntrySchema.parse({
+            ...matched,
+            kind: "semantic",
+            ...(input.entityId && !matched.entityId ? { entityId: input.entityId } : {}),
+            confidence: Math.min(0.99, Number(((matched.confidence ?? 0.85) + 0.03).toFixed(3))),
+            revision: (matched.revision ?? 1) + 1,
+            updatedAt: now,
+          });
+          await this.database.memories.put(reinforced);
+          return { action: "reinforced", record: reinforced };
+        }
+      }
+
+      const newRecord = MemoryEntrySchema.parse({
+        id: createId("memory"),
+        scope,
+        ...(site ? { site } : {}),
+        kind: "semantic",
+        ...(input.entityId ? { entityId: input.entityId.slice(0, 160) } : {}),
+        title: (input.title ?? input.content.split("\n", 1)[0] ?? "").trim().slice(0, 100),
+        content: input.content.trim().slice(0, 4_000),
+        active: true,
+        revision: 1,
+        confidence: input.confidence ?? 0.85,
+        validFrom: now,
+        ...(input.tags && input.tags.length > 0 ? { tags: input.tags.slice(0, 12) } : {}),
+        ...(input.sourceConversationId ? { sourceConversationId: input.sourceConversationId } : {}),
+        provenance: input.provenance.slice(0, 500),
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      let supersededId: string | undefined;
+      const next = [...existing];
+      if (decision.action === "supersede") {
+        const staleIndex = next.findIndex((entry) => entry.id === decision.matchedId);
+        if (staleIndex >= 0) {
+          const stale = next[staleIndex]!;
+          supersededId = stale.id;
+          next[staleIndex] = MemoryEntrySchema.parse({
+            ...stale,
+            active: false,
+            validUntil: now,
+            supersededBy: newRecord.id,
+            revision: (stale.revision ?? 1) + 1,
+            updatedAt: now,
+          });
+        }
+      }
+
+      next.push(newRecord);
+      const compacted = await this.compactIfNeeded(next.sort(compareMemoryOrder), scope, site);
+      await this.database.transaction("rw", this.database.memories, async () => {
+        const nextIds = new Set(compacted.map((entry) => entry.id));
+        const removed = existing.filter((entry) => !nextIds.has(entry.id)).map((entry) => entry.id);
+        if (removed.length > 0) await this.database.memories.bulkDelete(removed);
+        await this.database.memories.bulkPut(compacted);
+      });
+
+      return {
+        action: supersededId ? "superseded" : "inserted",
+        record: newRecord,
+        ...(supersededId ? { supersededId } : {}),
+      };
+    });
+  }
+
+  /**
+   * Upserts the single active profile Memory Card for a given `(scope, site)`.
+   */
+  async upsertMemoryCard(input: {
+    scope: "global" | "site";
+    site?: string | undefined;
+    title?: string | undefined;
+    content: string;
+    provenance: string;
+  }): Promise<MemoryEntry> {
+    return this.enqueue(async () => {
+      const scope = input.scope === "site" && input.site ? "site" : "global";
+      const site = scope === "site" ? input.site : undefined;
+      const existing = await this.readScope(scope, site);
+      const existingCard = existing.find(
+        (entry) =>
+          entry.kind === "card" && entry.active !== false && entry.validUntil === undefined,
+      );
+      const now = Math.max(
+        this.now(),
+        existing.reduce((latest, entry) => Math.max(latest, entry.updatedAt + 1), 0),
+      );
+      const nextCard = MemoryEntrySchema.parse(
+        existingCard
+          ? {
+              ...existingCard,
+              title: (
+                input.title ??
+                existingCard.title ??
+                (site ? `${site} 站点画像` : "核心用户画像卡")
+              )
+                .trim()
+                .slice(0, 100),
+              content: input.content.trim().slice(0, 2_000),
+              provenance: input.provenance.slice(0, 500),
+              revision: (existingCard.revision ?? 1) + 1,
+              updatedAt: now,
+            }
+          : {
+              id: createId("memory"),
+              scope,
+              ...(site ? { site } : {}),
+              kind: "card",
+              entityId: site ? `card.site.${site}` : "card.global.user",
+              title: (input.title ?? (site ? `${site} 站点画像` : "核心用户画像卡"))
+                .trim()
+                .slice(0, 100),
+              content: input.content.trim().slice(0, 2_000),
+              active: true,
+              revision: 1,
+              confidence: 0.92,
+              validFrom: now,
+              provenance: input.provenance.slice(0, 500),
+              createdAt: now,
+              updatedAt: now,
+            },
+      );
+      await this.database.memories.put(nextCard);
+      return nextCard;
+    });
+  }
+
+  /**
+   * Applies upvote / downvote / retire / restore governance on a procedural memory.
+   */
+  async applyProceduralFeedback(
+    id: MemoryEntry["id"],
+    action: ProcedureFeedbackAction,
+  ): Promise<MemoryEntry> {
+    return this.enqueue(async () => {
+      const row = await this.database.memories.get(id);
+      if (!row) throw domainError("NOT_FOUND", "记忆记录不存在");
+      const current = MemoryEntrySchema.parse(row);
+      const updated = MemoryEntrySchema.parse(applyProcedureFeedback(current, action, this.now()));
+      await this.database.memories.put(updated);
+      return updated;
+    });
+  }
+
+  /**
+   * Runs support-conserving lossless procedural consolidation across active procedural memories.
+   */
+  async consolidateProcedures(options?: {
+    scope?: "global" | "site";
+    site?: string;
+  }): Promise<ConsolidateProceduresPlan> {
+    return this.enqueue(async () => {
+      const rows = await this.database.memories.toArray();
+      const parsed = rows.flatMap((row) => {
+        const result = MemoryEntrySchema.safeParse(row);
+        return result.success ? [result.data] : [];
+      });
+      const filtered = parsed.filter((entry) => {
+        if (options?.scope && entry.scope !== options.scope) return false;
+        if (options?.site && entry.site !== options.site) return false;
+        return true;
+      });
+      const plan = planProceduralConsolidation(filtered, { now: this.now() });
+      if (plan.updates.length > 0) {
+        const toPut = plan.updates.flatMap((cluster) => [
+          MemoryEntrySchema.parse(cluster.canonical),
+          ...cluster.absorbed.map((item) => MemoryEntrySchema.parse(item)),
+        ]);
+        await this.database.memories.bulkPut(toPut);
+      }
+      return plan;
+    });
+  }
+
+  /**
+   * Loads recent completed user/assistant verbatim messages across conversations
+   * for fast-path cognitive Auto-Hydrate recall (zero LLM calls on write).
+   */
+  async loadRecentRawMessages(options?: {
+    maxMessages?: number;
+    excludeConversationId?: string;
+  }): Promise<RawMessageForRecall[]> {
+    const maxMessages = Math.max(20, Math.min(800, options?.maxMessages ?? 300));
+    const [conversations, messages] = await Promise.all([
+      this.database.conversations.toArray(),
+      this.database.messages.orderBy("createdAt").reverse().limit(maxMessages).toArray(),
+    ]);
+    const convById = new Map(conversations.map((conv) => [conv.id, conv]));
+    const result: RawMessageForRecall[] = [];
+    for (const msg of messages) {
+      if (msg.role !== "user" && msg.role !== "assistant") continue;
+      if (msg.kind === "notice" || msg.contextSummary !== undefined) continue;
+      if (msg.status !== undefined && msg.status !== "complete") continue;
+      if (options?.excludeConversationId && msg.conversationId === options.excludeConversationId) {
+        continue;
+      }
+      const conv = convById.get(msg.conversationId);
+      if (conv?.ephemeralTask === true) continue;
+      const content = msg.content.trim();
+      if (!content) continue;
+      result.push({
+        id: msg.id,
+        conversationId: msg.conversationId,
+        conversationTitle: conv?.title,
+        role: msg.role,
+        content: content.slice(0, 1_200),
+        createdAt: msg.createdAt,
+        site: conv?.siteOrigin,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Verbatim MessageLog lookup for exact evidence verification (`lookup_messages`).
+   */
+  async lookupMessages(input: {
+    conversationId?: string | undefined;
+    messageId?: string | undefined;
+    query?: string | undefined;
+    window?: number | undefined;
+    limit?: number | undefined;
+    excludeConversationId?: string | undefined;
+  }): Promise<
+    Array<{
+      conversationId: string;
+      conversationTitle?: string | undefined;
+      messageId: string;
+      role: "user" | "assistant";
+      content: string;
+      createdAt: number;
+    }>
+  > {
+    const windowSize = Math.max(0, Math.min(5, Math.floor(input.window ?? 1)));
+    const limit = Math.max(1, Math.min(20, Math.floor(input.limit ?? 6)));
+
+    if (input.conversationId) {
+      const [conv, rows] = await Promise.all([
+        this.database.conversations.get(input.conversationId as never),
+        this.database.messages
+          .where("conversationId")
+          .equals(input.conversationId)
+          .sortBy("createdAt"),
+      ]);
+      const clean = rows.filter(
+        (m) =>
+          (m.role === "user" || m.role === "assistant") &&
+          m.kind !== "notice" &&
+          m.contextSummary === undefined &&
+          m.content.trim().length > 0,
+      );
+      if (input.messageId) {
+        const idx = clean.findIndex((m) => m.id === input.messageId);
+        if (idx < 0) return [];
+        const slice = clean.slice(Math.max(0, idx - windowSize), idx + windowSize + 1);
+        return slice.map((m) => ({
+          conversationId: m.conversationId,
+          ...(conv?.title ? { conversationTitle: conv.title } : {}),
+          messageId: m.id,
+          role: m.role as "user" | "assistant",
+          content: m.content.slice(0, 1_500),
+          createdAt: m.createdAt,
+        }));
+      }
+      return clean.slice(-limit).map((m) => ({
+        conversationId: m.conversationId,
+        ...(conv?.title ? { conversationTitle: conv.title } : {}),
+        messageId: m.id,
+        role: m.role as "user" | "assistant",
+        content: m.content.slice(0, 1_500),
+        createdAt: m.createdAt,
+      }));
+    }
+
+    if (!input.query?.trim()) return [];
+    const raw = await this.loadRecentRawMessages({
+      maxMessages: 500,
+      ...(input.excludeConversationId
+        ? { excludeConversationId: input.excludeConversationId }
+        : {}),
+    });
+    const hits = searchLexicalBm25(
+      raw.map((m) => ({
+        id: m.id,
+        text: `${m.conversationTitle ?? ""} ${m.content}`,
+        timestamp: m.createdAt,
+      })),
+      input.query,
+      { limit, recencyWeight: 0.06, now: this.now() },
+    );
+    const byId = new Map(raw.map((m) => [m.id, m]));
+    return hits.flatMap((hit) => {
+      const m = byId.get(hit.id);
+      if (!m) return [];
+      return [
+        {
+          conversationId: m.conversationId,
+          ...(m.conversationTitle ? { conversationTitle: m.conversationTitle } : {}),
+          messageId: m.id,
+          role: m.role,
+          content: m.content.slice(0, 1_500),
+          createdAt: m.createdAt,
+        },
+      ];
+    });
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {

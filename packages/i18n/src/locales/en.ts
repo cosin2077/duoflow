@@ -174,8 +174,12 @@ export const en = {
   "settings.quick.testFailed": "Failed: {reason}",
   "settings.quick.switchProfile": "Switch profile",
   "settings.quick.capabilitiesGroup": "Quick capabilities",
-  "settings.quick.reasoningBank": "Experience memory (ReasoningBank)",
-  "settings.quick.reasoningBankDesc": "Reuse learned site patterns for faster, steadier runs",
+  "settings.quick.reasoningBank": "Cognitive memory & auto-consolidation",
+  "settings.quick.reasoningBankDesc":
+    "Auto-recall relevant memories & raw evidence, consolidate facts/lessons in background, and supersede stale info",
+  "settings.memory.consolidateNow": "Consolidate now",
+  "settings.memory.consolidating": "Consolidating…",
+  "settings.memory.consolidateFailed": "Memory consolidation failed, please try again",
   "settings.quick.aiPlaceholder": "Ask Agent to change any setting…",
   "settings.quick.aiSendAria": "Ask Agent to update settings",
   "settings.quick.aiRollbackHint": "Undo anytime",
@@ -267,6 +271,12 @@ export const en = {
   "welcome.unlockSearchMissing":
     "Add a Search API Key so /research can gather live external sources with citations.",
   "welcome.unlockConfigSearch": "Configure search",
+  "welcome.unlockMemoryTitle": "Cognitive long-term memory & auto-consolidation (On by default)",
+  "welcome.unlockMemoryReady":
+    "Enabled by default. Recalls relevant memories & raw evidence on demand, consolidates preferences, facts, and success/failure lessons in the background, and automatically supersedes outdated facts (toggle or trigger manually anytime in Settings).",
+  "welcome.unlockMemoryDisabled":
+    "Automatic consolidation is currently off; re-enable or trigger “Consolidate now” anytime in Settings.",
+  "welcome.unlockMemoryManage": "Manage memory",
   "welcome.unlockStatusReady": "Ready",
   "welcome.unlockStatusPending": "Action needed",
   "welcome.unlockStatusOptional": "Optional",
@@ -1193,7 +1203,7 @@ export const en = {
   "settings.permissions.autoSteerRiskTip":
     "Auto-continue notice: may automatically send follow-up instructions after a run stops, consuming extra tokens.",
   "settings.permissions.reasoningBankRiskTip":
-    "Extra model call notice: automatically invokes the model after a failure to distill lessons into long-term memory.",
+    "Background consolidation uses your configured model to distill facts, profiles, and lessons; toggle off or trigger manually anytime.",
   "settings.permissions.riskLiteDefaultTip":
     "High-risk or automated option. Review its impact before enabling.",
   "settings.permissions.groupAutoRun": "Automation",
@@ -1209,9 +1219,9 @@ export const en = {
   "settings.permissions.autoSteerComplete": "Evaluate normal completions too",
   "settings.permissions.autoSteerCompleteDesc":
     "Off by default to save a request. When enabled, evaluates normal completions to catch tasks claimed done prematurely",
-  "settings.permissions.reasoningBank": "Auto-summarize lessons after failure",
+  "settings.permissions.reasoningBank": "Cognitive memory & auto-consolidation",
   "settings.permissions.reasoningBankDesc":
-    "Distill a scoped lesson into long-term memory when a request fails for a transferable reason",
+    "Enabled by default: recalls relevant memories & raw evidence on demand, consolidates facts, profiles, and success/failure lessons in the background, and supersedes outdated records",
   "settings.permissions.groupDisplay": "Requests & display",
   "settings.permissions.usageStatsDesc":
     "Show task turns, context size, token usage, and last turn latency (~ indicates estimate).",

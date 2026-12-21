@@ -1003,3 +1003,80 @@ it("includes current local date context and structured UI filtering guidance in 
   );
   expect(runtime.systemPrompt).toContain("结构化筛选与站内 UI 优先");
 });
+
+it("auto-hydrates cards, active bi-temporal facts, and adjacent raw evidence when query is provided", () => {
+  const settings = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+  const now = 1_700_000_000_000;
+  const activeFactId = createId("memory");
+  const runtime = buildAgentRuntimeCustomization(
+    settings,
+    "https://github.com/org/repo",
+    new Set(),
+    {
+      memories: [
+        MemoryEntrySchema.parse({
+          id: createId("memory"),
+          scope: "global",
+          kind: "card",
+          title: "核心用户画像卡",
+          content: "全栈工程师，主力 TypeScript 与 pnpm",
+          provenance: "dream",
+          createdAt: now,
+          updatedAt: now,
+        }),
+        MemoryEntrySchema.parse({
+          id: createId("memory"),
+          scope: "global",
+          kind: "semantic",
+          entityId: "deploy.day",
+          content: "生产环境每周二发布",
+          active: false,
+          validUntil: now - 500,
+          supersededBy: activeFactId,
+          provenance: "dream",
+          createdAt: now - 2000,
+          updatedAt: now - 500,
+        }),
+        MemoryEntrySchema.parse({
+          id: activeFactId,
+          scope: "global",
+          kind: "semantic",
+          entityId: "deploy.day",
+          content: "生产环境改为每周四发布",
+          active: true,
+          validFrom: now - 500,
+          provenance: "dream",
+          createdAt: now - 500,
+          updatedAt: now - 500,
+        }),
+      ],
+      rawMessages: [
+        {
+          id: "message_past_1",
+          conversationId: "conv_old",
+          role: "user",
+          content: "提醒一下：我们生产环境改为每周四发布了",
+          createdAt: now - 600,
+        },
+        {
+          id: "message_past_2",
+          conversationId: "conv_old",
+          role: "assistant",
+          content: "好的，已记下周四发布生产环境。",
+          createdAt: now - 550,
+        },
+      ],
+    },
+    [],
+    {
+      query: "我们现在每周哪天发布生产环境？",
+      conversationId: "conv_current",
+    },
+  );
+
+  const joined = runtime.contextMessages.join("\n");
+  expect(joined).toContain("核心用户画像卡");
+  expect(joined).toContain("生产环境改为每周四发布");
+  expect(joined).not.toContain("生产环境每周二发布");
+  expect(joined).toContain("lookup_messages");
+});

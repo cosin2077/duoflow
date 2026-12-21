@@ -5,12 +5,14 @@ import type {
   SettingsSnapshot,
   VisionStreamSettings,
 } from "@duoflow/contracts";
-import { Check, Zap } from "lucide-react";
+import { Check, Loader2, Sparkles, Zap } from "lucide-react";
 import { useId, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
+import { createChromeRpcClient } from "../../platform/messaging/client";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
+import { type DreamRunSummary, formatDreamSummaryText } from "../research/memory-dream";
 import { validateDuoFlowDuplexVision } from "../vision-stream/adapters/opendive/duplex-config";
 import { HistoryDisplayField, RunningSendModeField } from "./ChatPreferenceFields";
 import { GeneralPreferenceSwitches } from "./GeneralPreferencesSection";
@@ -63,6 +65,31 @@ export function SidePanelQuickSettings({
   const confirmDialog = useConfirmDialog();
   const quickExecutionModeId = useId();
   const [quickTestState, setQuickTestState] = useState<QuickTestState>({ kind: "idle" });
+  const [dreamState, setDreamState] = useState<
+    | { kind: "idle" }
+    | { kind: "running" }
+    | { kind: "done"; message: string }
+    | { kind: "error"; message: string }
+  >({ kind: "idle" });
+
+  const handleQuickConsolidateMemory = () => {
+    if (dreamState.kind === "running") return;
+    setDreamState({ kind: "running" });
+    void createChromeRpcClient()
+      .call("settings.memory.dream.run", {})
+      .then((result) => {
+        const summary = (result as { summary?: DreamRunSummary })?.summary;
+        const message = summary
+          ? formatDreamSummaryText(summary, isZh)
+          : isZh
+            ? "已完成整理"
+            : "Consolidation finished";
+        setDreamState({ kind: "done", message });
+      })
+      .catch(() => {
+        setDreamState({ kind: "error", message: t("settings.memory.consolidateFailed") });
+      });
+  };
   const visionStream = settings.capabilities.visionStream;
   const liveVideoEnabled = visionStream?.duplexModel?.enabled !== false;
   const normalizedVisionStream: VisionStreamSettings = {
@@ -415,6 +442,35 @@ export function SidePanelQuickSettings({
             disabled={!settingsLoaded}
             onChange={(reasoningBankEnabled) => onSaveChatPreference({ reasoningBankEnabled })}
           />
+          <SettingsRow
+            title={t("settings.memory.consolidateNow")}
+            description={
+              dreamState.kind === "done" || dreamState.kind === "error"
+                ? dreamState.message
+                : isZh
+                  ? "立即从近期对话中提炼事实、画像并合并操作经验"
+                  : "Extract facts & profile updates from recent chats and consolidate procedures now"
+            }
+          >
+            <button
+              type="button"
+              className="wa-settings-button wa-memory-consolidate-btn"
+              disabled={!settingsLoaded || dreamState.kind === "running"}
+              aria-busy={dreamState.kind === "running"}
+              onClick={handleQuickConsolidateMemory}
+            >
+              {dreamState.kind === "running" ? (
+                <Loader2 size={13} className="wa-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles size={13} aria-hidden="true" />
+              )}
+              <span>
+                {dreamState.kind === "running"
+                  ? t("settings.memory.consolidating")
+                  : t("settings.memory.consolidateNow")}
+              </span>
+            </button>
+          </SettingsRow>
         </SettingsGroup>
         <SettingsGroup title={t("settings.sidepanel.tabExtensions")} section="quick-commands">
           <SettingsRow

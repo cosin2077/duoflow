@@ -132,7 +132,7 @@ const BILINGUAL_ALIASES: Record<string, readonly string[]> = {
   pdf: ["save_page", "read_pdf_attachment", "导出", "打印", "扫描件", "图表", "渲染"],
   skill: ["skills", "manage_skills", "run_skill_guide", "技能"],
   skills: ["skill", "manage_skills", "run_skill_guide", "技能"],
-  memory: ["memorize", "manage_memory", "记忆"],
+  memory: ["memorize", "manage_memory", "lookup_messages", "记忆", "历史原文"],
   storage: ["store", "global_store", "存储"],
   record: ["recording", "manage_skill_recording", "录制"],
   notify: ["notification", "notify_user", "通知"],

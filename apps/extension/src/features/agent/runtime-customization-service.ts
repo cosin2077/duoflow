@@ -7,6 +7,7 @@ import {
   type SettingsSnapshot,
   type ToolDefinition,
 } from "@duoflow/contracts";
+import type { RawMessageForRecall } from "@duoflow/memory-core";
 import type { DynamicExtensionGateway } from "../extensions/gateway";
 import { pageToolDefinition } from "../extensions/manifest";
 import type { PersistentSiteTool } from "../runtime/site-tool-registration";
@@ -36,6 +37,7 @@ interface RuntimeCustomizationServiceOptions {
   pageExtensions: DynamicExtensionGateway;
   loadSettings(): Promise<SettingsSnapshot>;
   loadMemories(site: string): Promise<MemoryEntry[]>;
+  loadRawMessages?(excludeConversationId?: string): Promise<RawMessageForRecall[]>;
   loadSkillGuides?(site: string): Promise<SkillGuide[]>;
   loadPageSiteTools(origin: string, target: { documentId: string }): Promise<PersistentSiteTool[]>;
   setCompanionHostName(hostName: string): void;
@@ -77,7 +79,7 @@ export class RuntimeCustomizationService {
   async load(
     site: string,
     target?: PageTarget,
-    options: { estimateOnly?: boolean } = {},
+    options: { estimateOnly?: boolean; query?: string; conversationId?: string } = {},
   ): Promise<LoadedRuntimeCustomization> {
     const runtimePageTarget = boundPageTarget(target);
     const runtimePageIdentity =
@@ -103,14 +105,30 @@ export class RuntimeCustomizationService {
             documentId: runtimePageTarget.documentId,
           }),
     ]);
+    const shouldHydrateRaw =
+      !options.estimateOnly &&
+      Boolean(options.query?.trim()) &&
+      snapshot.agent.reasoningBankEnabled !== false &&
+      this.options.loadRawMessages !== undefined;
+    const rawMessages = shouldHydrateRaw
+      ? await this.options.loadRawMessages?.(options.conversationId).catch(() => [])
+      : undefined;
     this.options.setCompanionHostName(snapshot.services.companion.hostName);
     const customization = buildAgentRuntimeCustomization(
       snapshot,
       site,
       this.builtInToolNames,
-      { memories, skillGuides },
+      {
+        memories,
+        skillGuides,
+        ...(rawMessages ? { rawMessages } : {}),
+      },
       pageSiteTools,
-      { hasPageTarget: runtimePageTarget !== undefined },
+      {
+        hasPageTarget: runtimePageTarget !== undefined,
+        ...(options.query ? { query: options.query } : {}),
+        ...(options.conversationId ? { conversationId: options.conversationId } : {}),
+      },
     );
     const conditionalBuiltInTools = splitBrowserToolDefinitions(
       this.options.allBuiltInToolDefinitions,

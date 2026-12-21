@@ -87,6 +87,8 @@ function CustomToolsEditor({
 
 export function ExtensionsView({
   settings,
+  cognitiveMemoryEnabled,
+  onCognitiveMemoryChange,
   siteKey: propSiteKey,
   initialSection,
   siteOrigin: propSiteOrigin,
@@ -94,6 +96,8 @@ export function ExtensionsView({
   resetSignal,
 }: {
   settings: ExtensionSettings;
+  cognitiveMemoryEnabled?: boolean;
+  onCognitiveMemoryChange?(enabled: boolean): void;
   siteKey?: string;
   siteOrigin?: string;
   initialSection?: "tools";
@@ -505,7 +509,12 @@ export function ExtensionsView({
       ) : null}
       {activeSection === "memory" ? (
         <ExtensionBlock ref={memoryRef} id="wa-extension-memory">
-          <AgentMemoriesPanel siteKey={siteKey} onSitesDiscovered={setMemorySites} />
+          <AgentMemoriesPanel
+            siteKey={siteKey}
+            onSitesDiscovered={setMemorySites}
+            {...(cognitiveMemoryEnabled === undefined ? {} : { cognitiveMemoryEnabled })}
+            {...(onCognitiveMemoryChange === undefined ? {} : { onCognitiveMemoryChange })}
+          />
           <div className="wa-extension-block-title">
             <strong>手动补充长期记忆</strong>
             <span className="wa-extension-count">

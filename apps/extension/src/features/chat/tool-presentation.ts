@@ -210,6 +210,7 @@ const TOOL_LABELS: Record<string, string> = {
   manage_agent_config: "管理 Agent 配置",
   manage_cookies: "管理 Cookie",
   manage_memory: "管理记忆",
+  lookup_messages: "查证历史原文",
   manage_page_automations: "管理页面自动化",
   manage_reading_aids: "管理阅读辅助",
   manage_scripts: "管理脚本",

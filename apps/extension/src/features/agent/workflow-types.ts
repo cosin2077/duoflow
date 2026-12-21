@@ -140,7 +140,7 @@ export interface AgentWorkflowOptions {
   loadRuntimeContext?(
     site: string,
     target?: PageTarget,
-    options?: { estimateOnly?: boolean },
+    options?: { estimateOnly?: boolean; query?: string; conversationId?: string },
   ): Promise<{
     contextMessages?: string[];
     systemPrompt?: string;
@@ -224,6 +224,11 @@ export interface AgentWorkflowOptions {
     run: AgentRun,
     messages: readonly CanonicalMessage[],
     errorMessage: string,
+    profile: ProviderProfile,
+  ): Promise<void>;
+  onRunCompleted?(
+    run: AgentRun,
+    messages: readonly CanonicalMessage[],
     profile: ProviderProfile,
   ): Promise<void>;
   onRunTerminal?(runId: AgentRun["id"], status: "completed" | "failed" | "aborted"): Promise<void>;

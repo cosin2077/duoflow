@@ -918,7 +918,7 @@ describe("shared contracts", () => {
       showAdvancedSettings: false,
       skipSettingsCloseConfirmation: true,
       holdToExplainEnabled: true,
-      reasoningBankEnabled: false,
+      reasoningBankEnabled: true,
       trajectoryEnabled: false,
       llmRequestRecordingEnabled: false,
       trajectoryServerUploadEnabled: true,

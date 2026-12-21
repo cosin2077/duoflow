@@ -92,7 +92,6 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     expect(screen.getByText(/在网页旁边对话的浏览器助手/u)).toBeInTheDocument();
     expect(await screen.findByText(/模型已配置/u)).toBeInTheDocument();
     for (const task of [
-      "教我做一遍",
       "一句话改造当前页面",
       "跨标签页对比看板",
       "自动翻页导出 CSV",
@@ -116,7 +115,7 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     render(<WelcomeApp />);
 
     const taskButtons = await screen.findAllByRole("button", { name: "填入试一试" });
-    expect(taskButtons).toHaveLength(5);
+    expect(taskButtons).toHaveLength(4);
     await user.click(taskButtons[0] as HTMLElement);
 
     // 「已复制」状态只在 navigator.clipboard.writeText 成功解析后出现。
@@ -139,7 +138,7 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     render(<WelcomeApp />);
 
     const taskButtons = await screen.findAllByRole("button", { name: "填入试一试" });
-    expect(taskButtons).toHaveLength(5);
+    expect(taskButtons).toHaveLength(4);
     await user.click(taskButtons[0] as HTMLElement);
 
     await waitFor(() =>
@@ -169,7 +168,7 @@ describe("WelcomeApp [WP7 WA-043]", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("没能打开侧栏");
     expect(screen.getByRole("button", { name: "已填入并打开侧栏" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "填入试一试" })).toHaveLength(4);
+    expect(screen.getAllByRole("button", { name: "填入试一试" })).toHaveLength(3);
   });
 
   it("guides the user to Chrome Allow User Scripts details and enables recommended permissions in one click", async () => {
@@ -199,5 +198,9 @@ describe("WelcomeApp [WP7 WA-043]", () => {
         }),
       ),
     );
+
+    expect(
+      screen.getByRole("heading", { name: "长期认知记忆与自动整理（默认开启）" }),
+    ).toBeInTheDocument();
   });
 });

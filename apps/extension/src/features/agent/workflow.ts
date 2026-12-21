@@ -3461,9 +3461,18 @@ export class AgentWorkflow {
           };
           break;
         }
+        const latestUserQuery = [...messages]
+          .reverse()
+          .find((message) => message.role === "user" && message.content.trim().length > 0)
+          ?.content.trim()
+          .slice(0, 500);
         let runtime = await this.options.loadRuntimeContext?.(
           run.target?.url ?? "about:blank",
           run.target,
+          {
+            ...(latestUserQuery ? { query: latestUserQuery } : {}),
+            conversationId,
+          },
         );
         let runtimeTargetUrl = run.target?.url ?? "about:blank";
         let runtimeDocumentId = run.target?.documentId;
@@ -3582,7 +3591,10 @@ export class AgentWorkflow {
             const nextDocId = latestRun.target?.documentId;
             let runtimeChanged = false;
             if (nextUrl !== runtimeTargetUrl || nextDocId !== runtimeDocumentId) {
-              runtime = await this.options.loadRuntimeContext?.(nextUrl, latestRun.target);
+              runtime = await this.options.loadRuntimeContext?.(nextUrl, latestRun.target, {
+                ...(latestUserQuery ? { query: latestUserQuery } : {}),
+                conversationId,
+              });
               runtimeTargetUrl = nextUrl;
               runtimeDocumentId = nextDocId;
               runtimeChanged = true;
@@ -4015,6 +4027,14 @@ export class AgentWorkflow {
             kind: "failure_reflection",
           });
         }
+      } else if (
+        terminal?.status === "completed" &&
+        terminal.researchMode !== true &&
+        this.options.onRunCompleted
+      ) {
+        void this.options
+          .onRunCompleted(terminal, messages, provider.profile)
+          .catch(() => undefined);
       }
     }
   }

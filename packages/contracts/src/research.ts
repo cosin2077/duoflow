@@ -204,15 +204,36 @@ export const NewResearchAnchorSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 
+export const MemoryKindSchema = z.enum(["semantic", "episodic", "procedural", "card"]);
+export type MemoryKind = z.infer<typeof MemoryKindSchema>;
+
+export const ProcedureEvidencePolaritySchema = z.enum(["success", "failure", "both"]);
+export type ProcedureEvidencePolarity = z.infer<typeof ProcedureEvidencePolaritySchema>;
+
+export const ProcedureStatusSchema = z.enum(["active", "retired", "superseded"]);
+export type ProcedureStatus = z.infer<typeof ProcedureStatusSchema>;
+
 export const MemoryEntrySchema = z
   .object({
     id: MemoryIdSchema,
     scope: z.enum(["site", "global"]),
     site: z.string().min(1).optional(),
+    kind: MemoryKindSchema.optional(),
+    entityId: z.string().trim().min(1).max(160).optional(),
     title: z.string().max(100).optional(),
     content: z.string().min(1).max(50_000),
     active: z.boolean().optional(),
     revision: z.number().int().positive().optional(),
+    confidence: z.number().min(0).max(1).optional(),
+    validFrom: TimestampSchema.optional(),
+    validUntil: TimestampSchema.optional(),
+    supersededBy: MemoryIdSchema.optional(),
+    evidencePolarity: ProcedureEvidencePolaritySchema.optional(),
+    supportCount: z.number().int().positive().optional(),
+    procedureStatus: ProcedureStatusSchema.optional(),
+    sourceTraceIds: z.array(z.string().min(1).max(120)).max(64).optional(),
+    sourceTasks: z.array(z.string().min(1).max(240)).max(16).optional(),
+    tags: z.array(z.string().trim().min(1).max(48)).max(12).optional(),
     verifiedAt: TimestampSchema.optional(),
     sourceConversationId: ConversationIdSchema.optional(),
     sourceRefs: z.array(z.string().max(300)).max(12).optional(),
@@ -238,6 +259,18 @@ export const MemoryEntrySchema = z
 const MemoryContentShape = {
   content: z.string().min(1).max(50_000),
   provenance: z.string().min(1).max(500),
+  kind: MemoryKindSchema.optional(),
+  entityId: z.string().trim().min(1).max(160).optional(),
+  confidence: z.number().min(0).max(1).optional(),
+  validFrom: TimestampSchema.optional(),
+  validUntil: TimestampSchema.optional(),
+  supersededBy: MemoryIdSchema.optional(),
+  evidencePolarity: ProcedureEvidencePolaritySchema.optional(),
+  supportCount: z.number().int().positive().optional(),
+  procedureStatus: ProcedureStatusSchema.optional(),
+  sourceTraceIds: z.array(z.string().min(1).max(120)).max(64).optional(),
+  sourceTasks: z.array(z.string().min(1).max(240)).max(16).optional(),
+  tags: z.array(z.string().trim().min(1).max(48)).max(12).optional(),
   sourceConversationId: ConversationIdSchema.optional(),
   sourceRefs: z.array(z.string().max(300)).max(12).optional(),
 };
