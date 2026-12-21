@@ -3307,8 +3307,8 @@
   font-weight: 500;
 }
 
-/* Protect 320px narrow sidepanel composer: Model selector, permission pill & Send button fit cleanly. */
-@media (max-width: 350px) {
+/* Protect 320px–385px narrow sidepanel composer: Model selector, permission pill & Send button fit cleanly. */
+@media (max-width: 385px) {
   .wa-chat-shell.is-sidepanel
     .wa-composer
     .wa-composer-card
@@ -3330,7 +3330,7 @@
     min-width: var(--wa-size-tool);
     padding: 0;
   }
-  /* At 320px narrow sidepanel, defer the low-frequency Teach shortcut to /record so Model + Live + Permission fit without truncation. */
+  /* At narrow sidepanel widths, defer the low-frequency Teach shortcut to /record so Model + Live + Permission fit without truncation. */
   .wa-chat-shell.is-sidepanel
     .wa-composer
     .wa-composer-card
@@ -3341,10 +3341,17 @@
     padding: 0 var(--wa-space-6);
     gap: var(--wa-xs);
   }
+  .wa-chat-shell.is-sidepanel
+    .wa-composer
+    .wa-composer-card
+    .wa-composer-live-btn:not(.is-active)
+    span {
+    display: none;
+  }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control {
     flex: 0 1 auto;
-    min-width: 52px;
-    max-width: 84px;
+    min-width: 68px;
+    max-width: 120px;
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control .wa-model-trigger {
     padding: 0 var(--wa-space-6);

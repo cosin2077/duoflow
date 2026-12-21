@@ -10,9 +10,14 @@ import { useI18n } from "../../platform/i18n/I18nContext";
 import { AlertDialog } from "../../platform/ui";
 import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
-import { starterTemplateVisual } from "./starter-template-visual";
+import {
+  type EditableStarterTemplate,
+  fromEditableStarterTemplate,
+  starterTemplateVisual,
+  toEditableStarterTemplate,
+} from "./starter-template-visual";
 
-type DraftTemplate = StarterTemplate & { id: number };
+type DraftTemplate = EditableStarterTemplate & { id: number };
 
 export function StarterTemplatesDialog({
   templates,
@@ -44,7 +49,7 @@ export function StarterTemplatesDialog({
     | undefined
   >(undefined);
   const [draft, setDraft] = useState<DraftTemplate[]>(() =>
-    templates.map((item, id) => ({ ...item, id })),
+    templates.map((item, id) => ({ ...toEditableStarterTemplate(item, id, t), id })),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -73,7 +78,12 @@ export function StarterTemplatesDialog({
     const item = draft[from];
     const to = Math.max(0, Math.min(draft.length - 1, from + offset));
     if (!item || from === to) return;
-    setAnnouncement(`${item.label || "未命名模板"}，已移至第 ${to + 1} 位`);
+    setAnnouncement(
+      t("starter.dialog.movedAnnouncement", {
+        name: item.label || t("starter.dialog.unnamed"),
+        position: to + 1,
+      }),
+    );
     setDraft((current) => {
       const currentFrom = current.findIndex((entry) => entry.id === id);
       const currentTo = Math.max(0, Math.min(current.length - 1, currentFrom + offset));
@@ -93,7 +103,12 @@ export function StarterTemplatesDialog({
     const item = draft[from];
     if (!item || target < 0) return;
     const destination = Math.min(draft.length - 1, target);
-    setAnnouncement(`${item.label || "未命名模板"}，已移至第 ${destination + 1} 位`);
+    setAnnouncement(
+      t("starter.dialog.movedAnnouncement", {
+        name: item.label || t("starter.dialog.unnamed"),
+        position: destination + 1,
+      }),
+    );
     setDraft((current) => {
       const currentFrom = current.findIndex((entry) => entry.id === id);
       const currentTarget = current.findIndex((entry) => entry.id === targetId);
@@ -113,7 +128,7 @@ export function StarterTemplatesDialog({
         className="wa-starter-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="首屏预设模板"
+        aria-label={t("starter.settings.title")}
         onPointerMove={(event) => {
           const moving = dragging.current;
           if (!moving || moving.pointerId !== event.pointerId || (event.buttons & 1) === 0) return;
@@ -144,14 +159,12 @@ export function StarterTemplatesDialog({
           event.preventDefault();
           if (saving) return;
           if (draft.some((item) => item.prompt.length > 4000)) {
-            setError("每条提示词最多 4000 字，请先缩短超出的内容。");
+            setError(t("starter.dialog.promptTooLong"));
             return;
           }
-          const result = StarterTemplatesSchema.safeParse(
-            draft.map(({ label, prompt }) => ({ label, prompt })),
-          );
+          const result = StarterTemplatesSchema.safeParse(draft.map(fromEditableStarterTemplate));
           if (!result.success) {
-            setError("请填写每个模板的名称和提示词，名称最多 24 字，提示词最多 4000 字。");
+            setError(t("starter.dialog.validationError"));
             return;
           }
           setSaving(true);
@@ -159,7 +172,7 @@ export function StarterTemplatesDialog({
           void onSave(result.data)
             .then(onClose)
             .catch(() => {
-              setError("保存失败，修改仍保留在这里，请重试。");
+              setError(t("starter.dialog.saveError"));
             })
             .finally(() => setSaving(false));
         }}
@@ -170,27 +183,29 @@ export function StarterTemplatesDialog({
               <div className="wa-starter-heading-copy">
                 <div className="wa-starter-title-line">
                   <h2 data-starter-first="" tabIndex={-1}>
-                    首屏预设模板
+                    {t("starter.settings.title")}
                   </h2>
                   <span className="wa-starter-count">
                     {draft.length}/12
-                    <span className="wa-sr-only"> 个模板</span>
+                    <span className="wa-sr-only">{t("starter.dialog.countUnit")}</span>
                   </span>
                 </div>
-                <p>所有网站共享，点击模板会直接发送提示词。</p>
+                <p>{t("starter.dialog.subtitle")}</p>
               </div>
               <button
                 type="button"
                 className="wa-starter-icon-button wa-starter-close"
-                aria-label="关闭模板管理"
+                aria-label={t("starter.dialog.closeAria")}
                 onClick={onClose}
               >
                 <X size={18} aria-hidden="true" />
               </button>
             </header>
-            <ul className="wa-starter-list" aria-label="首屏预设模板列表">
+            <ul className="wa-starter-list" aria-label={t("starter.dialog.listAria")}>
               {draft.map((item, index) => {
-                const visual = starterTemplateVisual(item.label, item.prompt, index);
+                const canonical = fromEditableStarterTemplate(item);
+                const visual = starterTemplateVisual(canonical.label, canonical.prompt, index, t);
+                const displayName = item.label || t("starter.dialog.unnamed");
                 return (
                   <li key={item.id} className="wa-starter-item" data-template-id={item.id}>
                     <button
@@ -207,14 +222,14 @@ export function StarterTemplatesDialog({
                       }}
                     >
                       <span className="wa-starter-row-copy">
-                        <span className="wa-starter-name">{item.label || "未命名模板"}</span>
+                        <span className="wa-starter-name">{displayName}</span>
                         <span className="wa-starter-preview">{item.prompt}</span>
                       </span>
                     </button>
                     <button
                       type="button"
                       className="wa-starter-icon-button wa-starter-grip"
-                      aria-label={`调整 ${item.label || "未命名模板"} 顺序，使用上下方向键移动`}
+                      aria-label={t("starter.dialog.reorderAria", { name: displayName })}
                       aria-keyshortcuts="ArrowUp ArrowDown"
                       onPointerDown={(event) => {
                         if (event.button !== 0) return;
@@ -244,7 +259,7 @@ export function StarterTemplatesDialog({
                     <button
                       type="button"
                       className="wa-starter-icon-button wa-starter-edit"
-                      aria-label={`编辑模板 ${item.label || "未命名模板"}`}
+                      aria-label={t("starter.dialog.editAria", { name: displayName })}
                       onClick={() => {
                         returnFocusId.current = item.id;
                         setSelectedId(item.id);
@@ -270,7 +285,7 @@ export function StarterTemplatesDialog({
                   <span className="wa-starter-add-icon">
                     <Plus size={15} aria-hidden="true" />
                   </span>
-                  添加模板
+                  {t("starter.settings.add")}
                 </button>
               </li>
             </ul>
@@ -281,16 +296,16 @@ export function StarterTemplatesDialog({
               <button
                 type="button"
                 className="wa-starter-icon-button wa-starter-back"
-                aria-label="返回模板列表"
+                aria-label={t("starter.dialog.backAria")}
                 onClick={() => setSelectedId(undefined)}
               >
                 <ArrowLeft size={18} aria-hidden="true" />
               </button>
-              <h2>编辑模板</h2>
+              <h2>{t("starter.settings.editTitle")}</h2>
               <button
                 type="button"
                 className="wa-starter-icon-button wa-starter-close"
-                aria-label="关闭模板管理"
+                aria-label={t("starter.dialog.closeAria")}
                 onClick={onClose}
               >
                 <X size={18} aria-hidden="true" />
@@ -301,7 +316,7 @@ export function StarterTemplatesDialog({
                 <div className="wa-starter-editor" key={item.id}>
                   <label className="wa-starter-field">
                     <span className="wa-starter-field-label">
-                      <span>名称</span>
+                      <span>{t("starter.dialog.nameShort")}</span>
                       <span className="wa-starter-character-count">{item.label.length}/24</span>
                     </span>
                     <input
@@ -315,7 +330,7 @@ export function StarterTemplatesDialog({
                   </label>
                   <label className="wa-starter-field">
                     <span className="wa-starter-field-label">
-                      <span>提示词</span>
+                      <span>{t("starter.dialog.promptShort")}</span>
                       <span className="wa-starter-character-count">{item.prompt.length}/4000</span>
                     </span>
                     <textarea
@@ -324,9 +339,7 @@ export function StarterTemplatesDialog({
                       value={item.prompt}
                       onChange={(event) => update(index, "prompt", event.currentTarget.value)}
                     />
-                    <span className="wa-starter-hint">
-                      点击模板时，这段提示词会直接发送给 Agent。
-                    </span>
+                    <span className="wa-starter-hint">{t("starter.dialog.promptHint")}</span>
                   </label>
                 </div>
               ) : null,
@@ -347,34 +360,39 @@ export function StarterTemplatesDialog({
                 type="button"
                 className="wa-starter-ghost"
                 onClick={() => {
+                  const serialized = draft.map(fromEditableStarterTemplate);
                   const isAlreadyDefault =
-                    draft.length === DEFAULT_STARTER_TEMPLATES.length &&
-                    draft.every(
+                    serialized.length === DEFAULT_STARTER_TEMPLATES.length &&
+                    serialized.every(
                       (item, idx) =>
                         item.label === DEFAULT_STARTER_TEMPLATES[idx]?.label &&
                         item.prompt === DEFAULT_STARTER_TEMPLATES[idx]?.prompt,
                     );
                   if (isAlreadyDefault) {
-                    setAnnouncement("当前已是默认模板");
+                    setAnnouncement(t("starter.dialog.alreadyDefault"));
                     return;
                   }
                   setConfirmResetOpen(true);
                 }}
               >
-                <RotateCcw size={15} aria-hidden="true" /> 恢复默认
+                <RotateCcw size={15} aria-hidden="true" /> {t("starter.settings.restoreDefault")}
               </button>
             </div>
           ) : (
             <button
               type="button"
               className="wa-starter-ghost wa-starter-delete"
-              aria-label={`删除模板 ${draft.find((item) => item.id === selectedId)?.label || "未命名模板"}`}
+              aria-label={t("starter.dialog.deleteItemAria", {
+                name:
+                  draft.find((item) => item.id === selectedId)?.label ||
+                  t("starter.dialog.unnamed"),
+              })}
               onClick={() => {
                 setDraft((current) => current.filter((item) => item.id !== selectedId));
                 setSelectedId(undefined);
               }}
             >
-              <Trash2 size={15} aria-hidden="true" /> 删除模板
+              <Trash2 size={15} aria-hidden="true" /> {t("starter.settings.delete")}
             </button>
           )}
           <div className="wa-starter-primary-actions">
@@ -384,12 +402,12 @@ export function StarterTemplatesDialog({
               disabled={saving}
               onClick={onClose}
             >
-              取消
+              {t("common.cancel")}
             </button>
             {selectedId === undefined ? (
               // Distinct keys stop React reusing the 完成 node as a submit button mid-click.
               <button key="save" type="submit" className="wa-starter-primary" disabled={saving}>
-                {saving ? "保存中…" : "保存"}
+                {saving ? t("common.saving") : t("common.save")}
               </button>
             ) : (
               <button
@@ -398,7 +416,7 @@ export function StarterTemplatesDialog({
                 className="wa-starter-primary"
                 onClick={() => setSelectedId(undefined)}
               >
-                完成
+                {t("starter.dialog.done")}
               </button>
             )}
           </div>
@@ -416,8 +434,13 @@ export function StarterTemplatesDialog({
         onCancel={() => setConfirmResetOpen(false)}
         onConfirm={() => {
           setConfirmResetOpen(false);
-          setDraft(DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item, id: nextId.current++ })));
-          setAnnouncement("已恢复默认模板");
+          setDraft(
+            DEFAULT_STARTER_TEMPLATES.map((item, idx) => ({
+              ...toEditableStarterTemplate(item, idx, t),
+              id: nextId.current++,
+            })),
+          );
+          setAnnouncement(t("starter.dialog.restored"));
         }}
       />
     </div>,

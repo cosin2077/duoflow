@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { parseReadingAidResult } from "./completion";
 import {
   explanationHeading,
   isChineseSelection,
+  isEnglishSelection,
+  isLikelySameLanguageSelection,
   translationActionLabel,
 } from "./selection-language";
 
@@ -33,5 +36,37 @@ describe("selection language labelling", () => {
 
   it("keeps a caller-supplied heading for non-Chinese selections", () => {
     expect(explanationHeading("plain english", "释义")).toBe("释义");
+  });
+
+  it("identifies English selections as same-language under en locale", () => {
+    expect(isEnglishSelection("Distributed consensus in edge databases")).toBe(true);
+    expect(isLikelySameLanguageSelection("Distributed consensus in edge databases", "en-US")).toBe(
+      true,
+    );
+    expect(isLikelySameLanguageSelection("这是一段中文选区", "en-US")).toBe(false);
+    expect(isLikelySameLanguageSelection("Bonjour le monde", "en-US")).toBe(true);
+    expect(isLikelySameLanguageSelection("これは日本語です", "en-US")).toBe(false);
+  });
+
+  it("never duplicates plain-text Chinese explanation into both translation and explanation", () => {
+    const plain = "这段话的核心意思是：衡量便携不能只看重量，还要看离电续航。";
+    const parsed = parseReadingAidResult(plain, "explanation", "每天需要通勤的上班族");
+    expect(parsed.translation).toBeUndefined();
+    expect(parsed.explanation).toBe(plain);
+  });
+
+  it("drops verbatim source echoes from translation when an explanation is present", () => {
+    const source = "Lease-based reads";
+    const parsed = parseReadingAidResult(
+      JSON.stringify({
+        kind: "translation",
+        translation: source,
+        explanation: "Reads served by the leader while its time-bounded lease remains valid.",
+      }),
+      "translation",
+      source,
+    );
+    expect(parsed.translation).toBeUndefined();
+    expect(parsed.explanation).toContain("time-bounded lease");
   });
 });

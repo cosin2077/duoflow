@@ -1332,14 +1332,31 @@ export const MessageList = memo(function MessageList({
                     </div>
                     {message.role === "tool" ||
                     (message.role === "assistant" && !replySteps) ? null : (
-                      <fieldset className="wa-message-actions" aria-label="消息操作">
+                      <fieldset
+                        className="wa-message-actions"
+                        aria-label={
+                          locale.toLowerCase().startsWith("zh") ? "消息操作" : "Message actions"
+                        }
+                      >
                         {message.role === "user" &&
                         message.kind !== "background-tab-outcome" &&
                         onEdit ? (
                           <button
                             type="button"
-                            aria-label="编辑这条消息"
-                            data-tip={editLocked ? "请先停止任务再编辑" : "编辑"}
+                            aria-label={
+                              locale.toLowerCase().startsWith("zh")
+                                ? "编辑这条消息"
+                                : "Edit this message"
+                            }
+                            data-tip={
+                              editLocked
+                                ? locale.toLowerCase().startsWith("zh")
+                                  ? "请先停止任务再编辑"
+                                  : "Stop current task before editing"
+                                : locale.toLowerCase().startsWith("zh")
+                                  ? "编辑"
+                                  : "Edit"
+                            }
                             disabled={editLocked}
                             onClick={() => {
                               setDraft(message.content);
@@ -1354,17 +1371,29 @@ export const MessageList = memo(function MessageList({
                           type="button"
                           aria-label={
                             copiedId === message.id
-                              ? "已复制"
+                              ? locale.toLowerCase().startsWith("zh")
+                                ? "已复制"
+                                : "Copied"
                               : copyFailedId === message.id
-                                ? "复制失败，请手动选中文本复制"
-                                : "复制这条消息"
+                                ? locale.toLowerCase().startsWith("zh")
+                                  ? "复制失败，请手动选中文本复制"
+                                  : "Copy failed; select text manually"
+                                : locale.toLowerCase().startsWith("zh")
+                                  ? "复制这条消息"
+                                  : "Copy this message"
                           }
                           data-tip={
                             copiedId === message.id
-                              ? "已复制"
+                              ? locale.toLowerCase().startsWith("zh")
+                                ? "已复制"
+                                : "Copied"
                               : copyFailedId === message.id
-                                ? "复制失败，请手动选中文本复制"
-                                : "复制"
+                                ? locale.toLowerCase().startsWith("zh")
+                                  ? "复制失败，请手动选中文本复制"
+                                  : "Copy failed; select text manually"
+                                : locale.toLowerCase().startsWith("zh")
+                                  ? "复制"
+                                  : "Copy"
                           }
                           className={
                             copiedId === message.id
@@ -1395,7 +1424,9 @@ export const MessageList = memo(function MessageList({
                         </button>
                         {copyFailedId === message.id ? (
                           <span className="wa-copy-failed-hint" role="status">
-                            复制失败，请手动选中文本复制
+                            {locale.toLowerCase().startsWith("zh")
+                              ? "复制失败，请手动选中文本复制"
+                              : "Copy failed; select text manually"}
                           </span>
                         ) : null}
                         {message.role === "assistant" && speechPlayback ? (
@@ -1412,15 +1443,23 @@ export const MessageList = memo(function MessageList({
                         {onRegenerate && message.kind !== "background-tab-outcome" ? (
                           <button
                             type="button"
-                            aria-label="重新生成这条回复"
+                            aria-label={
+                              locale.toLowerCase().startsWith("zh")
+                                ? "重新生成这条回复"
+                                : "Regenerate this reply"
+                            }
                             data-tip={
                               editLocked
-                                ? "请先停止任务再重新生成"
+                                ? locale.toLowerCase().startsWith("zh")
+                                  ? "请先停止任务再重新生成"
+                                  : "Stop current task before regenerating"
                                 : truncateImpact?.hasSubsequentDialogue
                                   ? t("chat.regenerateTipTruncate", {
                                       count: truncateImpact.subsequentCount,
                                     })
-                                  : "重新生成"
+                                  : locale.toLowerCase().startsWith("zh")
+                                    ? "重新生成"
+                                    : "Regenerate"
                             }
                             disabled={editLocked}
                             onClick={() => {
@@ -1441,8 +1480,12 @@ export const MessageList = memo(function MessageList({
                         {message.role === "assistant" && onFork ? (
                           <button
                             type="button"
-                            aria-label="从这条消息分叉"
-                            data-tip="分叉"
+                            aria-label={
+                              locale.toLowerCase().startsWith("zh")
+                                ? "从这条消息分叉"
+                                : "Branch from this message"
+                            }
+                            data-tip={locale.toLowerCase().startsWith("zh") ? "分叉" : "Branch"}
                             onClick={() => onFork(message)}
                           >
                             <GitFork size={14} strokeWidth={1.75} aria-hidden="true" />

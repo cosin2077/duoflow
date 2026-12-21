@@ -2737,12 +2737,18 @@
   margin-top: var(--wa-space-10);
 }
 @media (prefers-color-scheme: dark) {
-  .wa-slash-opt[aria-selected="true"] .wa-slash-name {
+  :root:not([data-wa-theme="light"]) .wa-slash-opt[aria-selected="true"] .wa-slash-name {
     color: #c9c2ff;
   }
-  .wa-root .wa-stop-confirm-actions .is-danger {
+  :root:not([data-wa-theme="light"]) .wa-root .wa-stop-confirm-actions .is-danger {
     background: #e5606b;
   }
+}
+[data-wa-theme="dark"] .wa-slash-opt[aria-selected="true"] .wa-slash-name {
+  color: #c9c2ff;
+}
+[data-wa-theme="dark"] .wa-root .wa-stop-confirm-actions .is-danger {
+  background: #e5606b;
 }
 @media (prefers-reduced-motion: reduce) {
   .wa-compaction-spinner {

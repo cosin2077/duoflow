@@ -415,7 +415,7 @@ export const ConversationMenu = memo(function ConversationMenu({
     () => conversations.filter((conversation) => conversation.pinnedAt !== undefined).length,
     [conversations],
   );
-  const { t, formatDay } = useI18n();
+  const { t, locale, formatDay } = useI18n();
   // Side panel history groups rows by calendar day so each header can stick inside its own group;
   // one sticky header at the top of the whole list would end up layered over the next day's.
   // Pinned conversations get their own dedicated sticky group at the very top.
@@ -647,8 +647,8 @@ export const ConversationMenu = memo(function ConversationMenu({
               <button
                 type="button"
                 className="wa-history-back"
-                aria-label="返回对话"
-                data-tip="返回对话"
+                aria-label={locale.toLowerCase().startsWith("zh") ? "返回对话" : "Back to chat"}
+                data-tip={locale.toLowerCase().startsWith("zh") ? "返回对话" : "Back to chat"}
                 onClick={closeAndRestoreFocus}
               >
                 <ArrowLeft aria-hidden="true" size={18} />
@@ -669,7 +669,11 @@ export const ConversationMenu = memo(function ConversationMenu({
                 >
                   <Pencil aria-hidden="true" size={16} />
                 </button>
-                <ActionMenu label="更多历史操作">
+                <ActionMenu
+                  label={
+                    locale.toLowerCase().startsWith("zh") ? "更多历史操作" : "More history actions"
+                  }
+                >
                   {onOpenTasks ? (
                     <button type="button" aria-label={t("common.tasks")} onClick={onOpenTasks}>
                       {t("common.tasks")}
@@ -1042,7 +1046,13 @@ export const ConversationMenu = memo(function ConversationMenu({
                                 />
                               ) : null}
                             </button>
-                            <ActionMenu label={`会话操作：${conversation.title}`}>
+                            <ActionMenu
+                              label={
+                                locale.toLowerCase().startsWith("zh")
+                                  ? `会话操作：${conversation.title}`
+                                  : `Chat actions: ${conversation.title}`
+                              }
+                            >
                               {onPreviewLatestRequest ? (
                                 <button
                                   type="button"

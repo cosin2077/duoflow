@@ -35,17 +35,36 @@ const DOM_SEARCH_ITEM_SELECTOR = [
   ".wa-capability-row",
   ".wa-switch-line",
   ".wa-field",
-  ".wa-service-disclosure",
   ".wa-service-box",
   ".wa-ref-backup",
+  ".wa-ref-output",
 ].join(",");
 
+const TITLE_PRIORITY_SELECTORS = [
+  ":scope > summary strong",
+  ":scope > .wa-capability-copy > .wa-capability-title",
+  ":scope > .wa-capability-copy > strong",
+  ":scope > .wa-set-row-copy > .wa-set-row-title",
+  ":scope > .wa-set-row-copy > strong",
+  ":scope > .wa-set-row-main > .wa-set-row-title",
+  ":scope > label > strong",
+  ":scope > .wa-set-field-head > label",
+  ":scope > span > strong",
+  ":scope > .wa-field-label",
+  ":scope > .wa-service-head .wa-service-title",
+  ":scope > h2",
+  ":scope > h3",
+  ":scope > strong",
+  ":scope > label",
+] as const;
+
 function extractItemTitle(element: HTMLElement): string {
-  const titleNode = element.querySelector<HTMLElement>(
-    ":scope > summary strong, :scope > .wa-capability-copy > strong, :scope > .wa-capability-copy > .wa-capability-title, :scope > .wa-set-row-copy > strong, :scope > .wa-set-row-copy > .wa-set-row-title, :scope > .wa-set-row-main > .wa-set-row-title, :scope > label > strong, :scope > .wa-set-field-head > label, :scope > span > strong, :scope > .wa-field-label, :scope > .wa-service-head .wa-service-title, :scope > h2, :scope > h3, :scope > strong, :scope > label",
-  );
-  const raw = titleNode?.textContent?.replace(/\s+/gu, " ").trim() ?? "";
-  return raw.slice(0, 80);
+  for (const selector of TITLE_PRIORITY_SELECTORS) {
+    const titleNode = element.querySelector<HTMLElement>(selector);
+    const raw = titleNode?.textContent?.replace(/\s+/gu, " ").trim() ?? "";
+    if (raw) return raw.slice(0, 80);
+  }
+  return "";
 }
 
 const SEARCH_EXCLUDED_SELECTOR =
@@ -183,6 +202,13 @@ export function OptionsSettingsLayout(props: {
         const title = extractItemTitle(element);
         if (!title) continue;
         const categoryLabel = resolveSectionCategoryLabel?.(sectionId) ?? sectionId;
+        // Avoid duplicating trajectory upload toggle under Server when static item already covers it.
+        if (
+          element.matches(".wa-server-toggle-field") &&
+          seen.has(`${categoryLabel}::自动上传运行轨迹（json）到 server`)
+        ) {
+          continue;
+        }
         const key = `${categoryLabel}::${title.toLowerCase()}`;
         if (seen.has(key)) continue;
         seen.add(key);

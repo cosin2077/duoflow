@@ -154,6 +154,19 @@ describe("selection toolbar placement", () => {
     expect(topEdge(fit, bar.height)).toBe(56 + 6);
   });
 
+  it("falls back to non-overlapping placement when a remembered drag offset would cover a new selection", () => {
+    const selection = { left: 260, top: 380, bottom: 404, width: 220, lineHeight: 24 };
+    const fit = fitSelectionBar({ x: 260, y: 372, placement: "top" }, selection, viewport, bar, {
+      anchor: "top",
+      dx: 0,
+      dy: 52,
+    });
+    const barTop = topEdge(fit, bar.height);
+    const barBottom = barTop + bar.height;
+    const overlapsVertically = barTop < selection.bottom && barBottom > selection.top;
+    expect(overlapsVertically).toBe(false);
+  });
+
   it("computes top and bottom relative offsets and snaps small nudges back to default", () => {
     const selection = { left: 200, top: 300, bottom: 324, width: 180, lineHeight: 24 };
     const defaultTop = selection.top - SELECTION_BAR_SELECTION_GAP - bar.height;

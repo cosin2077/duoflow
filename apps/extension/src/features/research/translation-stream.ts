@@ -31,6 +31,7 @@ const InputSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("explain"),
       text: z.string().trim().min(1).max(100_000),
+      targetLanguage: z.string().trim().min(1).max(100).optional(),
       pageUrl: z.string().url(),
       context: ContextSchema.optional(),
       bypassCache: z.boolean().optional(),

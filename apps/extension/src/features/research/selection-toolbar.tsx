@@ -18,7 +18,7 @@ import {
   fitSelectionBar,
   SELECTION_BAR_SELECTION_GAP,
 } from "./selection-bar-placement";
-import { translationActionLabel } from "./selection-language";
+import { isLikelySameLanguageSelection } from "./selection-language";
 
 type SelectionBarPosition = {
   x: number;
@@ -457,9 +457,9 @@ export function SelectionToolbar({
   onRequestDisable,
   onOffsetChange,
 }: SelectionToolbarProps) {
-  const { t } = useI18n();
-  // 中文选区不会得到译文，只输出释义，按钮与结果标题都必须如实标注。
-  const isExplain = translationActionLabel(text) === "解释";
+  const { t, locale } = useI18n();
+  // 同语言选区不会得到译文，只输出释义，按钮与结果标题都必须如实标注。
+  const isExplain = isLikelySameLanguageSelection(text, locale);
   const translateLabel = isExplain ? t("selection.explain") : t("selection.translate");
   return (
     <SelectionBar

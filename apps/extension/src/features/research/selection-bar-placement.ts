@@ -117,9 +117,20 @@ export function fitSelectionBar(
       viewport,
       bar,
     );
-    return offset.anchor === "top"
-      ? { x: clamped.x, y: clamped.y + height, placement: "top" }
-      : { x: clamped.x, y: clamped.y, placement: "bottom" };
+    const selectionRight = selection.left + Math.max(0, selection.width);
+    const overlapsSelection =
+      bar.width > 0 &&
+      height > 0 &&
+      selection.top >= topGap &&
+      clamped.x < selectionRight &&
+      clamped.x + bar.width > selection.left &&
+      clamped.y < selection.bottom + 2 &&
+      clamped.y + height > selection.top - 2;
+    if (!overlapsSelection) {
+      return offset.anchor === "top"
+        ? { x: clamped.x, y: clamped.y + height, placement: "top" }
+        : { x: clamped.x, y: clamped.y, placement: "bottom" };
+    }
   }
 
   const maxX = Math.max(gap, viewport.width - bar.width - gap);

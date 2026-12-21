@@ -1048,19 +1048,17 @@
   appearance: none;
   -webkit-appearance: none;
   position: relative;
-  width: 34px;
+  width: 36px;
   height: 20px;
-  min-width: 34px;
+  min-width: 36px;
   min-height: 20px;
   margin: 0;
-  border: 1px solid var(--wa-line-strong);
+  border: 0;
   border-radius: 999px;
-  background: var(--wa-fill-strong);
+  background: var(--wa-settings-switch-off, var(--wa-fill-strong));
   cursor: pointer;
   flex: none;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
+  transition: background-color 140ms ease;
 }
 .wa-settings-view.wa-settings-options[data-settings-reference]
   [data-settings-section="conversation-export"]
@@ -1074,11 +1072,11 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  background: var(--wa-paper, #fff);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.22);
   transition: transform 140ms ease;
 }
 .wa-settings-view.wa-settings-options[data-settings-reference]
@@ -1089,7 +1087,6 @@
   .wa-service-stack
   :is(.wa-server-remote-row, .wa-drive-auto-row, .wa-service-check)
   input[type="checkbox"]:checked {
-  border-color: var(--wa-accent);
   background: var(--wa-accent);
 }
 .wa-settings-view.wa-settings-options[data-settings-reference]
@@ -1100,12 +1097,20 @@
   .wa-service-stack
   :is(.wa-server-remote-row, .wa-drive-auto-row, .wa-service-check)
   input[type="checkbox"]:checked::after {
-  transform: translateX(14px);
+  transform: translateX(16px);
 }
 .wa-settings-view.wa-settings-options[data-settings-reference] .wa-opt-content small {
   font-size: 11px;
 }
 
+.wa-provider-origin-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
 @media (max-width: 639px) {
   .wa-settings-view.wa-settings-options[data-settings-reference] {
     --wa-opt-section-inset: 14px;

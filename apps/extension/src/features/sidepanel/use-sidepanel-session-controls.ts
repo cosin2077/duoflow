@@ -161,7 +161,6 @@ export function useSidePanelSessionControls({
           if (sessionRef.current?.run.id !== runId) return true;
           toastPush.current?.({
             kind: "info",
-            persistent: true,
             title: t("chat.toast.sessionModel", {
               model: model.model,
               source:

@@ -110,6 +110,47 @@ const FALLBACK_TEMPLATE_ICONS: readonly TemplateIcon[] = [
   FormTemplateIcon,
 ];
 
+export interface EditableStarterTemplate {
+  label: string;
+  prompt: string;
+  canonical?: { label: string; prompt: string };
+  initialLocalized?: { label: string; prompt: string };
+}
+
+export function toEditableStarterTemplate(
+  item: { label: string; prompt: string },
+  index: number,
+  t: TranslateFn,
+): EditableStarterTemplate {
+  const known = DEFAULT_STARTER_TEMPLATES_VISUALS[`${item.label}|${item.prompt}`];
+  if (!known) {
+    return { label: item.label, prompt: item.prompt };
+  }
+  const displayLabel = t(known.labelKey);
+  const displayPrompt = t(known.promptKey);
+  return {
+    label: displayLabel,
+    prompt: displayPrompt,
+    canonical: { label: item.label, prompt: item.prompt },
+    initialLocalized: { label: displayLabel, prompt: displayPrompt },
+  };
+}
+
+export function fromEditableStarterTemplate(item: EditableStarterTemplate): {
+  label: string;
+  prompt: string;
+} {
+  if (
+    item.canonical &&
+    item.initialLocalized &&
+    item.label === item.initialLocalized.label &&
+    item.prompt === item.initialLocalized.prompt
+  ) {
+    return { ...item.canonical };
+  }
+  return { label: item.label, prompt: item.prompt };
+}
+
 export function starterTemplateVisual(
   label: string,
   prompt: string,

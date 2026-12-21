@@ -96,6 +96,13 @@ export function clearProviderModelsCache(): void {
   modelsCache.clear();
 }
 
+const PROBE_MODEL_SENTINELS = new Set(["__duoflow_probe__", "probe-model"]);
+
+function isRealModelId(value: string | undefined): value is string {
+  const trimmed = value?.trim();
+  return typeof trimmed === "string" && trimmed.length > 0 && !PROBE_MODEL_SENTINELS.has(trimmed);
+}
+
 export async function fetchProviderModels(
   activeProfile: ProviderProfile | undefined,
   allProfiles: readonly ProviderProfile[],
@@ -108,9 +115,12 @@ export async function fetchProviderModels(
     new Set(
       (activeProfile ? [activeProfile.model] : allProfiles.map((profile) => profile.model))
         .map((value) => value?.trim())
-        .filter((value): value is string => Boolean(value)),
+        .filter(isRealModelId),
     ),
   );
+  const realActiveModel = isRealModelId(activeProfile?.model)
+    ? activeProfile?.model.trim()
+    : undefined;
 
   if (!activeProfile) {
     return {
@@ -125,9 +135,13 @@ export async function fetchProviderModels(
     const cached = modelsCache.get(key);
     if (cached && cached.expiresAt > now) {
       return {
-        defaultModel: activeProfile.model,
+        ...(realActiveModel ? { defaultModel: realActiveModel } : {}),
         providerName: activeProfile.name,
-        models: Array.from(new Set([activeProfile.model, ...cached.models].filter(Boolean))),
+        models: Array.from(
+          new Set(
+            [...(realActiveModel ? [realActiveModel] : []), ...cached.models].filter(isRealModelId),
+          ),
+        ),
         source: "remote",
       };
     }
@@ -148,10 +162,10 @@ export async function fetchProviderModels(
       throw new Error(`HTTP ${response.status}`);
     }
     const payload: unknown = await response.json();
-    const remoteModels = parseModelsResponse(activeProfile.kind, payload);
+    const remoteModels = parseModelsResponse(activeProfile.kind, payload).filter(isRealModelId);
     if (remoteModels.length === 0) {
       return {
-        defaultModel: activeProfile.model,
+        ...(realActiveModel ? { defaultModel: realActiveModel } : {}),
         providerName: activeProfile.name,
         models: configuredModels,
         source: "configured",
@@ -162,15 +176,19 @@ export async function fetchProviderModels(
       models: remoteModels,
     });
     return {
-      defaultModel: activeProfile.model,
+      ...(realActiveModel ? { defaultModel: realActiveModel } : {}),
       providerName: activeProfile.name,
-      models: Array.from(new Set([activeProfile.model, ...remoteModels].filter(Boolean))),
+      models: Array.from(
+        new Set(
+          [...(realActiveModel ? [realActiveModel] : []), ...remoteModels].filter(isRealModelId),
+        ),
+      ),
       source: "remote",
     };
   } catch (cause: unknown) {
     const detail = cause instanceof Error ? cause.message : String(cause ?? "");
     return {
-      defaultModel: activeProfile.model,
+      ...(realActiveModel ? { defaultModel: realActiveModel } : {}),
       providerName: activeProfile.name,
       models: configuredModels,
       source: "configured",

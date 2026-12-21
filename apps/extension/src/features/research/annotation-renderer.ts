@@ -220,19 +220,38 @@ export class ResearchAnchorRenderer {
         mark.style.textUnderlineOffset = "0.2em";
         mark.style.textDecorationSkipInk = "none";
         mark.dataset.duoflowResearch = record.id;
+        const isZhUi =
+          typeof navigator !== "undefined" &&
+          (document.documentElement.lang || navigator.language || "")
+            .toLowerCase()
+            .startsWith("zh");
         mark.title = failed
           ? record.kind === "explanation"
-            ? "解释失败（点击重试）"
-            : "翻译失败（点击重试）"
+            ? isZhUi
+              ? "解释失败（点击重试）"
+              : "Explanation failed (click to retry)"
+            : isZhUi
+              ? "翻译失败（点击重试）"
+              : "Translation failed (click to retry)"
           : pending
             ? record.kind === "explanation"
-              ? "解释中…（点击查看进度）"
-              : "翻译中…（点击查看进度）"
+              ? isZhUi
+                ? "解释中…（点击查看进度）"
+                : "Explaining… (click to view)"
+              : isZhUi
+                ? "翻译中…（点击查看进度）"
+                : "Translating… (click to view)"
             : record.kind === "translation"
-              ? "翻译（点击查看）"
+              ? isZhUi
+                ? "翻译（点击查看）"
+                : "Translation (click to view)"
               : record.kind === "explanation"
-                ? "解释（点击查看）"
-                : "Inline 对话（点击继续）";
+                ? isZhUi
+                  ? "解释（点击查看）"
+                  : "Explanation (click to view)"
+                : isZhUi
+                  ? "Inline 对话（点击继续）"
+                  : "Inline chat (click to continue)";
         const wrapped = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
         if (!wrapped.resolved) {
           unresolved.push(record);

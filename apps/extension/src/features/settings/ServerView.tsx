@@ -841,14 +841,21 @@ export function ServerView({
               configured={Boolean(server.token)}
               onClear={() => {
                 void (async () => {
-                  if (!(await confirmDialog("确认清除 Server Token？Server 鉴权将失败。"))) return;
+                  if (
+                    !(await confirmDialog(
+                      isZh
+                        ? "确认清除 Server Token？Server 鉴权将失败。"
+                        : "Clear Server Token? Server authentication will fail.",
+                    ))
+                  )
+                    return;
                   setTokenDraft("");
                   update({ token: "" }, true);
                 })();
               }}
-              clearLabel="清除 Server Token"
+              clearLabel={isZh ? "清除 Server Token" : "Clear Server Token"}
               autoComplete="new-password"
-              placeholder={server.token ? "已配置" : "Token"}
+              placeholder={server.token ? (isZh ? "已配置" : "Configured") : "Token"}
               spellCheck={false}
               value={tokenDraft}
               onChange={(event) => {

@@ -365,6 +365,17 @@ export function SettingsView({
     })();
   }, [onClose, surface]);
 
+  useEffect(() => {
+    if (surface !== "options") return;
+    if (!hasInvalidSettings && !providerAutoSavePending) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasInvalidSettings, providerAutoSavePending, surface]);
+
   const saveStatusFullText = hasInvalidSettings
     ? t("settings.save.invalid")
     : error || saveState === "error"
@@ -432,19 +443,58 @@ export function SettingsView({
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
-  const jumpToSettingsSection = (category: SettingsCategoryId, sectionId: SettingsSectionId) => {
+  const highlightTargetElement = (target: HTMLElement | null | undefined) => {
+    if (!target) return;
+    let ancestor: HTMLElement | null = target;
+    while (ancestor) {
+      if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
+        if (ancestor.dataset.serviceDisclosure === "server") setServerOpen(true);
+        else if (ancestor.dataset.serviceDisclosure === "drive") setDriveOpen(true);
+        ancestor.open = true;
+      }
+      ancestor = ancestor.parentElement;
+    }
+    target.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    target.classList.remove("is-search-highlighted");
+    // Force reflow so repeated jumps replay the highlight pulse.
+    void target.offsetWidth;
+    target.classList.add("is-search-highlighted");
+    window.setTimeout(() => {
+      target.classList.remove("is-search-highlighted");
+    }, 1800);
+  };
+
+  const jumpToSettingsSection = (
+    category: SettingsCategoryId,
+    sectionId: SettingsSectionId,
+    focusSelector?: string,
+  ) => {
     userNavigatedRef.current = true;
     setActiveCategory(resolveSettingsCategory(category, surface));
-    if (isAdvancedSettingsSection(sectionId) && !showAdvanced) {
+    const needsAdvanced = isAdvancedSettingsSection(sectionId) || Boolean(focusSelector);
+    if (needsAdvanced && !showAdvanced) {
       showAdvancedDirty.current = true;
       setShowAdvanced(true);
     }
-    window.setTimeout(() => {
-      const target = settingsFlow.current?.querySelector<HTMLElement>(
-        `[data-settings-section="${sectionId}"]`,
-      );
-      target?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-    }, 40);
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        const container = settingsFlow.current;
+        const focusEl = focusSelector
+          ? container?.querySelector<HTMLElement>(focusSelector)
+          : undefined;
+        const sectionEl = container?.querySelector<HTMLElement>(
+          `[data-settings-section="${sectionId}"]`,
+        );
+        const target =
+          focusEl?.closest<HTMLElement>(".wa-ref-output, .wa-field, .wa-set-row") ??
+          focusEl ??
+          sectionEl;
+        highlightTargetElement(target);
+        if (focusEl && typeof focusEl.focus === "function") {
+          focusEl.focus({ preventScroll: true });
+        }
+      }, 120);
+    });
   };
 
   const localizedCategories = [
@@ -514,7 +564,7 @@ export function SettingsView({
         />
         <section
           className="wa-settings-section"
-          aria-label="推理服务商"
+          aria-label={t("settings.provider.heading")}
           data-settings-section="provider"
         >
           {settingsLoaded ? (
@@ -1040,9 +1090,11 @@ export function SettingsView({
                       }
                       ancestor = ancestor.parentElement;
                     }
-                    window.setTimeout(() => {
-                      element.scrollIntoView?.({ block: "center", behavior: "smooth" });
-                    }, 60);
+                    window.requestAnimationFrame(() => {
+                      window.setTimeout(() => {
+                        highlightTargetElement(element);
+                      }, 120);
+                    });
                   }}
                   searchItems={buildOptionsSearchItems({
                     t,

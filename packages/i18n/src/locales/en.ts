@@ -506,6 +506,7 @@ export const en = {
   "composer.searchingPages": "Searching open tabs",
   "composer.searchingPagesEllipsis": "Searching open tabs…",
   "composer.foundPages": "Found {count} tabs; use arrow keys and Enter to link",
+  "composer.foundPageSingle": "Found 1 tab; use arrow keys and Enter to link",
   "composer.noOtherPages": "No other tabs available to link",
   "composer.listPagesError": "Failed to list open tabs",
   "composer.readPageError": "Failed to read linked tab",
@@ -699,6 +700,28 @@ export const en = {
   "starter.settings.validationError":
     "Enter both a name (max 24 chars) and prompt (max 4,000 chars).",
   "starter.settings.saveError": "Failed to save. Your changes are kept; please try again.",
+  "starter.dialog.subtitle":
+    "Shared across all websites; clicking a template sends its prompt immediately.",
+  "starter.dialog.closeAria": "Close starter templates",
+  "starter.dialog.listAria": "Starter prompt templates list",
+  "starter.dialog.countUnit": " templates",
+  "starter.dialog.unnamed": "Untitled template",
+  "starter.dialog.movedAnnouncement": "{name} moved to position {position}",
+  "starter.dialog.reorderAria": "Reorder {name} using Up and Down arrow keys",
+  "starter.dialog.editAria": "Edit template {name}",
+  "starter.dialog.backAria": "Back to templates list",
+  "starter.dialog.nameShort": "Name",
+  "starter.dialog.promptShort": "Prompt",
+  "starter.dialog.promptHint": "Clicking this template sends this prompt directly to the Agent.",
+  "starter.dialog.deleteItemAria": "Delete template {name}",
+  "starter.dialog.alreadyDefault": "Already using default templates",
+  "starter.dialog.restored": "Default templates restored",
+  "starter.dialog.done": "Done",
+  "starter.dialog.promptTooLong":
+    "Each prompt can be at most 4,000 characters. Shorten the text first.",
+  "starter.dialog.validationError":
+    "Enter a name (max 24 chars) and prompt (max 4,000 chars) for every template.",
+  "starter.dialog.saveError": "Failed to save. Your edits are kept here; please try again.",
 
   // Chat empty state & SidePanel target / context
   "chat.newSession": "New chat",
@@ -828,6 +851,7 @@ export const en = {
   "chat.error.editRegenerate": "Unable to edit and regenerate",
   "chat.error.regenerate": "Unable to regenerate reply",
   "chat.error.fork": "Unable to fork chat",
+  "chat.toast.forked": "Branched into a new chat",
   "chat.error.stop": "Unable to stop task",
   "chat.error.runQueued": "Unable to run the next queued message",
   "chat.error.regionCapture": "Region capture is unavailable on this page; refresh and try again",
@@ -1730,6 +1754,9 @@ export const en = {
   // Onboarding, Provider, Runtime Trace & Settings i18n parity
   "welcome.connectFirstHint": "Complete Step 1 (Connect a model) first to try this example.",
   "welcome.unlockToggleHint": "Show optional capabilities ({count} available)",
+  "welcome.unlockCollapseHint": "Hide optional capabilities",
+  "welcome.badgeNeedsModel": "Connect model",
+  "welcome.connectNowAction": "Configure model",
   "welcome.unlockAllReady": "All advanced capabilities ready",
   "settings.provider.presetsLabel": "Presets",
   "settings.provider.defaultProfileName": "Primary model",
@@ -1740,6 +1767,11 @@ export const en = {
   "settings.provider.cloudKeyNextStep":
     "One last step: paste your {preset} API key to test and start chatting.",
   "settings.provider.modelRequiredError": "Please enter a model name",
+  "settings.provider.apiKeyRequiredError":
+    "Paste an API key for this cloud provider before testing the connection",
+  "settings.provider.originCredentialsCleared":
+    "Endpoint origin changed. For security, the previous API key and custom headers were cleared. Enter new credentials or restore the previous endpoint.",
+  "settings.provider.restorePreviousCredentials": "Restore previous endpoint & key",
   "settings.provider.baseUrlInvalidError":
     "API Base must be a full URL (starting with http:// or https://)",
   "settings.provider.headersJsonError": "LLM Headers must be a valid JSON object",

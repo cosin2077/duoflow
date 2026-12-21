@@ -475,6 +475,7 @@ export const zhCN = {
   "composer.searchingPages": "正在查找打开的页面",
   "composer.searchingPagesEllipsis": "正在查找打开的页面…",
   "composer.foundPages": "找到 {count} 个页面，使用方向键选择，回车关联",
+  "composer.foundPageSingle": "找到 1 个页面，使用方向键选择，回车关联",
   "composer.noOtherPages": "没有可关联的其他网页",
   "composer.listPagesError": "无法列出页面",
   "composer.readPageError": "无法读取关联页面",
@@ -663,6 +664,26 @@ export const zhCN = {
   "starter.settings.validationError":
     "请填写模板名称和提示词；名称最多 24 字，提示词最多 4000 字。",
   "starter.settings.saveError": "保存失败，修改仍保留，请重试。",
+  "starter.dialog.subtitle": "所有网站共享，点击模板会直接发送提示词。",
+  "starter.dialog.closeAria": "关闭模板管理",
+  "starter.dialog.listAria": "首屏预设模板列表",
+  "starter.dialog.countUnit": " 个模板",
+  "starter.dialog.unnamed": "未命名模板",
+  "starter.dialog.movedAnnouncement": "{name}，已移至第 {position} 位",
+  "starter.dialog.reorderAria": "调整 {name} 顺序，使用上下方向键移动",
+  "starter.dialog.editAria": "编辑模板 {name}",
+  "starter.dialog.backAria": "返回模板列表",
+  "starter.dialog.nameShort": "名称",
+  "starter.dialog.promptShort": "提示词",
+  "starter.dialog.promptHint": "点击模板时，这段提示词会直接发送给 Agent。",
+  "starter.dialog.deleteItemAria": "删除模板 {name}",
+  "starter.dialog.alreadyDefault": "当前已是默认模板",
+  "starter.dialog.restored": "已恢复默认模板",
+  "starter.dialog.done": "完成",
+  "starter.dialog.promptTooLong": "每条提示词最多 4000 字，请先缩短超出的内容。",
+  "starter.dialog.validationError":
+    "请填写每个模板的名称和提示词，名称最多 24 字，提示词最多 4000 字。",
+  "starter.dialog.saveError": "保存失败，修改仍保留在这里，请重试。",
 
   // Chat empty state & SidePanel target / context
   "chat.newSession": "新会话",
@@ -782,6 +803,7 @@ export const zhCN = {
   "chat.error.editRegenerate": "无法编辑并重新生成",
   "chat.error.regenerate": "无法重新生成回复",
   "chat.error.fork": "无法分叉会话",
+  "chat.toast.forked": "已从此处分叉出新会话",
   "chat.error.stop": "无法停止任务",
   "chat.error.runQueued": "无法运行队首消息",
   "chat.error.regionCapture": "当前页面无法发起框选截图，请刷新网页后重试",
@@ -1640,6 +1662,9 @@ export const zhCN = {
   // Onboarding, Provider, Runtime Trace & Settings i18n parity
   "welcome.connectFirstHint": "请先完成第 1 步「连接模型」，即可一键试用此场景。",
   "welcome.unlockToggleHint": "展开查看进阶能力（{count} 项可配置）",
+  "welcome.unlockCollapseHint": "收起进阶能力",
+  "welcome.badgeNeedsModel": "需先连模型",
+  "welcome.connectNowAction": "去配置模型",
   "welcome.unlockAllReady": "进阶能力均已就绪",
   "settings.provider.presetsLabel": "快速预设",
   "settings.provider.defaultProfileName": "主模型",
@@ -1649,6 +1674,10 @@ export const zhCN = {
   "settings.provider.presetOverwriteConfirm": "确认切换",
   "settings.provider.cloudKeyNextStep": "还差一步：粘贴 {preset} API Key 即可测试连接并开始使用。",
   "settings.provider.modelRequiredError": "请填写主模型名称",
+  "settings.provider.apiKeyRequiredError": "请先粘贴该云端服务商的 API Key 再测试连接",
+  "settings.provider.originCredentialsCleared":
+    "已切换至新的服务地址，出于安全考虑已清空原端点的 API Key 与自定义 Headers。请重新填写，或撤销恢复原配置。",
+  "settings.provider.restorePreviousCredentials": "恢复原地址与凭据",
   "settings.provider.baseUrlInvalidError":
     "API Base 需要是完整的 URL（以 http:// 或 https:// 开头）",
   "settings.provider.headersJsonError": "LLM Headers 必须是有效的 JSON 字符串对象",

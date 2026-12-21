@@ -268,6 +268,26 @@ a {
   align-items: center;
   gap: 8px;
 }
+.wa-welcome-inline-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--wa-accent) 26%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-accent) 8%, var(--wa-surface));
+  color: var(--wa-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.wa-welcome-inline-hint .wa-welcome-quiet {
+  flex: none;
+  padding: 5px 12px;
+  font-size: 12px;
+}
 @media (max-width: 680px) {
   .wa-welcome-tasks {
     grid-template-columns: 1fr;

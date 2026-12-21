@@ -842,7 +842,9 @@ function ComposerSession({
             {contextBusy
               ? t("composer.searchingPages")
               : contextTabs.length > 0
-                ? t("composer.foundPages", { count: contextTabs.length })
+                ? contextTabs.length === 1
+                  ? t("composer.foundPageSingle")
+                  : t("composer.foundPages", { count: contextTabs.length })
                 : t("composer.noOtherPages")}
           </span>
           <div
@@ -877,7 +879,11 @@ function ComposerSession({
                 ))}
                 <div className="wa-composer-context-menu-hint" aria-hidden="true">
                   <span>↑ ↓ · ↵ · esc</span>
-                  <span>{t("composer.foundPages", { count: contextTabs.length })}</span>
+                  <span>
+                    {contextTabs.length === 1
+                      ? t("composer.foundPageSingle")
+                      : t("composer.foundPages", { count: contextTabs.length })}
+                  </span>
                 </div>
               </>
             )}

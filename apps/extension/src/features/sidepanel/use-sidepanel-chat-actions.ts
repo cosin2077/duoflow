@@ -408,6 +408,7 @@ export function useSidePanelChatActions({
           setClosedTabRecovery({ kind: "queue.run", runId });
           return;
         }
+        reloadQueue();
         setError(errorText(cause, t("chat.error.runQueued"), t));
       }
     },

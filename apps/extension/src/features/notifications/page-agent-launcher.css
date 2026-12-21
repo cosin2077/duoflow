@@ -190,6 +190,14 @@
   color: var(--wa-accent, #a5b4fc);
 }
 .wa-fab-anchor[data-tools] .af-badge {
+  opacity: 0;
+  transform: scale(0.85);
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+}
+.wa-fab-anchor[data-tools]:is(:hover, :focus-within) .af-badge {
+  opacity: 1;
   transform: scale(1);
 }
 .wa-fab-anchor .af-tools {
@@ -205,6 +213,10 @@
   background: none;
   cursor: pointer;
   border-radius: var(--wa-radius-round);
+  pointer-events: none;
+}
+.wa-fab-anchor:is(:hover, :focus-within) .af-tools {
+  pointer-events: auto;
 }
 .af-tools:focus-visible {
   outline: 2px solid var(--wa-accent, #5747ee);

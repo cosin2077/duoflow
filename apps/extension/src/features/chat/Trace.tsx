@@ -719,7 +719,7 @@ export const Trace = memo(function Trace({
             })}
             {runDurationMs === undefined ? null : (
               <div className="wa-execution-trace-run-duration">
-                整次任务 {(runDurationMs / 1000).toFixed(1)}s
+                {isZh ? "整次任务" : "Total"} {(runDurationMs / 1000).toFixed(1)}s
               </div>
             )}
           </>

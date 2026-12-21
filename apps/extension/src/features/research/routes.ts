@@ -422,6 +422,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
           .object({
             kind: z.literal("explain"),
             text: z.string().trim().min(1).max(100_000),
+            targetLanguage: z.string().trim().min(1).max(100).optional(),
             pageUrl: PageUrlSchema,
             context: z
               .object({

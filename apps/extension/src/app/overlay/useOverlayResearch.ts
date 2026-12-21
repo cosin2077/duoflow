@@ -17,7 +17,7 @@ import {
   type OverlapCandidate,
 } from "../../features/research/overlap-candidates";
 import { readingAidContextFromRange } from "../../features/research/reading-aid-context";
-import { isChineseSelection } from "../../features/research/selection-language";
+import { isLikelySameLanguageSelection } from "../../features/research/selection-language";
 import { beginSelectionOperationMarker } from "../../features/research/selection-operation-marker";
 import { chromeResearchSource, type ResearchSource } from "../../features/research/source";
 import {
@@ -382,10 +382,15 @@ export function useOverlayResearch({
       const isZhLocale = locale.toLowerCase().startsWith("zh");
       const resolvedKind =
         input.kind ??
-        (isZhLocale && isChineseSelection(input.text) ? "explanation" : "translation");
+        (isLikelySameLanguageSelection(input.text, locale) ? "explanation" : "translation");
       const resolvedTargetLanguage =
-        input.targetLanguage ?? preferredTargetLanguage ?? (isZhLocale ? "zh-CN" : "en");
-      if (input.targetLanguage) {
+        input.targetLanguage ??
+        (resolvedKind === "explanation"
+          ? isZhLocale
+            ? "zh-CN"
+            : "en"
+          : (preferredTargetLanguage ?? (isZhLocale ? "zh-CN" : "en")));
+      if (input.targetLanguage && resolvedKind === "translation") {
         setPreferredTargetLanguage(input.targetLanguage);
       }
       const actionLabel = resolvedKind === "explanation" ? "解释" : "翻译";
@@ -438,6 +443,7 @@ export function useOverlayResearch({
           ? {
               kind: "explain" as const,
               text: input.text,
+              targetLanguage: resolvedTargetLanguage,
               pageUrl: pageUrlAtStart,
               ...(context ? { context } : {}),
               ...(input.bypassCache ? { bypassCache: true } : {}),

@@ -11,7 +11,11 @@ import type { ResearchPopoverPosition } from "./floating-position";
 import type { OverlapCandidate } from "./overlap-candidates";
 import { OverlapCandidateBar, ResearchCardHeader, useResearchCardPosition } from "./research-card";
 import { explanationHeading, isChineseSelection } from "./selection-language";
-import { isPlaceholderTranslation, translationPreview } from "./translation-output";
+import {
+  isPlaceholderTranslation,
+  sameNormalizedReadingText,
+  translationPreview,
+} from "./translation-output";
 
 const TARGET_LANGUAGE_OPTIONS = [
   { value: "zh-CN", labelKey: "research.targetLang.zh-CN" },
@@ -97,9 +101,17 @@ export function TranslationCard({
   }, [loading, startedAt]);
   const displayedAid =
     readingAid ?? (kind === "translation" && result ? translationPreview(result) : undefined);
+  const showTranslationSection =
+    Boolean(displayedAid?.translation) &&
+    !isPlaceholderTranslation(displayedAid?.translation ?? "") &&
+    !(
+      displayedAid?.explanation &&
+      (sameNormalizedReadingText(displayedAid.translation, displayedAid.explanation) ||
+        sameNormalizedReadingText(displayedAid.translation, selectedText))
+    );
   const sections = displayedAid
     ? [
-        ...(displayedAid.translation && !isPlaceholderTranslation(displayedAid.translation)
+        ...(showTranslationSection && displayedAid.translation
           ? [{ title: t("xlate.translation"), content: displayedAid.translation }]
           : []),
         ...(displayedAid.explanation
@@ -277,7 +289,7 @@ export function TranslationCard({
           }
         }}
       >
-        {kind === "translation" && onChangeTargetLanguage ? (
+        {onChangeTargetLanguage ? (
           <select
             className="wa-xlate-target-lang"
             aria-label={t("research.targetLanguageLabel")}

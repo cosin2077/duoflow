@@ -448,23 +448,31 @@ export function ExtensionsView({
           </div>
           <div className="wa-extension-hint">
             {isZh
-              ? "JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换 Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome 扩展详情开启“允许用户脚本”，并在“Agent 与安全 → 工具权限矩阵”中启用“启用 run_js 工具”。"
-              : "JavaScript implementations define custom Tools managed via manage_tools. Saving here updates Tools without removing Skills. To run custom JS tools, enable “Allow User Scripts” in Chrome extension details and turn on run_js in Security & Permissions."}
+              ? "JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换 Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome 扩展详情开启“允许用户脚本”，并在“Agent 安全护栏 → 工具权限矩阵”中启用“启用 run_js 工具”。"
+              : "JavaScript implementations define custom Tools managed via manage_tools. Saving here updates Tools without removing Skills. To run custom JS tools, enable “Allow User Scripts” in Chrome extension details and turn on run_js in Agent & Safety."}
           </div>
           <div className="wa-extension-grid">
             <CustomToolsEditor
-              label="全局工具"
-              accessibleLabel="全局工具 JSON"
-              placeholder='[{"name":"my_global_tool","description":"全局工具说明","implementation":"async (args) => ({ ok: true })"}]'
+              label={isZh ? "全局工具" : "Global tools"}
+              accessibleLabel={isZh ? "全局工具 JSON" : "Global tools JSON"}
+              placeholder={
+                isZh
+                  ? '[{"name":"my_global_tool","description":"全局工具说明","implementation":"async (args) => ({ ok: true })"}]'
+                  : '[{"name":"my_global_tool","description":"Global tool description","implementation":"async (args) => ({ ok: true })"}]'
+              }
               value={draft.globalToolsRaw}
               onChange={(globalToolsRaw) => setDraft({ ...draft, globalToolsRaw })}
               onBlur={flush}
             />
             {siteKey ? (
               <CustomToolsEditor
-                label={`站点工具 · ${siteKey}`}
-                accessibleLabel="本站工具 JSON"
-                placeholder='[{"name":"my_site_tool","description":"本站工具说明","implementation":"async (args) => ({ ok: true })"}]'
+                label={isZh ? `站点工具 · ${siteKey}` : `Site tools · ${siteKey}`}
+                accessibleLabel={isZh ? "本站工具 JSON" : "Site tools JSON"}
+                placeholder={
+                  isZh
+                    ? '[{"name":"my_site_tool","description":"本站工具说明","implementation":"async (args) => ({ ok: true })"}]'
+                    : '[{"name":"my_site_tool","description":"Site tool description","implementation":"async (args) => ({ ok: true })"}]'
+                }
                 value={draft.siteToolsRaw[siteKey] ?? ""}
                 onChange={(value) => saveSite("siteToolsRaw", value)}
                 onBlur={flush}
@@ -481,17 +489,25 @@ export function ExtensionsView({
       {activeSection === "prompt" ? (
         <ExtensionBlock ref={promptRef} id="wa-extension-prompt">
           <div className="wa-extension-block-title">
-            <strong>System Prompt · 用户指令</strong>
-            <span className="wa-extension-count">全局与站点叠加</span>
+            <strong>
+              {isZh ? "System Prompt · 用户指令" : "System Prompt · Custom instructions"}
+            </strong>
+            <span className="wa-extension-count">
+              {isZh ? "全局与站点叠加" : "Global + site combined"}
+            </span>
           </div>
           <div className="wa-extension-grid">
             <label className="wa-extension-field">
-              <span>全局用户指令</span>
+              <span>{isZh ? "全局用户指令" : "Global instructions"}</span>
               <textarea
                 className="wa-input-f wa-textarea"
-                aria-label="全局用户指令"
+                aria-label={isZh ? "全局用户指令" : "Global instructions"}
                 value={draft.systemPrompt}
-                placeholder="例如：回答时先列要点再展开；操作页面先说明影响…"
+                placeholder={
+                  isZh
+                    ? "例如：回答时先列要点再展开；操作页面先说明影响…"
+                    : "e.g., Lead with bullet takeaways; explain impact before editing a page…"
+                }
                 spellCheck={false}
                 onChange={(event) =>
                   setDraft({ ...draft, systemPrompt: event.currentTarget.value })
@@ -501,11 +517,15 @@ export function ExtensionsView({
             </label>
             {siteKey ? (
               <label className="wa-extension-field">
-                <span>站点配置 · {siteLabel}</span>
+                <span>{isZh ? `站点配置 · ${siteLabel}` : `Site instructions · ${siteLabel}`}</span>
                 <textarea
                   className="wa-input-f wa-textarea"
                   value={draft.sitePrompts[siteKey] ?? ""}
-                  placeholder="例如：本站回答必须引用页面内数据…"
+                  placeholder={
+                    isZh
+                      ? "例如：本站回答必须引用页面内数据…"
+                      : "e.g., Always cite on-page figures for this site…"
+                  }
                   spellCheck={false}
                   onChange={(event) => updateSitePrompt(event.currentTarget.value)}
                   onBlur={flush}
@@ -521,8 +541,9 @@ export function ExtensionsView({
           <div className="wa-info-band" role="note">
             <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />
             <span>
-              生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
-              根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
+              {isZh
+                ? "生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent 根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。"
+                : "Lifecycle scripts run automatically; callable functions run on demand via call_script. Scripts are not sandboxed and can access page, network, GM storage, and approved tools; static checks run before saving and execution follows your permission & stop rules."}
             </span>
           </div>
         </div>
@@ -536,19 +557,25 @@ export function ExtensionsView({
             {...(onCognitiveMemoryChange === undefined ? {} : { onCognitiveMemoryChange })}
           />
           <div className="wa-extension-block-title">
-            <strong>手动补充长期记忆</strong>
+            <strong>{isZh ? "手动补充长期记忆" : "Manual long-term memory"}</strong>
             <span className="wa-extension-count">
-              静态只读偏好（Agent 无法经 manage_memory 修改）
+              {isZh
+                ? "静态只读偏好（Agent 无法经 manage_memory 修改）"
+                : "Static read-only preferences (Agent cannot edit via manage_memory)"}
             </span>
           </div>
           <div className="wa-extension-grid">
             <label className="wa-extension-field">
-              <span>长期记忆 · 全局</span>
+              <span>{isZh ? "长期记忆 · 全局" : "Long-term memory · Global"}</span>
               <textarea
                 className="wa-input-f wa-textarea wa-memory-textarea"
-                aria-label="全局长期记忆"
+                aria-label={isZh ? "全局长期记忆" : "Global long-term memory"}
                 value={draft.globalMemory}
-                placeholder={"- 用户偏好：TypeScript + pnpm\n- 全局常用流程说明…"}
+                placeholder={
+                  isZh
+                    ? "- 用户偏好：TypeScript + pnpm\n- 全局常用流程说明…"
+                    : "- Preferences: TypeScript + pnpm\n- Common cross-site workflows…"
+                }
                 spellCheck={false}
                 onChange={(event) =>
                   setDraft({ ...draft, globalMemory: event.currentTarget.value })
@@ -558,12 +585,16 @@ export function ExtensionsView({
             </label>
             {siteKey ? (
               <label className="wa-extension-field">
-                <span>{`长期记忆 · ${siteKey}`}</span>
+                <span>{isZh ? `长期记忆 · ${siteKey}` : `Long-term memory · ${siteKey}`}</span>
                 <textarea
                   className="wa-input-f wa-textarea wa-memory-textarea"
-                  aria-label="本站长期记忆"
+                  aria-label={isZh ? "本站长期记忆" : "Site long-term memory"}
                   value={memorySiteKey ? (draft.siteMemory[memorySiteKey] ?? "") : ""}
-                  placeholder="- 本站操作流程：定位回复区域后插入…"
+                  placeholder={
+                    isZh
+                      ? "- 本站操作流程：定位回复区域后插入…"
+                      : "- Site workflow: locate reply field before inserting…"
+                  }
                   spellCheck={false}
                   onChange={(event) => {
                     if (memorySiteKey)

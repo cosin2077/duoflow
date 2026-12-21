@@ -7,12 +7,24 @@ import { formatConversationProgressElapsed } from "./message-list-projection";
 function localizeActivityText(
   text: string | undefined,
   t: ReturnType<typeof useI18n>["t"],
+  locale: string,
 ): string | undefined {
   if (!text) return text;
   if (text === "等待模型响应") return t("chat.activityWaitingModel");
   if (text === "模型正在思考") return t("chat.activityThinking");
   if (text === "模型正在生成回复") return t("chat.activityGenerating");
   if (text === "模型正在规划工具调用") return t("chat.activityPlanningTools");
+  const isZh = locale.toLowerCase().startsWith("zh");
+  const httpMatch = text.match(/\bHTTP\s*(429|5\d{2})\b/iu);
+  if (httpMatch?.[1]) {
+    const code = httpMatch[1];
+    if (code === "429") {
+      return isZh ? "服务端限流（HTTP 429），正在自动重试…" : "Rate limited (HTTP 429), retrying…";
+    }
+    return isZh
+      ? `服务端暂时异常（HTTP ${code}），正在自动重试…`
+      : `Server error (HTTP ${code}), retrying…`;
+  }
   return text;
 }
 
@@ -66,7 +78,7 @@ export function ConversationProgressRow({
   onStop?: (() => void) | undefined;
 }) {
   const { t, locale } = useI18n();
-  const localizedDetail = localizeActivityText(progressDetail, t);
+  const localizedDetail = localizeActivityText(progressDetail, t, locale);
   const localizedPhaseLabel =
     activityProjection.phase === "requesting"
       ? t("activity.phase.requesting")

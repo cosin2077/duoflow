@@ -6,7 +6,12 @@ import {
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
-import { starterTemplateVisual } from "../chat/starter-template-visual";
+import {
+  type EditableStarterTemplate,
+  fromEditableStarterTemplate,
+  starterTemplateVisual,
+  toEditableStarterTemplate,
+} from "../chat/starter-template-visual";
 import {
   SettingsButton,
   SettingsGroup,
@@ -15,7 +20,7 @@ import {
   SettingsSubHeader,
 } from "./SettingsDesign";
 
-type DraftTemplate = StarterTemplate & { id: number };
+type DraftTemplate = EditableStarterTemplate & { id: number };
 
 export function StarterTemplatesSettings({
   templates,
@@ -26,7 +31,7 @@ export function StarterTemplatesSettings({
 }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<DraftTemplate[]>(() =>
-    templates.map((template, id) => ({ ...template, id })),
+    templates.map((template, id) => ({ ...toEditableStarterTemplate(template, id, t), id })),
   );
   const [selected, setSelected] = useState<number>();
   const [nextId, setNextId] = useState(templates.length);
@@ -39,9 +44,7 @@ export function StarterTemplatesSettings({
     setError(undefined);
   };
   const persist = (value: DraftTemplate[]) => {
-    const result = StarterTemplatesSchema.safeParse(
-      value.map(({ label, prompt }) => ({ label, prompt })),
-    );
+    const result = StarterTemplatesSchema.safeParse(value.map(fromEditableStarterTemplate));
     if (!result.success) {
       setError(t("starter.settings.validationError"));
       return;
@@ -116,7 +119,8 @@ export function StarterTemplatesSettings({
       ) : (
         <div className="wa-starter-settings-list">
           {draft.map((template, index) => {
-            const visual = starterTemplateVisual(template.label, template.prompt, index, t);
+            const canonical = fromEditableStarterTemplate(template);
+            const visual = starterTemplateVisual(canonical.label, canonical.prompt, index, t);
             return (
               <SettingsRow
                 key={template.id}
@@ -145,7 +149,7 @@ export function StarterTemplatesSettings({
               type="button"
               onClick={() => {
                 const restored = DEFAULT_STARTER_TEMPLATES.map((template, id) => ({
-                  ...template,
+                  ...toEditableStarterTemplate(template, id, t),
                   id: nextId + id,
                 }));
                 setNextId((value) => value + restored.length);

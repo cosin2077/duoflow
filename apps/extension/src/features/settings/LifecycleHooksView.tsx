@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "@duoflow/brand";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import {
@@ -129,6 +130,9 @@ function scopeLabel(hook: LifecycleHook): string {
 }
 
 export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
+  const { locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
+  const L = (zh: string, en: string) => (isZh ? zh : en);
   const rpc = useMemo(() => createChromeRpcClient(), []);
   const confirmDialog = useConfirmDialog();
   const [hooks, setHooks] = useState<LifecycleHook[]>([]);
@@ -358,8 +362,13 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
         ) : null}
         {!loading && !error && hooks.length === 0 ? (
           <div className="wa-hook-empty">
-            <strong>还没有适用的 JS 脚本</strong>
-            <span>可以新建生命周期脚本或可调用函数，也可以让 Agent 通过 manage_scripts 创建。</span>
+            <strong>{L("还没有适用的 JS 脚本", "No JS scripts yet")}</strong>
+            <span>
+              {L(
+                "可以新建生命周期脚本或可调用函数，也可以让 Agent 通过 manage_scripts 创建。",
+                "Create a lifecycle script or callable function here, or let the Agent create one via manage_scripts.",
+              )}
+            </span>
           </div>
         ) : null}
         {hooks.map((hook) => (
@@ -744,8 +753,14 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
     <div className="wa-lifecycle-hooks">
       <div className="wa-hook-toolbar">
         <div className="wa-hook-toolbar-copy">
-          <strong>JS 脚本与函数</strong>
-          <span>{loading ? "读取中…" : `${hooks.length} 个适用脚本`}</span>
+          <strong>{L("JS 脚本与函数", "JS scripts & functions")}</strong>
+          <span>
+            {loading
+              ? L("读取中…", "Loading…")
+              : isZh
+                ? `${hooks.length} 个适用脚本`
+                : `${hooks.length} scripts`}
+          </span>
         </div>
         <div className="wa-hook-actions">
           <button
@@ -754,7 +769,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
             disabled={busy || loading}
             onClick={() => void load()}
           >
-            刷新
+            {L("刷新", "Refresh")}
           </button>
           <button
             className="wa-settings-button wa-primary-command"
@@ -762,7 +777,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
             disabled={busy}
             onClick={newDraft}
           >
-            新建脚本
+            {L("新建脚本", "New script")}
           </button>
         </div>
       </div>

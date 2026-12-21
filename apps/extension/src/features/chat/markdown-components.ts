@@ -20,9 +20,16 @@ export function MarkdownTable({
   children,
   ...props
 }: ComponentProps<"table"> & ExtraProps) {
+  const isZh =
+    typeof document !== "undefined" &&
+    (document.documentElement.lang || navigator.language || "").toLowerCase().startsWith("zh");
   return createElement(
     "section",
-    { className: "wa-table-scroll", tabIndex: 0, "aria-label": "表格，可横向滚动" },
+    {
+      className: "wa-table-scroll",
+      tabIndex: 0,
+      "aria-label": isZh ? "表格，可横向滚动" : "Scrollable table",
+    },
     createElement("table", props, children),
   );
 }

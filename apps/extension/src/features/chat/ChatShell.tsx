@@ -1540,7 +1540,7 @@ export function ChatShell({
               ) : null}
               <div hidden={editorDisabled}>
                 <MessageQueue
-                  stopped={status === "failed" || status === "aborted"}
+                  stopped={!active.includes(status)}
                   onRunNext={
                     activeRunId && onRunQueuedConversation
                       ? () => onRunQueuedConversation(activeRunId)

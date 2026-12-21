@@ -418,6 +418,9 @@ function TrajectoryManagerDialog({
   onDelete(record: TrajectoryTraceRecord): Promise<void>;
   onClose(): void;
 }) {
+  const { locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
+  const L = (zh: string, en: string) => (isZh ? zh : en);
   const dialogRef = useManagedDialog<HTMLElement>(onClose, 'input[type="search"]');
   const groups = [
     ...records
@@ -453,24 +456,26 @@ function TrajectoryManagerDialog({
         className="wa-trajectory-manager-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="执行轨迹管理"
+        aria-label={L("执行轨迹管理", "Session recordings manager")}
       >
         <header className="wa-trajectory-manager-dialog-head">
           <div>
-            <strong>执行轨迹管理</strong>
+            <strong>{L("执行轨迹管理", "Session recordings")}</strong>
             <span>
-              {records.length}/{recordCount} 条 · {formatIecBytes(totalBytes)}
+              {isZh
+                ? `${records.length}/${recordCount} 条 · ${formatIecBytes(totalBytes)}`
+                : `${records.length}/${recordCount} records · ${formatIecBytes(totalBytes)}`}
             </span>
           </div>
           <div className="wa-trajectory-dialog-actions">
             <button type="button" className="wa-button" onClick={onRefresh} disabled={loading}>
               <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-              刷新
+              {L("刷新", "Refresh")}
             </button>
             <button
               type="button"
               className="wa-button wa-trajectory-dialog-close"
-              aria-label="关闭执行轨迹管理"
+              aria-label={L("关闭执行轨迹管理", "Close session recordings")}
               onClick={onClose}
             >
               <X size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -480,39 +485,44 @@ function TrajectoryManagerDialog({
         <div className="wa-trajectory-manager">
           <div className="wa-trajectory-manager-filters">
             <label className="wa-field" htmlFor="wa-trajectory-manager-scope">
-              <span className="wa-sr-only">查看范围</span>
+              <span className="wa-sr-only">{L("查看范围", "Storage scope")}</span>
               <Select
                 id="wa-trajectory-manager-scope"
-                aria-label="查看范围"
+                aria-label={L("查看范围", "Storage scope")}
                 value={scope}
                 onChange={(value) => onScopeChange(value as "site" | "global")}
               >
-                <option value="site">按站点保存</option>
-                <option value="global">全站集中保存</option>
+                <option value="site">{L("按站点保存", "Per-site storage")}</option>
+                <option value="global">{L("全站集中保存", "Global storage")}</option>
               </Select>
             </label>
             <label className="wa-field wa-trajectory-search">
-              <span className="wa-sr-only">筛选执行轨迹</span>
+              <span className="wa-sr-only">{L("筛选执行轨迹", "Filter recordings")}</span>
               <input
                 type="search"
                 value={query}
-                placeholder="筛选标题、来源、会话或状态"
+                placeholder={L(
+                  "筛选标题、来源、会话或状态",
+                  "Filter by title, origin, chat, or status",
+                )}
                 onChange={(event) => onQueryChange(event.currentTarget.value)}
               />
             </label>
           </div>
-          {loading ? <p role="status">正在读取执行轨迹</p> : null}
+          {loading ? <p role="status">{L("正在读取执行轨迹", "Loading recordings…")}</p> : null}
           {!loading && records.length === 0 ? (
-            <p className="wa-trajectory-empty">暂无执行轨迹</p>
+            <p className="wa-trajectory-empty">{L("暂无执行轨迹", "No recordings yet")}</p>
           ) : null}
           {records.length > 0 ? (
             <ul className="wa-trajectory-list">
               {groups.map((group) => (
                 <li className="wa-trajectory-conversation" key={group.records[0]?.id}>
                   <header>
-                    <strong>{group.title || "未命名会话"}</strong>
+                    <strong>{group.title || L("未命名会话", "Untitled chat")}</strong>
                     <span>
-                      {group.records.length} 条记录 · {formatIecBytes(group.bytes)}
+                      {isZh
+                        ? `${group.records.length} 条记录 · ${formatIecBytes(group.bytes)}`
+                        : `${group.records.length} records · ${formatIecBytes(group.bytes)}`}
                     </span>
                     <small>{group.conversationId}</small>
                   </header>
@@ -522,19 +532,22 @@ function TrajectoryManagerDialog({
                       return (
                         <li key={record.id} className="wa-trajectory-row">
                           <div className="wa-trajectory-record">
-                            <strong>{record.title || "未命名任务"}</strong>
+                            <strong>{record.title || L("未命名任务", "Untitled task")}</strong>
                             <span>
                               {new Date(record.startedAt).toLocaleString()} ·{" "}
                               {record.status === "running"
-                                ? "记录中"
+                                ? L("记录中", "Recording")
                                 : record.complete
-                                  ? "已结束"
-                                  : "记录不完整"}{" "}
-                              · {record.runCount} 次运行 · {formatIecBytes(record.bytes)}
+                                  ? L("已结束", "Completed")
+                                  : L("记录不完整", "Incomplete")}{" "}
+                              · {isZh ? `${record.runCount} 次运行` : `${record.runCount} runs`} ·{" "}
+                              {formatIecBytes(record.bytes)}
                             </span>
                             <span>
-                              {record.storageOrigin === "*" ? "全站范围" : record.storageOrigin} ·
-                              会话 {record.conversationId}
+                              {record.storageOrigin === "*"
+                                ? L("全站范围", "All sites")
+                                : record.storageOrigin}{" "}
+                              · {L("会话", "Chat")} {record.conversationId}
                             </span>
                           </div>
                           <div className="wa-trajectory-actions">
@@ -545,7 +558,9 @@ function TrajectoryManagerDialog({
                               onClick={() => void onExport(record)}
                             >
                               <Download size={14} strokeWidth={1.75} aria-hidden="true" />
-                              {busyId === record.id ? "取消导出" : "导出 ZIP"}
+                              {busyId === record.id
+                                ? L("取消导出", "Cancel export")
+                                : L("导出 ZIP", "Export ZIP")}
                             </button>
                             <button
                               type="button"
@@ -554,7 +569,9 @@ function TrajectoryManagerDialog({
                               onClick={() => void onDelete(record)}
                             >
                               <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                              {confirmId === record.id ? "再次确认删除" : "删除"}
+                              {confirmId === record.id
+                                ? L("再次确认删除", "Confirm delete")
+                                : L("删除", "Delete")}
                             </button>
                           </div>
                         </li>
@@ -576,7 +593,10 @@ function TrajectoryManagerDialog({
             </p>
           ) : null}
           <p className="wa-trajectory-privacy">
-            轨迹可能包含用户输入、网页内容和工具数据。常见凭据会在落盘前脱敏，但导出前仍应审阅；完整记录不代表任务成功。
+            {L(
+              "轨迹可能包含用户输入、网页内容和工具数据。常见凭据会在落盘前脱敏，但导出前仍应审阅；完整记录不代表任务成功。",
+              "Recordings may contain user input, page content, and tool data. Common credentials are redacted before saving, but review before sharing; a complete log does not guarantee task success.",
+            )}
           </p>
         </div>
       </section>

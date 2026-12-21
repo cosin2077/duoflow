@@ -184,7 +184,11 @@ export function buildOptionsSearchItems({
 }: {
   t: Translator;
   isZh: boolean;
-  jumpToSection(category: SettingsCategoryId, sectionId: SettingsSectionId): void;
+  jumpToSection(
+    category: SettingsCategoryId,
+    sectionId: SettingsSectionId,
+    focusSelector?: string,
+  ): void;
   openCompanion(): void;
   openServer?(): void;
   openDrive?(): void;
@@ -208,17 +212,43 @@ export function buildOptionsSearchItems({
         "openrouter",
         "ollama",
         "baseurl",
+        "base url",
         "endpoint",
+        "proxy",
+        "relay",
+        "max tokens",
+        "max_tokens",
+        "output",
         "preset",
         "protocol",
         "模型",
         "密钥",
         "预设",
         "端点",
+        "代理",
+        "中转",
+        "输出上限",
         "接口",
         "协议",
       ],
       onSelect: () => jumpToSection("model", "provider"),
+    },
+    {
+      id: "max-tokens",
+      label: isZh ? "Max Tokens（最大输出上限）" : "Max Tokens (output limit)",
+      categoryLabel: t("settings.cat.model"),
+      keywords: [
+        "max tokens",
+        "max_tokens",
+        "max_completion_tokens",
+        "output",
+        "limit",
+        "token",
+        "输出上限",
+        "最大输出",
+        "推理参数",
+      ],
+      onSelect: () => jumpToSection("model", "provider", "#wa-output-limit"),
     },
     {
       id: "web-search",
@@ -342,6 +372,9 @@ export function buildOptionsSearchItems({
       keywords: [
         "tool",
         "custom tool",
+        "mcp",
+        "plugin",
+        "extension",
         "skill",
         "prompt",
         "system prompt",
@@ -783,7 +816,11 @@ export function buildOptionsSummary({
   t: Translator;
   executionModeLabel: string;
   navigateToCategory(category: SettingsCategoryId): void;
-  jumpToSection(category: SettingsCategoryId, sectionId: SettingsSectionId): void;
+  jumpToSection(
+    category: SettingsCategoryId,
+    sectionId: SettingsSectionId,
+    focusSelector?: string,
+  ): void;
 }): OptionsSummaryRow[] {
   const protocolLabel = profile ? formatProtocolLabel(profile.kind, t) : undefined;
   const searchSummary = summarizeWebSearch(settings.services.search, t);

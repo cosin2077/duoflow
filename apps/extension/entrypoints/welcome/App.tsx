@@ -52,6 +52,8 @@ export function WelcomeApp() {
   const [unlockError, setUnlockError] = useState<string>();
   const [copied, setCopied] = useState<number>();
   const [sidebarError, setSidebarError] = useState<string>();
+  const [needsModelPrompt, setNeedsModelPrompt] = useState(false);
+  const [unlockOpen, setUnlockOpen] = useState(false);
   const [settingsError, setSettingsError] = useState(false);
 
   const checkUserScriptsAvailability = useCallback(async () => {
@@ -145,6 +147,7 @@ export function WelcomeApp() {
       setProviderConfigured(configured);
     }
     if (!configured) {
+      setNeedsModelPrompt(true);
       setSidebarError(t("welcome.connectFirstHint"));
       const connectBtn = document.querySelector<HTMLButtonElement>(
         ".wa-welcome-card .wa-welcome-primary",
@@ -153,6 +156,7 @@ export function WelcomeApp() {
       connectBtn?.focus();
       return;
     }
+    setNeedsModelPrompt(false);
     let copiedPrompt = false;
     try {
       await navigator.clipboard.writeText(prompt);
@@ -211,7 +215,14 @@ export function WelcomeApp() {
         <button
           type="button"
           className={providerConfigured ? "wa-welcome-primary" : "wa-welcome-quiet"}
-          onClick={() => window.close()}
+          onClick={() => {
+            if (!providerConfigured) {
+              setSettingsError(false);
+              void chromeExtensionSource.openSettings().catch(() => setSettingsError(true));
+              return;
+            }
+            window.close();
+          }}
         >
           {t("welcome.start")}
         </button>
@@ -219,14 +230,20 @@ export function WelcomeApp() {
 
       <ModelSetupCard providerConfigured={providerConfigured} />
 
-      <details className="wa-welcome-card wa-welcome-unlock">
+      <details
+        className="wa-welcome-card wa-welcome-unlock"
+        open={unlockOpen}
+        onToggle={(event) => setUnlockOpen(event.currentTarget.open)}
+      >
         <summary className="wa-welcome-unlock-summary">
           <span className="wa-welcome-unlock-summary-copy">
             <strong id="wa-welcome-unlock-h">{t("welcome.unlockTitle")}</strong>
             <span className="wa-welcome-status">
-              {optionalPendingCount > 0
-                ? t("welcome.unlockToggleHint", { count: optionalPendingCount })
-                : t("welcome.unlockAllReady")}
+              {unlockOpen
+                ? t("welcome.unlockCollapseHint")
+                : optionalPendingCount > 0
+                  ? t("welcome.unlockToggleHint", { count: optionalPendingCount })
+                  : t("welcome.unlockAllReady")}
             </span>
           </span>
         </summary>
@@ -386,11 +403,13 @@ export function WelcomeApp() {
           {exampleTasks.map((task, index) => {
             const permsReady = missingRecommended.length === 0 && Boolean(settingsSnapshot);
             const displayBadge =
-              (index === 0 || index === 2) && permsReady
-                ? t("welcome.unlockStatusReady")
-                : index === 3 && searchConfigured
+              providerConfigured === false
+                ? t("welcome.badgeNeedsModel")
+                : (index === 0 || index === 2) && permsReady && userScriptsAvailable !== false
                   ? t("welcome.unlockStatusReady")
-                  : task.badge;
+                  : index === 3 && searchConfigured
+                    ? t("welcome.unlockStatusReady")
+                    : task.badge;
             return (
               <article key={task.title} className="wa-welcome-task">
                 <div className="wa-welcome-task-head">
@@ -406,7 +425,23 @@ export function WelcomeApp() {
           })}
         </div>
         <p className="wa-welcome-note">{t("welcome.step2Note")}</p>
-        {sidebarError ? <p role="alert">{sidebarError}</p> : null}
+        {sidebarError ? (
+          <div className="wa-welcome-inline-hint" role="alert">
+            <span>{sidebarError}</span>
+            {needsModelPrompt ? (
+              <button
+                type="button"
+                className="wa-welcome-quiet"
+                onClick={() => {
+                  setSettingsError(false);
+                  void chromeExtensionSource.openSettings().catch(() => setSettingsError(true));
+                }}
+              >
+                {t("welcome.connectNowAction")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       <section className="wa-welcome-card">

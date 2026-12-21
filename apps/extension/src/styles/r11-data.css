@@ -764,7 +764,7 @@
   font-weight: 500;
   color: var(--wa-ink);
 }
-.wa-source-workspace .wa-source-empty-card span {
+.wa-source-workspace .wa-source-empty-card > span {
   font-size: var(--wa-font-xs);
   color: var(--wa-ink-soft);
   line-height: 1.5;
@@ -785,6 +785,10 @@
   font-size: var(--wa-font-xs);
   font-weight: 500;
   cursor: pointer;
+}
+.wa-source-workspace .wa-source-empty-card .wa-source-primary-btn svg {
+  color: #fff;
+  stroke: currentColor;
 }
 .wa-source-workspace .wa-source-empty-card .wa-source-primary-btn:hover:not(:disabled) {
   background: var(--wa-accent-strong);

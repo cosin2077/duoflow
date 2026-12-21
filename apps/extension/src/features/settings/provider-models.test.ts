@@ -114,4 +114,28 @@ describe("provider-models", () => {
     expect(result.models).toEqual(["gpt-5"]);
     expect(result.error).toContain("404");
   });
+
+  it("filters out internal probe model sentinels on both success and failure", async () => {
+    const probeProfile = makeProfile("openai-compatible", { model: "__duoflow_probe__" });
+    const okFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ data: [{ id: "duoflow-chat" }, { id: "gpt-4o-mini" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const ok = await fetchProviderModels(probeProfile, [probeProfile], {
+      refresh: true,
+      fetchImpl: okFetch,
+    });
+    expect(ok.models).toEqual(["duoflow-chat", "gpt-4o-mini"]);
+    expect(ok.models).not.toContain("__duoflow_probe__");
+
+    const errFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response("nope", { status: 404 }));
+    const err = await fetchProviderModels(probeProfile, [probeProfile], {
+      refresh: true,
+      fetchImpl: errFetch,
+    });
+    expect(err.models).toEqual([]);
+    expect(err.error).toContain("404");
+  });
 });

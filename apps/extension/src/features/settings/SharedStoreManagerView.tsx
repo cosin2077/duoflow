@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Download, Eye, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { downloadBlob } from "../../platform/download";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { SettingsSection } from "./SettingsDesign";
 
 import {
@@ -31,8 +32,8 @@ function itemId(item: SharedStoreItem) {
   return `${item.kind}/${item.namespace}/${itemName(item)}`;
 }
 
-function formatDate(timestamp: number) {
-  return timestamp > 0 ? new Date(timestamp).toLocaleString() : "未知时间";
+function formatDate(timestamp: number, isZh = true) {
+  return timestamp > 0 ? new Date(timestamp).toLocaleString() : isZh ? "未知时间" : "Unknown time";
 }
 
 function saveDownload(filename: string, content: string) {
@@ -47,6 +48,9 @@ export function SharedStoreManagerView({
 }: {
   source?: SharedStoreManagerSource;
 }) {
+  const { locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
+  const L = (zh: string, en: string) => (isZh ? zh : en);
   const [kind, setKind] = useState<"data" | "memo">("data");
   const [queryDraft, setQueryDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -81,7 +85,13 @@ export function SharedStoreManagerView({
       })
       .catch((cause: unknown) => {
         if (!active || latestRevision.current !== requestRevision) return;
-        setError(cause instanceof Error ? cause.message : "无法读取共享资料");
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : isZh
+              ? "无法读取共享资料"
+              : "Failed to load shared store",
+        );
         setPage(undefined);
       })
       .finally(() => {
@@ -90,7 +100,7 @@ export function SharedStoreManagerView({
     return () => {
       active = false;
     };
-  }, [kind, offset, query, refreshRevision, source]);
+  }, [kind, offset, query, refreshRevision, source, isZh]);
 
   const refresh = () => {
     setPreview(null);
@@ -124,7 +134,10 @@ export function SharedStoreManagerView({
             content: "",
             nextOffset: null,
             loading: false,
-            error: "条目已更新，请刷新后重新预览",
+            error: L(
+              "条目已更新，请刷新后重新预览",
+              "Item updated; refresh before previewing again",
+            ),
           };
         }
         return {
@@ -142,7 +155,7 @@ export function SharedStoreManagerView({
           ? {
               ...state,
               loading: false,
-              error: cause instanceof Error ? cause.message : "读取失败",
+              error: cause instanceof Error ? cause.message : L("读取失败", "Read failed"),
             }
           : state,
       );
@@ -158,17 +171,23 @@ export function SharedStoreManagerView({
     while (true) {
       const result = await source.read(item, offset, 20_000);
       if (revision && revision !== result.revision)
-        throw new Error("下载期间条目发生变化，请刷新后重试");
+        throw new Error(
+          L(
+            "下载期间条目发生变化，请刷新后重试",
+            "Item changed during download; refresh and retry",
+          ),
+        );
       revision = result.revision;
       content += result.content;
       if (result.nextOffset === null) break;
       offset = result.nextOffset;
     }
-    if (revision !== item.revision) throw new Error("条目已更新，请刷新后重试");
+    if (revision !== item.revision)
+      throw new Error(L("条目已更新，请刷新后重试", "Item updated; refresh and retry"));
     const extension = item.kind === "data" ? ".json" : ".txt";
     const name = itemName(item);
     saveDownload(name.endsWith(extension) ? name : `${name}${extension}`, content);
-    setStatus(`已下载 ${item.namespace} / ${name}`);
+    setStatus(L(`已下载 ${item.namespace} / ${name}`, `Downloaded ${item.namespace} / ${name}`));
   };
 
   const confirmDelete = async () => {
@@ -180,10 +199,15 @@ export function SharedStoreManagerView({
       await source.remove(pendingDelete);
       if (preview?.id === itemId(pendingDelete)) setPreview(null);
       setPendingDelete(null);
-      setStatus(`已删除 ${pendingDelete.namespace} / ${itemName(pendingDelete)}`);
+      setStatus(
+        L(
+          `已删除 ${pendingDelete.namespace} / ${itemName(pendingDelete)}`,
+          `Deleted ${pendingDelete.namespace} / ${itemName(pendingDelete)}`,
+        ),
+      );
       setRefreshRevision((revision) => revision + 1);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "删除失败");
+      setError(cause instanceof Error ? cause.message : L("删除失败", "Delete failed"));
     } finally {
       setDeleting(false);
     }
@@ -192,7 +216,7 @@ export function SharedStoreManagerView({
   const nextOffset = page?.nextOffset ?? null;
   const items = page?.items ?? [];
   const categoryTabs = (
-    <div className="wa-shared-store-tabs" role="tablist" aria-label="资料类型">
+    <div className="wa-shared-store-tabs" role="tablist" aria-label={L("资料类型", "Item type")}>
       <button
         type="button"
         role="tab"
@@ -204,7 +228,7 @@ export function SharedStoreManagerView({
           setPreview(null);
         }}
       >
-        结构化数据
+        {L("结构化数据", "Structured data")}
       </button>
       <button
         type="button"
@@ -217,7 +241,7 @@ export function SharedStoreManagerView({
           setPreview(null);
         }}
       >
-        备忘录
+        {L("备忘录", "Memos")}
       </button>
     </div>
   );
@@ -235,14 +259,22 @@ export function SharedStoreManagerView({
         <Search aria-hidden="true" />
         <input
           type="search"
-          aria-label={kind === "data" ? "搜索共享数据" : "搜索备忘录"}
-          placeholder={kind === "data" ? "搜索键名或说明" : "搜索标题、说明或正文"}
+          aria-label={
+            kind === "data"
+              ? L("搜索共享数据", "Search shared data")
+              : L("搜索备忘录", "Search memos")
+          }
+          placeholder={
+            kind === "data"
+              ? L("搜索键名或说明", "Search key or description")
+              : L("搜索标题、说明或正文", "Search title, description, or body")
+          }
           value={queryDraft}
           onChange={(event) => setQueryDraft(event.currentTarget.value)}
         />
       </label>
       <button type="submit" className="wa-shared-store-command">
-        搜索
+        {L("搜索", "Search")}
       </button>
       {query ? (
         <button
@@ -254,7 +286,7 @@ export function SharedStoreManagerView({
             setOffset(0);
           }}
         >
-          清除
+          {L("清除", "Clear")}
         </button>
       ) : null}
     </form>
@@ -263,24 +295,26 @@ export function SharedStoreManagerView({
   return (
     <SettingsSection
       className="wa-shared-store-manager"
-      title="共享资料"
-      aria-label="共享资料管理"
+      title={L("共享资料", "Shared Store")}
+      aria-label={L("共享资料管理", "Manage Shared Store")}
       data-shared-store-manager=""
       heading={
         <header className="wa-shared-store-heading">
           <div>
-            <h3>共享资料</h3>
+            <h3>{L("共享资料", "Shared Store")}</h3>
             <p>
               {info
-                ? `${info.dataCount} 项数据 · ${info.memoCount} 篇备忘录 · ${(info.bytes / 1024).toFixed(1)} / ${(info.maxBytes / 1024).toFixed(0)} KiB`
-                : "读取中"}
+                ? isZh
+                  ? `${info.dataCount} 项数据 · ${info.memoCount} 篇备忘录 · ${(info.bytes / 1024).toFixed(1)} / ${(info.maxBytes / 1024).toFixed(0)} KiB`
+                  : `${info.dataCount} data · ${info.memoCount} memos · ${(info.bytes / 1024).toFixed(1)} / ${(info.maxBytes / 1024).toFixed(0)} KiB`
+                : L("读取中", "Loading")}
             </p>
           </div>
           <button
             type="button"
             className="wa-icon-button"
-            data-tip="刷新"
-            aria-label="刷新共享资料"
+            data-tip={L("刷新", "Refresh")}
+            aria-label={L("刷新共享资料", "Refresh Shared Store")}
             onClick={refresh}
           >
             <RefreshCw aria-hidden="true" />
@@ -302,10 +336,12 @@ export function SharedStoreManagerView({
       ) : null}
       {loading ? (
         <p className="wa-shared-store-empty" role="status">
-          正在读取…
+          {L("正在读取…", "Loading…")}
         </p>
       ) : !items.length ? (
-        <p className="wa-shared-store-empty">{query ? "没有匹配项" : "没有共享资料"}</p>
+        <p className="wa-shared-store-empty">
+          {query ? L("没有匹配项", "No matching items") : L("没有共享资料", "No shared items yet")}
+        </p>
       ) : (
         <div className="wa-shared-store-list">
           {items.map((item) => {
@@ -318,7 +354,7 @@ export function SharedStoreManagerView({
                   <span>{item.description || item.namespace}</span>
                   <small>
                     {item.namespace} · {item.bytes.toLocaleString()} B ·{" "}
-                    {formatDate(item.updatedAt)}
+                    {formatDate(item.updatedAt, isZh)}
                   </small>
                   {item.kind === "memo" && item.snippet ? <small>{item.snippet}</small> : null}
                 </div>
@@ -326,8 +362,8 @@ export function SharedStoreManagerView({
                   <button
                     type="button"
                     className="wa-icon-button"
-                    data-tip="预览"
-                    aria-label={`预览 ${name}`}
+                    data-tip={L("预览", "Preview")}
+                    aria-label={L(`预览 ${name}`, `Preview ${name}`)}
                     aria-expanded={preview?.id === id}
                     onClick={() => {
                       if (preview?.id === id) setPreview(null);
@@ -339,11 +375,13 @@ export function SharedStoreManagerView({
                   <button
                     type="button"
                     className="wa-icon-button"
-                    data-tip="下载完整内容"
-                    aria-label={`下载 ${name}`}
+                    data-tip={L("下载完整内容", "Download full content")}
+                    aria-label={L(`下载 ${name}`, `Download ${name}`)}
                     onClick={() => {
                       void download(item).catch((cause: unknown) =>
-                        setError(cause instanceof Error ? cause.message : "下载失败"),
+                        setError(
+                          cause instanceof Error ? cause.message : L("下载失败", "Download failed"),
+                        ),
                       );
                     }}
                   >
@@ -352,8 +390,8 @@ export function SharedStoreManagerView({
                   <button
                     type="button"
                     className="wa-icon-button is-danger"
-                    data-tip="删除"
-                    aria-label={`删除 ${name}`}
+                    data-tip={L("删除", "Delete")}
+                    aria-label={L(`删除 ${name}`, `Delete ${name}`)}
                     onClick={() => setPendingDelete(item)}
                   >
                     <Trash2 aria-hidden="true" />
@@ -361,10 +399,15 @@ export function SharedStoreManagerView({
                 </div>
                 {preview?.id === id ? (
                   <div className="wa-shared-store-preview">
-                    <pre>{preview.content || (preview.loading ? "正在读取…" : "")}</pre>
+                    <pre>
+                      {preview.content || (preview.loading ? L("正在读取…", "Loading…") : "")}
+                    </pre>
                     <div>
                       <span role={preview.error ? "alert" : "status"}>
-                        {preview.error || `${preview.content.length} / ${preview.totalChars} 字符`}
+                        {preview.error ||
+                          (isZh
+                            ? `${preview.content.length} / ${preview.totalChars} 字符`
+                            : `${preview.content.length} / ${preview.totalChars} chars`)}
                       </span>
                       {preview.nextOffset !== null && !preview.error ? (
                         <button
@@ -373,7 +416,7 @@ export function SharedStoreManagerView({
                           disabled={preview.loading}
                           onClick={() => void readPage(item, preview.nextOffset ?? 0, preview)}
                         >
-                          {preview.loading ? "读取中…" : "加载更多"}
+                          {preview.loading ? L("读取中…", "Loading…") : L("加载更多", "Load more")}
                         </button>
                       ) : null}
                     </div>
@@ -385,12 +428,15 @@ export function SharedStoreManagerView({
         </div>
       )}
       {(page?.total ?? 0) > PAGE_SIZE ? (
-        <nav className="wa-shared-store-pagination" aria-label="共享资料分页">
+        <nav
+          className="wa-shared-store-pagination"
+          aria-label={L("共享资料分页", "Shared store pagination")}
+        >
           <button
             type="button"
             className="wa-icon-button"
-            data-tip="上一页"
-            aria-label="上一页"
+            data-tip={L("上一页", "Previous page")}
+            aria-label={L("上一页", "Previous page")}
             disabled={offset === 0 || loading}
             onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
           >
@@ -400,8 +446,8 @@ export function SharedStoreManagerView({
           <button
             type="button"
             className="wa-icon-button"
-            data-tip="下一页"
-            aria-label="下一页"
+            data-tip={L("下一页", "Next page")}
+            aria-label={L("下一页", "Next page")}
             disabled={nextOffset === null || loading}
             onClick={() => {
               if (nextOffset !== null) setOffset(nextOffset);
@@ -416,10 +462,12 @@ export function SharedStoreManagerView({
           className="wa-shared-store-confirm"
           role="alertdialog"
           aria-modal="true"
-          aria-label="确认删除共享资料"
+          aria-label={L("确认删除共享资料", "Confirm deleting shared item")}
         >
           <p>
-            删除「{pendingDelete.namespace} / {itemName(pendingDelete)}」后，所有站点将无法再读取。
+            {isZh
+              ? `删除「${pendingDelete.namespace} / ${itemName(pendingDelete)}」后，所有站点将无法再读取。`
+              : `Deleting "${pendingDelete.namespace} / ${itemName(pendingDelete)}" removes it for all sites.`}
           </p>
           <div>
             <button
@@ -428,7 +476,7 @@ export function SharedStoreManagerView({
               disabled={deleting}
               onClick={() => setPendingDelete(null)}
             >
-              取消
+              {L("取消", "Cancel")}
             </button>
             <button
               type="button"
@@ -436,7 +484,7 @@ export function SharedStoreManagerView({
               disabled={deleting}
               onClick={() => void confirmDelete()}
             >
-              {deleting ? "删除中…" : "确认删除"}
+              {deleting ? L("删除中…", "Deleting…") : L("确认删除", "Confirm delete")}
             </button>
           </div>
         </div>

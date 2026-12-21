@@ -222,6 +222,9 @@ export function useSettingsController({
   useEffect(() => {
     if (settingsSource.subscribe === undefined) return;
     return settingsSource.subscribe((next) => {
+      if (JSON.stringify(next) === JSON.stringify(settingsRef.current)) {
+        return;
+      }
       if (editing.current || saving.current) {
         queuedExternalSettings.current = next;
         return;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 
@@ -49,6 +50,9 @@ function parseSkillSummaries(raw: string): SkillSummary[] {
 }
 
 export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
+  const { locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
+  const L = (zh: string, en: string) => (isZh ? zh : en);
   const confirmDialog = useConfirmDialog();
   const rpc = useMemo(() => createChromeRpcClient(), []);
   const [collections, setCollections] = useState<
@@ -175,12 +179,14 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
   return (
     <>
       <div className="wa-extension-block-title">
-        <strong>Skills · 流程指南</strong>
-        <span className="wa-extension-count">草稿与发布</span>
+        <strong>{L("Skills · 流程指南", "Skills · Workflow guides")}</strong>
+        <span className="wa-extension-count">{L("草稿与发布", "Draft & publish")}</span>
       </div>
       <div className="wa-extension-hint">
-        组合能力的步骤、前置条件与 Markdown 指南。Agent 通过 manage_skills
-        创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。
+        {L(
+          "组合能力的步骤、前置条件与 Markdown 指南。Agent 通过 manage_skills 创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。",
+          "Reusable workflow steps, preconditions, and Markdown guides managed via manage_skills. Republish after edits. Saving updates Skills without removing Tools.",
+        )}
       </div>
       <div className="wa-extension-grid">
         {(site ? (["global", "site"] as const) : (["global"] as const)).map((scope) => {
@@ -192,7 +198,11 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
               {summaries.length > 0 ? (
                 <>
                   <div className="wa-skill-scope-head">
-                    <span>{scope === "global" ? "全局 Skills" : `站点 Skills · ${site}`}</span>
+                    <span>
+                      {scope === "global"
+                        ? L("全局 Skills", "Global Skills")
+                        : L(`站点 Skills · ${site}`, `Site Skills · ${site}`)}
+                    </span>
                     <button
                       type="button"
                       className="wa-memory-action-btn"
@@ -200,12 +210,18 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
                         setJsonOpen((current) => ({ ...current, [scope]: !current[scope] }))
                       }
                     >
-                      {showJson ? "收起原始 JSON" : "编辑原始 JSON"}
+                      {showJson
+                        ? L("收起原始 JSON", "Hide raw JSON")
+                        : L("编辑原始 JSON", "Edit raw JSON")}
                     </button>
                   </div>
                   <ul
                     className="wa-skill-guide-list"
-                    aria-label={scope === "global" ? "全局 Skills 列表" : "站点 Skills 列表"}
+                    aria-label={
+                      scope === "global"
+                        ? L("全局 Skills 列表", "Global Skills list")
+                        : L("站点 Skills 列表", "Site Skills list")
+                    }
                   >
                     {summaries.map((item) => {
                       const key = `${scope}:${item.name}`;
@@ -221,17 +237,25 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
                               <span
                                 className={`wa-extension-count${item.status === "published" ? " is-published" : ""}`}
                               >
-                                {item.status === "published" ? "已发布" : "草稿"}
+                                {item.status === "published"
+                                  ? L("已发布", "Published")
+                                  : L("草稿", "Draft")}
                               </span>
                               <span className="wa-extension-count">
                                 {item.hasContent
                                   ? item.stepCount > 0
-                                    ? `Markdown + ${item.stepCount} 步`
-                                    : "Markdown 指南"
-                                  : `${item.stepCount} 步`}
+                                    ? isZh
+                                      ? `Markdown + ${item.stepCount} 步`
+                                      : `Markdown + ${item.stepCount} steps`
+                                    : L("Markdown 指南", "Markdown guide")
+                                  : isZh
+                                    ? `${item.stepCount} 步`
+                                    : `${item.stepCount} steps`}
                               </span>
                               {!item.enabled ? (
-                                <span className="wa-extension-count">已停用</span>
+                                <span className="wa-extension-count">
+                                  {L("已停用", "Disabled")}
+                                </span>
                               ) : null}
                             </div>
                             <div className="wa-memory-card-actions">
@@ -241,7 +265,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
                                 disabled={busy}
                                 onClick={() => setExpandedSkill(expanded ? undefined : key)}
                               >
-                                {expanded ? "收起" : "查看"}
+                                {expanded ? L("收起", "Hide") : L("查看", "View")}
                               </button>
                               <button
                                 type="button"
@@ -249,7 +273,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
                                 disabled={busy}
                                 onClick={() => void mutateSkillCard(scope, item.name, "toggle")}
                               >
-                                {item.enabled ? "停用" : "启用"}
+                                {item.enabled ? L("停用", "Disable") : L("启用", "Enable")}
                               </button>
                               <button
                                 type="button"
@@ -257,7 +281,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
                                 disabled={busy}
                                 onClick={() => void mutateSkillCard(scope, item.name, "delete")}
                               >
-                                删除
+                                {L("删除", "Delete")}
                               </button>
                             </div>
                           </div>
@@ -272,7 +296,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
                                         (step, idx) =>
                                           `${idx + 1}. [${step.action ?? "note"}] ${step.instruction ?? ""}`,
                                       )
-                                      .join("\n") || "暂无正文内容"}
+                                      .join("\n") || L("暂无正文内容", "No body content")}
                               </pre>
                             </div>
                           ) : null}
@@ -286,16 +310,20 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
                 <label className="wa-extension-field">
                   <span>
                     {summaries.length > 0
-                      ? "原始 JSON"
+                      ? L("原始 JSON", "Raw JSON")
                       : scope === "global"
-                        ? "全局 Skills"
+                        ? L("全局 Skills", "Global Skills")
                         : site
-                          ? `站点 Skills · ${site}`
-                          : "站点 Skills（请先选择站点）"}
+                          ? L(`站点 Skills · ${site}`, `Site Skills · ${site}`)
+                          : L("站点 Skills（请先选择站点）", "Site Skills (select a site first)")}
                   </span>
                   <textarea
                     className="wa-input-f wa-textarea wa-tools-textarea"
-                    aria-label={scope === "global" ? "全局Skills JSON" : "本站Skills JSON"}
+                    aria-label={
+                      scope === "global"
+                        ? L("全局Skills JSON", "Global Skills JSON")
+                        : L("本站Skills JSON", "Site Skills JSON")
+                    }
                     value={focused === scope ? drafts[scope] : drafts[scope] || "[]"}
                     disabled={(scope === "site" && !site) || busy || loading}
                     spellCheck={false}
@@ -303,7 +331,9 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
                     onBlur={() => setFocused(undefined)}
                     placeholder={
                       scope === "global"
-                        ? '[{"type":"guide","name":"my-workflow","description":"流程用途","content":"# Markdown 流程指南\\n1. 步骤一…","status":"draft"}]'
+                        ? isZh
+                          ? '[{"type":"guide","name":"my-workflow","description":"流程用途","content":"# Markdown 流程指南\\n1. 步骤一…","status":"draft"}]'
+                          : '[{"type":"guide","name":"my-workflow","description":"Workflow purpose","content":"# Markdown guide\\n1. Step one…","status":"draft"}]'
                         : "[]"
                     }
                     onChange={(event) =>
@@ -324,7 +354,9 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
                   }
                   onClick={() => void save(scope)}
                 >
-                  保存{scope === "global" ? "全局Skills" : "本站Skills"}
+                  {scope === "global"
+                    ? L("保存全局Skills", "Save Global Skills")
+                    : L("保存本站Skills", "Save Site Skills")}
                 </button>
               ) : null}
             </div>
@@ -346,14 +378,19 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
               if (
                 (drafts.global !== collections.global.raw ||
                   drafts.site !== collections.site.raw) &&
-                !(await confirmDialog("重新读取将丢弃未保存的指南草稿，继续？"))
+                !(await confirmDialog(
+                  L(
+                    "重新读取将丢弃未保存的指南草稿，继续？",
+                    "Reloading discards unsaved guide drafts. Continue?",
+                  ),
+                ))
               )
                 return;
               void load();
             })();
           }}
         >
-          重新读取指南
+          {L("重新读取指南", "Reload guides")}
         </button>
       ) : null}
     </>

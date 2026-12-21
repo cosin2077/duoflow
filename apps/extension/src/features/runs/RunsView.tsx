@@ -7,6 +7,7 @@ import type {
 } from "@duoflow/contracts";
 import { ExternalLink, MoreHorizontal, PanelLeft, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
@@ -75,7 +76,11 @@ export function visibleTaskRuns(
     });
 }
 
-function runElapsedLabel(run: AgentRun, messages: readonly CanonicalMessage[]): string {
+function runElapsedLabel(
+  run: AgentRun,
+  messages: readonly CanonicalMessage[],
+  isZh = true,
+): string {
   const ended = ["completed", "failed", "aborted"].includes(run.status);
   const recorded = ended
     ? messages.findLast(
@@ -86,18 +91,20 @@ function runElapsedLabel(run: AgentRun, messages: readonly CanonicalMessage[]): 
     messages.findLast((message) => message.role === "user")?.createdAt ?? run.createdAt;
   const ms = Math.max(0, recorded ?? (ended ? run.updatedAt : Date.now()) - startedAt);
   const elapsed = Math.floor(ms / 1000);
-  if (elapsed < 1) return "不到 1 秒";
-  if (elapsed < 60) return `${elapsed} 秒`;
-  return `${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`;
+  if (elapsed < 1) return isZh ? "不到 1 秒" : "<1s";
+  if (elapsed < 60) return isZh ? `${elapsed} 秒` : `${elapsed}s`;
+  return isZh
+    ? `${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`
+    : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
 }
 
-function statusFilterLabel(filter: string): string {
-  if (filter === "uncertain") return "需确认";
-  if (filter === "running") return "运行中";
-  if (filter === "persistent") return "持久";
-  if (filter === "paused") return "已暂停";
-  if (filter === "done") return "已结束";
-  return "全部";
+function statusFilterLabel(filter: string, isZh = true): string {
+  if (filter === "uncertain") return isZh ? "需确认" : "Needs confirmation";
+  if (filter === "running") return isZh ? "运行中" : "Running";
+  if (filter === "persistent") return isZh ? "持久" : "Scheduled";
+  if (filter === "paused") return isZh ? "已暂停" : "Paused";
+  if (filter === "done") return isZh ? "已结束" : "Completed";
+  return isZh ? "全部" : "All";
 }
 
 export function RunsView({
@@ -124,6 +131,9 @@ export function RunsView({
   onOpenConversation?: (run: AgentRun) => void | Promise<void>;
   onStop?: (run: AgentRun) => void | Promise<void>;
 }) {
+  const { locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
+  const L = (zh: string, en: string) => (isZh ? zh : en);
   const [runtimeTasks, setRuntimeTasks] = useState<RuntimeTask[]>([]);
   const [runtimeError, setRuntimeError] = useState<string>();
   useEffect(() => {
@@ -495,14 +505,18 @@ export function RunsView({
 
   return (
     <main className="wa-surface wa-side-panel wa-r11-tasks">
-      <h1 className="wa-sr-only">浏览器任务</h1>
-      <div className="wa-run-summary" role="toolbar" aria-label="按状态筛选">
+      <h1 className="wa-sr-only">{L("浏览器任务", "Browser tasks")}</h1>
+      <div
+        className="wa-run-summary"
+        role="toolbar"
+        aria-label={L("按状态筛选", "Filter by status")}
+      >
         {(
           [
-            ["", "全部"],
-            ["running", "运行中"],
-            ["persistent", "持久"],
-            ["done", "已结束"],
+            ["", L("全部", "All")],
+            ["running", L("运行中", "Running")],
+            ["persistent", L("持久", "Scheduled")],
+            ["done", L("已结束", "Completed")],
           ] as const
         ).map(([value, label]) => (
           <button
@@ -541,14 +555,24 @@ export function RunsView({
       {statusFilter === "persistent" ? null : allVisibleRuns.length === 0 ? (
         <div className="wa-run-placeholder">
           <PanelLeft aria-hidden="true" />
-          <p>还没有浏览器任务</p>
-          <p>在任意网页的对话中让 Agent 动手（填表、抓取、监控），进度和结果会出现在这里。</p>
+          <p>{L("还没有浏览器任务", "No browser tasks yet")}</p>
+          <p>
+            {L(
+              "在任意网页的对话中让 Agent 动手（填表、抓取、监控），进度和结果会出现在这里。",
+              "Ask the Agent to take action on any webpage (fill forms, extract data, monitor changes). Progress and results appear here.",
+            )}
+          </p>
           <button
             type="button"
             className="wa-run-primary"
-            onClick={() => runCommand(onNewTask, "无法在当前网页打开 Agent")}
+            onClick={() =>
+              runCommand(
+                onNewTask,
+                L("无法在当前网页打开 Agent", "Unable to open Agent on the current page"),
+              )
+            }
           >
-            在当前网页开始
+            {L("在当前网页开始", "Start on current page")}
           </button>
         </div>
       ) : visibleRuns.length === 0 ? (
@@ -556,10 +580,12 @@ export function RunsView({
           <PanelLeft aria-hidden="true" />
           <p>
             {statusFilter
-              ? `没有『${statusFilterLabel(statusFilter)}』的任务`
+              ? isZh
+                ? `没有『${statusFilterLabel(statusFilter, true)}』的任务`
+                : `No "${statusFilterLabel(statusFilter, false)}" tasks`
               : siteFilter
-                ? "当前站点暂无任务"
-                : "没有符合条件的任务"}
+                ? L("当前站点暂无任务", "No tasks on this site")
+                : L("没有符合条件的任务", "No matching tasks")}
           </p>
           <button
             type="button"
@@ -569,19 +595,21 @@ export function RunsView({
               setSiteFilter("");
             }}
           >
-            查看全部
+            {L("查看全部", "Show all")}
           </button>
         </div>
       ) : (
         <div className={`wa-task-layout ${detailOpen && selected ? "is-detail-view" : ""}`}>
-          <nav aria-label="运行列表">
+          <nav aria-label={L("运行列表", "Task list")}>
             {([false, true] as const).map((ended) => {
               const group = visibleRuns.filter(
                 (run) => ["completed", "failed", "aborted"].includes(run.status) === ended,
               );
               return group.length ? (
                 <section key={String(ended)}>
-                  <h2 className="wa-r11-group">{ended ? "已结束" : "进行中"}</h2>
+                  <h2 className="wa-r11-group">
+                    {ended ? L("已结束", "Completed") : L("进行中", "In progress")}
+                  </h2>
                   <RunList
                     {...(!ended && !statusFilter
                       ? {
@@ -617,35 +645,41 @@ export function RunsView({
                   className="wa-run-back-button"
                   onClick={() => setDetailOpen(false)}
                 >
-                  ‹ 全部任务
+                  {L("‹ 全部任务", "‹ All tasks")}
                 </button>
                 <header>
-                  <h2 aria-label={displayTitles.get(selected.id) ?? "未命名任务"}>
+                  <h2
+                    aria-label={displayTitles.get(selected.id) ?? L("未命名任务", "Untitled task")}
+                  >
                     {runStatusLabel(selected.status)} ·{" "}
-                    <span>{displayTitles.get(selected.id) ?? "未命名任务"}</span>
+                    <span>
+                      {displayTitles.get(selected.id) ?? L("未命名任务", "Untitled task")}
+                    </span>
                   </h2>
                 </header>
                 <div className="wa-r11-detail-card">
                   {" "}
                   <dl>
                     <div className="wa-run-fact">
-                      <dt>目标</dt>
+                      <dt>{L("目标", "Target")}</dt>
                       <dd title={selected.target?.url ?? ""}>
                         {selected.target?.url ??
                           (["completed", "failed", "aborted", "uncertain"].includes(selected.status)
-                            ? "未绑定网页"
-                            : "等待用户选择网页")}
+                            ? L("未绑定网页", "No linked page")
+                            : L("等待用户选择网页", "Waiting for target page"))}
                       </dd>
                     </div>
                     <div className="wa-run-fact">
-                      <dt>模式</dt>
+                      <dt>{L("模式", "Mode")}</dt>
                       <dd>
                         {selected.mode === "autonomous"
-                          ? "自动执行"
+                          ? L("自动执行", "Autonomous")
                           : selected.mode === "read_only"
-                            ? "只读"
-                            : "按需确认"}
-                        {` · 已运行 ${runElapsedLabel(selected, messages)}`}
+                            ? L("只读", "Read-only")
+                            : L("按需确认", "Ask when needed")}
+                        {isZh
+                          ? ` · 已运行 ${runElapsedLabel(selected, messages, true)}`
+                          : ` · Elapsed ${runElapsedLabel(selected, messages, false)}`}
                       </dd>
                     </div>
                   </dl>{" "}
@@ -654,12 +688,15 @@ export function RunsView({
                       <button
                         type="button"
                         className="wa-run-primary"
-                        aria-label="在对话中打开"
+                        aria-label={L("在对话中打开", "Open in chat")}
                         onClick={() =>
-                          runCommand(() => onOpenConversation(selected), "无法打开会话")
+                          runCommand(
+                            () => onOpenConversation(selected),
+                            L("无法打开会话", "Unable to open chat"),
+                          )
                         }
                       >
-                        <ExternalLink aria-hidden="true" size={14} /> 打开会话
+                        <ExternalLink aria-hidden="true" size={14} /> {L("打开会话", "Open chat")}
                       </button>
                     ) : null}
 
@@ -667,16 +704,16 @@ export function RunsView({
                       <button
                         type="button"
                         className="wa-run-secondary is-danger"
-                        aria-label="停止"
+                        aria-label={L("停止", "Stop")}
                         onClick={() =>
                           runCommand(
                             () =>
                               onStop ? onStop(selected) : conversationSource?.stop?.(selected.id),
-                            "无法停止任务",
+                            L("无法停止任务", "Unable to stop task"),
                           )
                         }
                       >
-                        停止任务
+                        {L("停止任务", "Stop task")}
                       </button>
                     ) : null}
                   </div>
@@ -691,68 +728,87 @@ export function RunsView({
                   />
                 ) : null}
                 <details className="wa-r11-task-more">
-                  <summary aria-label="更多任务操作与筛选" data-tip="更多任务操作与筛选">
+                  <summary
+                    aria-label={L("更多任务操作与筛选", "More task actions & filters")}
+                    data-tip={L("更多任务操作与筛选", "More task actions & filters")}
+                  >
                     <MoreHorizontal aria-hidden="true" size={16} />
                   </summary>
                   <button
                     type="button"
                     className="wa-run-secondary"
-                    aria-label="聚焦目标网页"
-                    onClick={() => runCommand(() => onFocusTarget?.(selected), "无法聚焦目标网页")}
+                    aria-label={L("聚焦目标网页", "Focus target page")}
+                    onClick={() =>
+                      runCommand(
+                        () => onFocusTarget?.(selected),
+                        L("无法聚焦目标网页", "Unable to focus target page"),
+                      )
+                    }
                   >
                     <ExternalLink aria-hidden="true" size={14} />
-                    <span>聚焦网页</span>
+                    <span>{L("聚焦网页", "Focus page")}</span>
                   </button>
                   <header className="wa-surface-bar">
-                    <span>浏览器任务</span>
+                    <span>{L("浏览器任务", "Browser tasks")}</span>
                     <button
                       type="button"
                       className="wa-run-icon-button"
-                      aria-label="新建浏览器任务"
-                      data-tip="新建任务"
-                      onClick={() => runCommand(onNewTask, "无法在当前网页打开 Agent")}
+                      aria-label={L("新建浏览器任务", "New browser task")}
+                      data-tip={L("新建任务", "New task")}
+                      onClick={() =>
+                        runCommand(
+                          onNewTask,
+                          L("无法在当前网页打开 Agent", "Unable to open Agent on current page"),
+                        )
+                      }
                     >
                       <Plus aria-hidden="true" />
                     </button>
                   </header>{" "}
                   <details className="wa-run-extra-filters">
-                    <summary>更多筛选</summary>
+                    <summary>{L("更多筛选", "More filters")}</summary>
                     <button
                       type="button"
                       className={`${counts.uncertain > 0 ? "is-highlight" : ""} ${statusFilter === "uncertain" ? "is-active" : ""}`}
                       aria-pressed={statusFilter === "uncertain"}
                       onClick={() => setStatusFilter("uncertain")}
                     >
-                      需确认 {counts.uncertain}
+                      {L("需确认", "Needs review")} {counts.uncertain}
                     </button>
                     <button
                       type="button"
                       aria-pressed={statusFilter === "paused"}
                       onClick={() => setStatusFilter("paused")}
                     >
-                      已暂停 {counts.paused}
+                      {L("已暂停", "Paused")} {counts.paused}
                     </button>
                   </details>
                   {sites.length > 1 ? (
                     <label className="wa-run-site-filter" htmlFor="wa-run-site-filter">
-                      <span>站点</span>
+                      <span>{L("站点", "Site")}</span>
                       <Select
                         id="wa-run-site-filter"
-                        aria-label="按站点筛选任务"
+                        aria-label={L("按站点筛选任务", "Filter tasks by site")}
                         value={siteFilter}
                         onChange={(value) => setSiteFilter(value)}
                       >
-                        <option value="">全部站点（{allVisibleRuns.length}）</option>
+                        <option value="">
+                          {isZh
+                            ? `全部站点（${allVisibleRuns.length}）`
+                            : `All sites (${allVisibleRuns.length})`}
+                        </option>
                         {sites.map((site) => (
                           <option key={site} value={site}>
-                            {site}（{allVisibleRuns.filter((run) => runHost(run) === site).length}）
+                            {isZh
+                              ? `${site}（${allVisibleRuns.filter((run) => runHost(run) === site).length}）`
+                              : `${site} (${allVisibleRuns.filter((run) => runHost(run) === site).length})`}
                           </option>
                         ))}
                       </Select>
                     </label>
                   ) : null}
                   <details className="wa-run-result-summary">
-                    <summary>结果摘要</summary>
+                    <summary>{L("结果摘要", "Result summary")}</summary>
                     {lastAssistantMessage ? (
                       <>
                         <div
@@ -767,13 +823,13 @@ export function RunsView({
                             className="wa-run-text-toggle"
                             onClick={() => setSummaryExpanded((c) => !c)}
                           >
-                            {summaryExpanded ? "收起" : "展开全文"}
+                            {summaryExpanded ? L("收起", "Show less") : L("展开全文", "Show more")}
                           </button>
                         ) : null}
                       </>
                     ) : (
                       <div className="wa-run-empty-summary">
-                        <p>这个任务还没有输出。</p>
+                        <p>{L("这个任务还没有输出。", "This task has no output yet.")}</p>
                       </div>
                     )}
                   </details>
@@ -782,7 +838,7 @@ export function RunsView({
             ) : (
               <div className="wa-run-placeholder">
                 <PanelLeft aria-hidden="true" />
-                <p>暂无运行记录。</p>
+                <p>{L("暂无运行记录。", "No task runs yet.")}</p>
               </div>
             )}
           </section>

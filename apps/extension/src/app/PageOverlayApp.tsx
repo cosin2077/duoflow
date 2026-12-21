@@ -419,7 +419,7 @@ export function PageOverlayApp({
             const current = translationCard;
             researchCtrl.runTranslation({
               text: current.selectedText,
-              kind: current.kind,
+              kind: "translation",
               targetLanguage: nextLanguage,
               position: current.position,
               ...(current.anchor ? { anchor: current.anchor } : {}),
@@ -466,6 +466,7 @@ export function PageOverlayApp({
             researchCtrl.runTranslation({
               text: current.selectedText,
               kind: current.kind,
+              ...(current.targetLanguage ? { targetLanguage: current.targetLanguage } : {}),
               position: current.position,
               ...(current.anchor ? { anchor: current.anchor } : {}),
               ...(current.range ? { range: current.range } : {}),

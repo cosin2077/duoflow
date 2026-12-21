@@ -251,6 +251,7 @@ export function useSelectionAndHold({
         }
         runTranslation({
           text: hold.text,
+          kind: "explanation",
           position: positionResearchPopover(bounds, window.innerWidth),
           ...(anchor ? { anchor } : {}),
           range: hold.range,

@@ -2062,13 +2062,23 @@ export function SidePanelChat({
           const current = sessionRef.current;
           const forkSource = activeSource ?? source;
           if (!current || !forkSource) return;
-          forkSource
-            .fork(current.run.id, message.id)
+          void preserveCurrentDraft()
+            .catch(() => undefined)
+            .then(() => forkSource.fork(current.run.id, message.id))
             .then((snapshot) => {
               sessionRef.current = snapshot;
               setSession(snapshot);
-              rememberRun(snapshot.run.id, snapshot.run.target?.tabId, snapshot.conversation.id);
+              setDraftConversationId(snapshot.conversation.id);
+              rememberRun(
+                snapshot.run.id,
+                snapshot.run.target?.tabId ?? tabRef.current?.id,
+                snapshot.conversation.id,
+              );
               replaceHistoryEntry(snapshot);
+              toastPush.current?.({
+                kind: "success",
+                title: t("chat.toast.forked"),
+              });
             })
             .catch((cause: unknown) => setError(errorText(cause, t("chat.error.fork"), t)));
         }}

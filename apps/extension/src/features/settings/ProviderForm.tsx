@@ -155,6 +155,24 @@ function sameProviderProfile(left: ProviderProfile, right: ProviderProfile): boo
 
 // 「https://r」这类能通过 URL.canParse 的键入中间态不是可用的服务地址；保存前要求
 // 主机名至少带点、是 localhost，或是 IPv6 字面量（WA-022）。
+const PROBE_MODEL_SENTINEL = "__duoflow_probe__";
+
+function isLocalProviderBaseUrl(value: string): boolean {
+  try {
+    const host = new URL(value.trim()).hostname.toLowerCase();
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      host === "0.0.0.0" ||
+      host.endsWith(".local")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function isPlausibleBaseUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
   try {
@@ -260,6 +278,7 @@ export function ProviderForm({
   const [fetchedModels, setFetchedModels] = useState<string[]>([]);
   const [fetchModelsFeedback, setFetchModelsFeedback] = useState<string>();
   const [cloudKeyPresetHint, setCloudKeyPresetHint] = useState<string>();
+  const [originClearedBackup, setOriginClearedBackup] = useState<ProviderProfile>();
   const [maxConversationsDraft, setMaxConversationsDraft] = useState(
     String(agent.maxConversations),
   );
@@ -530,6 +549,21 @@ export function ProviderForm({
   const saveProfile = (nextProfile: ProviderProfile) => {
     const clearing = clearApiKeyRef.current;
     const version = clearApiKeyVersionRef.current;
+    const hasSavedCredentials = Boolean(
+      profile?.apiKey || (profile?.customHeaders && Object.keys(profile.customHeaders).length > 0),
+    );
+    if (
+      siteKey === undefined &&
+      profile &&
+      !clearing &&
+      !sameProviderOrigin(nextProfile.baseUrl, profile.baseUrl) &&
+      !nextProfile.apiKey &&
+      hasSavedCredentials
+    ) {
+      setOriginClearedBackup(profile);
+    } else if (nextProfile.apiKey) {
+      setOriginClearedBackup(undefined);
+    }
     const operation = onSave(nextProfile, clearing ? { clearApiKey: true } : undefined);
     if (clearing) {
       // Props include optimistic updates. Only a successful save acknowledges
@@ -691,6 +725,11 @@ export function ProviderForm({
       firstInvalid?.focus();
       return;
     }
+    if (!parsed.apiKey && !isLocalProviderBaseUrl(parsed.baseUrl)) {
+      setError("apiKey", { message: t("settings.provider.apiKeyRequiredError") });
+      formRef.current?.querySelector<HTMLElement>("#wa-provider-api-key")?.focus();
+      return;
+    }
     testPending.current = true;
     setTesting(true);
     try {
@@ -726,7 +765,10 @@ export function ProviderForm({
       formRef.current?.querySelector<HTMLElement>("#wa-provider-base-url")?.focus();
       return;
     }
-    const candidate = parse({ ...values, model: values.model.trim() || "probe-model" }, true);
+    const candidate = parse(
+      { ...values, model: values.model.trim() || PROBE_MODEL_SENTINEL },
+      true,
+    );
     if (!candidate) {
       setFetchModelsFeedback(t("settings.provider.fetchModelsNeedBase"));
       return;
@@ -735,14 +777,23 @@ export function ProviderForm({
     setFetchModelsFeedback(undefined);
     try {
       const result = await onFetchModels(candidate);
-      const unique = Array.from(new Set(result.models.map((item) => item.trim()).filter(Boolean)));
+      if (result.error) {
+        setFetchedModels([]);
+        setFetchModelsFeedback(t("settings.provider.fetchModelsError", { error: result.error }));
+        return;
+      }
+      const unique = Array.from(
+        new Set(
+          result.models
+            .map((item) => item.trim())
+            .filter(
+              (item) => Boolean(item) && item !== PROBE_MODEL_SENTINEL && item !== "probe-model",
+            ),
+        ),
+      );
       setFetchedModels(unique);
       if (unique.length === 0) {
-        setFetchModelsFeedback(
-          result.error
-            ? t("settings.provider.fetchModelsError", { error: result.error })
-            : t("settings.provider.fetchModelsEmpty"),
-        );
+        setFetchModelsFeedback(t("settings.provider.fetchModelsEmpty"));
       }
     } catch (error) {
       setFetchModelsFeedback(
@@ -1114,10 +1165,11 @@ export function ProviderForm({
     setTestStatus(undefined);
     setFetchedModels([]);
     setFetchModelsFeedback(undefined);
+    setOriginClearedBackup(undefined);
     setValue("kind", preset.kind, { shouldDirty: true, shouldValidate: true });
     setValue("baseUrl", preset.baseUrl, { shouldDirty: true, shouldValidate: true });
     setValue("model", preset.model, { shouldDirty: true, shouldValidate: true });
-    clearErrors(["baseUrl", "model"]);
+    clearErrors(["baseUrl", "model", "apiKey"]);
     clearErrors("root");
     if (originChanged) {
       if (profile?.apiKey) {
@@ -1140,7 +1192,8 @@ export function ProviderForm({
       }
     } else {
       setCloudKeyPresetHint(undefined);
-      scheduleAutoSave();
+      cancelAutoSave();
+      autoSaveCommitRef.current();
     }
   };
   const referenceProtocols = (
@@ -1429,12 +1482,51 @@ export function ProviderForm({
                   clearApiKeyRef.current = false;
                   setClearApiKey(false);
                 }
+                clearErrors("apiKey");
                 setCloudKeyPresetHint(undefined);
+                setOriginClearedBackup(undefined);
               },
             })}
           >
             {siteToggle("apiKey", "API Key", true)}
           </SecretInput>
+          {errors.apiKey ? (
+            <small className="wa-field-error" role="alert">
+              {errors.apiKey.message}
+            </small>
+          ) : null}
+          {originClearedBackup ? (
+            <div className="wa-provider-next-step wa-provider-origin-warning" role="status">
+              <span>{t("settings.provider.originCredentialsCleared")}</span>
+              <button
+                type="button"
+                className="wa-provider-fetch-btn"
+                onClick={() => {
+                  const backup = originClearedBackup;
+                  setOriginClearedBackup(undefined);
+                  clearApiKeyRef.current = false;
+                  setClearApiKey(false);
+                  setValue("kind", backup.kind, { shouldDirty: true });
+                  setValue("baseUrl", backup.baseUrl, { shouldDirty: true });
+                  setValue("model", backup.model, { shouldDirty: true });
+                  setValue("apiKey", "", { shouldDirty: false });
+                  setValue(
+                    "customHeaders",
+                    backup.customHeaders && Object.keys(backup.customHeaders).length > 0
+                      ? JSON.stringify(backup.customHeaders, null, 2)
+                      : "",
+                    {
+                      shouldDirty: false,
+                    },
+                  );
+                  clearErrors(["baseUrl", "model", "apiKey", "customHeaders"]);
+                  void saveProfile(backup);
+                }}
+              >
+                {t("settings.provider.restorePreviousCredentials")}
+              </button>
+            </div>
+          ) : null}
           {cloudKeyPresetHint ? (
             <small className="wa-provider-next-step" role="status">
               {cloudKeyPresetHint}

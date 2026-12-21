@@ -23,6 +23,33 @@ export function isChineseSelection(text: string): boolean {
   return han >= 4 && han >= latinWords * 2;
 }
 
+const NON_ENGLISH_LATIN_DIACRITIC = /[À-ÖØ-öø-ÿĀ-ž]/u;
+const NON_LATIN_LETTER =
+  /[\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Greek}\p{Script=Thai}\p{Script=Devanagari}]/u;
+
+export function isEnglishSelection(text: string): boolean {
+  const visible = text.replace(/\s+/gu, "");
+  if (!visible) return false;
+  if (HAN.test(visible)) {
+    HAN.lastIndex = 0;
+    return false;
+  }
+  HAN.lastIndex = 0;
+  if (NON_CHINESE_SCRIPT.test(visible) || NON_LATIN_LETTER.test(visible)) return false;
+  const latin = visible.match(LATIN)?.length ?? 0;
+  if (latin === 0) return false;
+  const diacritics =
+    visible.match(new RegExp(NON_ENGLISH_LATIN_DIACRITIC.source, "gu"))?.length ?? 0;
+  return diacritics === 0;
+}
+
+export function isLikelySameLanguageSelection(text: string, locale: string): boolean {
+  const normalized = locale.toLowerCase();
+  if (normalized.startsWith("zh")) return isChineseSelection(text);
+  if (normalized.startsWith("en")) return isEnglishSelection(text);
+  return false;
+}
+
 export function translationActionLabel(text: string): "翻译" | "解释" {
   return isChineseSelection(text) ? "解释" : "翻译";
 }

@@ -7,12 +7,16 @@ import type {
 import { Code2, Download, File, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
 
 import { chromeSettingsSource, type SettingsSource } from "../settings/source";
 import { chromePageSourceUiSource, type PageSourceUiSource } from "./ui-source";
 
-function errorMessage(error: unknown): {
+function errorMessage(
+  error: unknown,
+  isZh = true,
+): {
   message: string;
   protected: boolean;
   needsPermission: boolean;
@@ -22,12 +26,18 @@ function errorMessage(error: unknown): {
   const needsPermission =
     value.code === "PERMISSION_DENIED" && /permission is disabled/iu.test(raw);
   const message = needsPermission
-    ? "页面源码权限未开启"
+    ? isZh
+      ? "页面源码权限未开启"
+      : "Page source permission is off"
     : /The RPC handler failed/iu.test(raw)
-      ? "读取页面源码失败，请确认当前标签页已加载完成或点击重试"
+      ? isZh
+        ? "读取页面源码失败，请确认当前标签页已加载完成或点击重试"
+        : "Failed to read page source. Ensure the tab finished loading and retry."
       : /no bound document/iu.test(raw)
-        ? "当前标签页尚未绑定文档，请刷新页面后重试"
-        : raw || "页面源码操作失败";
+        ? isZh
+          ? "当前标签页尚未绑定文档，请刷新页面后重试"
+          : "No document bound to the current tab. Reload the page and retry."
+        : raw || (isZh ? "页面源码操作失败" : "Page source operation failed");
   return {
     message,
     protected: value.code === "PROTECTED_TARGET",
@@ -43,18 +53,18 @@ function resourceName(resource: Pick<PageSourceResource, "url" | "kind">): strin
   }
 }
 
-function unavailableLabel(reason: string | undefined): string {
+function unavailableLabel(reason: string | undefined, isZh = true): string {
   switch (reason) {
     case "child_target_not_captured":
-      return "已发现子目标，本次未采集其内容";
+      return isZh ? "已发现子目标，本次未采集其内容" : "Child target found; body not captured";
     case "response_body_evicted":
-      return "浏览器已回收或无法提供响应内容";
+      return isZh ? "浏览器已回收或无法提供响应内容" : "Response body unavailable or evicted";
     case "resource_too_large":
-      return "资源超过单项采集上限";
+      return isZh ? "资源超过单项采集上限" : "Resource exceeds per-item capture limit";
     case "capture_budget_exceeded":
-      return "已达到本次采集总量上限";
+      return isZh ? "已达到本次采集总量上限" : "Capture size budget exceeded";
     default:
-      return "本次未能读取资源内容";
+      return isZh ? "本次未能读取资源内容" : "Unable to read resource content";
   }
 }
 
@@ -67,6 +77,9 @@ export function PageSourceView({
   onOpenSettings?: () => void;
   settingsSource?: Pick<SettingsSource, "load" | "subscribe">;
 }) {
+  const { locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
+  const L = (zh: string, en: string) => (isZh ? zh : en);
   const workspace = useRef<HTMLElement>(null);
   const [actionsTarget, setActionsTarget] = useState<Element | null>(null);
   useEffect(() => {
@@ -133,11 +146,11 @@ export function PageSourceView({
         setOverlays(storedOverlays);
         setError(undefined);
       })
-      .catch((reason) => active && setError(errorMessage(reason)));
+      .catch((reason) => active && setError(errorMessage(reason, isZh)));
     return () => {
       active = false;
     };
-  }, [source, pageSourceEnabled, reloadNonce]);
+  }, [source, pageSourceEnabled, reloadNonce, isZh]);
 
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
@@ -145,7 +158,7 @@ export function PageSourceView({
     try {
       await operation();
     } catch (reason) {
-      setError(errorMessage(reason));
+      setError(errorMessage(reason, isZh));
     } finally {
       setBusy(false);
     }
@@ -175,8 +188,8 @@ export function PageSourceView({
       {" "}
       <button
         type="button"
-        aria-label="采集当前页源码"
-        data-tip="采集当前页源码"
+        aria-label={L("采集当前页源码", "Capture page source")}
+        data-tip={L("采集当前页源码", "Capture page source")}
         disabled={busy || !tab}
         onClick={() =>
           tab &&
@@ -193,8 +206,8 @@ export function PageSourceView({
       {selected?.resource.artifactId ? (
         <button
           type="button"
-          aria-label="下载源码 Artifact"
-          data-tip="下载源码 Artifact"
+          aria-label={L("下载源码 Artifact", "Download source artifact")}
+          data-tip={L("下载源码 Artifact", "Download source artifact")}
           onClick={() =>
             void source.downloadArtifact(
               selected?.resource.artifactId ?? "",
@@ -215,8 +228,10 @@ export function PageSourceView({
           <Code2 aria-hidden="true" size={18} />
         </span>
         <span>
-          <h1>页面源码</h1>
-          <small title={tab?.url}>{tab?.title ?? "正在读取当前标签页"}</small>
+          <h1>{L("页面源码", "Page source")}</h1>
+          <small title={tab?.url}>
+            {tab?.title ?? L("正在读取当前标签页", "Reading current tab")}
+          </small>
         </span>
         {!actionsTarget ? actions : null}
       </header>
@@ -225,12 +240,14 @@ export function PageSourceView({
         <div className="wa-source-empty wa-source-permission-gate">
           <strong>{error.message}</strong>
           <span>
-            默认关闭，并非错误。开启后可采集、搜索和读取已授权网页源码，并支持 CSS Overlay
-            样式调整。
+            {L(
+              "默认关闭，并非错误。开启后可采集、搜索和读取已授权网页源码，并支持 CSS Overlay 样式调整。",
+              "Off by default (not an error). Enable to capture, search, and read authorized page source and apply CSS overlays.",
+            )}
           </span>
           {onOpenSettings ? (
             <button type="button" className="wa-source-primary-btn" onClick={onOpenSettings}>
-              开启页面源码权限
+              {L("开启页面源码权限", "Enable page source permission")}
             </button>
           ) : null}
         </div>
@@ -239,7 +256,12 @@ export function PageSourceView({
           <div className="wa-source-error-copy">
             <strong>{error.message}</strong>
             {error.protected ? (
-              <span>仍可打开、聚焦、刷新或关闭标签页，但不能注入或读取 HTML、JS、CSS。</span>
+              <span>
+                {L(
+                  "仍可打开、聚焦、刷新或关闭标签页，但不能注入或读取 HTML、JS、CSS。",
+                  "Tabs can still be opened, focused, reloaded, or closed, but HTML/JS/CSS cannot be read or injected.",
+                )}
+              </span>
             ) : null}
           </div>
           {!error.protected ? (
@@ -249,7 +271,7 @@ export function PageSourceView({
               disabled={busy}
               onClick={() => setReloadNonce((n) => n + 1)}
             >
-              重试
+              {L("重试", "Retry")}
             </button>
           ) : null}
         </div>
@@ -269,15 +291,15 @@ export function PageSourceView({
           >
             <input
               type="search"
-              aria-label="搜索页面源码"
+              aria-label={L("搜索页面源码", "Search page source")}
               value={query}
               onChange={(event) => setQuery(event.currentTarget.value)}
-              placeholder="搜索 URL 或源码内容"
+              placeholder={L("搜索 URL 或源码内容", "Search URL or source code")}
             />
             <button
               type="submit"
-              aria-label="搜索源码"
-              data-tip="搜索源码"
+              aria-label={L("搜索源码", "Search source")}
+              data-tip={L("搜索源码", "Search source")}
               disabled={busy || !query.trim()}
             >
               <Search aria-hidden="true" size={16} />
@@ -285,23 +307,34 @@ export function PageSourceView({
           </form>
 
           <div className="wa-source-layout">
-            <nav aria-label="源码资源">
+            <nav aria-label={L("源码资源", "Source resources")}>
               <h2 className="wa-r11-group wa-r11-resource-title">
-                <span>源码资源 · {resources.length}</span>
+                <span>
+                  {L(`源码资源 · ${resources.length}`, `Resources · ${resources.length}`)}
+                </span>
                 {capturedHost && captureAge !== undefined ? (
                   <small>
-                    {capturedHost} · {captureAge === 0 ? "刚刚" : `${captureAge} 分钟前`}采集
+                    {capturedHost} ·{" "}
+                    {isZh
+                      ? `${captureAge === 0 ? "刚刚" : `${captureAge} 分钟前`}采集`
+                      : captureAge === 0
+                        ? "Captured just now"
+                        : `Captured ${captureAge}m ago`}
                   </small>
                 ) : null}
               </h2>
               {hits.length > 0 ? (
                 <section>
-                  <h2>搜索结果</h2>
+                  <h2>{L("搜索结果", "Search results")}</h2>
                   {hits.map((hit) => (
                     <button
                       key={`${hit.resourceId}:${hit.line}`}
                       type="button"
-                      aria-label={`打开命中 ${resourceName(hit)} 第 ${hit.line} 行`}
+                      aria-label={
+                        isZh
+                          ? `打开命中 ${resourceName(hit)} 第 ${hit.line} 行`
+                          : `Open match in ${resourceName(hit)} line ${hit.line}`
+                      }
                       onClick={() => {
                         const original = hit.originalLocation
                           ? resources.find(
@@ -318,11 +351,11 @@ export function PageSourceView({
                     >
                       <strong>{resourceName(hit)}</strong>
                       <small>
-                        第 {hit.line} 行 · {hit.snippet}
+                        {isZh ? `第 ${hit.line} 行` : `Line ${hit.line}`} · {hit.snippet}
                         {hit.originalLocation ? (
                           <>
                             {" "}
-                            · 原始位置{" "}
+                            · {L("原始位置", "Original")}{" "}
                             {resourceName({ url: hit.originalLocation.url, kind: hit.kind })}:
                             {hit.originalLocation.line}:{hit.originalLocation.column}
                           </>
@@ -345,12 +378,12 @@ export function PageSourceView({
                     <small>
                       {
                         {
-                          dom: "文档",
-                          html: "文档",
-                          script: "脚本",
-                          stylesheet: "样式",
-                          "source-map": "映射",
-                          response: "响应",
+                          dom: L("文档", "Document"),
+                          html: L("文档", "Document"),
+                          script: L("脚本", "Script"),
+                          stylesheet: L("样式", "Stylesheet"),
+                          "source-map": L("映射", "Source map"),
+                          response: L("响应", "Response"),
                         }[resource.kind]
                       }{" "}
                       ·{" "}
@@ -358,15 +391,20 @@ export function PageSourceView({
                         ? resource.size >= 1_000_000
                           ? `${(resource.size / 1_000_000).toFixed(1)} MB`
                           : `${Math.round(resource.size / 1000)} KB`
-                        : unavailableLabel(resource.unavailableReason)}
+                        : unavailableLabel(resource.unavailableReason, isZh)}
                     </small>
                   </button>
                 ))}
               </section>
               {resources.length === 0 ? (
                 <div className="wa-source-empty-card">
-                  <p>尚未采集当前页面。</p>
-                  <span>点击下方按钮采集当前标签页的 HTML、脚本与样式资源。</span>
+                  <p>{L("尚未采集当前页面。", "Page source not captured yet.")}</p>
+                  <span>
+                    {L(
+                      "点击下方按钮采集当前标签页的 HTML、脚本与样式资源。",
+                      "Capture HTML, scripts, and stylesheets from the current tab.",
+                    )}
+                  </span>
                   <button
                     type="button"
                     className="wa-source-primary-btn"
@@ -382,30 +420,46 @@ export function PageSourceView({
                     }
                   >
                     <RefreshCw aria-hidden="true" size={14} />
-                    <span>立即采集</span>
+                    <span>{L("立即采集", "Capture now")}</span>
                   </button>
                 </div>
               ) : null}
             </nav>
 
             {resources.length > 0 || selected ? (
-              <section className="wa-source-reader" aria-label="源码查看器">
+              <section className="wa-source-reader" aria-label={L("源码查看器", "Source viewer")}>
                 {selected ? (
                   <>
                     <header>
-                      <span>源码查看器 · {resourceName(selected.resource)}</span>
+                      <span>
+                        {L("源码查看器", "Source viewer")} · {resourceName(selected.resource)}
+                      </span>
                     </header>
                     {selected.resource.sourceMapUrl ? (
                       <p>
-                        关联 Source Map：<code>{selected.resource.sourceMapUrl}</code>。存在
-                        <code> sourcesContent </code> 时，原始文件也会作为独立资源加入列表。
+                        {isZh ? (
+                          <>
+                            关联 Source Map：<code>{selected.resource.sourceMapUrl}</code>。存在
+                            <code> sourcesContent </code> 时，原始文件也会作为独立资源加入列表。
+                          </>
+                        ) : (
+                          <>
+                            Linked Source Map: <code>{selected.resource.sourceMapUrl}</code>. When
+                            <code> sourcesContent </code> is present, original files are listed
+                            separately.
+                          </>
+                        )}
                       </p>
                     ) : null}
                     <pre className="wa-r11-code">
                       {selected.text.split("\n").map((line, index) => (
                         <button
                           type="button"
-                          aria-label={`选择第 ${selected.startLine + index} 行`}
+                          aria-label={
+                            isZh
+                              ? `选择第 ${selected.startLine + index} 行`
+                              : `Select line ${selected.startLine + index}`
+                          }
                           aria-pressed={selected.startLine + index === highlightLine}
                           onClick={() => setHighlightLine(selected.startLine + index)}
                           className={`wa-r11-code-line ${selected.startLine + index === highlightLine ? "is-highlight" : ""}`}
@@ -421,7 +475,10 @@ export function PageSourceView({
                     </pre>
                     {selected.truncated ? (
                       <p className="wa-source-truncated" role="status">
-                        当前片段超过读取上限，末行仅显示前缀。可下载完整源码；下一段将跳过这一行。
+                        {L(
+                          "当前片段超过读取上限，末行仅显示前缀。可下载完整源码；下一段将跳过这一行。",
+                          "Chunk exceeds read limit; the last line is truncated. Download full source or load the next chunk.",
+                        )}
                       </p>
                     ) : null}
                     {selected.hasMore ? (
@@ -430,12 +487,19 @@ export function PageSourceView({
                         disabled={busy}
                         onClick={() => void read(selected.resource.id, selected.endLine + 1)}
                       >
-                        {selected.truncated ? "跳过截断行，读取下一段" : "读取下一段"}
+                        {selected.truncated
+                          ? L("跳过截断行，读取下一段", "Skip truncated line & load next")
+                          : L("读取下一段", "Load next chunk")}
                       </button>
                     ) : null}
                   </>
                 ) : (
-                  <p>选择资源查看按行读取的源码片段。</p>
+                  <p>
+                    {L(
+                      "选择资源查看按行读取的源码片段。",
+                      "Select a resource to inspect its source.",
+                    )}
+                  </p>
                 )}
               </section>
             ) : null}
@@ -443,7 +507,7 @@ export function PageSourceView({
 
           <section className="wa-source-overlays" aria-labelledby="source-overlays-title">
             <header>
-              <h2 id="source-overlays-title">源码覆盖 Overlay</h2>
+              <h2 id="source-overlays-title">{L("源码覆盖 Overlay", "Source overlays")}</h2>
             </header>
             <div className="wa-r11-overlay-card">
               <ol>
@@ -454,7 +518,7 @@ export function PageSourceView({
                         type="checkbox"
                         role="switch"
                         aria-checked={overlay.enabled}
-                        aria-label={`${overlay.kind} · ${overlay.persistent ? "持久" : "临时"}`}
+                        aria-label={`${overlay.kind} · ${overlay.persistent ? L("持久", "Persistent") : L("临时", "Temporary")}`}
                         checked={overlay.enabled}
                         onChange={(event) =>
                           void run(async () => {
@@ -470,14 +534,16 @@ export function PageSourceView({
                       />{" "}
                       <span>
                         {overlay.kind === "css" ? "CSS" : "JavaScript"} Overlay ·{" "}
-                        {overlay.persistent ? "持久" : "临时"}
-                        <small>已应用到 {new URL(overlay.origin).hostname}</small>
+                        {overlay.persistent ? L("持久", "Persistent") : L("临时", "Temporary")}
+                        <small>
+                          {L("已应用到", "Applied to")} {new URL(overlay.origin).hostname}
+                        </small>
                       </span>
                     </label>
                     <button
                       type="button"
-                      aria-label={`移除 Overlay ${overlay.id}`}
-                      data-tip="移除 Overlay"
+                      aria-label={L(`移除 Overlay ${overlay.id}`, `Remove overlay ${overlay.id}`)}
+                      data-tip={L("移除 Overlay", "Remove overlay")}
                       onClick={() =>
                         void run(async () => {
                           await source.removeOverlay(overlay.id);
@@ -495,24 +561,27 @@ export function PageSourceView({
                   <strong>JavaScript Overlay</strong>
                   <small>
                     {enhancedEnabled === true
-                      ? "增强页面控制权限已开启"
+                      ? L("增强页面控制权限已开启", "Enhanced page control enabled")
                       : enhancedEnabled === false
-                        ? "需开启增强页面控制权限"
-                        : "正在检查增强页面控制权限"}
+                        ? L("需开启增强页面控制权限", "Requires enhanced page control permission")
+                        : L(
+                            "正在检查增强页面控制权限",
+                            "Checking enhanced page control permission",
+                          )}
                   </small>
                 </span>
                 {onOpenSettings && enhancedEnabled !== true ? (
                   <button type="button" onClick={onOpenSettings}>
-                    {enhancedEnabled === false ? "开启" : "查看权限"}
+                    {enhancedEnabled === false ? L("开启", "Enable") : L("查看权限", "Permissions")}
                   </button>
                 ) : null}
               </div>
             </div>
             <details className="wa-r11-overlay-create">
-              <summary>添加源码覆盖</summary>
+              <summary>{L("添加源码覆盖", "Add source overlay")}</summary>
               <div className="wa-source-overlay-editor">
                 <Select
-                  aria-label="Overlay 类型"
+                  aria-label={L("Overlay 类型", "Overlay type")}
                   value={overlayKind}
                   onChange={(value) => setOverlayKind(value as "css" | "javascript")}
                 >
@@ -525,10 +594,10 @@ export function PageSourceView({
                     checked={persistent}
                     onChange={(event) => setPersistent(event.currentTarget.checked)}
                   />{" "}
-                  持久应用
+                  {L("持久应用", "Persist across reloads")}
                 </label>
                 <textarea
-                  aria-label="Overlay 代码"
+                  aria-label={L("Overlay 代码", "Overlay code")}
                   value={overlayCode}
                   onChange={(event) => setOverlayCode(event.currentTarget.value)}
                   placeholder={
@@ -552,10 +621,15 @@ export function PageSourceView({
                     })
                   }
                 >
-                  应用 Overlay
+                  {L("应用 Overlay", "Apply overlay")}
                 </button>
               </div>
-              <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
+              <p>
+                {L(
+                  "停用或移除 JavaScript 不会还原已经产生的页面副作用。",
+                  "Disabling or removing JavaScript does not undo side effects already applied to the page.",
+                )}
+              </p>
             </details>
           </section>
         </>
