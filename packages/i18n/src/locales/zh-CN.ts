@@ -668,6 +668,22 @@ export const zhCN = {
   "chat.slashHelpTitle": "可用斜杠命令",
   "chat.abortedTurnLabel": "已停止生成",
   "chat.abortedTurnRetry": "重新生成",
+  "chat.regenerateTipTruncate": "重新生成（将丢弃后续 {count} 条对话）",
+  "chat.regenerateConfirmTitle": "确认重新生成？",
+  "chat.regenerateConfirmDesc":
+    "重新生成将永久丢弃此条之后的 {count} 条后续对话内容（含 {turns} 轮后续提问），且无法撤销。",
+  "chat.regenerateConfirmDescSimple":
+    "重新生成将永久丢弃此条之后的 {count} 条后续对话内容，且无法撤销。",
+  "chat.regenerateConfirmForkHint": "如果你希望保留后续对话，可改为「从此处分叉」开启新对话。",
+  "chat.regenerateConfirmFork": "从此处分叉",
+  "chat.regenerateConfirmSubmit": "丢弃并重新生成",
+  "chat.editConfirmTitle": "确认保存并重新生成？",
+  "chat.editConfirmDesc":
+    "保存修改并重新生成将永久丢弃此条之后的 {count} 条后续对话内容（含 {turns} 轮后续提问），且无法撤销。",
+  "chat.editConfirmSubmit": "丢弃并保存",
+  "chat.starterResetConfirmTitle": "恢复默认预设模板？",
+  "chat.starterResetConfirmDesc": "这将覆盖当前自定义的预设模板列表（保存后生效）。确认恢复默认？",
+  "chat.starterResetConfirmSubmit": "恢复默认",
   "chat.scrollToBottom": "滚动到底部",
   "chat.newMessagesCount": "{count} 条新消息",
   "chat.newMessagesScrollToBottom": "{count} 条新消息，滚动到底部",

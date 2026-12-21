@@ -37,6 +37,7 @@ import {
   useState,
 } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { Button, Dialog } from "../../platform/ui";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import type { SpeechPlaybackController } from "../audio/use-speech-playback";
@@ -87,6 +88,84 @@ import { UserInputCard, type UserInputChange } from "./UserInputCard";
 import { ReplySelectionPopover, useReplySelection } from "./use-reply-selection";
 
 export type MessageActionResult = Promise<boolean | undefined> | boolean | undefined;
+
+export interface SubsequentDialogueImpact {
+  /** Whether regenerating or saving edits from this message discards later conversation turns/replies. */
+  hasSubsequentDialogue: boolean;
+  /** Number of visible subsequent conversation messages (user turns & assistant replies) that will be discarded. */
+  subsequentCount: number;
+  /** Number of subsequent user turns that will be discarded. */
+  subsequentUserTurns: number;
+}
+
+/**
+ * Compute whether regenerating or saving an edited message will discard later conversation content
+ * beyond the current turn. Mirrors backend truncation in `AgentWorkflow.restartConversation`:
+ * - For an assistant reply: any later user turn or later visible assistant reply counts as subsequent dialogue.
+ * - For a user message: only later user turns (and everything after the first later user turn) count as
+ *   subsequent dialogue — regenerating/editing the latest user turn only replaces its own reply.
+ */
+export function computeSubsequentDialogueImpact(
+  messages: readonly CanonicalMessage[],
+  targetMessage: CanonicalMessage,
+): SubsequentDialogueImpact {
+  const targetIndex = messages.findIndex((item) => item.id === targetMessage.id);
+  if (targetIndex < 0) {
+    return { hasSubsequentDialogue: false, subsequentCount: 0, subsequentUserTurns: 0 };
+  }
+  const trailing = messages.slice(targetIndex + 1);
+  if (trailing.length === 0) {
+    return { hasSubsequentDialogue: false, subsequentCount: 0, subsequentUserTurns: 0 };
+  }
+
+  const isVisibleDialogueMessage = (msg: CanonicalMessage): boolean => {
+    if (
+      msg.kind === "notice" ||
+      msg.contextSummary ||
+      msg.role === "system" ||
+      msg.role === "tool"
+    ) {
+      return false;
+    }
+    if (msg.role === "user") return true;
+    return Boolean(msg.content.trim() || msg.artifactIds.length > 0);
+  };
+
+  if (targetMessage.role === "user") {
+    const nextUserOffset = trailing.findIndex(
+      (msg) => msg.role === "user" && msg.kind !== "notice" && !msg.contextSummary,
+    );
+    if (nextUserOffset < 0) {
+      return { hasSubsequentDialogue: false, subsequentCount: 0, subsequentUserTurns: 0 };
+    }
+    const afterCurrentTurn = trailing.slice(nextUserOffset);
+    let subsequentUserTurns = 0;
+    let subsequentCount = 0;
+    for (const msg of afterCurrentTurn) {
+      if (!isVisibleDialogueMessage(msg)) continue;
+      subsequentCount += 1;
+      if (msg.role === "user") subsequentUserTurns += 1;
+    }
+    return {
+      hasSubsequentDialogue: subsequentCount > 0,
+      subsequentCount,
+      subsequentUserTurns,
+    };
+  }
+
+  let subsequentUserTurns = 0;
+  let subsequentCount = 0;
+  for (const msg of trailing) {
+    if (!isVisibleDialogueMessage(msg)) continue;
+    subsequentCount += 1;
+    if (msg.role === "user") subsequentUserTurns += 1;
+  }
+  return {
+    hasSubsequentDialogue: subsequentCount > 0,
+    subsequentCount,
+    subsequentUserTurns,
+  };
+}
 
 export interface MessageListProps {
   compact?: boolean;
@@ -204,6 +283,57 @@ export const MessageList = memo(function MessageList({
   const [draft, setDraft] = useState("");
   const [editingPending, setEditingPending] = useState(false);
   const [editError, setEditError] = useState<string>();
+  const [pendingTruncateConfirm, setPendingTruncateConfirm] = useState<
+    | {
+        kind: "regenerate";
+        message: CanonicalMessage;
+        impact: SubsequentDialogueImpact;
+      }
+    | {
+        kind: "edit";
+        message: CanonicalMessage;
+        content: string;
+        impact: SubsequentDialogueImpact;
+      }
+    | undefined
+  >();
+  useEffect(() => {
+    void conversationKey;
+    setPendingTruncateConfirm(undefined);
+  }, [conversationKey]);
+  useEffect(() => {
+    if (streaming || stopping) {
+      setPendingTruncateConfirm(undefined);
+    }
+  }, [streaming, stopping]);
+
+  const commitEdit = useCallback(
+    (message: CanonicalMessage, content: string) => {
+      if (!content || editingPending) return;
+      setEditingPending(true);
+      setEditError(undefined);
+      void Promise.resolve(onEdit?.(message, content))
+        .then((accepted) => {
+          if (accepted !== false) {
+            setEditingId(undefined);
+            setEditError(undefined);
+          } else {
+            // Keep the editor open (userscript parity); the concrete failure
+            // is surfaced by the run error bar next to the composer.
+            setEditError("保存失败，请查看错误提示后重试");
+          }
+        })
+        .catch((cause: unknown) => {
+          setEditError(
+            cause instanceof Error && cause.message.trim()
+              ? cause.message
+              : "保存失败，请查看错误提示后重试",
+          );
+        })
+        .finally(() => setEditingPending(false));
+    },
+    [editingPending, onEdit],
+  );
   const [dismissingNoticeIds, setDismissingNoticeIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -791,6 +921,10 @@ export const MessageList = memo(function MessageList({
                   : -1;
                 const editorRemaining =
                   editorRemainingIndex < 0 ? 0 : messages.length - editorRemainingIndex - 1;
+                const truncateImpact =
+                  message.role === "user" || message.role === "assistant"
+                    ? computeSubsequentDialogueImpact(messages, message)
+                    : undefined;
                 const isLatestErrorNotice =
                   message.kind === "notice" &&
                   message.noticeLevel === "error" &&
@@ -948,27 +1082,16 @@ export const MessageList = memo(function MessageList({
                             event.preventDefault();
                             const content = draft.trim();
                             if (!content || editingPending) return;
-                            setEditingPending(true);
-                            setEditError(undefined);
-                            void Promise.resolve(onEdit?.(message, content))
-                              .then((accepted) => {
-                                if (accepted !== false) {
-                                  setEditingId(undefined);
-                                  setEditError(undefined);
-                                } else {
-                                  // Keep the editor open (userscript parity); the concrete failure
-                                  // is surfaced by the run error bar next to the composer.
-                                  setEditError("保存失败，请查看错误提示后重试");
-                                }
-                              })
-                              .catch((cause: unknown) => {
-                                setEditError(
-                                  cause instanceof Error && cause.message.trim()
-                                    ? cause.message
-                                    : "保存失败，请查看错误提示后重试",
-                                );
-                              })
-                              .finally(() => setEditingPending(false));
+                            if (truncateImpact?.hasSubsequentDialogue) {
+                              setPendingTruncateConfirm({
+                                kind: "edit",
+                                message,
+                                content,
+                                impact: truncateImpact,
+                              });
+                              return;
+                            }
+                            commitEdit(message, content);
                           }}
                         >
                           <textarea
@@ -978,7 +1101,11 @@ export const MessageList = memo(function MessageList({
                             rows={3}
                             onChange={(event) => setDraft(event.target.value)}
                           />
-                          <p className="wa-message-editor-hint">
+                          <p
+                            className={`wa-message-editor-hint${
+                              truncateImpact?.hasSubsequentDialogue ? " is-warning" : ""
+                            }`}
+                          >
                             {editorRemaining > 0
                               ? `保存后将丢弃这条之后的 ${editorRemaining} 条消息并重新生成`
                               : "保存后将重新生成这条消息"}
@@ -1262,11 +1389,27 @@ export const MessageList = memo(function MessageList({
                           <button
                             type="button"
                             aria-label="重新生成这条回复"
-                            data-tip={editLocked ? "请先停止任务再重新生成" : "重新生成"}
-                            disabled={editLocked}
-                            onClick={() =>
-                              void Promise.resolve(onRegenerate(message)).catch(() => undefined)
+                            data-tip={
+                              editLocked
+                                ? "请先停止任务再重新生成"
+                                : truncateImpact?.hasSubsequentDialogue
+                                  ? t("chat.regenerateTipTruncate", {
+                                      count: truncateImpact.subsequentCount,
+                                    })
+                                  : "重新生成"
                             }
+                            disabled={editLocked}
+                            onClick={() => {
+                              if (truncateImpact?.hasSubsequentDialogue) {
+                                setPendingTruncateConfirm({
+                                  kind: "regenerate",
+                                  message,
+                                  impact: truncateImpact,
+                                });
+                                return;
+                              }
+                              void Promise.resolve(onRegenerate(message)).catch(() => undefined);
+                            }}
                           >
                             <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
                           </button>
@@ -1378,6 +1521,84 @@ export const MessageList = memo(function MessageList({
           onQuoteReply={onQuoteReply}
           onClear={() => setReplySelection(undefined)}
         />
+      ) : null}
+      {pendingTruncateConfirm ? (
+        <Dialog
+          open
+          role="alertdialog"
+          dismissOnBackdrop={false}
+          showCloseButton={false}
+          initialFocus="[data-dialog-cancel]"
+          title={
+            pendingTruncateConfirm.kind === "edit"
+              ? t("chat.editConfirmTitle")
+              : t("chat.regenerateConfirmTitle")
+          }
+          onClose={() => setPendingTruncateConfirm(undefined)}
+          footer={
+            <>
+              <Button
+                data-dialog-cancel=""
+                variant="secondary"
+                onClick={() => setPendingTruncateConfirm(undefined)}
+              >
+                {t("ui.confirm.cancel")}
+              </Button>
+              {pendingTruncateConfirm.kind === "regenerate" &&
+              pendingTruncateConfirm.message.role === "assistant" &&
+              onFork ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    const target = pendingTruncateConfirm.message;
+                    setPendingTruncateConfirm(undefined);
+                    onFork(target);
+                  }}
+                >
+                  <GitFork size={13} strokeWidth={1.75} aria-hidden="true" />
+                  <span>{t("chat.regenerateConfirmFork")}</span>
+                </Button>
+              ) : null}
+              <Button
+                variant="danger-solid"
+                onClick={() => {
+                  const action = pendingTruncateConfirm;
+                  setPendingTruncateConfirm(undefined);
+                  if (action.kind === "edit") {
+                    commitEdit(action.message, action.content);
+                  } else {
+                    void Promise.resolve(onRegenerate?.(action.message)).catch(() => undefined);
+                  }
+                }}
+              >
+                {pendingTruncateConfirm.kind === "edit"
+                  ? t("chat.editConfirmSubmit")
+                  : t("chat.regenerateConfirmSubmit")}
+              </Button>
+            </>
+          }
+        >
+          <p>
+            {pendingTruncateConfirm.kind === "edit"
+              ? t("chat.editConfirmDesc", {
+                  count: pendingTruncateConfirm.impact.subsequentCount,
+                  turns: pendingTruncateConfirm.impact.subsequentUserTurns,
+                })
+              : pendingTruncateConfirm.impact.subsequentUserTurns > 0
+                ? t("chat.regenerateConfirmDesc", {
+                    count: pendingTruncateConfirm.impact.subsequentCount,
+                    turns: pendingTruncateConfirm.impact.subsequentUserTurns,
+                  })
+                : t("chat.regenerateConfirmDescSimple", {
+                    count: pendingTruncateConfirm.impact.subsequentCount,
+                  })}
+          </p>
+          {pendingTruncateConfirm.kind === "regenerate" &&
+          pendingTruncateConfirm.message.role === "assistant" &&
+          onFork ? (
+            <p className="wa-ui-dialog-subhint">{t("chat.regenerateConfirmForkHint")}</p>
+          ) : null}
+        </Dialog>
       ) : null}
       {scrollButtonRendered ? (
         <button

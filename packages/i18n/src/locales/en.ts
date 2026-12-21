@@ -705,6 +705,24 @@ export const en = {
   "chat.slashHelpTitle": "Slash commands",
   "chat.abortedTurnLabel": "Generation stopped",
   "chat.abortedTurnRetry": "Regenerate",
+  "chat.regenerateTipTruncate": "Regenerate (discards {count} following messages)",
+  "chat.regenerateConfirmTitle": "Regenerate this reply?",
+  "chat.regenerateConfirmDesc":
+    "Regenerating will permanently discard {count} following messages ({turns} later user turns) after this point and cannot be undone.",
+  "chat.regenerateConfirmDescSimple":
+    "Regenerating will permanently discard {count} following messages after this point and cannot be undone.",
+  "chat.regenerateConfirmForkHint":
+    "To keep the rest of this conversation, choose Fork from here instead.",
+  "chat.regenerateConfirmFork": "Fork from here",
+  "chat.regenerateConfirmSubmit": "Discard & regenerate",
+  "chat.editConfirmTitle": "Save edit and regenerate?",
+  "chat.editConfirmDesc":
+    "Saving this edit will permanently discard {count} following messages ({turns} later user turns) after this point and cannot be undone.",
+  "chat.editConfirmSubmit": "Discard & save",
+  "chat.starterResetConfirmTitle": "Reset starter templates?",
+  "chat.starterResetConfirmDesc":
+    "This will overwrite your customized starter templates with the defaults once saved. Continue?",
+  "chat.starterResetConfirmSubmit": "Reset defaults",
   "chat.scrollToBottom": "Scroll to bottom",
   "chat.newMessagesCount": "{count} new",
   "chat.newMessagesScrollToBottom": "{count} new messages, scroll to bottom",

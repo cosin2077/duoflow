@@ -3183,6 +3183,10 @@ label.wa-attach-button:focus-within {
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-2xs);
 }
+.wa-message-editor-hint.is-warning {
+  color: var(--wa-warn-ink, var(--wa-error-ink));
+  font-weight: 500;
+}
 .wa-message-editor-error {
   margin: 0;
   color: var(--wa-error-ink);

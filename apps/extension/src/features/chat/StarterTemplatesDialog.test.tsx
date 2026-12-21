@@ -96,4 +96,36 @@ describe("starter templates", () => {
     await user.click(within(dialog).getByRole("button", { name: "认知脚手架精学" }));
     expect(within(dialog).getAllByLabelText(/名称/u)[0]).toHaveValue("认知脚手架精学");
   });
+
+  it("asks for confirmation before resetting customized starter templates to defaults", async () => {
+    const user = userEvent.setup();
+    const save = vi.fn(async (_templates: StarterTemplate[]) => undefined);
+    render(<MessageList messages={[]} onSaveStarterTemplates={save} />);
+
+    await user.click(screen.getByRole("button", { name: "管理首屏预设模板" }));
+    const dialog = screen.getByRole("dialog", { name: "首屏预设模板" });
+
+    // Customize first template
+    await user.click(within(dialog).getByRole("button", { name: "认知脚手架精学" }));
+    const firstName = within(dialog).getAllByLabelText(/名称/u)[0];
+    if (!firstName) throw new Error("template name input missing");
+    await user.clear(firstName);
+    await user.type(firstName, "自定义模板");
+    await user.click(within(dialog).getByRole("button", { name: "完成" }));
+
+    // Clicking reset opens confirmation dialog
+    await user.click(within(dialog).getByRole("button", { name: "恢复默认" }));
+    const alertDialog = screen.getByRole("alertdialog", { name: "恢复默认预设模板？" });
+    await user.click(within(alertDialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "自定义模板" })).toBeInTheDocument();
+
+    // Confirming reset restores defaults
+    await user.click(within(dialog).getByRole("button", { name: "恢复默认" }));
+    const confirmDialog = screen.getByRole("alertdialog", { name: "恢复默认预设模板？" });
+    await user.click(within(confirmDialog).getByRole("button", { name: "恢复默认" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "自定义模板" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "认知脚手架精学" })).toBeInTheDocument();
+  });
 });

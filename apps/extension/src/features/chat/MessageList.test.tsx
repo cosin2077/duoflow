@@ -4,7 +4,7 @@ import { CanonicalMessageSchema, createId } from "@duoflow/contracts";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MessageList } from "./MessageList";
+import { computeSubsequentDialogueImpact, MessageList } from "./MessageList";
 
 afterEach(cleanup);
 
@@ -706,5 +706,153 @@ describe("reply-level actions", () => {
       <MessageList messages={[...convA]} conversationKey="conv-a" followRequest={0} />,
     );
     expect(boundaryAfterRemount.scrollTop).toBe(260);
+  });
+
+  it("computes subsequent dialogue impact while ignoring notices and system messages", () => {
+    const u1 = message("user", "问题一");
+    const a1 = message("assistant", "回复一");
+    const sys = message("system", "系统提示");
+    const u2 = message("user", "问题二");
+    const a2 = message("assistant", "回复二");
+
+    // Single turn: neither user nor assistant has subsequent dialogue
+    expect(computeSubsequentDialogueImpact([u1, a1], u1)).toEqual({
+      hasSubsequentDialogue: false,
+      subsequentCount: 0,
+      subsequentUserTurns: 0,
+    });
+    expect(computeSubsequentDialogueImpact([u1, a1, sys], a1)).toEqual({
+      hasSubsequentDialogue: false,
+      subsequentCount: 0,
+      subsequentUserTurns: 0,
+    });
+
+    // Multi-turn: earlier assistant and earlier user both impact later turns
+    expect(computeSubsequentDialogueImpact([u1, a1, sys, u2, a2], a1)).toEqual({
+      hasSubsequentDialogue: true,
+      subsequentCount: 2,
+      subsequentUserTurns: 1,
+    });
+    expect(computeSubsequentDialogueImpact([u1, a1, sys, u2, a2], u1)).toEqual({
+      hasSubsequentDialogue: true,
+      subsequentCount: 2,
+      subsequentUserTurns: 1,
+    });
+    // Latest turn in multi-turn conversation: no subsequent dialogue
+    expect(computeSubsequentDialogueImpact([u1, a1, u2, a2], u2)).toEqual({
+      hasSubsequentDialogue: false,
+      subsequentCount: 0,
+      subsequentUserTurns: 0,
+    });
+    expect(computeSubsequentDialogueImpact([u1, a1, u2, a2], a2)).toEqual({
+      hasSubsequentDialogue: false,
+      subsequentCount: 0,
+      subsequentUserTurns: 0,
+    });
+  });
+
+  it("requires confirmation before regenerating an earlier reply with subsequent dialogue, and offers lossless fork", async () => {
+    const user = userEvent.setup();
+    const u1 = message("user", "第一问");
+    const a1 = message("assistant", "第一答");
+    const u2 = message("user", "第二问");
+    const a2 = message("assistant", "第二答");
+    const onRegenerate = vi.fn();
+    const onFork = vi.fn();
+
+    renderList([u1, a1, u2, a2], { onRegenerate, onFork });
+
+    // Order of regenerate buttons: [u1, a1, u2, a2]
+    const regenButtons = screen.getAllByRole("button", { name: "重新生成这条回复" });
+    expect(regenButtons).toHaveLength(4);
+    const [u1Regen, a1Regen, u2Regen, a2Regen] = regenButtons;
+    if (!u1Regen || !a1Regen || !u2Regen || !a2Regen) {
+      throw new Error("Expected 4 regenerate buttons");
+    }
+
+    // Latest reply (a2) and latest user turn (u2) regenerate immediately without modal
+    await user.click(a2Regen);
+    expect(onRegenerate).toHaveBeenCalledTimes(1);
+    expect(onRegenerate).toHaveBeenLastCalledWith(a2);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await user.click(u2Regen);
+    expect(onRegenerate).toHaveBeenCalledTimes(2);
+    expect(onRegenerate).toHaveBeenLastCalledWith(u2);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    // Earlier reply (a1) opens confirmation dialog
+    await user.click(a1Regen);
+    const alertDialog = screen.getByRole("alertdialog", { name: "确认重新生成？" });
+    expect(alertDialog).toHaveTextContent("2 条后续对话内容");
+    expect(onRegenerate).toHaveBeenCalledTimes(2);
+
+    // Cancel keeps everything intact
+    await user.click(within(alertDialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onRegenerate).toHaveBeenCalledTimes(2);
+
+    // Re-open and choose lossless fork
+    await user.click(a1Regen);
+    const forkDialog = screen.getByRole("alertdialog", { name: "确认重新生成？" });
+    await user.click(within(forkDialog).getByRole("button", { name: "从此处分叉" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onFork).toHaveBeenCalledTimes(1);
+    expect(onFork).toHaveBeenCalledWith(a1);
+    expect(onRegenerate).toHaveBeenCalledTimes(2);
+
+    // Re-open and confirm destructive regeneration
+    await user.click(a1Regen);
+    const confirmDialog = screen.getByRole("alertdialog", { name: "确认重新生成？" });
+    await user.click(within(confirmDialog).getByRole("button", { name: "丢弃并重新生成" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onRegenerate).toHaveBeenCalledTimes(3);
+    expect(onRegenerate).toHaveBeenLastCalledWith(a1);
+
+    // Earlier user message (u1) also requires confirmation (without fork option)
+    await user.click(u1Regen);
+    const userRegenDialog = screen.getByRole("alertdialog", { name: "确认重新生成？" });
+    expect(
+      within(userRegenDialog).queryByRole("button", { name: "从此处分叉" }),
+    ).not.toBeInTheDocument();
+    await user.click(within(userRegenDialog).getByRole("button", { name: "丢弃并重新生成" }));
+    expect(onRegenerate).toHaveBeenCalledTimes(4);
+    expect(onRegenerate).toHaveBeenLastCalledWith(u1);
+  });
+
+  it("requires confirmation before saving edits to an earlier user message with subsequent turns", async () => {
+    const user = userEvent.setup();
+    const u1 = message("user", "旧问题一");
+    const a1 = message("assistant", "回复一");
+    const u2 = message("user", "后续问题二");
+    const a2 = message("assistant", "回复二");
+    const onEdit = vi.fn();
+
+    renderList([u1, a1, u2, a2], { onEdit });
+
+    const [firstEditButton] = screen.getAllByRole("button", { name: "编辑这条消息" });
+    if (!firstEditButton) throw new Error("Expected edit button");
+    await user.click(firstEditButton);
+    const textarea = screen.getByLabelText("编辑消息");
+    await user.clear(textarea);
+    await user.type(textarea, "改写后的问题一");
+    await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
+
+    const alertDialog = screen.getByRole("alertdialog", { name: "确认保存并重新生成？" });
+    expect(alertDialog).toHaveTextContent("2 条后续对话内容");
+    expect(onEdit).not.toHaveBeenCalled();
+
+    // Cancel keeps editor open with user's draft intact
+    await user.click(within(alertDialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("编辑消息")).toHaveValue("改写后的问题一");
+
+    // Submit again and confirm
+    await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
+    const confirmDialog = screen.getByRole("alertdialog", { name: "确认保存并重新生成？" });
+    await user.click(within(confirmDialog).getByRole("button", { name: "丢弃并保存" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledWith(u1, "改写后的问题一");
   });
 });

@@ -6,6 +6,8 @@ import {
 import { ArrowLeft, GripVertical, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useI18n } from "../../platform/i18n/I18nContext";
+import { AlertDialog } from "../../platform/ui";
 import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { starterTemplateVisual } from "./starter-template-visual";
@@ -21,8 +23,12 @@ export function StarterTemplatesDialog({
   onSave(templates: StarterTemplate[]): Promise<void>;
   onClose(): void;
 }) {
+  const { t } = useI18n();
   const root = useUiRoot();
-  const dialog = useManagedDialog<HTMLFormElement>(onClose, "[data-starter-first]");
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const dialog = useManagedDialog<HTMLFormElement>(onClose, "[data-starter-first]", {
+    enabled: !confirmResetOpen,
+  });
   const nextId = useRef(templates.length);
   const nameInput = useRef<HTMLInputElement>(null);
   const rows = useRef(new Map<number, HTMLButtonElement>());
@@ -341,10 +347,18 @@ export function StarterTemplatesDialog({
                 type="button"
                 className="wa-starter-ghost"
                 onClick={() => {
-                  setDraft(
-                    DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item, id: nextId.current++ })),
-                  );
-                  setAnnouncement("已恢复默认模板");
+                  const isAlreadyDefault =
+                    draft.length === DEFAULT_STARTER_TEMPLATES.length &&
+                    draft.every(
+                      (item, idx) =>
+                        item.label === DEFAULT_STARTER_TEMPLATES[idx]?.label &&
+                        item.prompt === DEFAULT_STARTER_TEMPLATES[idx]?.prompt,
+                    );
+                  if (isAlreadyDefault) {
+                    setAnnouncement("当前已是默认模板");
+                    return;
+                  }
+                  setConfirmResetOpen(true);
                 }}
               >
                 <RotateCcw size={15} aria-hidden="true" /> 恢复默认
@@ -393,6 +407,19 @@ export function StarterTemplatesDialog({
           {announcement}
         </span>
       </form>
+      <AlertDialog
+        open={confirmResetOpen}
+        title={t("chat.starterResetConfirmTitle")}
+        description={t("chat.starterResetConfirmDesc")}
+        confirmLabel={t("chat.starterResetConfirmSubmit")}
+        tone="danger"
+        onCancel={() => setConfirmResetOpen(false)}
+        onConfirm={() => {
+          setConfirmResetOpen(false);
+          setDraft(DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item, id: nextId.current++ })));
+          setAnnouncement("已恢复默认模板");
+        }}
+      />
     </div>,
     root.getOverlayContainer(),
   );
