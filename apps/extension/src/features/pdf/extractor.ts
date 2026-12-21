@@ -6,6 +6,27 @@ import { pdfDocumentTitle, resolvePdfFetchUrl } from "./url";
 export const DEFAULT_MAX_PDF_BYTES = 30 * 1024 * 1024;
 export const DEFAULT_MAX_PDF_PAGES = 200;
 export const DEFAULT_PDF_FETCH_TIMEOUT_MS = 30_000;
+export const DEFAULT_PDF_RENDER_MAX_WIDTH = 1440;
+export const MIN_PDF_RENDER_MAX_WIDTH = 400;
+export const MAX_PDF_RENDER_MAX_WIDTH = 2400;
+const MAX_PDF_RENDER_PIXELS = 6_000_000;
+const DEFAULT_PDF_RENDER_JPEG_QUALITY = 0.88;
+
+export interface RenderedPdfPageImage {
+  readonly pageNumber: number;
+  readonly totalPages: number;
+  readonly width: number;
+  readonly height: number;
+  readonly mimeType: "image/jpeg" | "image/png";
+  readonly dataUrl: string;
+}
+
+export interface PdfRenderCanvasLike {
+  width: number;
+  height: number;
+  getContext(contextId: "2d"): CanvasRenderingContext2D | null;
+  toDataURL(type?: string, quality?: number): string;
+}
 
 export interface ExtractedPdfPage {
   readonly pageNumber: number;
@@ -44,6 +65,13 @@ interface PdfJsDocumentProxy {
   getPageIndex(ref: unknown): Promise<number>;
   getPage(pageNumber: number): Promise<{
     getTextContent(): Promise<{ items: unknown[] }>;
+    getViewport(params: { scale: number }): { width: number; height: number };
+    render(params: {
+      canvas: unknown;
+      canvasContext: CanvasRenderingContext2D;
+      viewport: { width: number; height: number };
+      background?: string;
+    }): { promise: Promise<void>; cancel?: () => void };
     cleanup?: () => void;
   }>;
 }
@@ -271,6 +299,142 @@ export async function extractPdfDocumentFromBytes(
       );
     }
     throw domainError("INTERNAL", `PDF 解析失败：${message.slice(0, 200)}`);
+  } finally {
+    await loadingTask.destroy().catch(() => undefined);
+  }
+}
+
+export function computePdfPageRenderScale(
+  baseWidth: number,
+  baseHeight: number,
+  requestedMaxWidth = DEFAULT_PDF_RENDER_MAX_WIDTH,
+): { scale: number; width: number; height: number } {
+  const safeBaseWidth = Math.max(1, Number.isFinite(baseWidth) ? baseWidth : 1);
+  const safeBaseHeight = Math.max(1, Number.isFinite(baseHeight) ? baseHeight : 1);
+  const maxWidth = Math.max(
+    MIN_PDF_RENDER_MAX_WIDTH,
+    Math.min(MAX_PDF_RENDER_MAX_WIDTH, Math.round(requestedMaxWidth)),
+  );
+  const maxHeight = Math.min(2880, Math.round(maxWidth * 2));
+  let scale = Math.min(maxWidth / safeBaseWidth, maxHeight / safeBaseHeight, 3);
+  if (!Number.isFinite(scale) || scale <= 0) scale = 1;
+  let width = Math.max(1, Math.round(safeBaseWidth * scale));
+  let height = Math.max(1, Math.round(safeBaseHeight * scale));
+  const pixels = width * height;
+  if (pixels > MAX_PDF_RENDER_PIXELS) {
+    scale *= Math.sqrt(MAX_PDF_RENDER_PIXELS / pixels);
+    width = Math.max(1, Math.round(safeBaseWidth * scale));
+    height = Math.max(1, Math.round(safeBaseHeight * scale));
+  }
+  return { scale, width, height };
+}
+
+export async function renderPdfPageFromBytes(
+  bytes: Uint8Array,
+  options: {
+    page: number;
+    maxWidth?: number;
+    quality?: number;
+    createCanvas?: () => PdfRenderCanvasLike;
+  },
+): Promise<RenderedPdfPageImage> {
+  if (bytes.byteLength === 0 || !hasPdfMagicHeader(bytes)) {
+    throw domainError("INVALID_MESSAGE", "目标文件不是有效的 PDF 文档");
+  }
+  if (!Number.isInteger(options.page) || options.page < 1) {
+    throw domainError("INVALID_MESSAGE", "PDF 页码必须是大于等于 1 的整数");
+  }
+  const createCanvas =
+    options.createCanvas ??
+    (() => {
+      if (typeof document === "undefined" || typeof document.createElement !== "function") {
+        throw domainError("INTERNAL", "当前环境不支持 Canvas，无法渲染 PDF 页面图像");
+      }
+      return document.createElement("canvas");
+    });
+  const pdfjs = await loadPdfJs();
+  const loadingTask = pdfjs.getDocument({
+    data: bytes,
+    ...(typeof chrome !== "undefined" && chrome.runtime?.getURL
+      ? { cMapUrl: chrome.runtime.getURL("pdf-cmaps/"), cMapPacked: true }
+      : {}),
+    isEvalSupported: false,
+    useSystemFonts: true,
+    disableFontFace: false,
+    useWorkerFetch: false,
+    verbosity: 0,
+  });
+  try {
+    const doc = await loadingTask.promise;
+    const totalPages = Math.max(0, doc.numPages);
+    if (options.page > totalPages) {
+      throw domainError("INVALID_MESSAGE", `页码超出 PDF 总页数（共 ${totalPages} 页）`);
+    }
+    const page = await doc.getPage(options.page);
+    const canvas = createCanvas();
+    try {
+      const baseViewport = page.getViewport({ scale: 1 });
+      const { scale } = computePdfPageRenderScale(
+        baseViewport.width,
+        baseViewport.height,
+        options.maxWidth ?? DEFAULT_PDF_RENDER_MAX_WIDTH,
+      );
+      const viewport = page.getViewport({ scale });
+      const width = Math.max(1, Math.round(viewport.width));
+      const height = Math.max(1, Math.round(viewport.height));
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) {
+        throw domainError("INTERNAL", "无法创建 Canvas 2D 上下文，无法渲染 PDF 页面图像");
+      }
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      await page.render({
+        canvas,
+        canvasContext: context,
+        viewport,
+        background: "#ffffff",
+      }).promise;
+      const quality = Math.max(
+        0.5,
+        Math.min(0.96, options.quality ?? DEFAULT_PDF_RENDER_JPEG_QUALITY),
+      );
+      const dataUrl = canvas.toDataURL("image/jpeg", quality);
+      if (!/^data:image\/(?:jpeg|png);base64,/iu.test(dataUrl)) {
+        throw domainError("INTERNAL", "PDF 页面图像编码失败");
+      }
+      const mimeType: "image/jpeg" | "image/png" = dataUrl.startsWith("data:image/png;")
+        ? "image/png"
+        : "image/jpeg";
+      return {
+        pageNumber: options.page,
+        totalPages,
+        width,
+        height,
+        mimeType,
+        dataUrl,
+      };
+    } finally {
+      page.cleanup?.();
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      typeof error.code === "string" &&
+      "message" in error
+    ) {
+      throw error;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    if (/password/iu.test(message)) {
+      throw domainError("PERMISSION_DENIED", "该 PDF 已加密或受密码保护，无法渲染页面图像");
+    }
+    throw domainError("INTERNAL", `PDF 页面渲染失败：${message.slice(0, 200)}`);
   } finally {
     await loadingTask.destroy().catch(() => undefined);
   }

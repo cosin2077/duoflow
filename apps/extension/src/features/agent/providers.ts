@@ -262,8 +262,10 @@ export async function attachmentNote(
       Math.max(0, Math.min(maxCharacters, 24000)),
     );
     const info = text
-      ? `需要按页续读或搜索时用 search_tools 查找 read_pdf_attachment，再以 fileRef=${id} 调用。`
-      : "正文不可用，不要猜测内容或改读同名网页文件。";
+      ? `需要按页续读、搜索或查看图表/排版/扫描页（mode="image"）时用 search_tools 查找 read_pdf_attachment，再以 fileRef=${id} 调用。`
+      : result.status.state === "empty" && result.status.total > 0
+        ? `未提取到文字层（可能是扫描件或纯图 PDF）。可用 search_tools 查找 read_pdf_attachment，以 fileRef=${id}、page=1、mode="image" 按页渲染为图片查看；无法查看时不要猜测内容。`
+        : "正文不可用，不要猜测内容或改读同名网页文件。";
     const truncated = content.length < text.length ? "（正文已截断）" : "";
     return {
       note: stringifyUntrustedEnvelope(

@@ -46,7 +46,7 @@ import {
   registerPageTools,
   type UploadAttachmentResolver,
 } from "./page-tools";
-import { type ReadUserPdf, registerPdfTool } from "./pdf-tool";
+import { type ReadUserPdf, type RenderUserPdfPage, registerPdfTool } from "./pdf-tool";
 import { ReflectionLog, type ReflectionTiming, registerReflectionTool } from "./reflection-log";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
 import { registerScriptTools, type ScriptToolDependencies } from "./script-tools";
@@ -135,6 +135,7 @@ function createUploadAttachmentResolver(
 
 export interface BrowserToolDependencies {
   readUserPdf?: ReadUserPdf;
+  renderUserPdfPage?: RenderUserPdfPage;
   discovery?: ToolDiscoveryService;
   monitor?: PageMonitorService;
   database: DuoFlowDatabase;
@@ -566,7 +567,24 @@ export function createBrowserToolRegistry(
       ? {}
       : { listPageTargets: dependencies.listPageTargets }),
   });
-  if (dependencies.readUserPdf) registerPdfTool(registry, dependencies.readUserPdf);
+  if (dependencies.readUserPdf) {
+    registerPdfTool(
+      registry,
+      dependencies.readUserPdf,
+      dependencies.renderUserPdfPage
+        ? {
+            renderUserPdfPage: dependencies.renderUserPdfPage,
+            artifacts: dependencies.artifacts,
+            ...(dependencies.shouldInterpretScreenshot === undefined
+              ? {}
+              : { shouldInterpretScreenshot: dependencies.shouldInterpretScreenshot }),
+            ...(dependencies.interpretScreenshot === undefined
+              ? {}
+              : { interpretScreenshot: dependencies.interpretScreenshot }),
+          }
+        : undefined,
+    );
+  }
   registerModelProcessingTools(registry, dependencies.modelProcessing);
   registerFileSystemTool(registry, dependencies.fileSystem);
   registerAgentConfigTool(registry, dependencies.agentConfig);

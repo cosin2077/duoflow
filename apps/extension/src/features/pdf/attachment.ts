@@ -49,7 +49,8 @@ export function pdfSummary({ status, document }: PdfResult) {
   if (status.state === "encrypted") return "PDF 已加密，请提供解密后的副本";
   if (status.state === "failed") return "PDF 解析失败，请重新导出或提供文本";
   const limit = document?.truncatedPages ? `，只解析了前 ${document.extractedPages} 页` : "";
-  if (status.state === "empty") return `未提取到文字，可能是扫描件，请提供文字版${limit}`;
+  if (status.state === "empty")
+    return `共 ${status.total} 页，未提取到文字（可能是扫描件或纯图 PDF，可按页渲染为图片查看）${limit}`;
   return `共 ${status.total} 页，${status.readable} 页有文字${limit}`;
 }
 

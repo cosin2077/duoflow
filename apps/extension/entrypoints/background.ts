@@ -85,7 +85,7 @@ import {
   PAGE_AUTOMATION_STORAGE_KEY,
   PageAutomationRuleInputSchema,
 } from "../src/features/agent/page-automation";
-import { createUserPdfAccess } from "../src/features/agent/pdf-tool";
+import { createUserPdfAccess, createUserPdfPageRenderer } from "../src/features/agent/pdf-tool";
 import {
   PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE,
   PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
@@ -202,6 +202,7 @@ import { createChromePageSourceWorkspace } from "../src/features/page-source/sou
 import {
   createOffscreenAttachmentReader,
   createOffscreenPdfLoader,
+  createOffscreenPdfPageRenderer,
 } from "../src/features/pdf/offscreen-client";
 import { createPdfAwarePageCommandSender } from "../src/features/pdf/page-adapter";
 import { isPdfViewerUrl } from "../src/features/pdf/url";
@@ -1431,6 +1432,10 @@ export default defineBackground(() => {
     coordinator: offscreenCoordinator,
     runtime: { sendMessage: (message) => chrome.runtime.sendMessage(message) },
   });
+  const renderPdfPage = createOffscreenPdfPageRenderer({
+    coordinator: offscreenCoordinator,
+    runtime: { sendMessage: (message) => chrome.runtime.sendMessage(message) },
+  });
   artifacts = new ArtifactService(database, Date.now, readPdf);
   const conversationDrafts = new ConversationDraftRepository(database);
   const browserControl = createChromeBrowserController({
@@ -1659,6 +1664,7 @@ export default defineBackground(() => {
     },
   });
   const readUserPdf = createUserPdfAccess(database, artifacts, readPdf);
+  const renderUserPdfPage = createUserPdfPageRenderer(database, artifacts, renderPdfPage);
   modelProcessing = new ModelProcessingService({
     readUserPdf,
     resultStorage: new IndexedDbModelResultStore(database),
@@ -2520,6 +2526,7 @@ export default defineBackground(() => {
         database,
         discovery: toolDiscovery,
         readUserPdf,
+        renderUserPdfPage,
         renameConversation: (id, title, expectedRevision) =>
           workflow.then((agent) => agent.renameConversationById(id, title, expectedRevision)),
         deleteConversation: (id, expectedRevision) =>

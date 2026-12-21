@@ -226,6 +226,7 @@ const TOOL_LABELS: Record<string, string> = {
   page_source_overlay_remove: "移除源码覆盖",
   page_source_read: "读取页面源码",
   page_source_search: "搜索页面源码",
+  read_pdf_attachment: "读取 PDF 附件",
   read_result: "读取工具结果",
   record_reflection: "记录反思",
   resolve_text: "定位页面文本",
@@ -315,6 +316,18 @@ export function toolResultSummary(
         : "";
     return `${parsed.filename}${kb}`;
   }
+  if (
+    name === "read_pdf_attachment" &&
+    parsed.mode === "image" &&
+    typeof parsed.page === "number"
+  ) {
+    const total = typeof parsed.totalPages === "number" ? `/${parsed.totalPages}` : "";
+    const dims =
+      typeof parsed.width === "number" && typeof parsed.height === "number"
+        ? ` · ${parsed.width}×${parsed.height}`
+        : "";
+    return `第 ${parsed.page}${total} 页图片${dims}`;
+  }
   if (typeof parsed.verified === "boolean" && parsed.clicked)
     return parsed.verified ? "页面已响应" : "已点击，未观察到页面变化";
   if (parsed.input === true) return "已填入";
@@ -360,6 +373,14 @@ export function toolSummary(call: CanonicalToolCall, elementLabel?: string): str
           ? ` · ${args.filename.trim()}`
           : "";
       return `保存网页为 ${fmtLabel}${custom}`;
+    }
+    case "read_pdf_attachment": {
+      const page = typeof args.page === "number" ? args.page : 1;
+      if (args.mode === "image") return `渲染 PDF 第 ${page} 页为图片`;
+      if (typeof args.query === "string" && args.query.trim()) {
+        return `搜索 PDF「${args.query.trim().slice(0, 32)}」`;
+      }
+      return `读取 PDF 第 ${page} 页`;
     }
     case "get_element_text":
       return elementLabel
