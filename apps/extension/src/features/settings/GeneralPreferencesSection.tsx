@@ -45,6 +45,28 @@ export function GeneralPreferenceSwitches({
           ]}
         />
       </SettingsRow>
+      <SettingsRow
+        title={t("settings.general.appearance")}
+        description={t("settings.general.appearanceHint")}
+      >
+        <Select
+          id="wa-ui-theme"
+          aria-label={t("settings.general.appearance")}
+          className="wa-set-select"
+          value={settings.agent.uiTheme}
+          disabled={!settingsLoaded}
+          onChange={(value) =>
+            onSaveChatPreference({
+              uiTheme: value as SettingsSnapshot["agent"]["uiTheme"],
+            })
+          }
+          options={[
+            { value: "system", label: t("settings.theme.system") },
+            { value: "light", label: t("settings.theme.light") },
+            { value: "dark", label: t("settings.theme.dark") },
+          ]}
+        />
+      </SettingsRow>
       <SettingsSwitchRow
         id="wa-desktop-notifications"
         label={t("settings.general.desktopNotifications")}

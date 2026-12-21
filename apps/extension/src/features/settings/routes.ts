@@ -40,6 +40,11 @@ export interface SettingsRouteServices {
   afterAgentSave?(settings: SettingsSnapshot["agent"]): Promise<void>;
   countConversations(): Promise<number>;
   testProvider(profile: ProviderProfile): Promise<ProviderConnectionResult>;
+  listProviderModels?(profile: ProviderProfile): Promise<{
+    models: string[];
+    source: string;
+    error?: string | undefined;
+  }>;
   loadContext(): Promise<SettingsContext>;
 }
 
@@ -58,6 +63,14 @@ export function registerSettingsRoutes<T extends RpcRouter>(
       "settings.provider.test",
       z.object({ profile: ProviderProfileSchema }).strict(),
       ({ profile }) => services.testProvider(profile),
+    )
+    .register(
+      "settings.provider.models",
+      z.object({ profile: ProviderProfileSchema }).strict(),
+      async ({ profile }) =>
+        services.listProviderModels
+          ? services.listProviderModels(profile)
+          : { models: [], source: "none" },
     )
     .register(
       "settings.provider.save",

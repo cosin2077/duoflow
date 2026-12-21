@@ -111,16 +111,16 @@
   padding: 0 var(--wa-lg);
   border: 0;
   border-radius: var(--wa-radius-pill);
-  color: #fff;
-  background: var(--wa-accent);
+  color: var(--wa-on-accent-fill, #fff);
+  background: var(--wa-accent-fill, var(--wa-accent));
   font: inherit;
   font-size: var(--wa-font-sm);
   cursor: pointer;
 }
 .wa-provider-connect > button:hover {
   border-color: transparent;
-  color: #fff;
-  background: color-mix(in oklab, var(--wa-accent) 88%, black);
+  color: var(--wa-on-accent-fill, #fff);
+  background: color-mix(in oklab, var(--wa-accent-fill, var(--wa-accent)) 88%, black);
 }
 /* The empty state's generic pill button rule lands after this block and would repaint the
    onboarding CTA as a neutral secondary button. Keep the primary accent treatment there, with
@@ -129,14 +129,14 @@
   min-height: 34px;
   border: 1px solid transparent;
   border-radius: var(--wa-radius-pill);
-  color: #fff;
-  background: var(--wa-accent);
+  color: var(--wa-on-accent-fill, #fff);
+  background: var(--wa-accent-fill, var(--wa-accent));
   font-weight: 560;
 }
 .wa-chat-shell .wa-conversation-empty-state .wa-provider-connect > button:hover {
   border-color: transparent;
-  color: #fff;
-  background: color-mix(in oklab, var(--wa-accent) 88%, black);
+  color: var(--wa-on-accent-fill, #fff);
+  background: color-mix(in oklab, var(--wa-accent-fill, var(--wa-accent)) 88%, black);
 }
 .wa-provider-connect .wa-onboarding-permissions {
   margin-top: var(--wa-xs);
@@ -559,10 +559,18 @@
   display: inline-flex;
   align-items: center;
   gap: var(--wa-sm);
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   color: var(--wa-accent);
   font-size: var(--wa-font-xs);
   font-weight: 400;
+  white-space: nowrap;
+}
+.wa-conversation-progress-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* Review: the waiting dot is a real node (not ::before) so getComputedStyle can verify the pulse. */
@@ -2400,7 +2408,7 @@
   line-height: 18px;
   color: var(--wa-ink-soft);
 }
-@container (max-width: 319px) {
+@container (max-width: 375px) {
   .wa-slash-list {
     grid-template-columns: minmax(0, 1fr);
     max-height: 236px;
@@ -2413,6 +2421,7 @@
   }
   .wa-slash-description {
     font-size: var(--wa-slash-narrow-font-size);
+    white-space: normal;
   }
   .wa-slash-count {
     display: none;
@@ -4844,6 +4853,17 @@ mark.wa-research-text.is-pending {
   align-items: center;
   gap: var(--wa-xs);
 }
+.wa-root .wa-research-card-actions > .wa-xlate-target-lang {
+  height: 1.75rem;
+  max-width: 6.5rem;
+  padding: 0 var(--wa-xs);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper);
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+  cursor: pointer;
+}
 .wa-root .wa-research-card-actions > button {
   display: inline-flex;
   align-items: center;
@@ -7137,6 +7157,9 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   border-radius: var(--wa-radius-field);
   background: var(--wa-paper-raised);
   box-shadow: var(--wa-popover-shadow);
+}
+.wa-chat-shell.is-sidepanel .wa-composer .wa-composer-context-menu {
+  inset-inline: var(--wa-md);
 }
 .wa-composer-context-menu > button {
   display: grid;

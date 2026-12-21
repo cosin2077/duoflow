@@ -42,7 +42,7 @@ const DOM_SEARCH_ITEM_SELECTOR = [
 
 function extractItemTitle(element: HTMLElement): string {
   const titleNode = element.querySelector<HTMLElement>(
-    ":scope > summary strong, :scope > .wa-capability-copy > strong, :scope > .wa-set-row-copy > strong, :scope > .wa-set-row-main > .wa-set-row-title, :scope > .wa-set-field-head > label, :scope > span > strong, :scope > .wa-field-label, :scope > .wa-service-head .wa-service-title, :scope > h2, :scope > h3, :scope > strong, :scope > label",
+    ":scope > summary strong, :scope > .wa-capability-copy > strong, :scope > .wa-capability-copy > .wa-capability-title, :scope > .wa-set-row-copy > strong, :scope > .wa-set-row-copy > .wa-set-row-title, :scope > .wa-set-row-main > .wa-set-row-title, :scope > label > strong, :scope > .wa-set-field-head > label, :scope > span > strong, :scope > .wa-field-label, :scope > .wa-service-head .wa-service-title, :scope > h2, :scope > h3, :scope > strong, :scope > label",
   );
   const raw = titleNode?.textContent?.replace(/\s+/gu, " ").trim() ?? "";
   return raw.slice(0, 80);
@@ -70,7 +70,7 @@ function extractDescriptionSnippet(
   firstToken: string,
 ): string {
   const descNodes = element.querySelectorAll<HTMLElement>(
-    ":scope > .wa-set-row-copy > small, :scope > .wa-set-row-copy > p, :scope > .wa-set-row-main > .wa-set-row-desc, :scope > .wa-capability-copy > small, :scope > .wa-capability-copy > p, :scope > .wa-field-hint, :scope > small:not([role='alert']), :scope > p:not([role='alert'])",
+    ":scope > .wa-set-row-copy > small, :scope > .wa-set-row-copy > p, :scope > .wa-set-row-copy > span, :scope > .wa-set-row-main > .wa-set-row-desc, :scope > .wa-capability-copy > .wa-capability-description, :scope > .wa-capability-copy > small, :scope > .wa-capability-copy > p, :scope > label > span:not(.wa-switch-track), :scope > .wa-field-hint, :scope > small:not([role='alert']), :scope > p:not([role='alert'])",
   );
   const directDesc = [...descNodes]
     .filter((node) => !node.closest(SEARCH_EXCLUDED_SELECTOR))

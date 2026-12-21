@@ -1,10 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 import { DEFAULT_STARTER_TEMPLATES, type StarterTemplate } from "@duoflow/contracts";
+import { createTranslator } from "@duoflow/i18n";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessageList } from "./MessageList";
+import { starterTemplateVisual } from "./starter-template-visual";
 
 afterEach(cleanup);
 
@@ -75,7 +77,9 @@ describe("starter templates", () => {
     await user.click(within(dialog).getByRole("button", { name: "完成" }));
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
-    expect(save.mock.calls[0]?.[0]).toEqual(DEFAULT_STARTER_TEMPLATES.slice(1));
+    expect(save.mock.calls[0]?.[0]).toEqual(
+      DEFAULT_STARTER_TEMPLATES.filter((item) => item.label !== "认知脚手架精学"),
+    );
   });
   it("retains edits and shows an error when saving fails", async () => {
     const user = userEvent.setup();
@@ -127,5 +131,23 @@ describe("starter templates", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "自定义模板" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "认知脚手架精学" })).toBeInTheDocument();
+  });
+
+  it("localizes every built-in starter template cleanly in English regardless of order", () => {
+    const tEn = createTranslator("en");
+    for (const [index, tpl] of DEFAULT_STARTER_TEMPLATES.entries()) {
+      const visual = starterTemplateVisual(tpl.label, tpl.prompt, index, tEn);
+      expect(visual.displayLabel).not.toMatch(/[\u4e00-\u9fff]/u);
+      expect(visual.desc ?? "").not.toMatch(/[\u4e00-\u9fff]/u);
+      expect(visual.displayPrompt).not.toMatch(/[\u4e00-\u9fff]/u);
+    }
+    expect(
+      starterTemplateVisual(
+        DEFAULT_STARTER_TEMPLATES[0].label,
+        DEFAULT_STARTER_TEMPLATES[0].prompt,
+        0,
+        tEn,
+      ).displayLabel,
+    ).toBe("Summarize this page");
   });
 });

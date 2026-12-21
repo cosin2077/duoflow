@@ -76,7 +76,7 @@ export function SidePanelTargetChip({
   onDismissPageNotice(): void;
   onFocusPage(tab: FollowedTab | undefined): void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const targetDescriptionId = useId();
 
   const displayedExtensionPage = extensionPageLabel(displayedPage?.url, ownExtensionId, t);
@@ -150,8 +150,9 @@ export function SidePanelTargetChip({
           onClick={() => onFocusPage(displayedPage)}
         >
           <span id={targetDescriptionId} className="wa-sr-only">
-            {pageLabelPrefix}：{displayedPageLabel}
-            {displayedPageRestricted ? `。${displayedPageUnavailable}` : ""}
+            {locale.toLowerCase().startsWith("zh")
+              ? `${pageLabelPrefix}：${displayedPageLabel}${displayedPageRestricted ? `。${displayedPageUnavailable}` : ""}`
+              : `${pageLabelPrefix}: ${displayedPageLabel}${displayedPageRestricted ? `. ${displayedPageUnavailable}` : ""}`}
           </span>
           {hasLockedTask ? (
             <span

@@ -253,6 +253,18 @@ export function buildSendEnvironment(
 ): AgentEnvironmentContext | undefined {
   const selectionRef = references.find((item) => item.kind === "selection" && item.text?.trim());
   const parsedSource = selectionRef?.sourceUrl ? URL.parse(selectionRef.sourceUrl) : null;
+  const existingPageUrls = new Set(
+    references.filter((item) => item.kind === "page" && item.url).map((item) => item.url as string),
+  );
+  const relatedPageRefs: ComposerContextReference[] = (relatedPages ?? [])
+    .filter((page) => page.url && !existingPageUrls.has(page.url))
+    .map((page) => ({
+      id: `page:${page.url}`,
+      kind: "page" as const,
+      label: page.title.trim() || page.url,
+      url: page.url,
+    }));
+  const mergedReferences = [...references, ...relatedPageRefs].slice(0, MAX_CONTEXT_REFERENCES);
   const environment: AgentEnvironmentContext = {
     ...(relatedPages?.length ? { relatedPages } : {}),
     ...(selectionRef?.text
@@ -264,9 +276,9 @@ export function buildSendEnvironment(
           },
         }
       : {}),
-    ...(references.length
+    ...(mergedReferences.length
       ? {
-          references: references.slice(0, MAX_CONTEXT_REFERENCES).map((item) => ({
+          references: mergedReferences.map((item) => ({
             kind: item.kind,
             label: item.label,
             ...(item.text === undefined ? {} : { text: item.text }),

@@ -855,4 +855,19 @@ describe("reply-level actions", () => {
     expect(onEdit).toHaveBeenCalledTimes(1);
     expect(onEdit).toHaveBeenCalledWith(u1, "改写后的问题一");
   });
+
+  it("does not attach a spinning waiting-for-model trace to an earlier completed reply during a follow-up turn", () => {
+    const u1 = message("user", "第一轮问题");
+    const a1 = message("assistant", "第一轮已完成回复");
+    const u2 = message("user", "第二轮追问");
+
+    renderList([u1, a1, u2], { streaming: true });
+    expect(screen.queryByText("等待模型响应")).not.toBeInTheDocument();
+
+    // Once the new assistant reply starts streaming plain text (no reasoning/toolCalls),
+    // no spinning waiting-for-model trace should stay above the text.
+    const a2 = message("assistant", "第二轮正在流式输出的回复");
+    renderList([u1, a1, u2, a2], { streaming: true });
+    expect(screen.queryByText("等待模型响应")).not.toBeInTheDocument();
+  });
 });

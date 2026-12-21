@@ -41,6 +41,21 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-wa-theme="light"]) .wa-settings-help-tooltip,
+  .wa-root:not([data-wa-theme="light"]) .wa-settings-help-tooltip {
+    background: var(--wa-surface-elevated, #26262b);
+    color: var(--wa-ink, #f3f3f5);
+    border-color: var(--wa-line-strong, #3f3f46);
+  }
+}
+:root[data-wa-theme="dark"] .wa-settings-help-tooltip,
+[data-wa-theme="dark"] .wa-settings-help-tooltip,
+[data-theme="dark"] .wa-settings-help-tooltip {
+  background: var(--wa-surface-elevated, #26262b);
+  color: var(--wa-ink, #f3f3f5);
+  border-color: var(--wa-line-strong, #3f3f46);
+}
 .wa-settings-help-tooltip p {
   margin: 0;
 }

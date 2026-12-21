@@ -1,7 +1,20 @@
 import type { deriveConversationActivity } from "@duoflow/agent-core";
 import { Square } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { formatConversationProgressElapsed } from "./message-list-projection";
+
+function localizeActivityText(
+  text: string | undefined,
+  t: ReturnType<typeof useI18n>["t"],
+): string | undefined {
+  if (!text) return text;
+  if (text === "等待模型响应") return t("chat.activityWaitingModel");
+  if (text === "模型正在思考") return t("chat.activityThinking");
+  if (text === "模型正在生成回复") return t("chat.activityGenerating");
+  if (text === "模型正在规划工具调用") return t("chat.activityPlanningTools");
+  return text;
+}
 
 /**
  * Owns the 1s elapsed-time ticker in isolation so `MessageList` does not re-render every second
@@ -12,11 +25,13 @@ function ConversationProgressElapsed({
   runStartedAt,
   compact,
   label,
+  locale,
 }: {
   startedAt: number;
   runStartedAt?: number | undefined;
   compact: boolean;
   label: string;
+  locale: string;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const anchor = compact && runStartedAt !== undefined ? runStartedAt : startedAt;
@@ -28,7 +43,7 @@ function ConversationProgressElapsed({
   }, [anchor]);
   return (
     <time>
-      {label} {formatConversationProgressElapsed(Math.max(0, now - anchor))}
+      {label} {formatConversationProgressElapsed(Math.max(0, now - anchor), locale)}
     </time>
   );
 }
@@ -50,6 +65,27 @@ export function ConversationProgressRow({
   stopping?: boolean | undefined;
   onStop?: (() => void) | undefined;
 }) {
+  const { t, locale } = useI18n();
+  const localizedDetail = localizeActivityText(progressDetail, t);
+  const localizedPhaseLabel =
+    activityProjection.phase === "requesting"
+      ? t("activity.phase.requesting")
+      : activityProjection.phase === "streaming"
+        ? t("activity.phase.streaming")
+        : activityProjection.phase === "tool"
+          ? t("activity.phase.tool")
+          : activityProjection.phase === "approval"
+            ? t("activity.phase.approval")
+            : activityProjection.phase === "retrying"
+              ? t("activity.phase.retrying")
+              : activityProjection.phase === "waiting"
+                ? t("activity.phase.waiting")
+                : activityProjection.label;
+  const compactText =
+    activityProjection.phase === "approval"
+      ? t("chat.progressAwaitingApproval")
+      : localizedDetail || localizedPhaseLabel;
+  const visibleLabel = compact ? compactText : localizedPhaseLabel;
   return (
     <li
       className="wa-conversation-progress"
@@ -57,20 +93,20 @@ export function ConversationProgressRow({
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      aria-label="Agent 活动"
+      aria-label={t("chat.progressAria")}
     >
       <span className="wa-conversation-progress-status">
         <span className="wa-conversation-progress-label">
           {/* Review: a real node so the pulse is directly sampleable via getComputedStyle. */}
           <span className="wa-conversation-progress-dot" aria-hidden="true" />
-          {compact
-            ? activityProjection.phase === "approval"
-              ? "等待你的确认"
-              : progressDetail || activityProjection.label
-            : activityProjection.label}
+          <span className="wa-conversation-progress-text" title={visibleLabel}>
+            {visibleLabel}
+          </span>
         </span>
-        {!compact && progressDetail ? (
-          <span className="wa-conversation-progress-detail">{progressDetail}</span>
+        {!compact && localizedDetail ? (
+          <span className="wa-conversation-progress-detail" title={localizedDetail}>
+            {localizedDetail}
+          </span>
         ) : null}
       </span>
       {activityProjection.startedAt > 0 ? (
@@ -78,15 +114,16 @@ export function ConversationProgressRow({
           startedAt={activityProjection.startedAt}
           runStartedAt={runStartedAt}
           compact={compact}
-          label={compact ? "· 已运行" : progressElapsedLabel}
+          label={compact ? t("chat.progressRunningPrefix") : progressElapsedLabel}
+          locale={locale}
         />
       ) : null}
       {onStop ? (
         <button
           type="button"
           className="wa-conversation-progress-stop"
-          aria-label="停止当前任务"
-          data-tip="停止当前任务"
+          aria-label={t("chat.progressStopTask")}
+          data-tip={t("chat.progressStopTask")}
           disabled={stopping}
           onClick={onStop}
         >

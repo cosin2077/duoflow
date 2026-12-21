@@ -135,17 +135,25 @@ export function formatMessageTime(timestamp: number): string {
   )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-export function formatConversationProgressElapsed(elapsedMs: number): string {
+export function formatConversationProgressElapsed(elapsedMs: number, locale = "zh-CN"): string {
   const seconds = Math.max(0, Math.floor(elapsedMs / 1_000));
-  if (seconds >= 3_600)
-    return `${Math.floor(seconds / 3_600)}小时${Math.floor((seconds % 3_600) / 60)}分`;
-  if (seconds >= 60) return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
-  return `${seconds}秒`;
+  const isZh = locale.toLowerCase().startsWith("zh");
+  if (seconds >= 3_600) {
+    const hours = Math.floor(seconds / 3_600);
+    const mins = Math.floor((seconds % 3_600) / 60);
+    return isZh ? `${hours}小时${mins}分` : `${hours}h ${mins}m`;
+  }
+  if (seconds >= 60) {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return isZh ? `${mins}分${secs}秒` : `${mins}m ${secs}s`;
+  }
+  return isZh ? `${seconds}秒` : `${seconds}s`;
 }
 
 export function shouldShowAssistantTrace(message: CanonicalMessage, streaming: boolean): boolean {
   return (
-    streaming ||
+    (streaming && !message.content.trim()) ||
     Boolean(message.reasoning?.trim()) ||
     Boolean(message.toolCalls?.length) ||
     Boolean(message.traceError) ||

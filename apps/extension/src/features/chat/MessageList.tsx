@@ -365,9 +365,14 @@ export const MessageList = memo(function MessageList({
     () => [...messages].reverse().find((message) => message.role === "user" && message.content),
     [messages],
   );
-  const streamingAssistantId = streaming
-    ? messages.findLast((message) => message.role === "assistant")?.id
-    : undefined;
+  const streamingAssistantId = useMemo(() => {
+    if (!streaming) return undefined;
+    const lastUserIndex = messages.findLastIndex((message) => message.role === "user");
+    for (let index = messages.length - 1; index > lastUserIndex; index -= 1) {
+      if (messages[index]?.role === "assistant") return messages[index]?.id;
+    }
+    return undefined;
+  }, [messages, streaming]);
   const replyPresentation = useMemo(
     () => deriveReplyPresentation(messages, streamingAssistantId),
     [messages, streamingAssistantId],
@@ -728,8 +733,15 @@ export const MessageList = memo(function MessageList({
     };
     snapToBottom();
     if (!justFinishedStreaming && !footerJustAppeared) return;
-    const raf = window.requestAnimationFrame(snapToBottom);
-    return () => window.cancelAnimationFrame(raf);
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      snapToBottom();
+      raf2 = window.requestAnimationFrame(snapToBottom);
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
   }, [activeScrollState, hasFooter, latestMessage, streaming]);
 
   useEffect(() => {
@@ -756,23 +768,35 @@ export const MessageList = memo(function MessageList({
   }, [activeScrollState]);
 
   useEffect(() => {
+    void messages.length;
     const boundary = scrollBoundaryRef.current;
     if (!boundary || typeof ResizeObserver === "undefined") return;
     let lastWidth = boundary.clientWidth;
     let lastHeight = boundary.clientHeight;
+    let lastScrollHeight = boundary.scrollHeight;
     const observer = new ResizeObserver(() => {
       const nextWidth = boundary.clientWidth;
       const nextHeight = boundary.clientHeight;
-      if (nextWidth === lastWidth && nextHeight === lastHeight) return;
+      const nextScrollHeight = boundary.scrollHeight;
+      if (
+        nextWidth === lastWidth &&
+        nextHeight === lastHeight &&
+        nextScrollHeight === lastScrollHeight
+      ) {
+        return;
+      }
       lastWidth = nextWidth;
       lastHeight = nextHeight;
+      lastScrollHeight = nextScrollHeight;
       if (!activeScrollState.following) return;
       boundary.scrollTop = boundary.scrollHeight;
       activeScrollState.scrollTop = boundary.scrollTop;
     });
     observer.observe(boundary);
+    const listElement = boundary.querySelector<HTMLElement>(".wa-message-list");
+    if (listElement) observer.observe(listElement);
     return () => observer.disconnect();
-  }, [activeScrollState]);
+  }, [activeScrollState, messages.length]);
 
   useEffect(() => {
     if (!progressKey || !activeScrollState.following) return;

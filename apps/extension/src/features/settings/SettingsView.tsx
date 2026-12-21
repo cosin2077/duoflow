@@ -3,6 +3,7 @@ import {
   AgentBehaviorSettingsSchema,
   DEFAULT_STARTER_TEMPLATES,
   type PermissionSettings,
+  type ProviderProfile,
 } from "@duoflow/contracts";
 import { Clock, Cpu, MessageSquare, Plug, Server, Settings2, Shield, Terminal } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -77,12 +78,22 @@ import { chromeSettingsSource, type SettingsSource } from "./source";
 import { TrajectoryView } from "./TrajectoryView";
 import { useSettingsController } from "./use-settings-controller";
 
-function runtimeTaskSummaryLabel(summary: RuntimeTaskSummary): string {
-  if (summary.count === 0) return "暂无定时任务";
-  if (summary.enabledCount === 0) return `${summary.count} 个 · 均停用`;
+function runtimeTaskSummaryLabel(
+  summary: RuntimeTaskSummary,
+  t: ReturnType<typeof useI18n>["t"],
+  locale: string,
+): string {
+  if (summary.count === 0) return t("settings.tasks.emptySummary");
+  if (summary.enabledCount === 0) return t("settings.tasks.allPaused", { count: summary.count });
+  const isZh = locale.toLowerCase().startsWith("zh");
   return summary.nextRunAt === null
-    ? `${summary.count} 个 · ${summary.enabledCount} 个启用`
-    : `${summary.count} 个 · 下次 ${new Date(summary.nextRunAt).toLocaleString()}`;
+    ? t("settings.tasks.activeSummary", {
+        active: summary.enabledCount,
+        total: summary.count,
+      })
+    : isZh
+      ? `${summary.count} 个 · 下次 ${new Date(summary.nextRunAt).toLocaleString()}`
+      : `${summary.count} · next ${new Date(summary.nextRunAt).toLocaleString(locale)}`;
 }
 
 export function SettingsView({
@@ -321,6 +332,38 @@ export function SettingsView({
 
   const { t, locale } = useI18n();
   const isZh = locale.toLowerCase().startsWith("zh");
+  const [providerAutoSavePending, setProviderAutoSavePending] = useState(false);
+
+  const openSidePanelAfterSetup = useCallback(() => {
+    if (surface !== "options") {
+      onClose?.();
+      return;
+    }
+    void (async () => {
+      try {
+        if (typeof chrome !== "undefined" && chrome.tabs?.query) {
+          const tabs = await chrome.tabs.query({ currentWindow: true });
+          const webTab =
+            tabs.find((tab) => typeof tab.url === "string" && /^https?:\/\//iu.test(tab.url)) ??
+            tabs.find(
+              (tab) => typeof tab.url === "string" && !tab.url.startsWith("chrome-extension://"),
+            );
+          if (webTab?.id !== undefined) {
+            await chrome.tabs.update(webTab.id, { active: true });
+            try {
+              await chrome.sidePanel?.open?.({ tabId: webTab.id });
+            } catch {
+              /* Browser may require direct toolbar click if gesture context expires. */
+            }
+            return;
+          }
+        }
+      } catch {
+        /* Fall back cleanly to closing the options view if tab query is unavailable. */
+      }
+      onClose?.();
+    })();
+  }, [onClose, surface]);
 
   const saveStatusFullText = hasInvalidSettings
     ? t("settings.save.invalid")
@@ -328,7 +371,7 @@ export function SettingsView({
       ? t("settings.save.errorFull")
       : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
         ? t("settings.save.editing")
-        : saveState === "saving" || pendingSaveCount > 0
+        : saveState === "saving" || pendingSaveCount > 0 || providerAutoSavePending
           ? t("settings.save.savingFull")
           : saveState === "saved"
             ? t("settings.save.savedFull")
@@ -338,7 +381,7 @@ export function SettingsView({
       ? t("settings.save.errorShort")
       : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
         ? t("settings.save.savingShort")
-        : saveState === "saving" || pendingSaveCount > 0
+        : saveState === "saving" || pendingSaveCount > 0 || providerAutoSavePending
           ? t("settings.save.savingShort")
           : saveState === "saved"
             ? t("settings.save.savedShort")
@@ -353,7 +396,7 @@ export function SettingsView({
             ? "error"
             : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
               ? "pending"
-              : pendingSaveCount > 0
+              : pendingSaveCount > 0 || providerAutoSavePending
                 ? "saving"
                 : saveState
       }`}
@@ -479,6 +522,15 @@ export function SettingsView({
               {...(profile === undefined ? {} : { profile })}
               agent={settings.agent}
               onTest={(nextProfile) => settingsSource.testProvider(nextProfile)}
+              {...(settingsSource.listProviderModels
+                ? {
+                    onFetchModels: (nextProfile: ProviderProfile) =>
+                      settingsSource.listProviderModels?.(nextProfile) ??
+                      Promise.resolve({ models: [], source: "none" }),
+                  }
+                : {})}
+              onStartUsing={openSidePanelAfterSetup}
+              onPendingAutoSaveChange={setProviderAutoSavePending}
               search={settings.services.search}
               onSearchSave={(search) => saveServices({ search })}
               onConversationCount={() => settingsSource.countConversations()}
@@ -582,7 +634,9 @@ export function SettingsView({
             <header className="wa-section-heading">
               <Clock size={16} strokeWidth={1.75} aria-hidden="true" />
               <h2 id="runtime-title">{isZh ? "定时任务" : "Scheduled tasks"}</h2>
-              <span className="wa-status-pill">{runtimeTaskSummaryLabel(runtimeTaskSummary)}</span>
+              <span className="wa-status-pill">
+                {runtimeTaskSummaryLabel(runtimeTaskSummary, t, locale)}
+              </span>
             </header>
           }
         >

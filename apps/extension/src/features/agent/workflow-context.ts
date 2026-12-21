@@ -35,7 +35,7 @@ export const CONVERSATION_TITLE_SOURCES = new Set(["default", "auto", "manual", 
 export type ConversationTitleSource = "default" | "auto" | "manual" | "system";
 
 export const CONVERSATION_TITLE_PROMPT =
-  "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：12 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。";
+  "You are a conversation title generator. Generate a short, accurate title in the EXACT SAME LANGUAGE as the user's message (if the user wrote in English, output a concise English title of 3–6 words; if in Chinese, output a concise Chinese title of at most 12 characters). Output ONLY the title text itself — no quotes, punctuation, numbering, or prefixes.";
 
 export function normalizeConversationTitleSource(
   titleSource: ConversationTitleSource | undefined,
@@ -358,9 +358,13 @@ export function truncateConversationTitleExcerpt(value: string, limit: number): 
 
 export function normalizeConversationTitle(value: string): string {
   const cleaned = value.replace(/[「」"'“”‘’。．.!！?？,，:：;；、\n\r]/gu, "").trim();
+  const hasCjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
+    cleaned,
+  );
+  const maxLength = hasCjk ? CONVERSATION_TITLE_MAX_LENGTH : 36;
   const chars = Array.from(cleaned);
-  if (chars.length <= CONVERSATION_TITLE_MAX_LENGTH) return cleaned;
-  return `${chars.slice(0, CONVERSATION_TITLE_MAX_LENGTH - 1).join("")}…`;
+  if (chars.length <= maxLength) return cleaned;
+  return `${chars.slice(0, maxLength - 1).join("")}…`;
 }
 
 export function deriveConversationTitleFromUserText(value: string): string {

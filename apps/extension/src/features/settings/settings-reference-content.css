@@ -10,6 +10,10 @@
 .wa-settings-view[data-settings-reference] .wa-settings-flow [hidden] {
   display: none !important;
 }
+.wa-settings-view[data-settings-reference] .wa-ref-provider-header-block {
+  display: grid;
+  gap: 8px;
+}
 .wa-settings-view[data-settings-reference] .wa-ref-provider-heading,
 .wa-settings-view[data-settings-reference] .wa-ref-provider-heading > div {
   display: flex;
@@ -19,6 +23,110 @@
 }
 .wa-settings-view[data-settings-reference] .wa-ref-provider-heading {
   justify-content: space-between;
+}
+.wa-settings-view[data-settings-reference] .wa-ref-connection-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wa-ref-content-line);
+  background: var(--wa-ref-content-control);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.wa-settings-view[data-settings-reference] .wa-ref-connection-feedback.is-ok {
+  border-color: light-dark(#a7e5ce, #245341);
+  background: light-dark(#ecfdf5, #10271f);
+  color: light-dark(#047857, #6ee7b7);
+}
+.wa-settings-view[data-settings-reference] .wa-ref-connection-feedback.is-error {
+  border-color: light-dark(#fecaca, #7f1d1d);
+  background: light-dark(#fef2f2, #361818);
+  color: light-dark(#b91c1c, #fca5a5);
+}
+.wa-settings-view[data-settings-reference] .wa-ref-connection-feedback output {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.wa-settings-view[data-settings-reference] .wa-ref-start-using-btn {
+  flex: none;
+  margin-left: auto;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--wa-accent-fill, #5747ee);
+  color: var(--wa-on-accent-fill, #ffffff);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wa-settings-view[data-settings-reference] .wa-ref-start-using-btn:hover {
+  filter: brightness(1.06);
+}
+.wa-settings-view[data-settings-reference] .wa-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wa-settings-view[data-settings-reference] .wa-provider-fetch-models-btn {
+  padding: 2px 8px;
+  border: 1px solid var(--wa-ref-content-line);
+  border-radius: 6px;
+  background: var(--wa-ref-content-control);
+  color: var(--wa-ref-content-accent);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wa-settings-view[data-settings-reference] .wa-provider-fetch-models-btn:hover:not(:disabled) {
+  border-color: var(--wa-ref-content-accent);
+  background: var(--wa-ref-content-tint);
+}
+.wa-settings-view[data-settings-reference] .wa-provider-fetch-models-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.wa-settings-view[data-settings-reference] .wa-provider-fetched-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.wa-settings-view[data-settings-reference] .wa-provider-model-chip {
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--wa-ref-content-line);
+  border-radius: 999px;
+  background: var(--wa-ref-content-control);
+  color: var(--wa-ref-content-ink);
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-settings-view[data-settings-reference] .wa-provider-model-chip:hover,
+.wa-settings-view[data-settings-reference] .wa-provider-model-chip.is-active {
+  border-color: var(--wa-ref-content-accent);
+  background: var(--wa-ref-content-tint);
+  color: var(--wa-ref-content-accent);
+}
+.wa-settings-view[data-settings-reference] .wa-field-error,
+.wa-settings-view[data-settings-reference] .wa-field small[role="alert"] {
+  color: var(--wa-settings-danger, #dc2626);
+  font-weight: 500;
+}
+.wa-settings-view[data-settings-reference] .wa-provider-next-step {
+  display: block;
+  margin-top: 6px;
+  color: var(--wa-ref-content-accent);
+  font-weight: 500;
 }
 .wa-settings-view[data-settings-reference] :is(.wa-ref-provider-heading, .wa-ref-output) h3,
 .wa-settings-view[data-settings-reference] .wa-ref-commands h2 {

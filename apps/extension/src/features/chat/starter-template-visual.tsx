@@ -41,6 +41,8 @@ type TemplateIcon = ComponentType<LucideProps>;
  * 自定义同名不同 prompt 的模板误用内置描述）给出图标、本地化文案与一句说明；
  * 其它模板不臆造描述，回退为提示词本身，图标按 label 近似选择。
  */
+const EXPLAIN_STARTER = DEFAULT_STARTER_TEMPLATES.find((item) => item.label === "认知脚手架精学");
+
 const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
   Record<
     string,
@@ -53,13 +55,17 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
     }
   >
 > = {
-  [`${DEFAULT_STARTER_TEMPLATES[0].label}|${DEFAULT_STARTER_TEMPLATES[0].prompt}`]: {
-    icon: BookOpen,
-    labelKey: "starter.builtin.explain.label",
-    descKey: "starter.builtin.explain.desc",
-    promptKey: "starter.builtin.explain.prompt",
-    desc: "先搭全局直觉，再由浅入深系统掌握",
-  },
+  ...(EXPLAIN_STARTER
+    ? {
+        [`${EXPLAIN_STARTER.label}|${EXPLAIN_STARTER.prompt}`]: {
+          icon: BookOpen,
+          labelKey: "starter.builtin.explain.label",
+          descKey: "starter.builtin.explain.desc",
+          promptKey: "starter.builtin.explain.prompt",
+          desc: "先搭全局直觉，再由浅入深系统掌握",
+        },
+      }
+    : {}),
   "精炼总结当前页面|帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。": {
     icon: FileText,
     labelKey: "starter.builtin.conciseSummary.label",

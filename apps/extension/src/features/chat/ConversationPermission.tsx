@@ -57,7 +57,7 @@ export function ConversationPermission({
   onSaving,
   onError,
 }: ConversationPermissionProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const selected = options.find((option) => option.mode === mode) ?? options[0];
@@ -99,9 +99,15 @@ export function ConversationPermission({
         {options.map((option) => {
           const optionLabel = t(option.labelKey);
           const optionDesc = t(option.descKey);
+          const isZh = locale.toLowerCase().startsWith("zh");
+          const inheritedPart = inheritedLabel
+            ? t("permission.inheritedTip", { label: inheritedLabel }).replace(/^[^·]*·\s*/u, "")
+            : "";
           const visibleDesc =
-            option.mode === undefined && inheritedLabel
-              ? `${optionDesc}（${t("permission.inheritedTip", { label: inheritedLabel }).replace(/^[^·]*·\s*/u, "")}）`
+            option.mode === undefined && inheritedPart
+              ? isZh
+                ? `${optionDesc}（${inheritedPart}）`
+                : `${optionDesc} (${inheritedPart})`
               : optionDesc;
           return (
             <button

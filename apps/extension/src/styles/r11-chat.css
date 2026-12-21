@@ -1167,10 +1167,20 @@
 }
 .wa-chat-shell.is-sidepanel .wa-message-list {
   gap: 0;
-  padding: 0;
+  padding: 0 0 44px;
   width: 100%;
   min-height: 0;
   margin: 0;
+}
+.wa-r9-run-state.is-clickable {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--wa-radius-pill);
+}
+.wa-r9-run-state.is-clickable:hover {
+  background: var(--wa-fill);
 }
 @media (min-width: 720px) {
   .wa-chat-shell.is-sidepanel .wa-message-list,
@@ -1703,14 +1713,18 @@
   font-size: var(--wa-font-xs);
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-progress-label {
+  flex: 0 1 auto;
+  min-width: 0;
   gap: var(--wa-sm);
   font-size: var(--wa-font-xs);
   font-weight: 400;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-progress time {
+  flex: none;
   margin-left: 0;
   font-size: var(--wa-font-xs);
   color: var(--wa-ink-soft);
+  white-space: nowrap;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-progress-dot {
   width: var(--wa-md);

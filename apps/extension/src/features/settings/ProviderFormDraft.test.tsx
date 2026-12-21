@@ -304,4 +304,45 @@ describe("ProviderForm custom Headers validation", () => {
     expect(headers).toHaveAttribute("aria-invalid", "false");
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("asks confirmation before a cross-origin preset clears an existing API key", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const onSave = vi.fn();
+    renderForm({ onSave });
+
+    const deepseek = screen.getByRole("button", { name: "DeepSeek" });
+    fireEvent.click(deepseek);
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledOnce());
+
+    expect(screen.getByLabelText("主模型")).toHaveValue("old-model");
+    expect(screen.getByLabelText("API Base")).toHaveValue("https://provider.example/v1");
+    expect(onSave).not.toHaveBeenCalled();
+
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(deepseek);
+    await waitFor(() => expect(screen.getByLabelText("主模型")).toHaveValue("deepseek-chat"));
+    expect(screen.getByLabelText("API Base")).toHaveValue("https://api.deepseek.com/v1");
+    expect(screen.getByText(/还差一步：粘贴 DeepSeek API Key/u)).toBeInTheDocument();
+    confirmSpy.mockRestore();
+  });
+
+  it("fetches /v1/models in ProviderForm and shows Start Using CTA after test connection succeeds", async () => {
+    const onFetchModels = vi.fn(async () => ({
+      models: ["relay-gpt-4o", "relay-deepseek-r1"],
+      source: "remote",
+    }));
+    const onStartUsing = vi.fn();
+    renderForm({ onFetchModels, onStartUsing });
+
+    fireEvent.click(screen.getByRole("button", { name: "获取模型列表" }));
+    const chip = await screen.findByRole("option", { name: "relay-deepseek-r1" });
+    fireEvent.click(chip);
+    expect(screen.getByLabelText("主模型")).toHaveValue("relay-deepseek-r1");
+
+    fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
+    const startBtn = await screen.findByRole("button", { name: "打开侧栏开始使用" });
+    expect(screen.getByRole("status")).toHaveTextContent("连接成功");
+    fireEvent.click(startBtn);
+    expect(onStartUsing).toHaveBeenCalledOnce();
+  });
 });

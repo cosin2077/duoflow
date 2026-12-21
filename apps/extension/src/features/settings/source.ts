@@ -29,6 +29,11 @@ export interface SettingsSource {
   subscribe?(listener: (settings: SettingsSnapshot) => void): () => void;
   loadPermissionAvailability?(): Promise<PermissionAvailability>;
   testProvider(profile: ProviderProfile): Promise<ProviderConnectionResult>;
+  listProviderModels?(profile: ProviderProfile): Promise<{
+    models: string[];
+    source: string;
+    error?: string | undefined;
+  }>;
   saveProvider(
     profile: ProviderProfile,
     siteConfiguration?: ProviderSiteConfiguration,
@@ -95,6 +100,14 @@ export const chromeSettingsSource: SettingsSource = {
     ProviderConnectionResultSchema.parse(
       await createChromeRpcClient().call("settings.provider.test", { profile }),
     ),
+  listProviderModels: async (profile) =>
+    z
+      .object({
+        models: z.array(z.string()),
+        source: z.string(),
+        error: z.string().optional(),
+      })
+      .parse(await createChromeRpcClient().call("settings.provider.models", { profile })),
   saveProvider: (profile, siteConfiguration, options) =>
     callForSettings("settings.provider.save", {
       profile,

@@ -1,6 +1,7 @@
 import type { CanonicalMessage } from "@duoflow/contracts";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { memo, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { MessageActionResult } from "./MessageList";
 import { SafeMarkdown } from "./SafeMarkdown";
 
@@ -31,6 +32,8 @@ export const CollapsibleAssistantContent = memo(
     const [expanding, setExpanding] = useState(false);
     const expandTimer = useRef<number | undefined>(undefined);
     const [saving, setSaving] = useState(false);
+    const { t, locale } = useI18n();
+    const isZh = locale.toLowerCase().startsWith("zh");
     const contentId = useId();
     // The streaming message grows per checkpoint; re-parsing the whole markdown on every one is
     // the dominant CPU cost of a running turn. Show content on a bounded cadence instead: one
@@ -166,7 +169,7 @@ export const CollapsibleAssistantContent = memo(
           <button
             className={`wa-message-content-toggle${collapsed ? "" : " is-expanded"}`}
             type="button"
-            aria-label={collapsed ? "展开全文" : "收起"}
+            aria-label={collapsed ? t("chat.expandFull") : t("chat.collapseText")}
             aria-expanded={!collapsed}
             aria-controls={contentId}
             disabled={saving}
@@ -177,10 +180,12 @@ export const CollapsibleAssistantContent = memo(
             ) : (
               <ChevronUp aria-hidden="true" size={14} />
             )}
-            <span>{collapsed ? "展开全文" : "收起"}</span>
+            <span>{collapsed ? t("chat.expandFull") : t("chat.collapseText")}</span>
             {collapsed ? (
               <span className="wa-message-content-lines">
-                · 约 {Math.max(1, Math.round(contentHeight / 22))} 行
+                {isZh
+                  ? `· 约 ${Math.max(1, Math.round(contentHeight / 22))} 行`
+                  : `· ~${Math.max(1, Math.round(contentHeight / 22))} lines`}
               </span>
             ) : null}
           </button>

@@ -748,12 +748,12 @@ describe("shared contracts", () => {
     expect(DEFAULT_COMPACT_THRESHOLD_TOKENS).toBe(500_000);
     expect(DEFAULT_COMPACT_THRESHOLD_RATIO).toBe(0.8);
 
-    // 1M window with defaults: min(1_000_000 * 0.8, 500_000) - 131_072 = 368_928
-    expect(resolveProviderContextCompactionThreshold(1_000_000)).toBe(368_928);
+    // 1M window with defaults (8k output reserve): min(1_000_000 * 0.8, 500_000) - 8_192 = 491_808
+    expect(resolveProviderContextCompactionThreshold(1_000_000)).toBe(491_808);
     // Explicit 8k output reserve: min(1_000_000 * 0.8, 500_000) - 8_192 = 491_808
     expect(resolveProviderContextCompactionThreshold(1_000_000, 8_192)).toBe(491_808);
-    // 200k window with default output reserve (40k): min(200_000 * 0.8, 500_000) - 40_000 = 120_000
-    expect(resolveProviderContextCompactionThreshold(200_000)).toBe(120_000);
+    // 200k window with default output reserve (8k): min(200_000 * 0.8, 500_000) - 8_192 = 151_808
+    expect(resolveProviderContextCompactionThreshold(200_000)).toBe(151_808);
     // 200k window with explicit 8k reserve: min(200_000 * 0.8, 500_000) - 8_192 = 151_808
     expect(resolveProviderContextCompactionThreshold(200_000, 8_192)).toBe(151_808);
     // compactThresholdTokens: 0 disables the fixed token cap and uses ratio only
@@ -895,13 +895,13 @@ describe("shared contracts", () => {
       ],
       starterTemplates: [
         {
+          label: "精炼总结当前页面",
+          prompt: "帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。",
+        },
+        {
           label: "认知脚手架精学",
           prompt:
             "帮我真正学懂当前页面的内容。请你作为我的“认知脚手架”，按以下层次引导我：\n1. 全局直觉：先用 1～2 句大白话说清它在解决什么问题、最核心的思路是什么；\n2. 由浅入深：按从易到难的顺序逐步拆解关键概念和推理链，遇到专业术语请用通俗类比或具体例子说明；\n3. 系统框架：将核心要点串成清晰的知识结构（指出各部分关系、适用边界或易混淆点）；\n4. 巩固检验：最后给出 2～3 个简短思考题或下一步追问方向，帮我确认是否真正掌握。",
-        },
-        {
-          label: "精炼总结当前页面",
-          prompt: "帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。",
         },
         {
           label: "深度调研当前主题",

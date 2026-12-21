@@ -3009,76 +3009,31 @@ export class AgentWorkflow {
           /* Missing provenance must not block the request. */
         }
         recordRequestPreparation(sequence);
+        // Single-layer retry: collectRoundWithRetry owns all HTTP 408/429/5xx and transport
+        // retries with Retry-After support and accurate (attempt/maxRetries) status reporting.
         // The status must follow what the model is actually producing: reasoning first, then the
         // answer, then tool planning. Publishing only the first delta left "模型正在思考" on
         // screen while the reply was already streaming.
-        const isTransientTransportError = (err: unknown): boolean => {
-          if (signal.aborted) return false;
-          const msg = err instanceof Error ? err.message : String(err ?? "");
-          const retryable =
-            typeof err === "object" && err !== null && "retryable" in err
-              ? (err as { retryable?: unknown }).retryable === true
-              : false;
-          return (
-            retryable ||
-            /network error|failed to fetch|fetch failed|econnreset|enotfound|etimedout|socket|502|503|504|temporarily unavailable/iu.test(
-              msg,
-            )
-          );
-        };
-        const MAX_TRANSIENT_RETRIES = 2;
-        for (let attempt = 0; ; attempt += 1) {
-          let yieldedAny = false;
-          let publishedDetail: string | undefined;
-          try {
-            for await (const event of provider.stream(
-              request,
-              signal,
-              observeFrame,
-              onResponseStarted,
-            )) {
-              yieldedAny = true;
-              const detail =
-                event.type === "reasoning"
-                  ? "模型正在思考"
-                  : event.type === "text"
-                    ? "模型正在生成回复"
-                    : event.type === "tool-call" || event.type === "tool-call-progress"
-                      ? "模型正在规划工具调用"
-                      : undefined;
-              if (detail !== undefined && detail !== publishedDetail) {
-                await supervisor.setActivity(initial.run.id, "streaming", detail);
-                publishedDetail = detail;
-              }
-              yield event;
-            }
-            break;
-          } catch (streamError) {
-            if (
-              yieldedAny ||
-              attempt >= MAX_TRANSIENT_RETRIES ||
-              !isTransientTransportError(streamError)
-            ) {
-              throw streamError;
-            }
-            const delayMs = 1_500 * (attempt + 1);
-            await supervisor.setActivity(
-              initial.run.id,
-              "streaming",
-              `网络波动，${(delayMs / 1000).toFixed(1)} 秒后自动重试（${attempt + 1}/${MAX_TRANSIENT_RETRIES}）…`,
-            );
-            await new Promise<void>((resolve, reject) => {
-              const timer = setTimeout(() => {
-                signal.removeEventListener("abort", onAbort);
-                resolve();
-              }, delayMs);
-              const onAbort = () => {
-                clearTimeout(timer);
-                reject(signal.reason ?? new Error("Aborted"));
-              };
-              signal.addEventListener("abort", onAbort, { once: true });
-            });
+        let publishedDetail: string | undefined;
+        for await (const event of provider.stream(
+          request,
+          signal,
+          observeFrame,
+          onResponseStarted,
+        )) {
+          const detail =
+            event.type === "reasoning"
+              ? "模型正在思考"
+              : event.type === "text"
+                ? "模型正在生成回复"
+                : event.type === "tool-call" || event.type === "tool-call-progress"
+                  ? "模型正在规划工具调用"
+                  : undefined;
+          if (detail !== undefined && detail !== publishedDetail) {
+            await supervisor.setActivity(initial.run.id, "streaming", detail);
+            publishedDetail = detail;
           }
+          yield event;
         }
       },
     };
@@ -4066,21 +4021,21 @@ export class AgentWorkflow {
     const assistantParts = firstAssistant
       ? [
           firstAssistant.content.trim()
-            ? `助手：${truncateConversationTitleExcerpt(firstAssistant.content, 200)}`
+            ? `Assistant: ${truncateConversationTitleExcerpt(firstAssistant.content, 200)}`
             : "",
           !firstAssistant.content.trim() && firstAssistant.reasoning?.trim()
-            ? `助手分析：${truncateConversationTitleExcerpt(firstAssistant.reasoning, 200)}`
+            ? `Assistant reasoning: ${truncateConversationTitleExcerpt(firstAssistant.reasoning, 200)}`
             : "",
           firstAssistant.toolCalls?.length
-            ? `工具调用：${firstAssistant.toolCalls
+            ? `Tools: ${firstAssistant.toolCalls
                 .map((toolCall) => toolCall.name.trim())
                 .filter(Boolean)
                 .slice(0, 8)
-                .join("、")}`
+                .join(", ")}`
             : "",
         ].filter(Boolean)
       : [];
-    const excerpt = `用户：${truncateConversationTitleExcerpt(firstUser.content, 200)}\n${assistantParts.join("\n")}`;
+    const excerpt = `User: ${truncateConversationTitleExcerpt(firstUser.content, 200)}\n${assistantParts.join("\n")}`;
     let generated = "";
     let titleRequestError: unknown;
     const startedAt = this.now();

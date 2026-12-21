@@ -11,8 +11,8 @@ export const PROVIDER_ONBOARDING_TITLE = providerOnboardingTitle("zh-CN");
 // 英文界面接入时由调用者显式传入界面语言。
 export function providerOnboardingHint(language: "zh-CN" | "en" = "zh-CN"): string {
   return language === "en"
-    ? "Chat and page actions only need a model. Continue if you trust this extension."
-    : "对话和页面操作共用同一个模型。";
+    ? "Your API key stays locally in Chrome. Connect a model to summarize pages, fill forms, and automate tasks."
+    : "密钥仅保存在本机浏览器，连接模型后即可读页面、填表单、跨页协助。";
 }
 export function providerOnboardingPermissions(language: "zh-CN" | "en" = "zh-CN"): string {
   return language === "en"

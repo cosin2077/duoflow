@@ -76,6 +76,20 @@ export function useSelectionAndHold({
           ? (anchorNode as Element)
           : anchorNode.parentElement;
       if (anchorElement?.closest("[data-duoflow-root], [data-duoflow-owned]")) return;
+      const startEl =
+        rawRange.startContainer.nodeType === Node.ELEMENT_NODE
+          ? (rawRange.startContainer as Element)
+          : rawRange.startContainer.parentElement;
+      const endEl =
+        rawRange.endContainer.nodeType === Node.ELEMENT_NODE
+          ? (rawRange.endContainer as Element)
+          : rawRange.endContainer.parentElement;
+      // Avoid interrupting developers selecting code snippets inside <pre> / <code> blocks.
+      if (startEl?.closest("pre, code") && endEl?.closest("pre, code")) {
+        selectionRef.current = undefined;
+        setSelection(undefined);
+        return;
+      }
       const trimmed = trimSelectionRange(rawRange);
       const text = trimmed.toString().trim();
       if (!text) {

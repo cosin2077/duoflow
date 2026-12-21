@@ -892,10 +892,10 @@ describe("SettingsView", () => {
     const shortcut = await screen.findByLabelText("打开侧栏快捷键");
     fireEvent.change(shortcut, { target: { value: "ctrl+" } });
     expect(shortcut).toHaveAttribute("aria-invalid", "true");
-    expect(await screen.findByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
+    expect(await screen.findByText("请修正标红字段，修改将自动保存")).toBeInTheDocument();
     fireEvent.change(shortcut, { target: { value: "ctrl+a" } });
     await waitFor(() =>
-      expect(screen.queryByText("配置存在无效字段，请修正后保存")).not.toBeInTheDocument(),
+      expect(screen.queryByText("请修正标红字段，修改将自动保存")).not.toBeInTheDocument(),
     );
     await screen.findByText("所有更改已保存");
     const model = screen.getByLabelText("主模型");
@@ -904,7 +904,7 @@ describe("SettingsView", () => {
     expect(model).not.toHaveAttribute("aria-invalid", "true");
     fireEvent.blur(model);
     await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "true"));
-    expect(await screen.findByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
+    expect(await screen.findByText("请修正标红字段，修改将自动保存")).toBeInTheDocument();
     await user.type(model, "valid-model");
     fireEvent.blur(model);
     await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "false"));

@@ -4366,6 +4366,10 @@ export default defineBackground(() => {
       await (await workflow).enforceConversationLimit(maxConversations);
     },
     loadContext: () => loadActiveSettingsContext(chrome.tabs),
+    listProviderModels: async (profile) => {
+      const snapshot = await settings.getSnapshot();
+      return fetchProviderModels(profile, snapshot.providers.profiles, { refresh: true });
+    },
     testProvider: (profile) =>
       testProviderConnection(profile, {
         createProvider: createTrajectoryAwareModelProvider,
@@ -5439,6 +5443,13 @@ export default defineBackground(() => {
         settings.getSnapshot(),
       ]);
       const activeProfile = findActiveProvider(snapshot);
+      const availableModels = Array.from(
+        new Set(
+          [activeProfile?.model, ...snapshot.providers.profiles.map((profile) => profile.model)]
+            .map((value) => value?.trim())
+            .filter((value): value is string => Boolean(value)),
+        ),
+      );
       let siteOverride: SettingsSnapshot["extensions"]["siteAgentOverrides"][string] | undefined;
       if (sender.tab?.url) {
         try {
@@ -5452,6 +5463,8 @@ export default defineBackground(() => {
       }
       return {
         providerConfigured: status.providerConfigured,
+        ...(activeProfile?.model ? { defaultModel: activeProfile.model } : {}),
+        ...(availableModels.length > 0 ? { availableModels } : {}),
         defaultConversationExecutionMode: snapshot.agent.defaultConversationExecutionMode,
         historyDisplayMode: snapshot.agent.historyDisplayMode,
         runningSendMode: snapshot.agent.runningSendMode,
@@ -5460,6 +5473,9 @@ export default defineBackground(() => {
         executionMode: snapshot.agent.executionMode,
         miniAnswerExpanded: snapshot.agent.miniAnswerExpanded,
         miniHudOpen: snapshot.agent.miniHudOpen,
+        fabEnabled: snapshot.agent.fabEnabled,
+        selectionToolbarEnabled: snapshot.agent.selectionToolbarEnabled,
+        attachActivePageByDefault: snapshot.agent.attachActivePageByDefault,
         extensionEnabled: snapshot.agent.extensionEnabled,
         holdToExplainEnabled:
           siteOverride?.holdToExplainEnabled ?? snapshot.agent.holdToExplainEnabled,

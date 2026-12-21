@@ -680,6 +680,10 @@ export function ChatShell({
         (providerNotConfigured ? (onConnectModel ?? onOpenSettings) : onOpenSettings)?.();
         return;
       }
+      if (pageUnavailable && /(?:当前页面|this page|current page)/iu.test(prompt)) {
+        showActionNotice(t("chat.pureChatTemplateHint"));
+        return;
+      }
       showActionNotice(undefined);
       void draftController
         .setText(conversationId, prompt)
@@ -693,6 +697,7 @@ export function ChatShell({
       handleSend,
       onConnectModel,
       onOpenSettings,
+      pageUnavailable,
       providerNotConfigured,
       routeEmptyChipsToSettings,
       showActionNotice,
@@ -1215,34 +1220,45 @@ export function ChatShell({
         </div>
         <div className="wa-r9-header-actions">
           {sidepanel ? (
-            <span
-              className={`wa-r9-run-state${isManualLiveMode ? " is-live-session" : active.includes(status) ? " is-running" : ""}${awaitingApproval ? " is-approval" : ""}${recoveryPending ? " is-recovery" : ""}${extensionPaused ? " is-paused" : ""}${providerNotConfigured ? " is-unconfigured" : ""}`}
-            >
-              <i aria-hidden="true" />
-              {extensionPaused
-                ? t("chat.paused")
-                : providerNotConfigured
-                  ? t("chat.unconfigured")
-                  : awaitingApproval
-                    ? t("chat.waitingApproval")
-                    : recoveryPending
-                      ? t("chat.recoveryPending")
-                      : isManualLiveMode
-                        ? t("live.headerBadge")
-                        : active.includes(status)
-                          ? t("chat.running")
-                          : t("chat.ready")}
-              {extensionPaused && onResumeExtension ? (
-                <SidePanelButton
-                  type="button"
-                  aria-label={t("chat.resumeProduct", { product: PRODUCT_NAME })}
-                  className="wa-r9-resume"
-                  onClick={onResumeExtension}
-                >
-                  {t("chat.resume")}
-                </SidePanelButton>
-              ) : null}
-            </span>
+            providerNotConfigured && !extensionPaused && (onConnectModel || onOpenSettings) ? (
+              <button
+                type="button"
+                className="wa-r9-run-state is-unconfigured is-clickable"
+                onClick={onConnectModel ?? onOpenSettings}
+              >
+                <i aria-hidden="true" />
+                {t("chat.unconfigured")}
+              </button>
+            ) : (
+              <span
+                className={`wa-r9-run-state${isManualLiveMode ? " is-live-session" : active.includes(status) ? " is-running" : ""}${awaitingApproval ? " is-approval" : ""}${recoveryPending ? " is-recovery" : ""}${extensionPaused ? " is-paused" : ""}${providerNotConfigured ? " is-unconfigured" : ""}`}
+              >
+                <i aria-hidden="true" />
+                {extensionPaused
+                  ? t("chat.paused")
+                  : providerNotConfigured
+                    ? t("chat.unconfigured")
+                    : awaitingApproval
+                      ? t("chat.waitingApproval")
+                      : recoveryPending
+                        ? t("chat.recoveryPending")
+                        : isManualLiveMode
+                          ? t("live.headerBadge")
+                          : active.includes(status)
+                            ? t("chat.running")
+                            : t("chat.ready")}
+                {extensionPaused && onResumeExtension ? (
+                  <SidePanelButton
+                    type="button"
+                    aria-label={t("chat.resumeProduct", { product: PRODUCT_NAME })}
+                    className="wa-r9-resume"
+                    onClick={onResumeExtension}
+                  >
+                    {t("chat.resume")}
+                  </SidePanelButton>
+                ) : null}
+              </span>
+            )
           ) : null}
           {headerActions}
         </div>

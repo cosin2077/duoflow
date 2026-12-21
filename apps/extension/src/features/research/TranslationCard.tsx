@@ -13,9 +13,21 @@ import { OverlapCandidateBar, ResearchCardHeader, useResearchCardPosition } from
 import { explanationHeading, isChineseSelection } from "./selection-language";
 import { isPlaceholderTranslation, translationPreview } from "./translation-output";
 
+const TARGET_LANGUAGE_OPTIONS = [
+  { value: "zh-CN", labelKey: "research.targetLang.zh-CN" },
+  { value: "en", labelKey: "research.targetLang.en" },
+  { value: "ja", labelKey: "research.targetLang.ja" },
+  { value: "ko", labelKey: "research.targetLang.ko" },
+  { value: "es", labelKey: "research.targetLang.es" },
+  { value: "fr", labelKey: "research.targetLang.fr" },
+  { value: "de", labelKey: "research.targetLang.de" },
+] as const;
+
 export function TranslationCard({
   kind = "translation",
   selectedText,
+  targetLanguage,
+  onChangeTargetLanguage,
   result,
   readingAid,
   error,
@@ -39,6 +51,8 @@ export function TranslationCard({
 }: {
   kind?: "translation" | "explanation";
   selectedText: string;
+  targetLanguage?: string | undefined;
+  onChangeTargetLanguage?: ((nextLanguage: string) => void) | undefined;
   result?: string;
   readingAid?: ReadingAidResult;
   error?: string;
@@ -263,6 +277,22 @@ export function TranslationCard({
           }
         }}
       >
+        {kind === "translation" && onChangeTargetLanguage ? (
+          <select
+            className="wa-xlate-target-lang"
+            aria-label={t("research.targetLanguageLabel")}
+            value={targetLanguage ?? (locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en")}
+            disabled={loading}
+            onPointerDown={(event) => event.stopPropagation()}
+            onChange={(event) => onChangeTargetLanguage(event.currentTarget.value)}
+          >
+            {TARGET_LANGUAGE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.labelKey)}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {loading && onCancel ? (
           <button
             type="button"

@@ -412,6 +412,23 @@ export function PageOverlayApp({
         <TranslationCard
           kind={translationCard.kind}
           selectedText={translationCard.selectedText}
+          {...(translationCard.targetLanguage !== undefined
+            ? { targetLanguage: translationCard.targetLanguage }
+            : {})}
+          onChangeTargetLanguage={(nextLanguage) => {
+            const current = translationCard;
+            researchCtrl.runTranslation({
+              text: current.selectedText,
+              kind: current.kind,
+              targetLanguage: nextLanguage,
+              position: current.position,
+              ...(current.anchor ? { anchor: current.anchor } : {}),
+              ...(current.range ? { range: current.range } : {}),
+              ...(current.researchAnchorId ? { researchAnchorId: current.researchAnchorId } : {}),
+              ...(current.requestId ? { replaceRequestId: current.requestId } : {}),
+              bypassCache: true,
+            });
+          }}
           {...(translationCard.result !== undefined ? { result: translationCard.result } : {})}
           {...(translationCard.readingAid !== undefined
             ? { readingAid: translationCard.readingAid }

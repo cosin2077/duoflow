@@ -5196,8 +5196,8 @@ summary:focus-visible,
 .wa-extension-shell .wa-provider-connect > button {
   min-width: 0;
   border: 0;
-  color: #fff;
-  background: var(--wa-accent);
+  color: var(--wa-on-accent-fill, #fff);
+  background: var(--wa-accent-fill, var(--wa-accent));
 }
 .wa-extension-shell .wa-conversation-empty-state button {
   min-width: 32px;

@@ -159,7 +159,7 @@ export function SidePanelChat({
   onActivateChat,
   onToastReady,
 }: SidePanelChatProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [tab, setTab] = useState<FollowedTab>();
   const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
   const browsedTabRef = useRef<FollowedTab | undefined>(undefined);
@@ -765,7 +765,9 @@ export function SidePanelChat({
       if (!currentBrowsed || currentBrowsed.id === run.target.tabId) return;
       if (notifiedCrossTabCompletionRef.current.has(run.id)) return;
       notifiedCrossTabCompletionRef.current.add(run.id);
-      let hostLabel = `标签页 ${run.target.tabId}`;
+      let hostLabel = locale.toLowerCase().startsWith("zh")
+        ? `标签页 ${run.target.tabId}`
+        : `Tab ${run.target.tabId}`;
       if (run.target.url) {
         try {
           hostLabel = new URL(run.target.url).hostname || hostLabel;
@@ -777,11 +779,11 @@ export function SidePanelChat({
       toastPush.current?.({
         kind: "success",
         key: `bg-completed:${run.id}`,
-        title: "后台任务已完成",
+        title: t("chat.backgroundTaskDone"),
         description: hostLabel,
         durationMs: 6_000,
         action: {
-          label: "去查看",
+          label: t("chat.backgroundTaskView"),
           onClick: () => focusOrOpenTargetRef.current(targetSnapshot),
         },
       });
@@ -849,8 +851,8 @@ export function SidePanelChat({
             (sessionRef.current?.run.status !== undefined &&
               isActiveBackgroundStatus(sessionRef.current.run.status));
           if (wasActive) {
-            notifyCrossTabCompleted(run);
             if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+              notifyCrossTabCompleted(run);
               markConversationUnreadCompleted(run.conversationId, run.id);
             }
           }
@@ -901,11 +903,13 @@ export function SidePanelChat({
     clearConversationUnreadCompleted,
     consumeKnownActive,
     historySource,
+    locale,
     markConversationUnreadCompleted,
     rememberRun,
     replaceHistoryEntry,
     setHistory,
     source,
+    t,
     trackKnownActive,
   ]);
 

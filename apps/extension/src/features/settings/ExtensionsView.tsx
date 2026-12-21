@@ -5,6 +5,7 @@ import {
 } from "@duoflow/contracts";
 import { MessageSquare, Puzzle } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
@@ -304,27 +305,32 @@ export function ExtensionsView({
       sitePrompts: { ...draft.sitePrompts, [siteKey]: value },
     });
   };
+  const { t, locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
   return (
     <SettingsSection
       className="wa-settings-section"
       aria-labelledby="extensions-title"
       data-settings-section="extensions"
-      title="自定义扩展"
+      title={t("settings.extensions.title")}
       heading={
         <header className="wa-section-heading">
           <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" />
-          <h2 id="extensions-title">自定义扩展</h2>
+          <h2 id="extensions-title">{t("settings.extensions.title")}</h2>
         </header>
       }
     >
-      <nav className="wa-settings-tabs" aria-label="扩展配置导航">
+      <nav
+        className="wa-settings-tabs"
+        aria-label={isZh ? "扩展配置导航" : "Extensions navigation"}
+      >
         {(
           [
             ["tools", "Tools"],
             ["skills", "Skills"],
             ["prompt", "System Prompt"],
-            ["scripts", "JS 脚本"],
-            ["memory", "记忆"],
+            ["scripts", t("settings.extensions.tabScripts")],
+            ["memory", t("settings.extensions.tabMemories")],
           ] as const
         ).map(([section, label]) => (
           <button
@@ -337,18 +343,26 @@ export function ExtensionsView({
           </button>
         ))}
       </nav>
-      <section className="wa-extension-site-bar" aria-label="站点作用域管理">
+      <section
+        className="wa-extension-site-bar"
+        aria-label={isZh ? "站点作用域管理" : "Site scope management"}
+      >
         <div className="wa-extension-site-bar-head">
           <div className="wa-extension-site-bar-meta">
-            <span className="wa-extension-site-bar-title">查看范围</span>
-            <fieldset className="wa-extension-site-pills" aria-label="已保存站点">
+            <span className="wa-extension-site-bar-title">
+              {t("settings.extensions.scopeLabel")}
+            </span>
+            <fieldset
+              className="wa-extension-site-pills"
+              aria-label={isZh ? "已保存站点" : "Saved sites"}
+            >
               <button
                 type="button"
                 aria-pressed={!siteKey}
                 className={`wa-extension-site-pill${!siteKey ? " is-active" : ""}`}
                 onClick={() => setSelectedSiteKey(undefined)}
               >
-                <span>仅全局</span>
+                <span>{t("settings.extensions.scopeGlobalOnly")}</span>
               </button>
               {knownSites.map((host) => {
                 const tags = siteTagsFor(host);
@@ -378,7 +392,7 @@ export function ExtensionsView({
               setNewSiteError("");
             }}
           >
-            {addingSite ? "收起" : "+ 添加站点"}
+            {addingSite ? t("chat.collapseText") : `+ ${t("settings.extensions.addSite")}`}
           </button>
         </div>
         {addingSite ? (
@@ -386,9 +400,13 @@ export function ExtensionsView({
             <input
               type="text"
               className={`wa-input-f${newSiteError ? " is-invalid" : ""}`}
-              aria-label="添加站点域名"
+              aria-label={isZh ? "添加站点域名" : "Add site domain"}
               aria-invalid={Boolean(newSiteError)}
-              placeholder="输入域名，如 x.com 或 github.com"
+              placeholder={
+                isZh
+                  ? "输入域名，如 x.com 或 github.com"
+                  : "Enter a domain, e.g. x.com or github.com"
+              }
               value={newSiteInput}
               onChange={(event) => {
                 setNewSiteInput(event.currentTarget.value);
@@ -406,12 +424,14 @@ export function ExtensionsView({
               className="wa-settings-button wa-extension-site-add-btn"
               onClick={handleAddSite}
             >
-              添加
+              {isZh ? "添加" : "Add"}
             </button>
           </div>
         ) : knownSites.length === 0 ? (
           <p className="wa-extension-site-hint">
-            对话中按站点生成的记忆、Skills、Tools 会自动归档到这里；当前展示全局配置。
+            {isZh
+              ? "对话中按站点生成的记忆、Skills、Tools 会自动归档到这里；当前展示全局配置。"
+              : "Per-site memories, Skills, and Tools created during chats appear here automatically. Showing global configuration."}
           </p>
         ) : null}
         {newSiteError ? (
@@ -423,13 +443,13 @@ export function ExtensionsView({
       {activeSection === "tools" ? (
         <ExtensionBlock ref={toolsRef} id="wa-extension-tools">
           <div className="wa-extension-block-title">
-            <strong>Tools · 具名可调用能力</strong>
-            <span className="wa-extension-count">下一次 Agent run 生效</span>
+            <strong>{isZh ? "Tools · 具名可调用能力" : "Tools · Named callable actions"}</strong>
+            <span className="wa-extension-count">{t("settings.extensions.nextRunEffect")}</span>
           </div>
           <div className="wa-extension-hint">
-            JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换
-            Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome
-            扩展详情开启“允许用户脚本”，并在“Agent 与安全 → 工具权限矩阵”中启用“启用 run_js 工具”。
+            {isZh
+              ? "JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换 Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome 扩展详情开启“允许用户脚本”，并在“Agent 与安全 → 工具权限矩阵”中启用“启用 run_js 工具”。"
+              : "JavaScript implementations define custom Tools managed via manage_tools. Saving here updates Tools without removing Skills. To run custom JS tools, enable “Allow User Scripts” in Chrome extension details and turn on run_js in Security & Permissions."}
           </div>
           <div className="wa-extension-grid">
             <CustomToolsEditor

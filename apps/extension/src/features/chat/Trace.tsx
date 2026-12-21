@@ -68,15 +68,15 @@ function summarizeToolCategories(
     counts.set(cat, (counts.get(cat) ?? 0) + 1);
   }
   const labels: Record<ToolSemanticCategory, (count: number) => string> = {
-    search: (count) => t("trace.cat.search", { count }),
-    web: (count) => t("trace.cat.web", { count }),
-    file: (count) => t("trace.cat.file", { count }),
-    page: (count) => t("trace.cat.page", { count }),
-    code: (count) => t("trace.cat.code", { count }),
-    memory: (count) => t("trace.cat.memory", { count }),
-    tab: (count) => t("trace.cat.tab", { count }),
-    agent: (count) => t("trace.cat.agent", { count }),
-    tool: (count) => t("trace.cat.tool", { count }),
+    search: (count) => (count === 1 ? t("trace.cat.search.one") : t("trace.cat.search", { count })),
+    web: (count) => (count === 1 ? t("trace.cat.web.one") : t("trace.cat.web", { count })),
+    file: (count) => (count === 1 ? t("trace.cat.file.one") : t("trace.cat.file", { count })),
+    page: (count) => (count === 1 ? t("trace.cat.page.one") : t("trace.cat.page", { count })),
+    code: (count) => (count === 1 ? t("trace.cat.code.one") : t("trace.cat.code", { count })),
+    memory: (count) => (count === 1 ? t("trace.cat.memory.one") : t("trace.cat.memory", { count })),
+    tab: (count) => (count === 1 ? t("trace.cat.tab.one") : t("trace.cat.tab", { count })),
+    agent: (count) => (count === 1 ? t("trace.cat.agent.one") : t("trace.cat.agent", { count })),
+    tool: (count) => (count === 1 ? t("trace.cat.tool.one") : t("trace.cat.tool", { count })),
   };
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -227,7 +227,8 @@ export const Trace = memo(function Trace({
   thinking = false,
   activity,
 }: TraceProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
   const reasoningTail = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(compact || !streaming);
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
@@ -338,18 +339,20 @@ export const Trace = memo(function Trace({
     ? activity?.phase === "tool" && activity.detail
       ? activity.detail
       : normalizedReasoning
-        ? `思考：${firstSentence(normalizedReasoning)}`
-        : "等待模型响应"
+        ? `${isZh ? "思考：" : "Thinking: "}${firstSentence(normalizedReasoning)}`
+        : t("trace.waitingModel")
     : undefined;
   const traceSummary = activeSummary
     ? activeSummary
     : traceFailureReason
-      ? `${firstFailedCall ? toolSummary(firstFailedCall).trim() : normalizedReasoning ? "思考过程" : "生成回答"}：${traceFailureReason}`
+      ? `${firstFailedCall ? toolSummary(firstFailedCall, undefined, locale).trim() : normalizedReasoning ? (isZh ? "思考过程" : "Reasoning") : isZh ? "生成回答" : "Response"}${isZh ? "：" : ": "}${traceFailureReason}`
       : lastToolCall
-        ? toolSummary(lastToolCall)
+        ? toolSummary(lastToolCall, undefined, locale)
         : normalizedReasoning
-          ? `思考：${firstSentence(normalizedReasoning)}`
-          : "生成回答";
+          ? `${isZh ? "思考：" : "Thinking: "}${firstSentence(normalizedReasoning)}`
+          : isZh
+            ? "生成回答"
+            : "Response";
   const traceMeta = [
     ...(toolCalls.length ? [`${toolCalls.length} 次调用`] : []),
     ...(failedCalls.length ? [`${failedCalls.length} 次失败`] : []),
@@ -403,7 +406,9 @@ export const Trace = memo(function Trace({
       runOutcome === "aborted" ? t("trace.stopped") : `${terminalStatus} · ${traceFailureReason}`;
   } else if (toolCalls.length > 0) {
     if (streaming && lastToolCall) {
-      compactMain = allReading ? t("trace.readingPage") : toolSummary(lastToolCall);
+      compactMain = allReading
+        ? t("trace.readingPage")
+        : toolSummary(lastToolCall, undefined, locale);
       if (toolCalls.length > 1) {
         compactSub = t("trace.stepsCount", { count: toolCalls.length });
       }
@@ -411,7 +416,7 @@ export const Trace = memo(function Trace({
       const singleLabel = allReading
         ? t("trace.readingPage")
         : lastToolCall
-          ? toolSummary(lastToolCall)
+          ? toolSummary(lastToolCall, undefined, locale)
           : t("trace.runningTool");
       if (thoughtLabel) {
         compactMain = thoughtLabel;
@@ -421,19 +426,24 @@ export const Trace = memo(function Trace({
       }
     } else if (thoughtLabel) {
       compactMain = thoughtLabel;
-      compactSub = t("trace.actionsWithSummary", {
-        count: toolCalls.length,
-        summary: summarizeToolCategories(toolCalls, t),
-      });
+      compactSub =
+        toolCalls.length === 1
+          ? t("trace.actionCountSingle", { summary: summarizeToolCategories(toolCalls, t) })
+          : t("trace.actionsWithSummary", {
+              count: toolCalls.length,
+              summary: summarizeToolCategories(toolCalls, t),
+            });
     } else if (allReading) {
       compactMain = t("trace.readingPage");
       compactSub = t("trace.stepsCount", { count: toolCalls.length });
     } else if (allSameCategory && primaryCategory === "search") {
       compactMain = t("trace.searchedCount", { count: toolCalls.length });
-      compactSub = lastToolCall ? toolSummary(lastToolCall).replace(/^搜索/u, "") : "";
+      compactSub = lastToolCall
+        ? toolSummary(lastToolCall, undefined, locale).replace(/^搜索/u, "")
+        : "";
     } else if (allSameCategory && primaryCategory === "file") {
       compactMain = t("trace.filesCount", { count: toolCalls.length });
-      compactSub = lastToolCall ? toolSummary(lastToolCall) : "";
+      compactSub = lastToolCall ? toolSummary(lastToolCall, undefined, locale) : "";
     } else {
       compactMain = t("trace.executedCount", { count: toolCalls.length });
       compactSub = summarizeToolCategories(toolCalls, t);
@@ -625,26 +635,26 @@ export const Trace = memo(function Trace({
                     : "");
               const callStatusLabel =
                 callStatus === "failed"
-                  ? "失败"
+                  ? t("trace.stepFailed")
                   : callStatus === "completed"
-                    ? "完成"
+                    ? t("trace.stepDone")
                     : callStatus === "uncertain"
-                      ? "结果待确认"
+                      ? t("trace.uncertain")
                       : callStatus === "cancelled"
-                        ? "未执行"
+                        ? t("trace.stepAborted")
                         : callStatus === "running"
-                          ? "执行中"
+                          ? t("trace.stepRunning")
                           : callStatus === "approval"
-                            ? "等待授权"
+                            ? t("trace.stepWaitingApproval")
                             : callStatus === "planning"
-                              ? "正在规划"
+                              ? t("trace.processing")
                               : callStatus === "pending"
-                                ? "待执行"
+                                ? t("trace.stepQueued")
                                 : "";
               const durationMs = result?.durationMs ?? call.durationMs;
               const rawName = call.targetName ?? call.name;
-              const localizedName = toolDisplayName(rawName);
-              const summaryText = toolSummary(call, toolElementLabel(result?.result));
+              const localizedName = toolDisplayName(rawName, locale);
+              const summaryText = toolSummary(call, toolElementLabel(result?.result), locale);
               const resultSummary =
                 callStatus === "completed" ? toolResultSummary(call, result?.result) : undefined;
               const showStepSummary = summaryText !== rawName || Boolean(resultSummary);

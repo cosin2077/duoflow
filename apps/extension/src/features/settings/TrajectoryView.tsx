@@ -3,6 +3,7 @@ import { Activity, Download, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { downloadBlob } from "../../platform/download";
 import { formatBytes } from "../../platform/format-bytes";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { TrajectoryTraceRecord } from "../../platform/storage/database";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { Select } from "../../platform/ui/Select";
@@ -23,6 +24,8 @@ export function TrajectoryView({
   initialManagerOpen?: boolean;
   onAgentChange(next: AgentBehaviorSettings): void;
 }) {
+  const { t, locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith("zh");
   // The recorder is mounted once; settings are refreshed through updateSettings below.
   // biome-ignore lint/correctness/useExhaustiveDependencies: preserve the recorder for this view lifetime.
   const storage = useMemo(() => {
@@ -153,17 +156,24 @@ export function TrajectoryView({
 
   const serverUrlConfigured = settings.services.server.url.trim().length > 0;
   const serverUploadActive = isServerTrajectoryUploadActive(settings);
+  const statusPillLabel = settings.agent.trajectoryEnabled
+    ? t("settings.trajectory.badgeRecording")
+    : serverUploadActive
+      ? t("settings.trajectory.badgeDevUpload")
+      : settings.agent.trajectoryServerUploadEnabled
+        ? t("settings.trajectory.badgePendingServer")
+        : t("settings.trajectory.badgeOff");
 
   return (
     <SettingsSection
       className="wa-settings-section wa-trajectory-settings"
       aria-labelledby="trajectory-title"
       data-settings-section="trajectory"
-      title="会话执行记录"
+      title={t("settings.trajectory.title")}
       heading={
         <header className="wa-section-heading">
           <Activity size={16} strokeWidth={1.75} aria-hidden="true" />
-          <h2 id="trajectory-title">会话执行记录</h2>
+          <h2 id="trajectory-title">{t("settings.trajectory.title")}</h2>
           <span
             className={
               settings.agent.trajectoryEnabled || serverUploadActive
@@ -171,11 +181,7 @@ export function TrajectoryView({
                 : "wa-status-pill"
             }
           >
-            {settings.agent.trajectoryEnabled
-              ? "记录已启用"
-              : serverUploadActive
-                ? "已开启服务端上传"
-                : "默认关闭"}
+            {statusPillLabel}
           </span>
         </header>
       }
@@ -183,12 +189,12 @@ export function TrajectoryView({
       <div className="wa-capability-row wa-trajectory-toggle">
         <label className="wa-capability-copy" htmlFor="wa-trajectory-server-upload">
           <strong id="wa-trajectory-server-upload-label" className="wa-capability-title">
-            自动上传 JSON 轨迹到 DuoFlow Server
+            {t("settings.trajectory.autoUploadTitle")}
           </strong>
           <span id="wa-trajectory-server-upload-description" className="wa-capability-description">
-            默认关闭。开启后，每次任务运行结束会将凭据脱敏后的标准 JSON 轨迹同步至你自托管的 DuoFlow
-            Server 保存，用于个人复盘与能力评估。
-            {serverUrlConfigured ? "" : "（当前未配置 Server 地址，配置后才会生效）"}
+            {serverUrlConfigured
+              ? t("settings.trajectory.autoUploadHint")
+              : t("settings.trajectory.autoUploadHintNoServer")}
           </span>
         </label>
         <label className="wa-switch" htmlFor="wa-trajectory-server-upload">
@@ -208,10 +214,10 @@ export function TrajectoryView({
       <div className="wa-capability-row wa-trajectory-toggle">
         <label className="wa-capability-copy" htmlFor="wa-trajectory-enabled">
           <strong id="wa-trajectory-enabled-label" className="wa-capability-title">
-            记录执行过程
+            {t("settings.trajectory.localRecordTitle")}
           </strong>
           <span id="wa-trajectory-enabled-description" className="wa-capability-description">
-            保存 Agent 的执行过程，便于复盘与排查。
+            {t("settings.trajectory.localRecordHint")}
           </span>
         </label>
         <label className="wa-switch" htmlFor="wa-trajectory-enabled">
@@ -229,10 +235,10 @@ export function TrajectoryView({
       <div className="wa-capability-row wa-trajectory-toggle">
         <label className="wa-capability-copy" htmlFor="wa-llm-request-recording">
           <strong id="wa-llm-request-recording-label" className="wa-capability-title">
-            记录每次 LLM 请求 messages
+            {t("settings.trajectory.llmRequestTitle")}
           </strong>
           <span id="wa-llm-request-recording-description" className="wa-capability-description">
-            开启后在本机保存实际提交的完整请求（含提示与对话），凭据脱敏，沿用保留期和容量限制。
+            {t("settings.trajectory.llmRequestHint")}
           </span>
         </label>
         <label className="wa-switch" htmlFor="wa-llm-request-recording">
@@ -251,7 +257,7 @@ export function TrajectoryView({
       </div>
       <div className="wa-field wa-trajectory-scope">
         <label className="wa-field-label" htmlFor="wa-trajectory-scope">
-          存储范围
+          {t("settings.trajectory.scopeLabel")}
         </label>
         <div className="wa-field-control">
           <Select
@@ -259,22 +265,22 @@ export function TrajectoryView({
             value={settings.agent.trajectoryScope}
             onChange={(value) => updateAgent({ trajectoryScope: value as "site" | "global" })}
           >
-            <option value="site">按站点保存</option>
-            <option value="global">全站集中保存</option>
+            <option value="site">{t("settings.trajectory.scopeSite")}</option>
+            <option value="global">{t("settings.trajectory.scopeAll")}</option>
           </Select>
-          <small>切换范围仅影响新运行。</small>
+          <small>{t("settings.trajectory.scopeHint")}</small>
         </div>
       </div>
       <div className="wa-trajectory-settings-grid wa-trajectory-limits">
         <label className="wa-field">
-          <span className="wa-field-label">保留时间</span>
+          <span className="wa-field-label">{t("settings.trajectory.retentionLabel")}</span>
           <span className="wa-trajectory-input">
             <input
               type="number"
               min={1}
               max={365}
               step={1}
-              aria-label="保留时间"
+              aria-label={t("settings.trajectory.retentionLabel")}
               aria-describedby="wa-trajectory-retention-unit"
               value={settings.agent.trajectoryRetentionDays}
               onChange={(event) =>
@@ -284,19 +290,19 @@ export function TrajectoryView({
               }
             />
             <span id="wa-trajectory-retention-unit" className="wa-trajectory-unit">
-              天
+              {t("settings.trajectory.retentionUnit")}
             </span>
           </span>
         </label>
         <label className="wa-field">
-          <span className="wa-field-label">存储上限</span>
+          <span className="wa-field-label">{t("settings.trajectory.limitLabel")}</span>
           <span className="wa-trajectory-input">
             <input
               type="number"
               min={8}
               max={128}
               step={1}
-              aria-label="存储上限"
+              aria-label={t("settings.trajectory.limitLabel")}
               aria-describedby="wa-trajectory-capacity-unit"
               value={settings.agent.trajectoryMaxMiB}
               onChange={(event) =>
@@ -313,17 +319,26 @@ export function TrajectoryView({
       </div>
       <div className="wa-form-row wa-trajectory-footer">
         <span className="wa-field-label wa-trajectory-storage-label">
-          当前占用
-          <SettingsHelp label="存储与备份说明">
+          {t("settings.trajectory.currentUsage")}
+          <SettingsHelp label={isZh ? "存储与备份说明" : "Storage & backup notes"}>
             <p>
-              按站点保存时，各网站的记录彼此独立，跨站任务的详细轨迹留在目标网站。全站集中保存便于统一查看，实际容量受浏览器配额限制。
+              {isZh
+                ? "按站点保存时，各网站的记录彼此独立，跨站任务的详细轨迹留在目标网站。全站集中保存便于统一查看，实际容量受浏览器配额限制。"
+                : "Per-site mode keeps each website's records isolated. Global mode stores everything together, subject to browser storage quota."}
             </p>
-            <p>保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。</p>
+            <p>
+              {isZh
+                ? "保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。"
+                : "Retention and storage limits apply to the selected scope. Recordings are stored locally and excluded from Google Drive backups."}
+            </p>
           </SettingsHelp>
         </span>
         <div className="wa-field-control wa-trajectory-storage">
           <span role="status" aria-live="polite">
-            {formatIecBytes(totalBytes)} · {records.length} 条记录
+            {t("settings.trajectory.usageCount", {
+              size: formatIecBytes(totalBytes),
+              count: records.length,
+            })}
           </span>
           <button
             type="button"
@@ -332,14 +347,14 @@ export function TrajectoryView({
             disabled={loading}
           >
             <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-            刷新
+            {t("settings.trajectory.refresh")}
           </button>
           <button
             type="button"
             className="wa-button wa-trajectory-manage-button"
             onClick={() => setManagerOpen(true)}
           >
-            管理记录
+            {t("settings.trajectory.manage")}
             <span aria-hidden="true">→</span>
           </button>
         </div>

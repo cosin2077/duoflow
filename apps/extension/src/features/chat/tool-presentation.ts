@@ -248,8 +248,62 @@ const TOOL_LABELS: Record<string, string> = {
   web_search_domains: "按站点搜索",
 };
 
-/** Chinese label for any tool name; unknown tools keep their raw name. */
-export function toolDisplayName(name: string): string {
+const TOOL_LABELS_EN: Record<string, string> = {
+  agent_storage: "Agent storage",
+  analyze_image: "Analyze image",
+  browser_capture_visible: "Capture visible area",
+  browser_tab_group: "Organize tab groups",
+  browser_tab_open: "Open new tab",
+  browser_tab_update: "Update tab",
+  browser_tabs_close: "Close tabs",
+  browser_tabs_list: "List tabs",
+  call_script: "Run script",
+  check_element: "Inspect element",
+  click_element: "Click element",
+  compact_history: "Compact history",
+  companion_info: "Companion info",
+  console_logs: "Read console logs",
+  conversation_get: "Read conversation",
+  conversation_search: "Search conversations",
+  create_file: "Create file",
+  cross_page: "Cross-page action",
+  download_file: "Download file",
+  drag_element: "Drag element",
+  export_conversation: "Export conversation",
+  file_system: "File workspace",
+  filesystem_list: "List files",
+  filesystem_read: "Read file",
+  filesystem_write: "Write file",
+  fill_input: "Fill input",
+  get_page_html: "Read page HTML",
+  http_fetch: "HTTP request",
+  http_fetch_batch: "Batch HTTP requests",
+  navigate_to: "Navigate to URL",
+  network_log: "Read network log",
+  open_tab: "Open tab",
+  page_snapshot: "Read page snapshot",
+  press_key: "Press key",
+  read_pdf_attachment: "Read PDF attachment",
+  read_result: "Read tool result",
+  resolve_text: "Locate text on page",
+  save_page: "Save webpage",
+  scroll_page: "Scroll page",
+  select_option: "Select option",
+  take_screenshot: "Take screenshot",
+  wait_for: "Wait for condition",
+  web_extract: "Extract webpage",
+  web_search: "Web search",
+  web_search_batch: "Batch web search",
+};
+
+/** Localized label for any tool name; unknown tools humanize snake_case in EN or keep raw name in ZH. */
+export function toolDisplayName(name: string, locale = "zh-CN"): string {
+  if (!locale.toLowerCase().startsWith("zh")) {
+    const mapped = TOOL_LABELS_EN[name];
+    if (mapped) return mapped;
+    const humanized = name.replace(/[_-]+/gu, " ").trim();
+    return humanized ? humanized.charAt(0).toUpperCase() + humanized.slice(1) : name;
+  }
   return TOOL_LABELS[name] ?? name;
 }
 
@@ -347,7 +401,11 @@ export function toolResultSummary(
   return undefined;
 }
 
-export function toolSummary(call: CanonicalToolCall, elementLabel?: string): string {
+export function toolSummary(
+  call: CanonicalToolCall,
+  elementLabel?: string,
+  locale = "zh-CN",
+): string {
   const delegatedName = call.arguments.name;
   const name =
     call.targetName ??
@@ -360,6 +418,16 @@ export function toolSummary(call: CanonicalToolCall, elementLabel?: string): str
     !Array.isArray(delegatedArguments)
       ? (delegatedArguments as Record<string, unknown>)
       : call.arguments;
+  if (!locale.toLowerCase().startsWith("zh")) {
+    const base = toolDisplayName(name, locale);
+    const target =
+      elementLabel ||
+      (typeof args.text === "string" && args.text.trim()) ||
+      (typeof args.query === "string" && args.query.trim()) ||
+      (typeof args.url === "string" && args.url.trim()) ||
+      (typeof args.direction === "string" && args.direction.trim());
+    return target ? `${base} (${String(target).slice(0, 32)})` : base;
+  }
   switch (name) {
     case "page_snapshot":
       return "获取页面快照";

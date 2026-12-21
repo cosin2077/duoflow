@@ -30,6 +30,7 @@ export interface TranslationCardState {
   requestId?: string;
   kind: "translation" | "explanation";
   selectedText: string;
+  targetLanguage?: string;
   anchor?: TextQuoteAnchor;
   range?: Range;
   researchAnchorId?: ResearchAnchorRecord["id"];

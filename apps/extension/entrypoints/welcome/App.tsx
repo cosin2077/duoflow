@@ -138,6 +138,21 @@ export function WelcomeApp() {
   const runExample = async (index: number) => {
     const prompt = exampleTasks[index]?.prompt;
     if (prompt === undefined) return;
+    let configured = providerConfigured;
+    if (configured === undefined) {
+      const loaded = await chromeSettingsSource.load().catch(() => undefined);
+      configured = Boolean(loaded && findActiveProvider(loaded));
+      setProviderConfigured(configured);
+    }
+    if (!configured) {
+      setSidebarError(t("welcome.connectFirstHint"));
+      const connectBtn = document.querySelector<HTMLButtonElement>(
+        ".wa-welcome-card .wa-welcome-primary",
+      );
+      connectBtn?.scrollIntoView({ behavior: "smooth", block: "center" });
+      connectBtn?.focus();
+      return;
+    }
     let copiedPrompt = false;
     try {
       await navigator.clipboard.writeText(prompt);
@@ -180,6 +195,11 @@ export function WelcomeApp() {
     }
   };
 
+  const optionalPendingCount =
+    (userScriptsAvailable === false ? 1 : 0) +
+    (missingRecommended.length > 0 ? 1 : 0) +
+    (!searchConfigured ? 1 : 0);
+
   return (
     <main className="wa-welcome">
       <header className="wa-welcome-hero">
@@ -188,140 +208,125 @@ export function WelcomeApp() {
           <h1>{PRODUCT_NAME}</h1>
           <p>{t("welcome.heroDesc")}</p>
         </div>
-        <button type="button" className="wa-welcome-quiet" onClick={() => window.close()}>
+        <button
+          type="button"
+          className={providerConfigured ? "wa-welcome-primary" : "wa-welcome-quiet"}
+          onClick={() => window.close()}
+        >
           {t("welcome.start")}
         </button>
       </header>
 
       <ModelSetupCard providerConfigured={providerConfigured} />
 
-      <section className="wa-welcome-card wa-welcome-unlock" aria-labelledby="wa-welcome-unlock-h">
-        <h2 id="wa-welcome-unlock-h">{t("welcome.unlockTitle")}</h2>
-        <p>{t("welcome.unlockDesc")}</p>
-        <ul className="wa-welcome-checklist">
-          <li
-            className={`wa-welcome-check-item${userScriptsAvailable === false ? " is-action" : userScriptsAvailable === true ? " is-ready" : ""}`}
-          >
-            <div className="wa-welcome-check-copy">
-              <div className="wa-welcome-check-head">
-                <h3>{t("welcome.unlockUserScriptsTitle")}</h3>
-                <span
-                  className={`wa-welcome-status${userScriptsAvailable === true ? " is-ready" : userScriptsAvailable === false ? " is-pending" : ""}`}
-                >
+      <details className="wa-welcome-card wa-welcome-unlock">
+        <summary className="wa-welcome-unlock-summary">
+          <span className="wa-welcome-unlock-summary-copy">
+            <strong id="wa-welcome-unlock-h">{t("welcome.unlockTitle")}</strong>
+            <span className="wa-welcome-status">
+              {optionalPendingCount > 0
+                ? t("welcome.unlockToggleHint", { count: optionalPendingCount })
+                : t("welcome.unlockAllReady")}
+            </span>
+          </span>
+        </summary>
+        <div className="wa-welcome-unlock-body">
+          <p>{t("welcome.unlockDesc")}</p>
+          <ul className="wa-welcome-checklist">
+            <li
+              className={`wa-welcome-check-item${userScriptsAvailable === true ? " is-ready" : ""}`}
+            >
+              <div className="wa-welcome-check-copy">
+                <div className="wa-welcome-check-head">
+                  <h3>{t("welcome.unlockUserScriptsTitle")}</h3>
+                  <span
+                    className={`wa-welcome-status${userScriptsAvailable === true ? " is-ready" : ""}`}
+                  >
+                    {userScriptsAvailable === true
+                      ? t("welcome.unlockStatusReady")
+                      : t("welcome.unlockStatusOptional")}
+                  </span>
+                </div>
+                <p>
                   {userScriptsAvailable === true
-                    ? t("welcome.unlockStatusReady")
-                    : t("welcome.unlockStatusPending")}
-                </span>
+                    ? t("welcome.unlockUserScriptsReady")
+                    : userScriptsAvailable === false
+                      ? t("welcome.unlockUserScriptsMissing")
+                      : t("welcome.unlockUserScriptsChecking")}
+                </p>
               </div>
-              <p>
-                {userScriptsAvailable === true
-                  ? t("welcome.unlockUserScriptsReady")
-                  : userScriptsAvailable === false
-                    ? t("welcome.unlockUserScriptsMissing")
-                    : t("welcome.unlockUserScriptsChecking")}
-              </p>
-            </div>
-            {userScriptsAvailable !== true ? (
-              <div className="wa-welcome-check-actions">
-                <button
-                  type="button"
-                  className="wa-welcome-primary"
-                  onClick={() => void handleOpenExtensionDetails()}
-                >
-                  {t("welcome.unlockOpenDetails")}
-                </button>
-                <button
-                  type="button"
-                  className="wa-welcome-quiet"
-                  onClick={() => void checkUserScriptsAvailability()}
-                >
-                  {t("welcome.unlockRecheck")}
-                </button>
-              </div>
-            ) : null}
-          </li>
+              {userScriptsAvailable !== true ? (
+                <div className="wa-welcome-check-actions">
+                  <button
+                    type="button"
+                    className="wa-welcome-quiet"
+                    onClick={() => void handleOpenExtensionDetails()}
+                  >
+                    {t("welcome.unlockOpenDetails")}
+                  </button>
+                  <button
+                    type="button"
+                    className="wa-welcome-quiet"
+                    onClick={() => void checkUserScriptsAvailability()}
+                  >
+                    {t("welcome.unlockRecheck")}
+                  </button>
+                </div>
+              ) : null}
+            </li>
 
-          <li
-            className={`wa-welcome-check-item${missingRecommended.length === 0 && settingsSnapshot ? " is-ready" : ""}`}
-          >
-            <div className="wa-welcome-check-copy">
-              <div className="wa-welcome-check-head">
-                <h3>{t("welcome.unlockPermsTitle")}</h3>
-                <span
-                  className={`wa-welcome-status${missingRecommended.length === 0 && settingsSnapshot ? " is-ready" : " is-pending"}`}
-                >
+            <li
+              className={`wa-welcome-check-item${missingRecommended.length === 0 && settingsSnapshot ? " is-ready" : ""}`}
+            >
+              <div className="wa-welcome-check-copy">
+                <div className="wa-welcome-check-head">
+                  <h3>{t("welcome.unlockPermsTitle")}</h3>
+                  <span
+                    className={`wa-welcome-status${missingRecommended.length === 0 && settingsSnapshot ? " is-ready" : " is-pending"}`}
+                  >
+                    {missingRecommended.length === 0 && settingsSnapshot
+                      ? t("welcome.unlockStatusReady")
+                      : t("welcome.unlockStatusPending")}
+                  </span>
+                </div>
+                <p>
                   {missingRecommended.length === 0 && settingsSnapshot
-                    ? t("welcome.unlockStatusReady")
-                    : t("welcome.unlockStatusPending")}
-                </span>
+                    ? t("welcome.unlockPermsReady")
+                    : t("welcome.unlockPermsPartial")}
+                </p>
               </div>
-              <p>
-                {missingRecommended.length === 0 && settingsSnapshot
-                  ? t("welcome.unlockPermsReady")
-                  : t("welcome.unlockPermsPartial")}
-              </p>
-            </div>
-            {missingRecommended.length > 0 ? (
-              <div className="wa-welcome-check-actions">
-                <button
-                  type="button"
-                  className="wa-welcome-primary"
-                  disabled={enablingRecommended}
-                  onClick={() => void handleEnableRecommended()}
-                >
-                  {enablingRecommended ? t("welcome.unlockEnabling") : t("welcome.unlockEnableAll")}
-                </button>
-              </div>
-            ) : null}
-          </li>
+              {missingRecommended.length > 0 ? (
+                <div className="wa-welcome-check-actions">
+                  <button
+                    type="button"
+                    className="wa-welcome-quiet"
+                    disabled={enablingRecommended}
+                    onClick={() => void handleEnableRecommended()}
+                  >
+                    {enablingRecommended
+                      ? t("welcome.unlockEnabling")
+                      : t("welcome.unlockEnableAll")}
+                  </button>
+                </div>
+              ) : null}
+            </li>
 
-          <li className={`wa-welcome-check-item${cognitiveMemoryEnabled ? " is-ready" : ""}`}>
-            <div className="wa-welcome-check-copy">
-              <div className="wa-welcome-check-head">
-                <h3>{t("welcome.unlockMemoryTitle")}</h3>
-                <span className={`wa-welcome-status${cognitiveMemoryEnabled ? " is-ready" : ""}`}>
+            <li className={`wa-welcome-check-item${cognitiveMemoryEnabled ? " is-ready" : ""}`}>
+              <div className="wa-welcome-check-copy">
+                <div className="wa-welcome-check-head">
+                  <h3>{t("welcome.unlockMemoryTitle")}</h3>
+                  <span className={`wa-welcome-status${cognitiveMemoryEnabled ? " is-ready" : ""}`}>
+                    {cognitiveMemoryEnabled
+                      ? t("welcome.unlockStatusReady")
+                      : t("welcome.unlockStatusOptional")}
+                  </span>
+                </div>
+                <p>
                   {cognitiveMemoryEnabled
-                    ? t("welcome.unlockStatusReady")
-                    : t("welcome.unlockStatusOptional")}
-                </span>
+                    ? t("welcome.unlockMemoryReady")
+                    : t("welcome.unlockMemoryDisabled")}
+                </p>
               </div>
-              <p>
-                {cognitiveMemoryEnabled
-                  ? t("welcome.unlockMemoryReady")
-                  : t("welcome.unlockMemoryDisabled")}
-              </p>
-            </div>
-            <div className="wa-welcome-check-actions">
-              <button
-                type="button"
-                className="wa-welcome-quiet"
-                onClick={() => {
-                  setSettingsError(false);
-                  void chromeExtensionSource.openSettings().catch(() => setSettingsError(true));
-                }}
-              >
-                {t("welcome.unlockMemoryManage")}
-              </button>
-            </div>
-          </li>
-
-          <li className={`wa-welcome-check-item${searchConfigured ? " is-ready" : ""}`}>
-            <div className="wa-welcome-check-copy">
-              <div className="wa-welcome-check-head">
-                <h3>{t("welcome.unlockSearchTitle")}</h3>
-                <span className={`wa-welcome-status${searchConfigured ? " is-ready" : ""}`}>
-                  {searchConfigured
-                    ? t("welcome.unlockStatusReady")
-                    : t("welcome.unlockStatusOptional")}
-                </span>
-              </div>
-              <p>
-                {searchConfigured
-                  ? t("welcome.unlockSearchReady")
-                  : t("welcome.unlockSearchMissing")}
-              </p>
-            </div>
-            {!searchConfigured ? (
               <div className="wa-welcome-check-actions">
                 <button
                   type="button"
@@ -331,33 +336,74 @@ export function WelcomeApp() {
                     void chromeExtensionSource.openSettings().catch(() => setSettingsError(true));
                   }}
                 >
-                  {t("welcome.unlockConfigSearch")}
+                  {t("welcome.unlockMemoryManage")}
                 </button>
               </div>
-            ) : null}
-          </li>
-        </ul>
-        <p className="wa-welcome-note">{t("welcome.unlockFileUrlsNote")}</p>
-        {unlockError ? <p role="alert">{unlockError}</p> : null}
-      </section>
+            </li>
+
+            <li className={`wa-welcome-check-item${searchConfigured ? " is-ready" : ""}`}>
+              <div className="wa-welcome-check-copy">
+                <div className="wa-welcome-check-head">
+                  <h3>{t("welcome.unlockSearchTitle")}</h3>
+                  <span className={`wa-welcome-status${searchConfigured ? " is-ready" : ""}`}>
+                    {searchConfigured
+                      ? t("welcome.unlockStatusReady")
+                      : t("welcome.unlockStatusOptional")}
+                  </span>
+                </div>
+                <p>
+                  {searchConfigured
+                    ? t("welcome.unlockSearchReady")
+                    : t("welcome.unlockSearchMissing")}
+                </p>
+              </div>
+              {!searchConfigured ? (
+                <div className="wa-welcome-check-actions">
+                  <button
+                    type="button"
+                    className="wa-welcome-quiet"
+                    onClick={() => {
+                      setSettingsError(false);
+                      void chromeExtensionSource.openSettings().catch(() => setSettingsError(true));
+                    }}
+                  >
+                    {t("welcome.unlockConfigSearch")}
+                  </button>
+                </div>
+              ) : null}
+            </li>
+          </ul>
+          <p className="wa-welcome-note">{t("welcome.unlockFileUrlsNote")}</p>
+          {unlockError ? <p role="alert">{unlockError}</p> : null}
+        </div>
+      </details>
 
       <section className="wa-welcome-card">
         <h2>{t("welcome.step2Title")}</h2>
         <div
           className={`wa-welcome-tasks${providerConfigured === false ? " is-pending-setup" : ""}`}
         >
-          {exampleTasks.map((task, index) => (
-            <article key={task.title} className="wa-welcome-task">
-              <div className="wa-welcome-task-head">
-                <h3>{task.title}</h3>
-                <span className="wa-welcome-badge">{task.badge}</span>
-              </div>
-              <p>{task.description}</p>
-              <button type="button" onClick={() => void runExample(index)}>
-                {copied === index ? t("welcome.copiedOpened") : t("welcome.copyAndOpen")}
-              </button>
-            </article>
-          ))}
+          {exampleTasks.map((task, index) => {
+            const permsReady = missingRecommended.length === 0 && Boolean(settingsSnapshot);
+            const displayBadge =
+              (index === 0 || index === 2) && permsReady
+                ? t("welcome.unlockStatusReady")
+                : index === 3 && searchConfigured
+                  ? t("welcome.unlockStatusReady")
+                  : task.badge;
+            return (
+              <article key={task.title} className="wa-welcome-task">
+                <div className="wa-welcome-task-head">
+                  <h3>{task.title}</h3>
+                  <span className="wa-welcome-badge">{displayBadge}</span>
+                </div>
+                <p>{task.description}</p>
+                <button type="button" onClick={() => void runExample(index)}>
+                  {copied === index ? t("welcome.copiedOpened") : t("welcome.copyAndOpen")}
+                </button>
+              </article>
+            );
+          })}
         </div>
         <p className="wa-welcome-note">{t("welcome.step2Note")}</p>
         {sidebarError ? <p role="alert">{sidebarError}</p> : null}

@@ -24,6 +24,7 @@ import {
   findExactPageAnnotationMatches,
   resolveTextQuote,
 } from "../../features/research/text-quote";
+import { useI18n } from "../../platform/i18n/I18nContext";
 import type { SidePanelIntent } from "../../platform/side-panel-intent";
 import {
   buildReadingAidResult,
@@ -48,6 +49,7 @@ interface PendingReadingTask {
   persistedAnchorId?: ResearchAnchorRecord["id"];
   kind: "translation" | "explanation";
   selectedText: string;
+  targetLanguage?: string;
   anchor: TextQuoteAnchor;
   pageUrl: string;
   startedAt: number;
@@ -74,7 +76,7 @@ function toPendingAnchorRecord(task: PendingReadingTask): ResearchAnchorRecord {
     updatedAt: task.startedAt,
   };
   return task.kind === "translation"
-    ? { ...base, kind: "translation", targetLanguage: "zh-CN" }
+    ? { ...base, kind: "translation", targetLanguage: task.targetLanguage ?? "zh-CN" }
     : { ...base, kind: "explanation" };
 }
 
@@ -86,6 +88,8 @@ export function useOverlayResearch({
   pushPageToast,
   triggerOpenSidePanel,
 }: UseOverlayResearchOptions) {
+  const { locale } = useI18n();
+  const [preferredTargetLanguage, setPreferredTargetLanguage] = useState<string | undefined>();
   const [annotations, setAnnotations] = useState<AnnotationRecord[]>([]);
   const [savedResearchAnchors, setSavedResearchAnchors] = useState<ResearchAnchorRecord[]>([]);
   const [pendingTasks, setPendingTasks] = useState<PendingReadingTask[]>([]);
@@ -360,6 +364,7 @@ export function useOverlayResearch({
       researchAnchorId?: ResearchAnchorRecord["id"];
       replaceRequestId?: string;
       bypassCache?: boolean;
+      targetLanguage?: string;
     }) => {
       dismissOtherReadingCards("translation");
       const startedAt = Date.now();
@@ -374,8 +379,15 @@ export function useOverlayResearch({
       const controller = new AbortController();
       inflightTranslationsRef.current.set(requestId, controller);
       activeTranslationRequestIdRef.current = requestId;
+      const isZhLocale = locale.toLowerCase().startsWith("zh");
       const resolvedKind =
-        input.kind ?? (isChineseSelection(input.text) ? "explanation" : "translation");
+        input.kind ??
+        (isZhLocale && isChineseSelection(input.text) ? "explanation" : "translation");
+      const resolvedTargetLanguage =
+        input.targetLanguage ?? preferredTargetLanguage ?? (isZhLocale ? "zh-CN" : "en");
+      if (input.targetLanguage) {
+        setPreferredTargetLanguage(input.targetLanguage);
+      }
       const actionLabel = resolvedKind === "explanation" ? "解释" : "翻译";
       const shortText = input.text.length > 16 ? `${input.text.slice(0, 16)}…` : input.text;
       const pageUrlAtStart = location.href;
@@ -393,6 +405,7 @@ export function useOverlayResearch({
           ...(persistedAnchorId ? { persistedAnchorId } : {}),
           kind: resolvedKind,
           selectedText: input.text,
+          targetLanguage: resolvedTargetLanguage,
           anchor: input.anchor,
           pageUrl: pageUrlAtStart,
           startedAt,
@@ -412,6 +425,7 @@ export function useOverlayResearch({
         requestId,
         kind: resolvedKind,
         selectedText: input.text,
+        targetLanguage: resolvedTargetLanguage,
         ...(input.anchor ? { anchor: input.anchor } : {}),
         ...(input.range ? { range: input.range } : {}),
         ...(liveAnchorId ? { researchAnchorId: liveAnchorId } : {}),
@@ -431,7 +445,7 @@ export function useOverlayResearch({
           : {
               kind: "translate" as const,
               text: input.text,
-              targetLanguage: "zh-CN",
+              targetLanguage: resolvedTargetLanguage,
               pageUrl: pageUrlAtStart,
               ...(context ? { context } : {}),
               ...(input.bypassCache ? { bypassCache: true } : {}),
@@ -524,7 +538,7 @@ export function useOverlayResearch({
                     anchor: input.anchor,
                     content: finished.text,
                     model: finished.model,
-                    targetLanguage: "zh-CN",
+                    targetLanguage: resolvedTargetLanguage,
                     ...readingFields,
                   }
                 : {
@@ -609,7 +623,14 @@ export function useOverlayResearch({
           );
         });
     },
-    [dismissOtherReadingCards, pushPageToast, refreshResearchData, research],
+    [
+      dismissOtherReadingCards,
+      locale,
+      preferredTargetLanguage,
+      pushPageToast,
+      refreshResearchData,
+      research,
+    ],
   );
 
   // Open a saved or in-flight translation/explanation anchor card (with optional overlap preservation).
