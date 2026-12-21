@@ -41,6 +41,44 @@ function service(
 }
 
 describe("ModelProcessingService", () => {
+  it("reads PDF attachment refs without routing to page or workspace resources", async () => {
+    const readUserPdf = vi.fn(async () => ({
+      status: { state: "ready" as const, total: 1, readable: 1 },
+      document: {
+        url: "",
+        title: "",
+        totalPages: 1,
+        extractedPages: 1,
+        truncatedPages: false,
+        outline: [],
+        pages: [{ pageNumber: 1, text: "Project Orion" }],
+        totalChars: 13,
+        fetchedAt: 0,
+      },
+    }));
+    const received: ModelRequest[] = [];
+    const runner = service(
+      (request) => {
+        received.push(request);
+        return { items: [{ id: "a", value: "ok" }] };
+      },
+      { readUserPdf },
+    );
+    const id = "artifact_00000000-0000-4000-8000-000000000001";
+    for (const entry of [{ fileRef: id }, { ref: id }, { fileRef: `artifact:${id}` }]) {
+      const params = {
+        instruction: "extract",
+        items: [{ id: "a", input: [entry] }],
+        outputSchema: stringSchema,
+      };
+      expect(await runner.process(params, { ownerConvId: "one" })).toMatchObject({ ok: true });
+      expect(JSON.stringify(received.at(-1)?.messages)).toContain("Project Orion");
+      expect(
+        await runner.process(params, { ownerConvId: "one", allowedFileRefs: [] }),
+      ).toMatchObject({ ok: false, error: { code: "invalid_arguments" } });
+    }
+    expect(readUserPdf).toHaveBeenCalledTimes(3);
+  });
   it("counts Chinese input in the same budget units as normal model requests", async () => {
     const createProvider = vi.fn(() => providerFor(() => "ok"));
     const runner = service(() => "ok", {

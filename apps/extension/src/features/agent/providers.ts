@@ -17,6 +17,7 @@ import {
   ProviderSettingsSchema,
 } from "@duoflow/contracts";
 
+import { isPdfAttachment, type PdfReader, pdfSummary, pdfText } from "../pdf/attachment";
 export function requireActiveProviderProfile(input: ProviderSettings): ProviderProfile {
   const settings = ProviderSettingsSchema.parse(input);
   if (!settings.activeProfileId) {
@@ -211,6 +212,7 @@ const TEXT_ATTACHMENT_NAME =
   /\.(?:txt|md|markdown|json|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|less|py|sh|bash|zsh|ya?ml|xml|toml|ini|log|sql|go|rs|java|c|cpp|h|vue|svelte|html?)$/iu;
 
 interface ModelArtifact {
+  sha256?: string | undefined;
   kind?: string;
   mimeType: string;
   blob: Blob;
@@ -247,10 +249,31 @@ export async function attachmentNote(
   artifact: ModelArtifact,
   maxCharacters: number,
   signal?: AbortSignal,
+  readPdf?: PdfReader,
 ): Promise<{ note?: string; used: number }> {
   if (artifact.mimeType.startsWith("image/")) return { used: 0 };
   const label = artifactLabel(id, artifact);
   const tool = `attachment:${artifact.name ?? id}`;
+  if (readPdf && isPdfAttachment(artifact)) {
+    const result = await readPdf(artifact, signal);
+    const text = result.document && result.status.readable ? pdfText(result.document) : "";
+    const content = textPrefixWithoutSplitSurrogate(
+      text,
+      Math.max(0, Math.min(maxCharacters, 24000)),
+    );
+    const info = text
+      ? `需要按页续读或搜索时用 search_tools 查找 read_pdf_attachment，再以 fileRef=${id} 调用。`
+      : "正文不可用，不要猜测内容或改读同名网页文件。";
+    const truncated = content.length < text.length ? "（正文已截断）" : "";
+    return {
+      note: stringifyUntrustedEnvelope(
+        "local-file",
+        `PDF 附件 ${label}：${pdfSummary(result)}${truncated}。${info}\n${content}`,
+        { tool },
+      ),
+      used: content.length,
+    };
+  }
   if (!isTextArtifact(artifact)) {
     const note = stringifyUntrustedEnvelope(
       "local-file",
@@ -293,7 +316,9 @@ export async function attachmentNote(
 
 export function createModelMessagePreparer({
   getArtifact,
+  readPdf,
 }: {
+  readPdf?: PdfReader;
   getArtifact(id: CanonicalMessage["modelArtifactIds"][number]): Promise<ModelArtifact | undefined>;
 }) {
   return async (
@@ -418,7 +443,13 @@ export function createModelMessagePreparer({
           }
           continue;
         }
-        const result = await attachmentNote(id, artifact, remainingTextCharacters, signal);
+        const result = await attachmentNote(
+          id,
+          artifact,
+          remainingTextCharacters,
+          signal,
+          message.role === "user" ? readPdf : undefined,
+        );
         remainingTextCharacters -= result.used;
         if (result.note !== undefined) notes.push(result.note);
       }

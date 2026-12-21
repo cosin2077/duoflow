@@ -160,7 +160,7 @@ async function chromiumPidForProfile(profile: string): Promise<number> {
         .split("\0")
         .filter(Boolean);
       if (
-        args[0]?.includes("chrome") &&
+        (args[0]?.includes("chrome") || args[0]?.endsWith("/chromium")) &&
         args.includes(`--user-data-dir=${profile}`) &&
         !args.some((arg) => arg.startsWith("--type="))
       ) {

@@ -1,10 +1,12 @@
 import type { ExtractedPdfDocument } from "./extractor";
 
-export interface OffscreenPdfExtractRequest {
-  readonly type: "duoflow.offscreen.pdf.extract";
-  readonly url: string;
-  readonly tabTitle?: string;
-}
+export type OffscreenPdfExtractRequest =
+  | { readonly type: "duoflow.offscreen.pdf.attachment"; readonly base64: string }
+  | {
+      readonly type: "duoflow.offscreen.pdf.extract";
+      readonly url: string;
+      readonly tabTitle?: string;
+    };
 
 export type OffscreenPdfExtractResponse =
   | { readonly ok: true; readonly document: ExtractedPdfDocument }
@@ -14,7 +16,12 @@ export function isOffscreenPdfMessage(value: unknown): value is OffscreenPdfExtr
   return (
     value !== null &&
     typeof value === "object" &&
-    (value as { type?: unknown }).type === "duoflow.offscreen.pdf.extract" &&
-    typeof (value as { url?: unknown }).url === "string"
+    "type" in value &&
+    ((value.type === "duoflow.offscreen.pdf.extract" &&
+      "url" in value &&
+      typeof value.url === "string") ||
+      (value.type === "duoflow.offscreen.pdf.attachment" &&
+        "base64" in value &&
+        typeof value.base64 === "string"))
   );
 }

@@ -28,6 +28,7 @@ export function useAttachmentDrop({
 }) {
   const { t } = useI18n();
   const dragDepth = useRef(0);
+  const [pending, setPending] = useState(0);
   const [dragging, setDragging] = useState(false);
 
   const onDragEnter: DragEventHandler<HTMLElement> = (event) => {
@@ -55,14 +56,17 @@ export function useAttachmentDrop({
     const selected = Array.from(event.dataTransfer.files);
     if (selected.length === 0) return;
     onFeedback();
+    setPending((count) => count + 1);
     void Promise.resolve()
       .then(() => onFiles(selected))
       .catch((error: unknown) =>
         onFeedback(attachmentErrorMessage(error, t("composer.attachError"))),
-      );
+      )
+      .finally(() => setPending((count) => count - 1));
   };
 
   return {
+    pending,
     dragging,
     handlers: { onDragEnter, onDragOver, onDragLeave, onDrop },
   };

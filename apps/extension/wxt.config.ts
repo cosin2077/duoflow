@@ -1,4 +1,4 @@
-import { copyFile } from "node:fs/promises";
+import { copyFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PRODUCT_NAME, PRODUCT_NAME_SHORT } from "@duoflow/brand";
 import { defineConfig } from "wxt";
@@ -10,6 +10,14 @@ const IS_CWS_BUILD = process.env.DUOFLOW_CWS_BUILD === "1";
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   hooks: {
+    // Predefined CJK encodings need both the source CMap and the Adobe UCS2 map.
+    "build:publicAssets": async (wxt, files) => {
+      const dir = join(wxt.config.root, "node_modules/pdfjs-dist/cmaps");
+      for (const name of await readdir(dir)) {
+        if (name === "LICENSE" || name.endsWith(".bcmap"))
+          files.push({ absoluteSrc: join(dir, name), relativeDest: "pdf-cmaps/" + name });
+      }
+    },
     // `wxt` (dev/serve) writes to `.output/chrome-mv3-dev` and rebuilds on every
     // change, so the hook must follow the resolved output directory instead of
     // the production default; otherwise dev fails with ENOENT on manifest.json.

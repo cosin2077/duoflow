@@ -8387,6 +8387,16 @@ button.is-copied {
   flex: none;
   margin-left: var(--wa-xs);
 }
+.wa-pdf-status {
+  display: block;
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+  line-height: 1.35;
+  white-space: normal;
+}
+.wa-pdf-status[data-state]:not([data-state="ready"]) {
+  color: var(--wa-warning-ink-strong);
+}
 .wa-attachment-preview > span {
   min-width: 0;
   overflow: hidden;

@@ -909,6 +909,12 @@ export const en = {
 
   // Attachments, Queue, Compaction, RequestPreview, Markdown Lightbox
   "attachments.pendingAria": "Pending attachments",
+  "attachments.pdf.ready": "Extracted {total} pp.",
+  "attachments.pdf.partial": "Extracted {readable}/{total} pp.",
+  "attachments.pdf.empty": "No text found",
+  "attachments.pdf.encrypted": "Encrypted PDF",
+  "attachments.pdf.failed": "PDF parsing failed",
+  "attachments.pdf.pending": "Processing attachments…",
   "attachments.untitled": "Untitled attachment",
   "attachments.previewAria": "Preview attachment {name}",
   "attachments.removeAria": "Remove attachment {name}",

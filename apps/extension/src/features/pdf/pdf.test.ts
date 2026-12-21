@@ -1,5 +1,6 @@
 import { type PageTarget, PageTargetSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { buildMinimalPdfBytes } from "../../../tests/pdf-fixture";
 import type { PageCommandSender } from "../agent/page-tools";
 import { type ExtractedPdfDocument, extractPdfDocumentFromBytes } from "./extractor";
 import { createCachedPdfLoader, createPdfAwarePageCommandSender } from "./page-adapter";
@@ -10,37 +11,6 @@ import {
   pdfDocumentTitle,
   resolvePdfFetchUrl,
 } from "./url";
-
-/**
- * Generates a minimal spec-compliant single-page PDF containing the given ASCII text.
- * Used to exercise the real `pdfjs-dist` extractor without network access.
- */
-function buildMinimalPdfBytes(text: string): Uint8Array {
-  const escaped = text.replace(/([\\()])/gu, "\\$1");
-  const contentStream = `BT\n/F1 12 Tf\n72 720 Td\n(${escaped}) Tj\nET\n`;
-  const encoder = new TextEncoder();
-  const objects = [
-    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
-    "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-    `5 0 obj\n<< /Length ${encoder.encode(contentStream).byteLength} >>\nstream\n${contentStream}endstream\nendobj\n`,
-  ];
-  let body = "%PDF-1.4\n";
-  const offsets: number[] = [0];
-  for (const obj of objects) {
-    offsets.push(encoder.encode(body).byteLength);
-    body += obj;
-  }
-  const xrefStart = encoder.encode(body).byteLength;
-  body += `xref\n0 ${objects.length + 1}\n`;
-  body += "0000000000 65535 f \n";
-  for (let i = 1; i <= objects.length; i += 1) {
-    body += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
-  }
-  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
-  return encoder.encode(body);
-}
 
 describe("pdf url helpers", () => {
   it("recognizes direct pdf URLs with query/hash and Chrome PDF viewer extension URLs", () => {

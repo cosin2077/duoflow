@@ -46,6 +46,7 @@ import {
   registerPageTools,
   type UploadAttachmentResolver,
 } from "./page-tools";
+import { type ReadUserPdf, registerPdfTool } from "./pdf-tool";
 import { ReflectionLog, type ReflectionTiming, registerReflectionTool } from "./reflection-log";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
 import { registerScriptTools, type ScriptToolDependencies } from "./script-tools";
@@ -133,6 +134,7 @@ function createUploadAttachmentResolver(
 }
 
 export interface BrowserToolDependencies {
+  readUserPdf?: ReadUserPdf;
   discovery?: ToolDiscoveryService;
   monitor?: PageMonitorService;
   database: DuoFlowDatabase;
@@ -296,6 +298,7 @@ const DEFERRED_CATEGORY_RULES: Array<{ label: string; test: (name: string) => bo
         "global_store",
         "memo",
         "read_result",
+        "read_pdf_attachment",
         "download_file",
         "copy_text",
         "notify_user",
@@ -558,6 +561,7 @@ export function createBrowserToolRegistry(
       ? {}
       : { listPageTargets: dependencies.listPageTargets }),
   });
+  if (dependencies.readUserPdf) registerPdfTool(registry, dependencies.readUserPdf);
   registerModelProcessingTools(registry, dependencies.modelProcessing);
   registerFileSystemTool(registry, dependencies.fileSystem);
   registerAgentConfigTool(registry, dependencies.agentConfig);

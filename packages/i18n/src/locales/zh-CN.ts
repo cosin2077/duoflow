@@ -863,6 +863,12 @@ export const zhCN = {
 
   // Attachments, Queue, Compaction, RequestPreview, Markdown Lightbox
   "attachments.pendingAria": "待发送附件",
+  "attachments.pdf.ready": "已提取 {total} 页",
+  "attachments.pdf.partial": "已提取 {readable}/{total} 页",
+  "attachments.pdf.empty": "未提取到文字",
+  "attachments.pdf.encrypted": "已加密，无法读取",
+  "attachments.pdf.failed": "PDF 解析失败",
+  "attachments.pdf.pending": "正在处理附件…",
   "attachments.untitled": "未命名附件",
   "attachments.previewAria": "预览附件 {name}",
   "attachments.removeAria": "移除附件 {name}",

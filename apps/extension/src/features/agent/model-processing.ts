@@ -19,6 +19,8 @@ import {
   ReadModelResultInputSchema,
 } from "@duoflow/contracts";
 import { awaitSignal } from "../../platform/async/await-signal";
+import { pdfSummary, pdfText } from "../pdf/attachment";
+import type { ReadUserPdf } from "./pdf-tool";
 
 export type ProcessingContext = {
   ownerConvId?: string;
@@ -78,6 +80,7 @@ export interface ModelProcessingDependencies {
   resultStorage?: ModelResultStorage;
   loadProfile(model: "default" | "helper", site?: string): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
+  readUserPdf?: ReadUserPdf;
   readResource?(ref: string, context: ProcessingContext): Promise<string>;
   readFileSource?(
     fileRef: string,
@@ -573,6 +576,19 @@ export class ModelProcessingService {
   ): Promise<{ text: string; ref?: string }> {
     context.signal?.throwIfAborted();
     if (input.text !== undefined) return { text: input.text };
+    const ref = (input.fileRef ?? input.ref)?.replace(/^artifact:/u, "");
+    if (ref?.startsWith("artifact_") && this.deps.readUserPdf) {
+      if (context.allowedFileRefs !== undefined || input.range)
+        throw processingError("pdf_input", "请由主 Agent 使用 read_pdf_attachment 按页读取");
+      const pdf = await this.deps
+        .readUserPdf(ref, context.ownerConvId, context.signal)
+        .catch(() => undefined);
+      if (!pdf?.document || pdf.status.state !== "ready")
+        throw processingError("pdf_input", pdf ? pdfSummary(pdf) : "当前会话 PDF 附件不可用");
+      if (pdf.document.totalChars > 100000)
+        throw processingError("pdf_input", "PDF 过长，请用 read_pdf_attachment 按页读取");
+      return { text: pdfText(pdf.document), ref };
+    }
     if (input.fileRef !== undefined) {
       if (!this.deps.readFileSource) throw processingError("file_scope_denied");
       const file = await this.deps.readFileSource(
@@ -702,6 +718,8 @@ export class ModelProcessingService {
           status: "cancelled",
           error: error(cancelledCode(), "模型输入准备已停止"),
         };
+      if (cause instanceof ModelProcessingError && cause.code === "pdf_input")
+        return { ok: false, error: error("invalid_arguments", cause.message) };
       return {
         ok: false,
         error: error(

@@ -1162,6 +1162,11 @@ export function ChatShell({
         }
       }}
     >
+      {attachmentDrop.pending > 0 ? (
+        <small className="wa-pdf-status" role="status">
+          {t("attachments.pdf.pending")}
+        </small>
+      ) : null}
       {attachmentDrop.dragging ? <AttachmentDropOverlay /> : null}
       {!sidepanel && onSheetDrag ? (
         <button

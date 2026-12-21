@@ -1,6 +1,7 @@
 import { Eye, Paperclip } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
+import { PdfStatus } from "./PdfStatus";
 
 export function MessageArtifactPreview({
   artifactId,
@@ -66,7 +67,11 @@ export function MessageArtifactPreview({
       ref={ref}
       type="button"
       className={`wa-message-attachment-preview${imageUrl ? " is-image" : ""}`}
-      aria-label={`预览附件 ${index + 1}${artifact?.name ? `：${artifact.name}` : ""}`}
+      aria-label={
+        artifact?.pdf
+          ? undefined
+          : `预览附件 ${index + 1}${artifact?.name ? `：${artifact.name}` : ""}`
+      }
       onClick={() => onPreview?.(artifactId)}
     >
       {imageUrl ? (
@@ -74,7 +79,10 @@ export function MessageArtifactPreview({
       ) : (
         <Paperclip aria-hidden="true" size={13} />
       )}
-      <span>{failed ? `附件 ${index + 1}` : label}</span>
+      <span>
+        {failed ? `附件 ${index + 1}` : label}
+        <PdfStatus pdf={artifact?.pdf} />
+      </span>
       {!imageUrl ? <Eye aria-hidden="true" size={13} /> : null}
     </button>
   );

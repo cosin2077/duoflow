@@ -1,5 +1,6 @@
 import { domainError } from "@duoflow/contracts";
 
+import { layoutPage } from "./layout";
 import { pdfDocumentTitle, resolvePdfFetchUrl } from "./url";
 
 export const DEFAULT_MAX_PDF_BYTES = 30 * 1024 * 1024;
@@ -189,7 +190,7 @@ function hasPdfMagicHeader(bytes: Uint8Array): boolean {
 
 export async function extractPdfDocumentFromBytes(
   bytes: Uint8Array,
-  options: { url?: string; tabTitle?: string; maxPages?: number } = {},
+  options: { url?: string; tabTitle?: string; maxPages?: number; layout?: boolean } = {},
 ): Promise<ExtractedPdfDocument> {
   if (bytes.byteLength === 0 || !hasPdfMagicHeader(bytes)) {
     throw domainError("INVALID_MESSAGE", "目标响应不是有效的 PDF 文档");
@@ -197,6 +198,9 @@ export async function extractPdfDocumentFromBytes(
   const pdfjs = await loadPdfJs();
   const loadingTask = pdfjs.getDocument({
     data: bytes,
+    ...(typeof chrome !== "undefined" && chrome.runtime?.getURL
+      ? { cMapUrl: chrome.runtime.getURL("pdf-cmaps/"), cMapPacked: true }
+      : {}),
     isEvalSupported: false,
     useSystemFonts: false,
     disableFontFace: true,
@@ -220,7 +224,14 @@ export async function extractPdfDocumentFromBytes(
       const page = await doc.getPage(pageNumber);
       try {
         const textContent = await page.getTextContent();
-        const text = normalizePageText(textContent.items);
+        const text =
+          (options.layout ? layoutPage(textContent.items) : undefined) ??
+          normalizePageText(textContent.items);
+        // Keep the offscreen response and cached text bounded even for highly compressed files.
+        if (options.layout && totalChars + text.length > 2_000_000) {
+          if (!pages.length) throw domainError("QUOTA_EXCEEDED", "PDF 单页文字过多");
+          break;
+        }
         totalChars += text.length;
         pages.push({ pageNumber, text });
       } finally {
@@ -236,14 +247,20 @@ export async function extractPdfDocumentFromBytes(
       ...(subject === undefined ? {} : { subject }),
       totalPages,
       extractedPages: pagesToRead,
-      truncatedPages: totalPages > pagesToRead,
+      truncatedPages: pages.length < totalPages,
       outline,
       pages,
       totalChars,
       fetchedAt: Date.now(),
     };
   } catch (error) {
-    if (error && typeof error === "object" && "code" in error && "message" in error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      typeof error.code === "string" &&
+      "message" in error
+    ) {
       throw error;
     }
     const message = error instanceof Error ? error.message : String(error);

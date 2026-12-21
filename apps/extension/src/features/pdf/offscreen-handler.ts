@@ -1,4 +1,5 @@
-import { fetchAndExtractPdfDocument } from "./extractor";
+import { base64ToBytes } from "../backup/types";
+import { extractPdfDocumentFromBytes, fetchAndExtractPdfDocument } from "./extractor";
 import { isOffscreenPdfMessage, type OffscreenPdfExtractResponse } from "./offscreen-messages";
 
 export async function handleOffscreenPdfMessage(
@@ -6,9 +7,12 @@ export async function handleOffscreenPdfMessage(
 ): Promise<OffscreenPdfExtractResponse | undefined> {
   if (!isOffscreenPdfMessage(message)) return undefined;
   try {
-    const document = await fetchAndExtractPdfDocument(message.url, {
-      ...(message.tabTitle === undefined ? {} : { tabTitle: message.tabTitle }),
-    });
+    const document =
+      message.type === "duoflow.offscreen.pdf.attachment"
+        ? await extractPdfDocumentFromBytes(base64ToBytes(message.base64), { layout: true })
+        : await fetchAndExtractPdfDocument(message.url, {
+            ...(message.tabTitle === undefined ? {} : { tabTitle: message.tabTitle }),
+          });
     return { ok: true, document };
   } catch (error) {
     const code =

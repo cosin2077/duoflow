@@ -724,6 +724,7 @@ export interface StartAgentInput {
 }
 
 export interface AgentWorkflowOptions {
+  readPdf?: import("../pdf/attachment").PdfReader;
   resolveDiscoveredTool?(
     input: Record<string, unknown>,
     context: DispatchContext & { parentRunId: string },
@@ -4055,6 +4056,7 @@ export class AgentWorkflow {
               { ...artifact, blob: blobRecord.blob },
               Math.min(8_000, remainingAttachmentCharacters),
               signal,
+              message.role === "user" ? this.options.readPdf : undefined,
             );
             remainingAttachmentCharacters = Math.max(0, remainingAttachmentCharacters - used);
             if (note !== undefined) notes.push(note);

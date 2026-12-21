@@ -6,6 +6,7 @@ import {
   StoredArtifactSchema,
 } from "../../platform/storage/database";
 import { ArtifactRepository } from "../../platform/storage/repositories";
+import { isPdfAttachment, type PdfReader } from "../pdf/attachment";
 import { readBlobBytes } from "./blob-bytes";
 
 export interface CreateArtifactInput {
@@ -27,6 +28,7 @@ export class ArtifactService {
   constructor(
     database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
+    private readonly readPdf?: PdfReader,
   ) {
     this.repository = new ArtifactRepository(database);
   }
@@ -40,7 +42,12 @@ export class ArtifactService {
       await crypto.subtle.digest("SHA-256", new Uint8Array(await readBlobBytes(input.blob))),
     );
     signal?.throwIfAborted();
+    const pdf =
+      input.kind === "file" && this.readPdf && isPdfAttachment(input)
+        ? (await this.readPdf({ blob: input.blob, sha256 }, signal)).status
+        : undefined;
     const artifact = StoredArtifactSchema.parse({
+      ...(pdf ? { pdf } : {}),
       id: ArtifactIdSchema.parse(createId("artifact")),
       kind: input.kind,
       mimeType: input.mimeType,

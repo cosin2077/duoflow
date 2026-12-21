@@ -12,6 +12,8 @@ The following runtime components distributed in DuoFlow builds are licensed unde
 - **Dexie.js** (`dexie`) — Copyright (c) 2014-2017 David Fahlander and contributors
 - **PDF.js** (`pdfjs-dist`) — Copyright (c) Mozilla Foundation and contributors
 
+The extension also includes Adobe CMap resources from PDF.js. Their copyright notice and redistribution terms are included in `pdf-cmaps/LICENSE` in the extension package.
+
 ### Dexie.js NOTICE
 
 ```text

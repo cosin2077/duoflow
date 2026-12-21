@@ -946,6 +946,11 @@ function ComposerSession({
             </div>
           </fieldset>
         ) : null}
+        {pendingAttachments > 0 ? (
+          <small className="wa-pdf-status" role="status">
+            {t("attachments.pdf.pending")}
+          </small>
+        ) : null}
         <AttachmentTray
           disabled={disabled}
           onPreview={onPreviewAttachment}

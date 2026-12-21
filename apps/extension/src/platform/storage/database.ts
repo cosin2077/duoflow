@@ -36,6 +36,13 @@ export const StoredArtifactSchema = z
   .object({
     id: ArtifactIdSchema,
     kind: z.enum(["file", "screenshot", "export", "source"]),
+    pdf: z
+      .object({
+        state: z.enum(["ready", "partial", "empty", "encrypted", "failed"]),
+        readable: z.number().int().nonnegative(),
+        total: z.number().int().nonnegative(),
+      })
+      .optional(),
     mimeType: z.string().min(1),
     name: z.string().min(1).optional(),
     size: z.number().int().nonnegative(),

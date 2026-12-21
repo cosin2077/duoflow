@@ -85,6 +85,7 @@ import {
   PAGE_AUTOMATION_STORAGE_KEY,
   PageAutomationRuleInputSchema,
 } from "../src/features/agent/page-automation";
+import { createUserPdfAccess } from "../src/features/agent/pdf-tool";
 import {
   PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE,
   PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
@@ -198,7 +199,10 @@ import {
 } from "../src/features/page-control/native-http-observer";
 import { registerPageSourceRoutes } from "../src/features/page-source/routes";
 import { createChromePageSourceWorkspace } from "../src/features/page-source/source";
-import { createOffscreenPdfLoader } from "../src/features/pdf/offscreen-client";
+import {
+  createOffscreenAttachmentReader,
+  createOffscreenPdfLoader,
+} from "../src/features/pdf/offscreen-client";
 import { createPdfAwarePageCommandSender } from "../src/features/pdf/page-adapter";
 import { isPdfViewerUrl } from "../src/features/pdf/url";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
@@ -1423,7 +1427,11 @@ export default defineBackground(() => {
       console.warn("[duoflow] Managed bootstrap failed", error);
     });
   void chrome.alarms.create(REMOTE_CONTROL_ALARM, { periodInMinutes: 1 });
-  artifacts = new ArtifactService(database);
+  const readPdf = createOffscreenAttachmentReader({
+    coordinator: offscreenCoordinator,
+    runtime: { sendMessage: (message) => chrome.runtime.sendMessage(message) },
+  });
+  artifacts = new ArtifactService(database, Date.now, readPdf);
   const conversationDrafts = new ConversationDraftRepository(database);
   const browserControl = createChromeBrowserController({
     onTabCreated: (tabId) => {
@@ -1650,7 +1658,9 @@ export default defineBackground(() => {
       throw domainError("PERMISSION_DENIED", "sourceRef 类型未获授权");
     },
   });
+  const readUserPdf = createUserPdfAccess(database, artifacts, readPdf);
   modelProcessing = new ModelProcessingService({
+    readUserPdf,
     resultStorage: new IndexedDbModelResultStore(database),
     loadProfile: async (model, site) => {
       const profile = await loadProviderProfile(undefined, site);
@@ -2263,6 +2273,7 @@ export default defineBackground(() => {
     createProvider: createTrajectoryAwareModelProvider,
   });
   const prepareModelMessages = createModelMessagePreparer({
+    readPdf,
     getArtifact: (id) => artifacts.get(id),
   });
   const modelCapabilities = new ModelCapabilityRepository(database);
@@ -2508,6 +2519,7 @@ export default defineBackground(() => {
       {
         database,
         discovery: toolDiscovery,
+        readUserPdf,
         renameConversation: (id, title, expectedRevision) =>
           workflow.then((agent) => agent.renameConversationById(id, title, expectedRevision)),
         deleteConversation: (id, expectedRevision) =>
@@ -3205,6 +3217,7 @@ export default defineBackground(() => {
   workflow = Promise.all([supervisor, trajectoryRecorder]).then(
     ([ready, recorder]) =>
       new AgentWorkflow({
+        readPdf,
         database,
         supervisor: ready,
         autoNameConversations: true,

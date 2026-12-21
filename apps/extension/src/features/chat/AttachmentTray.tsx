@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { StoredArtifact } from "../../platform/storage/database";
 import type { ResolvedArtifact } from "../artifacts/service";
+import { PdfStatus } from "./PdfStatus";
 
 export const pastedTextAttachmentThreshold = 4_000;
 
@@ -54,16 +55,22 @@ export function AttachmentTray({
               <button
                 type="button"
                 className="wa-attachment-preview"
-                aria-label={t("attachments.previewAria", { name })}
+                aria-label={artifact.pdf ? undefined : t("attachments.previewAria", { name })}
                 onClick={() => onPreview(artifact.id)}
               >
                 <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
-                <span>{name}</span>
+                <span>
+                  {name}
+                  <PdfStatus pdf={artifact.pdf} />
+                </span>
               </button>
             ) : (
               <span className="wa-attachment-preview">
                 <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
-                <span>{name}</span>
+                <span>
+                  {name}
+                  <PdfStatus pdf={artifact.pdf} />
+                </span>
               </span>
             )}
             <button
