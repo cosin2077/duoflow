@@ -71,6 +71,7 @@ import { MouseActivityTracker } from "./mouse-activity";
 import { type NetworkObservation, NetworkObserver, NetworkReplayError } from "./network-observer";
 import { type AgentOperationPointer, createAgentOperationPointer } from "./operation-pointer";
 import { PageContentService } from "./page-content";
+import { extractReadablePageContent } from "./page-export";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
 import { resolveUserPasswordTarget } from "./password-target";
 import { fieldValue, isSensitiveField } from "./redaction";
@@ -1747,7 +1748,11 @@ export class ContentPageExecutor {
     if (EXCLUSIVE_PROMPT_GATED_COMMANDS.has(command.type) && this.humanTakeoverGuard?.isPaused()) {
       await this.waitIfExclusivePromptOpen(this.operationSignal(signal));
     }
-    if (["snapshot", "getPageText", "getPageHtml", "resolveText"].includes(command.type)) {
+    if (
+      ["snapshot", "getPageText", "getPageHtml", "resolveText", "extractReadableContent"].includes(
+        command.type,
+      )
+    ) {
       await waitForDocumentReady(this.document, this.lifetime.signal);
     }
     try {
@@ -2853,6 +2858,19 @@ export class ContentPageExecutor {
       }
       case "resolveText":
         return this.pageContent.resolve(command);
+      case "extractReadableContent": {
+        const targetElement =
+          command.scope === "element" && command.index !== undefined
+            ? this.resolve(command.index, command.revision)
+            : undefined;
+        return extractReadablePageContent(this.document, {
+          scope: command.scope,
+          ...(command.selector === undefined ? {} : { selector: command.selector }),
+          ...(targetElement === undefined ? {} : { targetElement }),
+          embedImages: command.embedImages,
+          maxPendingImages: command.maxPendingImages,
+        });
+      }
       case "getPageHtml":
         return pageHtml(this.document, command.selector, command.maxLength, command.offset);
       case "getMouseActivity":

@@ -32,11 +32,14 @@ export type ApprovedCdpMethod =
   | "Network.getResponseBody"
   | "Page.captureScreenshot"
   | "Page.enable"
+  | "Page.getFrameTree"
   | "Page.getResourceContent"
   | "Page.getResourceTree"
   | "Page.getLayoutMetrics"
   | "Page.handleJavaScriptDialog"
+  | "Page.printToPDF"
   | "Page.screencastFrameAck"
+  | "Page.setDocumentContent"
   | "Page.startScreencast"
   | "Page.stopScreencast"
   | "Performance.getMetrics"
@@ -63,11 +66,14 @@ const approvedMethods = new Set<ApprovedCdpMethod>([
   "Network.getResponseBody",
   "Page.captureScreenshot",
   "Page.enable",
+  "Page.getFrameTree",
   "Page.getResourceContent",
   "Page.getResourceTree",
   "Page.getLayoutMetrics",
   "Page.handleJavaScriptDialog",
+  "Page.printToPDF",
   "Page.screencastFrameAck",
+  "Page.setDocumentContent",
   "Page.startScreencast",
   "Page.stopScreencast",
   "Performance.getMetrics",

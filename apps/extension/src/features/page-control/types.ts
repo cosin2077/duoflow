@@ -1072,6 +1072,18 @@ export const GetVisualMarksCommandSchema = z
   })
   .strict();
 
+export const ExtractReadableContentCommandSchema = z
+  .object({
+    type: z.literal("extractReadableContent"),
+    scope: z.enum(["article", "page", "selection", "selector", "element"]).default("article"),
+    selector: z.string().min(1).max(4_000).optional(),
+    index: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+    embedImages: z.boolean().default(true),
+    maxPendingImages: z.number().int().min(0).max(80).default(40),
+  })
+  .strict();
+
 export const PageCommandSchema = z.discriminatedUnion("type", [
   ClassifyTargetCommandSchema,
   GetVisionMasksCommandSchema,
@@ -1106,6 +1118,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   GetPageTextCommandSchema,
   ResolveTextCommandSchema,
   GetPageHtmlCommandSchema,
+  ExtractReadableContentCommandSchema,
   GetMouseActivityCommandSchema,
   ResolveTextQuoteCommandSchema,
   RetainPageResourceCommandSchema,

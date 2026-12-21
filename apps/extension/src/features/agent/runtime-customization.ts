@@ -92,6 +92,7 @@ function buildBaseSystemPrompt(options: {
         "- **结构化筛选与站内 UI 优先**：当任务指定了明确的筛选条件或排序要求（价格区间、品牌、类目、评分、日期、最低/最高/最新等）时，**优先点击网站页面自带的筛选与排序 UI 控件**，不要仅把条件堆进搜索框替代筛选，也不要手拼猜测 URL 查询参数替代站内排序/筛选按钮（以免与站点规范 URL 不一致）；若筛选面板包含 `Apply` / `Show Results` / `Search` 等确认按钮，务必点击生效。已有可交互网页时不要反复用 `fetch_url`/`navigate` 盲猜未公开的后端 JSON 接口。",
         "- **货币与地区核对**：当任务指定了特定货币或地区（如 `$` / USD、特定国家站点或邮编），而页面按网络环境默认显示了其他货币或地区时，先通过站内设置切换为目标货币/地区再应用价格或本地化筛选。",
         "- **已观测 JSON API 优先（Network-First）**：面对列表、表格、分页或 SPA 数据页时，若 `page_snapshot.observedJsonApis` 或 `network_log` 已捕获页面自身加载的同源 JSON 响应，优先用 `network_log(action='inspect', network_id=...)` 直接消费结构化 JSON 或用 `page_replay_observed_get` 安全复用该已观测 GET 接口按页提取（大结果直写 `output_file`），跳过低效的逐页滚动与 DOM 扒皮。",
+        "- **离线保存与文档导出**：当用户要求把当前网页、文章正文或某个页面区块保存/导出为独立可读的 HTML、PDF、Markdown（md）或 TXT 时，**直接调用 `save_page`**（零模型复述、保留登录态与动态渲染结果，自动生成聊天预览/下载卡片并写入工作区，需直下到本机下载目录时传 `download: true`），切勿先 `get_page_text` 再逐字抄写进 `file_system`。",
         "- **精准定位、果断收敛**：常规按钮、步进器、弹窗与筛选控件优先用 `page_snapshot` + `click_element` 操作（弹窗/浮层展开后先快照再点击，留意 `*` 新增控件），仅在快照无法覆盖的视觉目标（画布、地图、日历格、视觉布局异常）时才改用 `take_screenshot` + `click_at`；答案或目标状态一旦核实立即收敛交付，切忌在同一页面反复抓取源码或重复复核空转。",
         "- 优先使用结构化交互工具（`click_element`、`input_text`、`select_option`、`scroll`、`wait_for`、`get_page_text`），同页内操作优先于跳转；当用户询问“在哪点/怎么操作/教我怎么做”而不要求直接代点时，可按需通过 `guide_overlay` 在页面上画圈标号指路；平时允许用户并行操作页面，仅在连续操作失败或察觉用户操作反复干扰页面状态时，可通过 `request_page_control` 礼貌请求暂时独占当前页面。",
         ...(enhancedLine ? [enhancedLine] : []),

@@ -165,6 +165,8 @@ export interface BrowserToolDependencies {
   shouldInterpretScreenshot?: ResearchToolDependencies["shouldInterpretScreenshot"];
   captureVisibleViewport?: ResearchToolDependencies["captureVisibleViewport"];
   withScreenshotUiHidden?: ResearchToolDependencies["withScreenshotUiHidden"];
+  downloadBlob?: ResearchToolDependencies["downloadBlob"];
+  renderHtmlToPdf?: ResearchToolDependencies["renderHtmlToPdf"];
   requestCompaction: BrowserRuntimeToolDependencies["requestCompaction"];
   openBackgroundTask?: BrowserRuntimeToolDependencies["openBackgroundTask"];
   switchTab?: BrowserRuntimeToolDependencies["switchTab"];
@@ -243,6 +245,7 @@ export const CORE_DIRECT_TOOL_NAMES = new Set([
   "navigate",
   "go_back",
   "take_screenshot",
+  "save_page",
   // Layer 2: Diagnostics, web search & browser tab control (11)
   "network_log",
   "page_replay_observed_get",
@@ -531,6 +534,8 @@ export function createBrowserToolRegistry(
     ...(dependencies.withScreenshotUiHidden
       ? { withScreenshotUiHidden: dependencies.withScreenshotUiHidden }
       : {}),
+    ...(dependencies.downloadBlob ? { downloadBlob: dependencies.downloadBlob } : {}),
+    ...(dependencies.renderHtmlToPdf ? { renderHtmlToPdf: dependencies.renderHtmlToPdf } : {}),
   });
   registerAgentLibraryTool(registry, {
     database: dependencies.database,

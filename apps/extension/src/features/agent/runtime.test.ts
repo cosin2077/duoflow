@@ -865,7 +865,10 @@ describe("agent provider selection", () => {
 describe("page tool registry", () => {
   it("registers the exact approved browser Agent tool contract with capability metadata", () => {
     const registry = registerEnhancedControlTool(
-      createBrowserToolRegistry(async () => ({}), navigation(), browserDependencies()),
+      createBrowserToolRegistry(async () => ({}), navigation(), {
+        ...browserDependencies(),
+        readUserPdf: vi.fn(),
+      }),
       new UserScriptExecutor(
         {
           getScripts: vi.fn(async () => []),
@@ -935,6 +938,7 @@ describe("page tool registry", () => {
         "page_replay_observed_get",
         "page_snapshot",
         "press_key",
+        "read_pdf_attachment",
         "read_result",
         "record_reflection",
         "remove_element",
@@ -943,6 +947,7 @@ describe("page tool registry", () => {
         "resolve_text",
         "run_js",
         "run_skill_guide",
+        "save_page",
         "scroll",
         "search_tools",
         "select_option",
