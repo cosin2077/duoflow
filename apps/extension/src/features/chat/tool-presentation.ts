@@ -93,6 +93,7 @@ export function toolSemanticCategory(name: string): ToolSemanticCategory {
     name === "filesystem_write" ||
     name === "create_file" ||
     name === "download_file" ||
+    name === "save_page" ||
     name === "upload_files" ||
     name === "read_result"
   ) {
@@ -229,6 +230,7 @@ const TOOL_LABELS: Record<string, string> = {
   record_reflection: "记录反思",
   resolve_text: "定位页面文本",
   run_skill_guide: "运行 skill 指南",
+  save_page: "保存网页",
   storage: "读写页面存储",
   take_screenshot: "截图",
   tts: "朗读文本",
@@ -306,6 +308,13 @@ export function toolResultSummary(
   if (parsed.ok === false) return undefined;
   const name = call.targetName ?? call.name;
   const count = (value: unknown) => (Array.isArray(value) ? value.length : undefined);
+  if (name === "save_page" && typeof parsed.filename === "string") {
+    const kb =
+      typeof parsed.bytes === "number" && parsed.bytes > 0
+        ? ` · ${parsed.bytes >= 1024 * 1024 ? `${(parsed.bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(parsed.bytes / 1024))} KB`}`
+        : "";
+    return `${parsed.filename}${kb}`;
+  }
   if (typeof parsed.verified === "boolean" && parsed.clicked)
     return parsed.verified ? "页面已响应" : "已点击，未观察到页面变化";
   if (parsed.input === true) return "已填入";
@@ -342,6 +351,16 @@ export function toolSummary(call: CanonicalToolCall, elementLabel?: string): str
       return "获取页面快照";
     case "get_page_text":
       return "读取页面正文";
+    case "save_page": {
+      const fmt = String(args.format ?? "html").toUpperCase();
+      const fmtLabel =
+        fmt === "MD" ? "Markdown" : fmt === "HTML" ? "独立 HTML" : fmt === "PDF" ? "PDF" : fmt;
+      const custom =
+        typeof args.filename === "string" && args.filename.trim()
+          ? ` · ${args.filename.trim()}`
+          : "";
+      return `保存网页为 ${fmtLabel}${custom}`;
+    }
     case "get_element_text":
       return elementLabel
         ? `读取「${elementLabel}」的文本`

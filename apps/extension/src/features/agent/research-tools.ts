@@ -12,6 +12,7 @@ import { type DefaultTreeAdapterMap, parse as parseHtml } from "parse5";
 import { z } from "zod";
 import { collectAllAnnotationPages } from "../../content/annotation-pagination";
 import { redactNetworkUrl } from "../../content/network-observer";
+import type { ExtractedPageContent } from "../../content/page-export";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import type { CreateArtifactInput } from "../artifacts/service";
 import type { CdpLease } from "../page-control/cdp/controller";
@@ -32,6 +33,15 @@ import {
 } from "../vision-stream/visual-grounding-overlay";
 import { conversationFileSystemWorkspaceId, type FileSystemService } from "./file-system";
 import type { ModelProcessingService } from "./model-processing";
+import {
+  buildExportFilePath,
+  buildReadableMarkdown,
+  buildReadablePlainText,
+  buildStandaloneReadableHtml,
+  inlinePendingImagesInHtml,
+  SAVE_PAGE_MIME_TYPES,
+  type SavePageFormat,
+} from "./page-export-formatters";
 import type { PageCommandSender } from "./page-tools";
 import type { VisionInterpretationInput } from "./providers";
 import { boundedScreenshotRenderScale, MAX_SCREENSHOT_HEIGHT } from "./screenshot-limits";
@@ -89,6 +99,12 @@ export interface ResearchToolDependencies {
     signal: AbortSignal,
     capture: () => Promise<T>,
   ): Promise<T>;
+  downloadBlob?: (blob: Blob, filename: string) => Promise<number>;
+  renderHtmlToPdf?: (
+    html: string,
+    options: { landscape: boolean; printBackground: boolean },
+    signal: AbortSignal,
+  ) => Promise<Uint8Array<ArrayBuffer>>;
   interpretScreenshot?: (input: VisionInterpretationInput) => Promise<string | undefined>;
   runSubAgent(
     input: {
@@ -176,6 +192,15 @@ const screenshotRead = {
   replay: "safe",
   permissions: ["debugger"],
   runtime: { outputTrust: "page", timeoutMs: 120_000, surfaces: ["agent", "page-ui"] },
+} as const;
+const savePageRead = {
+  scope: "page",
+  effect: "read",
+  risk: "low",
+  executor: "background",
+  replay: "safe",
+  permissions: [],
+  runtime: { outputTrust: "trusted-status", timeoutMs: 120_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const cdpBatchWrite = {
   scope: "page",
@@ -775,6 +800,45 @@ const LayoutMetricsSchema = z
     contentSize: ScreenshotPageSizeSchema.optional(),
   })
   .passthrough();
+
+const PrintToPdfResultSchema = z.object({ data: z.string().min(1) }).passthrough();
+
+const SavePageSchema = z
+  .object({
+    format: z.enum(["html", "pdf", "md", "txt"]).default("html"),
+    scope: z.enum(["article", "page", "selection", "selector", "element"]).optional(),
+    selector: z.string().trim().min(1).max(4_000).optional(),
+    idx: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+    filename: z.string().trim().min(1).max(240).optional(),
+    embed_images: z.boolean().default(true),
+    include_metadata: z.boolean().default(true),
+    download: z.boolean().default(false),
+    landscape: z.boolean().default(false),
+    print_background: z.boolean().default(true),
+  })
+  .strict();
+
+function normalizeSavePageArguments(raw: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...raw };
+  if (typeof next.format === "string") {
+    const f = next.format.trim().toLowerCase();
+    if (f === "markdown") next.format = "md";
+    else if (f === "text" || f === "plain" || f === "plaintext") next.format = "txt";
+    else if (f === "htm") next.format = "html";
+    else next.format = f;
+  }
+  if (next.filename === undefined) {
+    if (typeof next.output_path === "string") {
+      next.filename = next.output_path;
+      delete next.output_path;
+    } else if (typeof next.path === "string") {
+      next.filename = next.path;
+      delete next.path;
+    }
+  }
+  return next;
+}
 
 function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value);
@@ -2222,6 +2286,321 @@ export function registerResearchTools(
           ),
         };
       },
+    )
+    .register(
+      defineTool(
+        "save_page",
+        "将当前网页或指定区块零模型复述、保真保存为独立可读的 HTML、PDF、Markdown（md）或纯文本（txt）文件：自动写入聊天附件（支持一键预览与下载）及会话工作区（file_system），可选直接下载到本机默认下载目录。独立 HTML 自动剥离脚本并内联样式与图片以支持离线阅读；PDF 原生支持整页排版或提纯正文排版；遇到长文归档/离线保存需求时请优先调用本工具而非手动复述正文。",
+        objectParameters({
+          format: {
+            type: "string",
+            enum: ["html", "pdf", "md", "txt"],
+            default: "html",
+            description:
+              "导出格式：html（独立离线可读 HTML，含明暗样式与内联图片）、pdf（原生 PDF 排版）、md（结构化 GFM Markdown + Frontmatter）、txt（干净纯文本）",
+          },
+          scope: {
+            type: "string",
+            enum: ["article", "page", "selection", "selector", "element"],
+            description:
+              "提取范围：article（正文提纯去广告，html/md/txt 默认）、page（完整页面，pdf 默认）、selection（页面当前选中内容）、selector（按 CSS selector 截取特定区块）、element（按快照 idx 截取特定元素）",
+          },
+          selector: {
+            type: "string",
+            maxLength: 4_000,
+            description: "当 scope='selector' 或只保存页面某区块时传入 CSS 选择器（自动生效）",
+          },
+          idx: {
+            type: "integer",
+            minimum: 1,
+            description: "当 scope='element' 或只保存某个快照元素时传入元素编号 idx（自动生效）",
+          },
+          revision: {
+            type: "integer",
+            minimum: 1,
+            description: "配合 idx 使用的页面快照版本号（可选）",
+          },
+          filename: {
+            type: "string",
+            maxLength: 240,
+            description:
+              "可选自定义文件名或工作区相对路径（如 reports/doc.md）；省略时自动按页面标题生成",
+          },
+          embed_images: {
+            type: "boolean",
+            default: true,
+            description: "导出 html 或阅读模式 pdf 时是否将图片内联为离线 data URI（默认 true）",
+          },
+          include_metadata: {
+            type: "boolean",
+            default: true,
+            description: "是否包含标题、原文 URL、作者与保存时间头信息（默认 true）",
+          },
+          download: {
+            type: "boolean",
+            default: false,
+            description:
+              "是否同时直接触发 Chrome 下载到本机默认下载目录（默认 false，聊天卡片仍支持用户一键下载）",
+          },
+          landscape: {
+            type: "boolean",
+            default: false,
+            description: "仅 pdf 格式生效：是否横向纸张排版",
+          },
+          print_background: {
+            type: "boolean",
+            default: true,
+            description: "仅 pdf 格式生效：是否打印背景色与背景图（默认 true）",
+          },
+        }),
+        savePageRead,
+      ),
+      async (call, context) => {
+        const target = context.target;
+        if (!target) throw domainError("STALE_TARGET", "The target page is not bound");
+        const signal = toolAbortSignal(context, 120_000);
+        signal.throwIfAborted();
+        const input = SavePageSchema.parse(call.arguments);
+        const format: SavePageFormat = input.format;
+        const effectiveScope =
+          input.scope ??
+          (input.idx !== undefined
+            ? "element"
+            : input.selector !== undefined
+              ? "selector"
+              : format === "pdf"
+                ? "page"
+                : "article");
+        if (effectiveScope === "selector" && !input.selector) {
+          throw domainError("INVALID_MESSAGE", "scope='selector' 需要提供 CSS selector");
+        }
+        if (effectiveScope === "element" && input.idx === undefined) {
+          throw domainError("INVALID_MESSAGE", "scope='element' 需要提供元素编号 idx");
+        }
+
+        const savedAtIso = new Date().toISOString();
+        const mimeType = SAVE_PAGE_MIME_TYPES[format];
+        let blob: Blob;
+        let title = "Untitled Page";
+        let pageUrl = target.url || context.site;
+        if (typeof chrome !== "undefined" && chrome.tabs?.get) {
+          try {
+            const tab = await chrome.tabs.get(target.tabId);
+            if (tab?.title?.trim()) title = tab.title.trim();
+          } catch {
+            // Best-effort fallback when tab lookup is unavailable
+          }
+        }
+        if (title === "Untitled Page" && pageUrl) {
+          try {
+            const parsed = new URL(pageUrl);
+            const slug = parsed.pathname.split("/").filter(Boolean).pop();
+            title = slug || parsed.hostname || title;
+          } catch {
+            // Keep default title
+          }
+        }
+        let resolvedScope: string = effectiveScope;
+        let embeddedImages = 0;
+        let skippedImages = 0;
+        let charCount: number | undefined;
+
+        const extractContent = async (embedImages: boolean): Promise<ExtractedPageContent> => {
+          const raw = (await send(target, {
+            type: "extractReadableContent",
+            scope: effectiveScope,
+            ...(input.selector === undefined ? {} : { selector: input.selector }),
+            ...(input.idx === undefined ? {} : { index: input.idx }),
+            ...(input.revision === undefined ? {} : { revision: input.revision }),
+            embedImages,
+            maxPendingImages: 40,
+          })) as ExtractedPageContent;
+          signal.throwIfAborted();
+          return raw;
+        };
+
+        const printTabToPdf = async (): Promise<Uint8Array<ArrayBuffer>> => {
+          const captureWithUiHidden = <T>(fn: () => Promise<T>): Promise<T> =>
+            dependencies.withScreenshotUiHidden
+              ? dependencies.withScreenshotUiHidden(target, signal, fn)
+              : fn();
+          return captureWithUiHidden(async () => {
+            const lease = await dependencies.cdp.acquire(target.tabId);
+            try {
+              signal.throwIfAborted();
+              const printed = PrintToPdfResultSchema.parse(
+                await lease.send("Page.printToPDF", {
+                  landscape: input.landscape,
+                  printBackground: input.print_background,
+                  displayHeaderFooter: false,
+                  preferCSSPageSize: true,
+                  marginTop: 0.4,
+                  marginBottom: 0.4,
+                  marginLeft: 0.4,
+                  marginRight: 0.4,
+                }),
+              );
+              return decodeBase64(printed.data);
+            } finally {
+              lease.release();
+            }
+          });
+        };
+
+        if (format === "pdf" && effectiveScope === "page") {
+          const pdfBytes = await printTabToPdf();
+          blob = new Blob([pdfBytes], { type: mimeType });
+          resolvedScope = "page:cdp-print-to-pdf";
+        } else {
+          const extracted = await extractContent(
+            (format === "html" || format === "pdf") && input.embed_images,
+          );
+          title = extracted.title || title;
+          pageUrl = extracted.url || pageUrl;
+          resolvedScope = extracted.resolvedScope;
+          charCount = extracted.charCount;
+          embeddedImages = extracted.inlinedImageCount;
+
+          if (format === "html" || format === "pdf") {
+            let bodyHtml = extracted.contentHtml;
+            if (input.embed_images && extracted.pendingImages.length > 0) {
+              const inlined = await inlinePendingImagesInHtml(
+                bodyHtml,
+                extracted.pendingImages,
+                dependencies.fetch,
+                signal,
+              );
+              bodyHtml = inlined.html;
+              embeddedImages += inlined.embeddedCount;
+              skippedImages = inlined.skippedCount;
+            }
+            const standaloneHtml = buildStandaloneReadableHtml(extracted, {
+              includeMetadata: input.include_metadata,
+              savedAtIso,
+              bodyHtmlOverride: bodyHtml,
+            });
+            if (format === "html") {
+              blob = new Blob([standaloneHtml], { type: mimeType });
+            } else if (dependencies.renderHtmlToPdf) {
+              const pdfBytes = await dependencies.renderHtmlToPdf(
+                standaloneHtml,
+                { landscape: input.landscape, printBackground: input.print_background },
+                signal,
+              );
+              blob = new Blob([pdfBytes], { type: mimeType });
+              resolvedScope = `${extracted.resolvedScope}:reader-pdf`;
+            } else {
+              const pdfBytes = await printTabToPdf();
+              blob = new Blob([pdfBytes], { type: mimeType });
+            }
+          } else if (format === "md") {
+            const md = buildReadableMarkdown(extracted, {
+              includeMetadata: input.include_metadata,
+              savedAtIso,
+            });
+            blob = new Blob([md], { type: mimeType });
+          } else {
+            const txt = buildReadablePlainText(extracted, {
+              includeMetadata: input.include_metadata,
+              savedAtIso,
+            });
+            blob = new Blob([txt], { type: mimeType });
+          }
+        }
+
+        signal.throwIfAborted();
+        const { workspacePath, filename } = buildExportFilePath(
+          title,
+          pageUrl,
+          format,
+          input.filename,
+        );
+
+        const artifact = await dependencies.artifacts.create(
+          {
+            kind: "export",
+            mimeType,
+            name: filename,
+            blob,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+
+        let workspaceSavedPath: string | undefined;
+        let workspaceFileRef: string | undefined;
+        if (dependencies.fileSystem) {
+          try {
+            const workspaceId = conversationFileSystemWorkspaceId(
+              context.conversationId,
+              context.workspaceOrigin ?? context.site,
+            );
+            const written = (await dependencies.fileSystem.execute(
+              {
+                action: "write",
+                path: workspacePath,
+                content: blob,
+                contentType: mimeType,
+                mode: "replace",
+              },
+              { workspaceId, signal },
+            )) as { path?: string; fileRef?: string };
+            workspaceSavedPath = written.path ?? workspacePath;
+            workspaceFileRef = written.fileRef;
+          } catch {
+            // Artifact creation succeeded; workspace persistence is best-effort if quota is full.
+          }
+        }
+
+        let downloadId: number | undefined;
+        if (input.download) {
+          if (!dependencies.downloadBlob) {
+            throw domainError("INTERNAL", "Download service unavailable");
+          }
+          downloadId = await dependencies.downloadBlob(blob, filename);
+        }
+
+        const receipt = {
+          ok: true,
+          format,
+          mimeType,
+          filename,
+          bytes: blob.size,
+          artifactId: artifact.id,
+          scope: effectiveScope,
+          resolvedScope,
+          title,
+          url: pageUrl,
+          ...(charCount === undefined ? {} : { charCount }),
+          ...(format === "html" || (format === "pdf" && effectiveScope !== "page")
+            ? { embeddedImages, skippedImages }
+            : {}),
+          ...(workspaceSavedPath ? { workspacePath: workspaceSavedPath } : {}),
+          ...(workspaceFileRef ? { fileRef: workspaceFileRef } : {}),
+          ...(downloadId === undefined ? {} : { downloadId, downloaded: true }),
+          previewHint: "已附带为聊天卡片附件，用户可直接点击预览或一键下载",
+        };
+        return {
+          observation: JSON.stringify(receipt),
+          artifactIds: [artifact.id],
+        };
+      },
+      (call) =>
+        call.arguments.download === true
+          ? {
+              ...savePageRead,
+              effect: "reversible-write",
+              risk: "medium",
+              permissions: ["downloads"],
+            }
+          : {
+              ...savePageRead,
+              permissions: [],
+            },
+      undefined,
+      undefined,
+      undefined,
+      normalizeSavePageArguments,
     );
 }
 

@@ -2630,6 +2630,63 @@ export default defineBackground(() => {
         },
         captureVisibleViewport,
         withScreenshotUiHidden,
+        downloadBlob: (blob, filename) => persistentDownloads.download(blob, filename),
+        renderHtmlToPdf: async (html, options, signal) => {
+          signal.throwIfAborted();
+          const tempTab = await chrome.tabs.create({ url: "about:blank", active: false });
+          if (tempTab.id === undefined) {
+            throw domainError("INTERNAL", "无法创建临时渲染标签页以生成 PDF");
+          }
+          const tempTabId = tempTab.id;
+          try {
+            const lease = await cdp.acquire(tempTabId);
+            try {
+              signal.throwIfAborted();
+              const frameTree = (await lease.send("Page.getFrameTree")) as {
+                frameTree?: { frame?: { id?: string } };
+              };
+              const frameId = frameTree?.frameTree?.frame?.id;
+              if (!frameId) {
+                throw domainError("INTERNAL", "无法获取临时渲染帧以生成 PDF");
+              }
+              await lease.send("Page.setDocumentContent", { frameId, html });
+              signal.throwIfAborted();
+              await new Promise<void>((resolve, reject) => {
+                const onAbort = () => {
+                  clearTimeout(timer);
+                  reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+                };
+                const timer = setTimeout(() => {
+                  signal.removeEventListener("abort", onAbort);
+                  resolve();
+                }, 180);
+                signal.addEventListener("abort", onAbort, { once: true });
+              });
+              const printed = (await lease.send("Page.printToPDF", {
+                landscape: options.landscape,
+                printBackground: options.printBackground,
+                displayHeaderFooter: false,
+                preferCSSPageSize: true,
+                marginTop: 0.4,
+                marginBottom: 0.4,
+                marginLeft: 0.4,
+                marginRight: 0.4,
+              })) as { data?: string };
+              if (!printed?.data) {
+                throw domainError("INTERNAL", "PDF 渲染未返回数据");
+              }
+              const binary = atob(printed.data);
+              const buffer = new ArrayBuffer(binary.length);
+              const bytes = new Uint8Array(buffer);
+              for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+              return bytes;
+            } finally {
+              lease.release();
+            }
+          } finally {
+            await chrome.tabs.remove(tempTabId).catch(() => undefined);
+          }
+        },
         interpretScreenshot,
         shouldInterpretScreenshot: async (site) =>
           (await modelCapabilities.getVisionSupportFor(

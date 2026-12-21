@@ -1386,7 +1386,7 @@
 }
 .wa-message-artifacts li {
   grid-template-columns: minmax(0, 1fr) 1.75rem;
-  width: min(100%, 13rem);
+  width: min(100%, 17rem);
   padding: var(--wa-xs);
 }
 .wa-message-artifacts li:has(.wa-message-attachment-preview.is-image) {
@@ -1434,6 +1434,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.wa-message-artifacts .wa-message-attachment-size {
+  flex: 0 0 auto;
+  color: var(--wa-ink-muted);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
 }
 .wa-message-artifacts .wa-message-attachment-preview.is-image {
   display: grid;
