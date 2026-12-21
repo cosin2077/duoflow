@@ -363,4 +363,19 @@ describe("ConversationDraftController", () => {
     expect(prepared.draft.text).toBe("总结当前页面");
     expect(updateSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("immediately flushes pending debounced text saves when flushPending is invoked", async () => {
+    const { source, controller } = setup();
+    const conversationId = createId("conversation");
+    await controller.load(conversationId);
+    const updateSpy = vi.spyOn(source, "update");
+
+    const debounced = controller.setText(conversationId, "不要丢失的草稿", { debounceMs: 5_000 });
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    controller.flushPending(conversationId);
+    await expect(debounced).resolves.toMatchObject({ draft: { text: "不要丢失的草稿" } });
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    await expect(source.get(conversationId)).resolves.toMatchObject({ text: "不要丢失的草稿" });
+  });
 });

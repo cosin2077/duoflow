@@ -3264,4 +3264,67 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     );
     expect(startLive).not.toHaveBeenCalled();
   });
+
+  it("flushes debounced unsent draft on unmount and restores it across Side Panel reopen and extension disable/enable", async () => {
+    const sharedProps = props();
+    const sessionStore: Record<string, unknown> = {};
+    const localStore: Record<string, unknown> = {};
+    vi.stubGlobal("chrome", {
+      runtime: { id: "ext-id" },
+      windows: { getCurrent: vi.fn(async () => ({ id: 12 })) },
+      storage: {
+        session: {
+          get: vi.fn(async (key: string) => ({ [key]: structuredClone(sessionStore[key]) })),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(sessionStore, structuredClone(items));
+          }),
+          remove: vi.fn(async (key: string) => {
+            delete sessionStore[key];
+          }),
+        },
+        local: {
+          get: vi.fn(async (key: string) => ({ [key]: structuredClone(localStore[key]) })),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(localStore, structuredClone(items));
+          }),
+          remove: vi.fn(async (key: string) => {
+            delete localStore[key];
+          }),
+        },
+      },
+    });
+    try {
+      const firstMount = render(
+        <SidePanelChat
+          {...sharedProps}
+          agentSource={source({})}
+          tabSource={tabs({ id: 5, url: "https://docs.example/spec" })}
+        />,
+      );
+      const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+      fireEvent.change(input, { target: { value: "切换侧栏和重开插件后也不能丢的草稿" } });
+
+      // Unmount immediately (before the 250ms debounce timer fires) to simulate closing/switching Side Panel.
+      firstMount.unmount();
+
+      // Simulate extension disable/enable or reload: chrome.storage.session is wiped while local + IndexedDB persist.
+      for (const key of Object.keys(sessionStore)) delete sessionStore[key];
+
+      render(
+        <SidePanelChat
+          {...sharedProps}
+          agentSource={source({})}
+          tabSource={tabs({ id: 5, url: "https://docs.example/spec" })}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
+          "切换侧栏和重开插件后也不能丢的草稿",
+        );
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

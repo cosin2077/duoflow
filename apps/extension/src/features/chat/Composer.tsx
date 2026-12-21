@@ -201,6 +201,31 @@ function ComposerSession({
   const contextMenu = useRef<HTMLDivElement>(null);
   const contextRequest = useRef(0);
   useEffect(() => {
+    const flushNow = () => {
+      draftController.flushPending(conversationId);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flushNow();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", flushNow);
+      window.addEventListener("beforeunload", flushNow);
+    }
+    return () => {
+      flushNow();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pagehide", flushNow);
+        window.removeEventListener("beforeunload", flushNow);
+      }
+    };
+  }, [conversationId, draftController]);
+  useEffect(() => {
     if (focusRequest <= 0 || disabled) return;
     const input = composerInput.current;
     if (!input) return;
@@ -1023,6 +1048,9 @@ function ComposerSession({
                 .catch((error: unknown) =>
                   setNotice(formatErrorSummary(error, t("composer.saveDraftError"))),
                 );
+            }}
+            onBlur={() => {
+              draftController.flushPending(conversationId);
             }}
             onKeyDown={handleKeyDown}
             onPaste={(event) => {

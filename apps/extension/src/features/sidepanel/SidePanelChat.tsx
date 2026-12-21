@@ -42,7 +42,11 @@ import { useConversationApprovalView } from "../chat/use-conversation-approval-v
 import type { Toast } from "../notifications/page-toasts";
 import { chromeExtensionSource } from "../shell/source";
 import { chromeTrajectorySource } from "../trajectory/source";
-import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
+import {
+  getSidePanelActiveSession,
+  hasSidePanelActiveSessionStorage,
+  setSidePanelActiveSession,
+} from "./active-session";
 import {
   type ActiveTabSource,
   chromeActiveTabSource,
@@ -358,7 +362,9 @@ export function SidePanelChat({
       setPageNotice();
       sessionRef.current = saved?.session;
       setSession(saved?.session);
-      setDraftConversationId(saved?.draftId ?? newConversationId());
+      setDraftConversationId(
+        saved?.draftId ?? (previous ? newConversationId() : draftIdRef.current),
+      );
       setPendingApproval(undefined);
       setError(undefined);
       setLoadError(undefined);
@@ -453,15 +459,29 @@ export function SidePanelChat({
       extensionPage !== undefined ||
       unavailablePageHint(tabUrl) !== undefined;
     if (restrictedTab) {
-      if (!hasChrome || !chrome.storage?.session || !historySource) {
+      if (!hasSidePanelActiveSessionStorage() || !historySource) {
         if (!sessionRef.current) setLoadError(undefined);
         return;
       }
       let active = true;
-      void (async () => {
+      void (async (): Promise<
+        | { session: AgentSessionSnapshot; conversationId: ConversationId }
+        | { session: undefined; conversationId: ConversationId }
+        | undefined
+      > => {
         const persisted = await getSidePanelActiveSession();
-        if (!persisted?.runId) return undefined;
-        return historySource.getHistory?.(persisted.runId) ?? historySource.get(persisted.runId);
+        if (persisted?.runId) {
+          const restored = await (
+            historySource.getHistory?.(persisted.runId) ?? historySource.get(persisted.runId)
+          ).catch(() => undefined);
+          if (restored) {
+            return { session: restored, conversationId: restored.conversation.id };
+          }
+        }
+        if (persisted?.conversationId) {
+          return { session: undefined, conversationId: persisted.conversationId };
+        }
+        return undefined;
       })()
         .then((restored) => {
           if (
@@ -470,9 +490,17 @@ export function SidePanelChat({
             currentReadVersion.current === version &&
             snapshotReadVersion.current === readVersion
           ) {
-            sessionRef.current = restored;
-            setSession(restored);
-            setDraftConversationId(restored.conversation.id);
+            if (restored.session) {
+              sessionRef.current = restored.session;
+              setSession(restored.session);
+              setDraftConversationId(restored.conversationId);
+            } else if (
+              !sessionRef.current &&
+              !draftController.hasPendingChanges(draftIdRef.current) &&
+              !(draftController.getCurrentText(draftIdRef.current)?.length ?? 0)
+            ) {
+              setDraftConversationId(restored.conversationId);
+            }
           }
         })
         .catch(() => undefined);
@@ -484,9 +512,13 @@ export function SidePanelChat({
     let active = true;
     const requestedRunId = loadRequest?.tabId === tabId ? loadRequest.runId : undefined;
     const saved = requestedRunId ? undefined : visitedTabs.current.get(tabId)?.session;
-    void (async () => {
+    void (async (): Promise<{
+      session: AgentSessionSnapshot | undefined;
+      conversationId?: ConversationId | undefined;
+      preferUnsentDraft?: boolean | undefined;
+    }> => {
       const persistedPanel =
-        !requestedRunId && typeof chrome !== "undefined" && chrome.storage?.session
+        !requestedRunId && hasSidePanelActiveSessionStorage()
           ? await getSidePanelActiveSession()
           : undefined;
       const activeRunId =
@@ -513,29 +545,67 @@ export function SidePanelChat({
           const msg = cause instanceof Error ? cause.message : String(cause ?? "");
           const isStaleMissing = code === "NOT_FOUND" || /\bnot found\b/iu.test(msg);
           if (!isStaleMissing) throw cause;
-          // Self-heal stale run pointers in session storage so a deleted run never traps the tab.
-          if (typeof chrome !== "undefined" && chrome.storage?.session) {
-            if (activeRunId === runId) void setActiveRun(tabId, undefined).catch(() => undefined);
-            if (persistedPanel?.runId === runId)
-              void setSidePanelActiveSession(undefined).catch(() => undefined);
+          // Self-heal stale run pointers in session/local storage so a deleted run never traps the tab.
+          if (typeof chrome !== "undefined" && chrome.storage?.session && activeRunId === runId) {
+            void setActiveRun(tabId, undefined).catch(() => undefined);
+          }
+          if (hasSidePanelActiveSessionStorage() && persistedPanel?.runId === runId) {
+            void setSidePanelActiveSession(undefined).catch(() => undefined);
           }
           loaded = undefined;
         }
-        if (loaded) return loaded;
+        if (loaded) return { session: loaded, conversationId: loaded.conversation.id };
       }
-      return source.current();
+      if (!runId && persistedPanel?.conversationId) {
+        const persistedDraft = await drafts
+          .get(persistedPanel.conversationId)
+          .catch(() => undefined);
+        if (
+          persistedDraft &&
+          (persistedDraft.text.length > 0 || persistedDraft.artifactIds.length > 0)
+        ) {
+          return {
+            session: undefined,
+            conversationId: persistedPanel.conversationId,
+            preferUnsentDraft: true,
+          };
+        }
+      }
+      const current = await source.current();
+      if (current) {
+        return { session: current, conversationId: current.conversation.id };
+      }
+      return {
+        session: undefined,
+        ...(persistedPanel?.conversationId
+          ? { conversationId: persistedPanel.conversationId }
+          : {}),
+      };
     })()
-      .then((current) => {
+      .then((resolved) => {
         if (
           active &&
           tabRef.current?.id === tabId &&
           currentReadVersion.current === version &&
           snapshotReadVersion.current === readVersion
         ) {
-          sessionRef.current = current ?? saved;
-          setSession(current ?? saved);
-          if (current) {
-            setDraftConversationId(current.conversation.id);
+          if (resolved.preferUnsentDraft && resolved.conversationId) {
+            sessionRef.current = undefined;
+            setSession(undefined);
+            setDraftConversationId(resolved.conversationId);
+            return;
+          }
+          sessionRef.current = resolved.session ?? saved;
+          setSession(resolved.session ?? saved);
+          if (resolved.session) {
+            setDraftConversationId(resolved.session.conversation.id);
+          } else if (
+            resolved.conversationId &&
+            !saved &&
+            !draftController.hasPendingChanges(draftIdRef.current) &&
+            !(draftController.getCurrentText(draftIdRef.current)?.length ?? 0)
+          ) {
+            setDraftConversationId(resolved.conversationId);
           }
         }
       })
@@ -558,7 +628,17 @@ export function SidePanelChat({
     return () => {
       active = false;
     };
-  }, [extensionPage, hasChrome, historySource, loadRequest, loadRetry, source, tab?.id, tab?.url]);
+  }, [
+    draftController,
+    drafts,
+    extensionPage,
+    historySource,
+    loadRequest,
+    loadRetry,
+    source,
+    tab?.id,
+    tab?.url,
+  ]);
 
   const retryLoad = useCallback(() => {
     setLoadError(undefined);
@@ -607,17 +687,18 @@ export function SidePanelChat({
       tabId: number | null | undefined = tabRef.current?.id,
       conversationId = sessionRef.current?.conversation.id,
     ) => {
-      if (typeof chrome !== "undefined" && chrome.storage?.session) {
+      if (hasSidePanelActiveSessionStorage()) {
         void setSidePanelActiveSession(
-          runId
+          runId || conversationId
             ? {
-                runId: runId as AgentRun["id"],
+                ...(runId ? { runId: runId as AgentRun["id"] } : {}),
                 ...(conversationId === undefined ? {} : { conversationId }),
               }
             : undefined,
         );
-        if (typeof tabId === "number")
-          void setActiveRun(tabId, runId).catch(() => setError("无法同步当前会话"));
+      }
+      if (typeof chrome !== "undefined" && chrome.storage?.session && typeof tabId === "number") {
+        void setActiveRun(tabId, runId).catch(() => setError("无法同步当前会话"));
       }
     },
     [],
@@ -955,6 +1036,24 @@ export function SidePanelChat({
   const conversationId = session?.conversation.id ?? draftConversationId;
   const conversationRef = useRef(conversationId);
   conversationRef.current = conversationId;
+  // Persist the active unsent draft conversation ID so switching/closing Side Panel
+  // or disabling/re-enabling/reloading the extension restores unsent composer content.
+  useEffect(() => {
+    if (!hasSidePanelActiveSessionStorage()) return;
+    return draftController.subscribe(conversationId, (view) => {
+      const hasContent = view.draft.text.length > 0 || view.draft.artifactIds.length > 0;
+      if (!hasContent) return;
+      const activeSession = sessionRef.current;
+      if (activeSession && activeSession.conversation.id === conversationId) {
+        void setSidePanelActiveSession({
+          runId: activeSession.run.id,
+          conversationId,
+        });
+      } else if (!activeSession) {
+        void setSidePanelActiveSession({ conversationId });
+      }
+    });
+  }, [conversationId, draftController]);
   /**
    * Persist the draft we are leaving, and give an unsent draft a backend task so the old
    * tab keeps its conversation in history.
@@ -1161,15 +1260,16 @@ export function SidePanelChat({
       }
       if (version !== currentReadVersion.current) return;
       if (resolvedTab) switchTarget(resolvedTab);
+      const nextConversationId = snapshot?.conversation.id ?? newConversationId();
       rememberRun(
         snapshot?.run.id,
         request.kind === "open" && !request.run.target ? undefined : nextTab?.id,
-        snapshot?.conversation.id,
+        nextConversationId,
       );
       if (nextTab) setLoadRequest({ tabId: nextTab.id, empty: true });
       sessionRef.current = snapshot;
       setSession(snapshot);
-      setDraftConversationId(snapshot?.conversation.id ?? newConversationId());
+      setDraftConversationId(nextConversationId);
     })()
       .catch((cause: unknown) => setError(errorText(cause, "无法切换会话，原草稿仍保留")))
       .finally(() => setChangingTask(false));
@@ -1673,13 +1773,14 @@ export function SidePanelChat({
         }
         if (version !== currentReadVersion.current) return;
         if (!sameTab(target, bound)) switchTarget(target);
-        rememberRun(created?.run.id, target?.id, created?.conversation.id);
+        const nextConversationId = created?.conversation.id ?? newConversationId();
+        rememberRun(created?.run.id, target?.id, nextConversationId);
         setOpenedHistory(undefined);
         sessionRef.current = created;
         setSession(created);
         setContextReferences([]);
         setPendingApproval(undefined);
-        setDraftConversationId(created?.conversation.id ?? newConversationId());
+        setDraftConversationId(nextConversationId);
         if (tabRef.current) setLoadRequest({ tabId: tabRef.current.id, empty: true });
       })
       .catch((cause: unknown) => setError(errorText(cause, "无法创建新会话，原目标和草稿仍保留")))

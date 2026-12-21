@@ -130,6 +130,20 @@ export class ConversationDraftController {
     );
   }
 
+  /**
+   * Immediately dispatch any debounced text save(s) without waiting for timers,
+   * so closing/switching the Side Panel or losing focus never drops recent typing.
+   */
+  flushPending(conversationId?: ConversationId): void {
+    if (conversationId !== undefined) {
+      this.flushPendingTextSaveToQueue(conversationId);
+      return;
+    }
+    for (const id of [...this.pendingTextSaves.keys()]) {
+      this.flushPendingTextSaveToQueue(id);
+    }
+  }
+
   private flushPendingTextSaveToQueue(conversationId: ConversationId): void {
     const pending = this.takePendingTextSave(conversationId);
     if (!pending) return;
