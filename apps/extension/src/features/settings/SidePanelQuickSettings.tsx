@@ -1,4 +1,5 @@
 import type {
+  CapabilitySettings,
   ProviderProfile,
   ProviderSiteOverride,
   SettingsSnapshot,
@@ -9,6 +10,7 @@ import { useId, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
+import { Select } from "../../platform/ui/Select";
 import { validateDuoFlowDuplexVision } from "../vision-stream/adapters/opendive/duplex-config";
 import { HistoryDisplayField, RunningSendModeField } from "./ChatPreferenceFields";
 import { GeneralPreferenceSwitches } from "./GeneralPreferencesSection";
@@ -461,6 +463,37 @@ export function SidePanelQuickSettings({
           disabled={!settingsLoaded}
           onChange={(showUsageStats) => onSaveCapabilityFlag({ showUsageStats })}
         />
+        <SettingsSwitchRow
+          id="wa-quick-operation-pointer"
+          label={t("settings.permissions.operationPointer")}
+          description={t("settings.permissions.operationPointerDesc")}
+          checked={settings.capabilities.agentOperationPointerEnabled}
+          disabled={!settingsLoaded}
+          onChange={(agentOperationPointerEnabled) =>
+            onSaveCapabilityFlag({ agentOperationPointerEnabled })
+          }
+        />
+        <SettingsRow
+          title={t("settings.permissions.pointerPace")}
+          description={t("settings.permissions.pointerPaceHelp")}
+        >
+          <Select
+            id="wa-quick-pointer-pace"
+            aria-label={t("settings.permissions.pointerPace")}
+            className="wa-set-select"
+            value={settings.capabilities.agentOperationPointerPace}
+            disabled={!settingsLoaded || !settings.capabilities.agentOperationPointerEnabled}
+            onChange={(value) =>
+              onSaveCapabilityFlag({
+                agentOperationPointerPace: value as CapabilitySettings["agentOperationPointerPace"],
+              })
+            }
+            options={[
+              { value: "normal", label: t("settings.permissions.pointerPaceNormal") },
+              { value: "demo", label: t("settings.permissions.pointerPaceDemo") },
+            ]}
+          />
+        </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title={t("settings.quick.chatPrefsGroup")} section="quick-chat">
         {settingsLoaded ? (

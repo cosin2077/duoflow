@@ -762,6 +762,25 @@ export function installContentExecutor(
     const resolved = resolveLocale(uiLocale ?? "system", chrome.i18n?.getUILanguage?.());
     skillRecordingBar?.setLocale?.(resolved === "en" ? "en" : "zh-CN");
   };
+  const applyOperationPointerSettings = (
+    request: number,
+    capabilities:
+      | {
+          agentOperationPointerEnabled?: boolean;
+          agentOperationPointerPace?: "normal" | "demo";
+        }
+      | undefined,
+  ) => {
+    if (request !== annotationSettingsRequest) return;
+    const enabled = capabilities?.agentOperationPointerEnabled;
+    if (typeof enabled === "boolean") {
+      executor.setOperationPointerEnabled(
+        shouldEnableOperationPointerForFrame(topDocument, enabled),
+      );
+    }
+    const pace = capabilities?.agentOperationPointerPace;
+    if (pace === "normal" || pace === "demo") executor.setOperationPointerPace(pace);
+  };
   const onSettingsMessage = (message: unknown, sender: chrome.runtime.MessageSender) => {
     if (
       !topDocument ||
@@ -778,6 +797,7 @@ export function installContentExecutor(
       .then((snapshot) => {
         applyHighlightEngine(request, snapshot.shortcuts?.highlightEngine);
         applySkillRecordingBarLocale(snapshot.agent?.uiLocale);
+        applyOperationPointerSettings(request, snapshot.capabilities);
       })
       .catch(() => undefined);
   };
@@ -788,13 +808,7 @@ export function installContentExecutor(
     .then((snapshot) => {
       applyHighlightEngine(initialSettingsRequest, snapshot.shortcuts?.highlightEngine);
       applySkillRecordingBarLocale(snapshot.agent?.uiLocale);
-      const enabled = snapshot.capabilities?.agentOperationPointerEnabled;
-      if (typeof enabled === "boolean")
-        executor.setOperationPointerEnabled(
-          shouldEnableOperationPointerForFrame(topDocument, enabled),
-        );
-      const pace = snapshot.capabilities?.agentOperationPointerPace;
-      if (pace === "normal" || pace === "demo") executor.setOperationPointerPace(pace);
+      applyOperationPointerSettings(initialSettingsRequest, snapshot.capabilities);
     })
     .catch((error: unknown) => {
       console.warn("[duoflow] 指针设置加载失败", error);

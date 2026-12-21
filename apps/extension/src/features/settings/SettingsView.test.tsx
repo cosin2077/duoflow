@@ -834,7 +834,7 @@ describe("SettingsView", () => {
       ),
     );
 
-    // General tab houses Show Usage Stats and reflects live external updates (e.g. from agent_config).
+    // General tab houses display switches (usage stats + agent pointer + pace) and reflects live external updates.
     await user.click(screen.getByRole("button", { name: "通用" }));
     const usageSwitch = await screen.findByRole("switch", { name: "显示用量总览" });
     expect(usageSwitch).not.toBeChecked();
@@ -847,6 +847,25 @@ describe("SettingsView", () => {
       );
     });
     await waitFor(() => expect(usageSwitch).toBeChecked());
+
+    const generalPointerSwitch = await screen.findByRole("switch", { name: "显示 Agent 操作指针" });
+    expect(generalPointerSwitch).toBeChecked();
+    const pointerPaceSelect = screen.getByRole("combobox", { name: "操作演示节奏" });
+    expect(pointerPaceSelect).toBeEnabled();
+    await user.click(pointerPaceSelect);
+    await user.click(await screen.findByRole("option", { name: "慢速演示" }));
+    await waitFor(() =>
+      expect(source.saveCapabilities).toHaveBeenCalledWith(
+        expect.objectContaining({ agentOperationPointerPace: "demo" }),
+      ),
+    );
+    await user.click(generalPointerSwitch);
+    await waitFor(() =>
+      expect(source.saveCapabilities).toHaveBeenCalledWith(
+        expect.objectContaining({ agentOperationPointerEnabled: false }),
+      ),
+    );
+    expect(pointerPaceSelect).toBeDisabled();
 
     // Sleek AI config pill sends instructions to Agent.
     const aiInput = screen.getByPlaceholderText("告诉 Agent 想怎么改配置…");

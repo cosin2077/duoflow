@@ -442,3 +442,93 @@ test("keeps close reachable after resize, shows per-action badges and observes r
   }
   await stopInChat(panel);
 });
+
+test("toggles Agent operation pointer visibility and demo pace from Side Panel quick settings (General -> Display)", async ({
+  extension,
+}) => {
+  const page = extension.page;
+  const pointer = page.locator("#webassist-agent-pointer");
+  const shotDir = process.env.POINTER_SCREENSHOT_DIR;
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  try {
+    await panel.setViewportSize({ width: 360, height: 820 });
+    await panel.getByRole("button", { name: "更多对话操作" }).click();
+    await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
+    await expect(panel.getByRole("heading", { name: "快捷配置" })).toBeVisible();
+    await panel.getByRole("button", { name: "通用", exact: true }).click();
+
+    const pointerSwitch = panel.getByRole("switch", { name: "显示 Agent 操作指针" });
+    const paceSelect = panel.getByRole("combobox", { name: "操作演示节奏" });
+    await expect(pointerSwitch).toBeVisible();
+    await expect(pointerSwitch).toBeChecked();
+    await expect(paceSelect).toBeVisible();
+    await expect(paceSelect).toBeEnabled();
+
+    // Verify zero horizontal overflow in light and dark narrow Side Panel themes
+    for (const colorScheme of ["light", "dark"] as const) {
+      await panel.emulateMedia({ colorScheme });
+      const fits = await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+      expect(fits).toBe(true);
+      if (shotDir) {
+        await panel.screenshot({ path: `${shotDir}/sidepanel-quick-pointer-${colorScheme}.png` });
+      }
+    }
+    await panel.emulateMedia({ colorScheme: "light" });
+
+    // Show pointer on active page, then hide it live from Side Panel Quick Settings -> General
+    await page.bringToFront();
+    await sendPageCommandToActive(extension, {
+      type: "pointerCue",
+      x: 280,
+      y: 260,
+      action: "点击",
+      effect: "click",
+    });
+    await expect(pointer).toHaveClass(/is-visible/);
+
+    await panel.bringToFront();
+    await pointerSwitch.click();
+    await expect(pointerSwitch).not.toBeChecked();
+    await expect(paceSelect).toBeDisabled();
+    await expect(pointer).toHaveCount(0);
+
+    // Stays synced with Safety tab
+    await panel.getByRole("button", { name: "安全", exact: true }).click();
+    await expect(panel.getByRole("switch", { name: "显示 Agent 操作指针" })).not.toBeChecked();
+
+    // Re-enable from General tab and switch pace to demo
+    await panel.getByRole("button", { name: "通用", exact: true }).click();
+    await pointerSwitch.click();
+    await expect(pointerSwitch).toBeChecked();
+    await expect(paceSelect).toBeEnabled();
+    await paceSelect.click();
+    await panel.getByRole("option", { name: "慢速演示" }).click();
+    await expect
+      .poll(async () => {
+        const snap = await extension.rpc<{
+          capabilities: {
+            agentOperationPointerEnabled: boolean;
+            agentOperationPointerPace: string;
+          };
+        }>("settings.get", {});
+        return snap.capabilities;
+      })
+      .toMatchObject({
+        agentOperationPointerEnabled: true,
+        agentOperationPointerPace: "demo",
+      });
+
+    // Next real page action shows the pointer again
+    await page.bringToFront();
+    await sendPageCommandToActive(extension, {
+      type: "pointerCue",
+      x: 320,
+      y: 300,
+      action: "点击",
+      effect: "click",
+    });
+    await expect(pointer).toHaveClass(/is-visible/);
+  } finally {
+    await panel.close();
+  }
+});
