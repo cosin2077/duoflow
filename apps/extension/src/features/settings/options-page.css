@@ -1517,7 +1517,7 @@
   min-height: 0;
   margin-top: 10px;
 }
-.wa-settings-options .wa-service-stack .wa-field input,
+.wa-settings-options .wa-service-stack .wa-field input:not([type="checkbox"]),
 .wa-settings-options .wa-service-stack .wa-field .wa-secret-input input {
   box-sizing: border-box;
   height: 36px;
@@ -1711,13 +1711,79 @@
   background: var(--wa-fill);
   opacity: 1;
 }
-.wa-settings-options .wa-service-stack .wa-drive-auto-row,
-.wa-settings-options .wa-service-stack .wa-server-remote-row {
+.wa-settings-options .wa-service-stack .wa-drive-auto-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--wa-space-10);
   margin-top: var(--wa-space-10);
+}
+.wa-settings-options .wa-service-stack .wa-server-toggle-control {
+  display: grid;
+  gap: var(--wa-space-8);
+  width: 100%;
+  max-width: 480px;
+  min-width: 0;
+  margin-top: 10px;
+}
+.wa-settings-options .wa-service-stack .wa-server-toggle-control > .wa-hint {
+  margin: 0;
+}
+.wa-settings-options .wa-service-stack .wa-server-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin-top: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-md);
+  background: light-dark(rgba(15, 23, 42, 0.025), rgba(255, 255, 255, 0.03));
+}
+.wa-settings-options .wa-service-stack .wa-server-switch-label-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.wa-settings-options .wa-service-stack .wa-server-switch-label {
+  font-size: var(--wa-font-sm);
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--wa-ink);
+  cursor: pointer;
+}
+.wa-settings-options .wa-service-stack .wa-server-remote-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.wa-settings-options .wa-service-stack .wa-server-remote-badge.is-enabled {
+  color: light-dark(#047857, #6ee7b7);
+  background: light-dark(rgba(16, 185, 129, 0.12), rgba(16, 185, 129, 0.16));
+  border: 1px solid light-dark(rgba(16, 185, 129, 0.28), rgba(110, 231, 183, 0.28));
+}
+.wa-settings-options .wa-service-stack .wa-server-remote-badge.is-disabled {
+  color: var(--wa-ink-soft);
+  background: light-dark(rgba(15, 23, 42, 0.05), rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--wa-line-subtle);
+}
+.wa-settings-options .wa-service-stack .wa-server-remote-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
 }
 .wa-settings-options .wa-service-stack .wa-service-archive-settings {
   display: grid;
@@ -1755,20 +1821,53 @@
 }
 .wa-settings-options .wa-service-stack .wa-server-client-control {
   display: grid;
-  min-width: 0;
-  justify-items: start;
-  gap: var(--wa-space-10);
-}
-.wa-settings-options .wa-service-stack .wa-server-client-control > .wa-input-f {
   width: 100%;
   max-width: 480px;
+  min-width: 0;
+  gap: var(--wa-space-8);
+  margin-top: 10px;
+}
+.wa-settings-options .wa-service-stack .wa-server-client-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.wa-settings-options .wa-service-stack .wa-server-client-input-row > .wa-input-f {
+  width: 100%;
+  min-width: 0;
+  margin-top: 0;
+}
+.wa-settings-options .wa-service-stack .wa-server-client-randomize {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  white-space: nowrap;
+  border-color: var(--wa-line-subtle);
+  color: var(--wa-ink-soft);
+  background: transparent;
+}
+.wa-settings-options .wa-service-stack .wa-server-client-randomize:hover {
+  color: var(--wa-ink);
+  border-color: var(--wa-line);
+  background: var(--wa-fill);
 }
 .wa-settings-options .wa-service-stack .wa-server-client-control > .wa-hint {
   margin: 0;
 }
-.wa-settings-options .wa-service-stack .wa-server-remote-row > label {
-  font-size: var(--wa-font-sm);
-  line-height: 20px;
+@media (max-width: 440px) {
+  .wa-settings-options .wa-service-stack .wa-server-client-input-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wa-settings-options .wa-service-stack .wa-server-client-randomize {
+    justify-self: start;
+  }
 }
 .wa-settings-options .wa-service-stack .wa-shared-store-toolbar,
 .wa-settings-options .wa-service-stack .wa-shared-store-search,
@@ -2432,6 +2531,7 @@
     .wa-field
     > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker),
   .wa-settings-options .wa-service-stack .wa-server-client-control,
+  .wa-settings-options .wa-service-stack .wa-server-toggle-control,
   .wa-settings-options .wa-service-stack .wa-server-config-sync-control,
   .wa-settings-options .wa-service-stack .wa-service-archive-control,
   .wa-settings-options .wa-service-stack .wa-field > .wa-server-grid,
@@ -2492,19 +2592,16 @@
   }
   .wa-settings-options
     .wa-service-stack
-    :is(
-      .wa-drive-code-row,
-      .wa-drive-actions,
-      .wa-service-actions,
-      .wa-server-remote-row,
-      .wa-drive-auto-row
-    ) {
+    :is(.wa-drive-code-row, .wa-drive-actions, .wa-service-actions, .wa-drive-auto-row) {
     margin-inline-start: 280px;
   }
-  .wa-settings-options .wa-service-stack .wa-server-client-control {
+  .wa-settings-options .wa-service-stack .wa-server-client-control,
+  .wa-settings-options .wa-service-stack .wa-server-toggle-control {
     grid-column: 2;
     grid-row: 1;
     margin-inline-start: 0;
+    margin-top: 0;
+    max-width: 480px;
   }
   .wa-settings-options .wa-service-stack .wa-server-config-sync-control {
     grid-column: 2;
@@ -2522,13 +2619,7 @@
   }
   .wa-settings-options
     .wa-service-stack
-    :is(
-      .wa-drive-code-row,
-      .wa-drive-actions,
-      .wa-service-actions,
-      .wa-server-remote-row,
-      .wa-drive-auto-row
-    ) {
+    :is(.wa-drive-code-row, .wa-drive-actions, .wa-service-actions, .wa-drive-auto-row) {
     max-width: 480px;
   }
   .wa-settings-options .wa-data-service .wa-data-actions {

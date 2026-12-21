@@ -1,5 +1,7 @@
+import { PRODUCT_NAME } from "@duoflow/brand";
 import { SettingsSnapshotSchema } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_LEGACY_CLIENT_NAME } from "../../features/remote-control/client-name";
 import { applyRecommendedInstallPermissions } from "./install-defaults";
 import { SETTINGS_STORAGE_KEY, SettingsStore, type TrustedStorageArea } from "./settings";
 
@@ -44,6 +46,10 @@ describe("applyRecommendedInstallPermissions", () => {
     expect(snapshot.permissions.enhancedControl.enabled).toBe(false);
     expect(snapshot.permissions.pageExtensions.enabled).toBe(false);
     expect(snapshot.permissions.remoteControl.enabled).toBe(false);
+    expect(snapshot.permissions.remoteControl.clientName).not.toBe(DEFAULT_LEGACY_CLIENT_NAME);
+    expect(snapshot.permissions.remoteControl.clientName).toMatch(
+      new RegExp(`^${PRODUCT_NAME} Browser · `),
+    );
     expect(snapshot.permissions.companion.enabled).toBe(false);
     expect(snapshot.agent.executionMode).toBe("guarded");
   });

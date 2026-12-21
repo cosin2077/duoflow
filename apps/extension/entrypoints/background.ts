@@ -206,6 +206,7 @@ import {
 } from "../src/features/pdf/offscreen-client";
 import { createPdfAwarePageCommandSender } from "../src/features/pdf/page-adapter";
 import { isPdfViewerUrl } from "../src/features/pdf/url";
+import { ensurePersistentClientName } from "../src/features/remote-control/client-name";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
 import { clearRemovedResearchAnchors } from "../src/features/research/anchor-page-cleanup";
 import { notifyAnnotationChange } from "../src/features/research/annotation-sync";
@@ -1420,13 +1421,21 @@ export default defineBackground(() => {
   });
   remoteControlCoordinator.start();
   void applyManagedBootstrap(settings, chrome.storage.local, chrome.storage.managed)
-    .then((applied) => {
-      if (applied) {
-        void remoteControlCoordinator.reconcile().catch(() => undefined);
-      }
-    })
     .catch((error) => {
       console.warn("[duoflow] Managed bootstrap failed", error);
+      return false;
+    })
+    .then(async (applied) => {
+      const clientNameResult = await ensurePersistentClientName(settings, {
+        storage: chrome.storage.local,
+        onlyIfSettingsExist: true,
+      }).catch((error) => {
+        console.warn("[duoflow] Persistent client name initialization failed", error);
+        return { updated: false, clientName: "" };
+      });
+      if (applied || clientNameResult.updated) {
+        void remoteControlCoordinator.reconcile().catch(() => undefined);
+      }
     });
   void chrome.alarms.create(REMOTE_CONTROL_ALARM, { periodInMinutes: 1 });
   const readPdf = createOffscreenAttachmentReader({
@@ -1842,7 +1851,16 @@ export default defineBackground(() => {
   void pruneDatabaseEventLogs(database).catch(() => undefined);
   chrome.runtime.onInstalled.addListener((details) => {
     // WA-043：首次安装初始化推荐能力权限并打开欢迎页；更新或浏览器级重装不覆盖、不弹页。
-    if (details.reason !== "install") return;
+    if (details.reason !== "install") {
+      void ensurePersistentClientName(settings)
+        .then(({ updated }) => {
+          if (updated) {
+            void remoteControlCoordinator.reconcile().catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+      return;
+    }
     void applyRecommendedInstallPermissions({
       storage: chrome.storage.local,
       settingsStore: settings,

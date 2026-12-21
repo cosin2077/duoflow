@@ -538,7 +538,15 @@
 }
 .wa-settings-view.wa-settings-options[data-settings-reference]
   :is(.wa-service-stack .wa-field, .wa-data-service .wa-set-field)
-  > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker, .wa-server-grid),
+  > :is(
+    input,
+    .wa-secret-input,
+    .wa-custom-select,
+    .wa-set-file-picker,
+    .wa-server-grid,
+    .wa-server-toggle-control,
+    .wa-server-client-control
+  ),
 .wa-settings-view.wa-settings-options[data-settings-reference]
   .wa-service-stack
   .wa-field
@@ -935,6 +943,7 @@
   width: 34px;
   height: 20px;
   min-width: 34px;
+  min-height: 20px;
   margin: 0;
   border: 1px solid var(--wa-line-strong);
   border-radius: 999px;

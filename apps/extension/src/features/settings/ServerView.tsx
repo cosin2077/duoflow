@@ -5,6 +5,7 @@ import {
   Cloud,
   CloudDownload,
   CloudUpload,
+  Dices,
   History,
   Loader2,
   RefreshCw,
@@ -15,6 +16,7 @@ import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
 import { useSettingsToast } from "../notifications/page-toasts";
+import { generateUniqueClientName } from "../remote-control/client-name";
 import type {
   ConfigSyncPullMode,
   ConfigSyncStatusResult,
@@ -185,7 +187,7 @@ export function ServerView({
   const [tokenDraft, setTokenDraft] = useState("");
   const [passwordDraft, setPasswordDraft] = useState("");
   const credentialResetSignalRef = useRef(resetSignal);
-  const [clientName, setClientName] = useState(remoteControlEnabled ? remoteClientName : "");
+  const [clientName, setClientName] = useState(remoteClientName);
   const displayedToolDiagnostics = Array.from(
     new Map(
       toolDiagnostics.map((diagnostic) => [
@@ -234,8 +236,24 @@ export function ServerView({
         ? "is-unchecked"
         : "is-unconfigured";
   useEffect(() => {
-    if (remoteControlEnabled) setClientName(remoteClientName);
-  }, [remoteClientName, remoteControlEnabled]);
+    setClientName(remoteClientName);
+  }, [remoteClientName]);
+  const commitClientName = () => {
+    const trimmed = clientName.trim();
+    if (!trimmed) {
+      setClientName(remoteClientName);
+      return;
+    }
+    if (trimmed !== clientName) setClientName(trimmed);
+    if (trimmed !== remoteClientName) {
+      onRemoteClientNameChange?.(trimmed);
+    }
+  };
+  const handleRandomizeClientName = () => {
+    const nextName = generateUniqueClientName({ previousName: clientName || remoteClientName });
+    setClientName(nextName);
+    onRemoteClientNameChange?.(nextName);
+  };
   useEffect(() => {
     if (credentialResetSignalRef.current === resetSignal) return;
     credentialResetSignalRef.current = resetSignal;
@@ -1038,66 +1056,111 @@ export function ServerView({
         </div>
       ) : null}
       {onTrajectoryServerUploadChange ? (
-        <div className="wa-field" data-server-trajectory-upload>
-          <div className="wa-shortcut-check-row wa-server-remote-row">
-            <input
-              id="wa-server-trajectory-upload"
-              type="checkbox"
-              checked={trajectoryServerUploadEnabled}
-              onChange={(event) => onTrajectoryServerUploadChange(event.currentTarget.checked)}
-            />
-            <label htmlFor="wa-server-trajectory-upload">
+        <div className="wa-field wa-server-toggle-field" data-server-trajectory-upload>
+          <span className="wa-field-label">{isZh ? "运行轨迹上报" : "Trajectory upload"}</span>
+          <div className="wa-server-toggle-control">
+            <div className="wa-server-switch-row wa-server-remote-row">
+              <label className="wa-server-switch-label" htmlFor="wa-server-trajectory-upload">
+                {isZh
+                  ? "自动上传运行轨迹（JSON）到 Server"
+                  : "Auto-upload runtime trajectories (JSON) to Server"}
+              </label>
+              <input
+                id="wa-server-trajectory-upload"
+                type="checkbox"
+                checked={trajectoryServerUploadEnabled}
+                onChange={(event) => onTrajectoryServerUploadChange(event.currentTarget.checked)}
+              />
+            </div>
+            <div className="wa-hint">
               {isZh
-                ? "自动上传运行轨迹（JSON）到 Server"
-                : "Auto-upload runtime trajectories (JSON) to Server"}
-            </label>
-          </div>
-          <div className="wa-hint">
-            {isZh
-              ? "开发阶段默认开启。配置 Server 后，每次任务结束会自动上传脱敏后的完整 JSON 轨迹到服务端（/trajectories），便于查看、评估与训练优化。"
-              : "Enabled by default during pre-release development. When a Server is configured, each completed run automatically uploads its redacted JSON trajectory to /trajectories for inspection and training."}
+                ? "开发阶段默认开启。配置 Server 后，每次任务结束会自动上传脱敏后的完整 JSON 轨迹到服务端（/trajectories），便于查看、评估与训练优化。"
+                : "Enabled by default during pre-release development. When a Server is configured, each completed run automatically uploads its redacted JSON trajectory to /trajectories for inspection and training."}
+            </div>
           </div>
         </div>
       ) : null}
-      <div className="wa-shortcut-check-row wa-server-remote-row">
-        <input
-          id="wa-server-remote-control"
-          type="checkbox"
-          checked={remoteControlEnabled}
-          onChange={(event) => onRemoteControlChange?.(event.currentTarget.checked)}
-        />
-        <label htmlFor="wa-server-remote-control">
-          {isZh ? "允许 Server Remote Control" : "Enable Server Remote Control"}
-        </label>
+      <div className="wa-field wa-server-remote-field">
+        <span className="wa-field-label">Server Remote Control</span>
+        <div className="wa-server-toggle-control">
+          <div className="wa-server-switch-row wa-server-remote-row">
+            <div className="wa-server-switch-label-group">
+              <label className="wa-server-switch-label" htmlFor="wa-server-remote-control">
+                {isZh ? "允许 Server Remote Control" : "Enable Server Remote Control"}
+              </label>
+              <span
+                className={`wa-server-remote-badge ${remoteControlEnabled ? "is-enabled" : "is-disabled"}`}
+                aria-live="polite"
+              >
+                <span className="wa-server-remote-badge-dot" aria-hidden="true" />
+                <span>
+                  {remoteControlEnabled
+                    ? isZh
+                      ? "已开启"
+                      : "Enabled"
+                    : isZh
+                      ? "已关闭"
+                      : "Disabled"}
+                </span>
+              </span>
+            </div>
+            <input
+              id="wa-server-remote-control"
+              type="checkbox"
+              checked={remoteControlEnabled}
+              onChange={(event) => onRemoteControlChange?.(event.currentTarget.checked)}
+            />
+          </div>
+          <div className="wa-hint">
+            {isZh
+              ? "允许自部署 Server 向当前浏览器下发远程任务并同步标签页端点状态。"
+              : "Allow your self-hosted Server to dispatch remote tasks to this browser and sync tab endpoints."}
+          </div>
+        </div>
       </div>
       <div className="wa-field wa-server-client-field">
         <label className="wa-field-label" htmlFor="wa-server-client-name">
           {isZh ? "客户端名称" : "Client name"}
         </label>
         <div className="wa-server-client-control">
-          <input
-            id="wa-server-client-name"
-            className="wa-input-f"
-            aria-label={isZh ? "远程控制客户端名称" : "Remote control client name"}
-            maxLength={120}
-            placeholder={
-              remoteControlEnabled
-                ? isZh
-                  ? "浏览器名称，例如 Office Chrome"
-                  : "Browser name, e.g. Office Chrome"
-                : isZh
-                  ? "留空自动生成浏览器名称"
-                  : "Leave blank to auto-generate"
-            }
-            spellCheck={false}
-            value={clientName}
-            onChange={(event) => setClientName(event.currentTarget.value)}
-            onBlur={() => {
-              if (clientName.trim()) onRemoteClientNameChange?.(clientName);
-            }}
-          />
-          <div className="wa-hint" aria-live="polite">
-            {remoteControlEnabled ? (isZh ? "已开启" : "Enabled") : isZh ? "已关闭" : "Disabled"}
+          <div className="wa-server-client-input-row">
+            <input
+              id="wa-server-client-name"
+              className="wa-input-f"
+              aria-label={isZh ? "远程控制客户端名称" : "Remote control client name"}
+              maxLength={120}
+              placeholder={
+                isZh
+                  ? "浏览器名称，例如 DuoFlow Browser · Mac-7k3m"
+                  : "Browser name, e.g. DuoFlow Browser · Mac-7k3m"
+              }
+              spellCheck={false}
+              value={clientName}
+              onChange={(event) => setClientName(event.currentTarget.value)}
+              onBlur={commitClientName}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  commitClientName();
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="wa-settings-button wa-server-client-randomize"
+              title={isZh ? "重新生成随机客户端名称" : "Generate a random client name"}
+              aria-label={isZh ? "随机生成客户端名称" : "Generate random client name"}
+              onClick={handleRandomizeClientName}
+            >
+              <Dices size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>{isZh ? "随机生成" : "Randomize"}</span>
+            </button>
+          </div>
+          <div className="wa-hint">
+            {isZh
+              ? "首次安装自动生成并持久化保存，用于在 Remote Control 与运行轨迹中区分多台浏览器（云端配置同步不会覆盖本机名称）。"
+              : "Auto-generated and persisted per browser to distinguish multiple clients in Remote Control and trajectory records (preserved during cloud config sync)."}
           </div>
         </div>
       </div>

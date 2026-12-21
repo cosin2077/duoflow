@@ -1247,6 +1247,35 @@ describe("SettingsView", () => {
     );
   }, 30_000);
 
+  it("shows persisted client name even when Remote Control is off and randomizes on demand", async () => {
+    const initial = snapshot();
+    initial.permissions.remoteControl.enabled = false;
+    initial.permissions.remoteControl.clientName = "DuoFlow Browser · Mac-7k3m";
+    const source = sourceFor(initial);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+    await user.click(screen.getByRole("button", { name: "服务与集成" }));
+
+    const input = (await screen.findByLabelText("远程控制客户端名称")) as HTMLInputElement;
+    expect(input.value).toBe("DuoFlow Browser · Mac-7k3m");
+
+    await user.click(screen.getByRole("button", { name: "随机生成客户端名称" }));
+
+    await waitFor(() =>
+      expect(source.savePermissions).toHaveBeenCalledWith(
+        expect.objectContaining({
+          remoteControl: expect.objectContaining({
+            enabled: false,
+            clientName: expect.stringMatching(/^DuoFlow Browser · /),
+          }),
+        }),
+      ),
+    );
+    const savedCall = vi.mocked(source.savePermissions).mock.calls.at(-1)?.[0];
+    expect(savedCall?.remoteControl.clientName).not.toBe("DuoFlow Browser · Mac-7k3m");
+    expect(input.value).toBe(savedCall?.remoteControl.clientName);
+  }, 30_000);
+
   it("disables an unavailable permission and explains why it cannot be enabled", async () => {
     const initial = snapshot();
     initial.agent.showAdvancedSettings = true;
