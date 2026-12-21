@@ -268,7 +268,9 @@ export function buildRuntimeModelContext(
     ],
     tools: directTools,
     allTools: canvasWorkspace ? directTools : combinedTools,
-    transient: [] as CanonicalMessage[],
+    transient: (runtime?.transientContextMessages ?? []).map((content) =>
+      runtimeContextMessage(conversation.id, content, now),
+    ),
   };
 }
 

@@ -3635,6 +3635,7 @@ export class AgentWorkflow {
               messages: nextContext.messages,
               tools: nextContext.tools,
               allTools: nextContext.allTools,
+              transientMessages: [...active.transientMessages, ...nextContext.transient],
             };
           },
           getContextCalibrationFactor,

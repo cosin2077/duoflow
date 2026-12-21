@@ -3971,4 +3971,51 @@ describe("runAgent", () => {
 
     expect(checkpoints).toEqual(["ghost_tool_1", "ghost_tool_2", "ghost_tool_3"]);
   });
+
+  it("refreshes tail transientMessages returned by afterToolRound without mutating prefix history", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "call_nav", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const initialUser = userMessage("check site");
+    const initialTransient = userMessage('<wa_context source="memory-recall">site-a</wa_context>');
+    const refreshedTransient = userMessage(
+      '<wa_context source="memory-recall">site-b</wa_context>',
+    );
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [initialUser],
+      transientMessages: [initialTransient],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "navigated to site-b" };
+        },
+      },
+      async afterToolRound() {
+        return { transientMessages: [refreshedTransient] };
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(provider.requests).toHaveLength(2);
+    expect(provider.requests[0]?.messages.at(-1)?.content).toContain("site-a");
+    expect(provider.requests[1]?.messages.at(-1)?.content).toContain("site-b");
+    expect(
+      provider.requests[1]?.messages.some(
+        (m) => typeof m.content === "string" && m.content.includes("site-a"),
+      ),
+    ).toBe(false);
+    // Transient messages must never be persisted into the returned transcript
+    expect(result.messages.some((m) => m.content.includes("memory-recall"))).toBe(false);
+  });
 });

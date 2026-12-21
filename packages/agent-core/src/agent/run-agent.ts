@@ -181,11 +181,14 @@ export interface RunAgentOptions {
     name: string;
     arguments: Record<string, unknown>;
   }): Promise<{ name: string; arguments: Record<string, unknown> }>;
-  afterToolRound?(context: {
-    signal: AbortSignal;
-  }): Promise<
+  afterToolRound?(context: { signal: AbortSignal }): Promise<
     | CanonicalMessage[]
-    | { messages?: CanonicalMessage[]; tools?: ToolDefinition[]; allTools?: ToolDefinition[] }
+    | {
+        messages?: CanonicalMessage[];
+        tools?: ToolDefinition[];
+        allTools?: ToolDefinition[];
+        transientMessages?: CanonicalMessage[];
+      }
     | undefined
   >;
   verifyAuthority?(): Promise<boolean>;
@@ -926,6 +929,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const transcript = [...options.messages];
   let activeTools = options.tools;
   let executableTools = options.allTools ?? options.tools;
+  let activeTransientMessages = options.transientMessages ?? [];
   let providerContextRecoveryAttempted = false;
   let learnedCalibrationFactor = 1;
   const readCalibrationFactor = () =>
@@ -1033,7 +1037,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         )
       : undefined;
     const transientMessages = [
-      ...(options.transientMessages ?? []),
+      ...activeTransientMessages,
       ...(deliveryNoticeMessage ? [deliveryNoticeMessage] : []),
     ];
     let modelMessages = [...projectedMessages, ...transientMessages];
@@ -2080,6 +2084,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         if (refreshed.tools) activeTools = refreshed.tools;
         if (refreshed.allTools) executableTools = refreshed.allTools;
         else if (refreshed.tools) executableTools = refreshed.tools;
+        if (refreshed.transientMessages) activeTransientMessages = refreshed.transientMessages;
       }
     }
     if (deferredNoProgressNudge) {

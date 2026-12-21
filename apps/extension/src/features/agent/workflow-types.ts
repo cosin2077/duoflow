@@ -143,6 +143,7 @@ export interface AgentWorkflowOptions {
     options?: { estimateOnly?: boolean; query?: string; conversationId?: string },
   ): Promise<{
     contextMessages?: string[];
+    transientContextMessages?: string[];
     systemPrompt?: string;
     tools?: ToolDefinition[];
   }>;

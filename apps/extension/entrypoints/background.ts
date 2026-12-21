@@ -3615,6 +3615,9 @@ export default defineBackground(() => {
           const runtime = await loadRuntimeCustomization(site, target, options);
           return {
             contextMessages: runtime.contextMessages,
+            ...(runtime.transientContextMessages.length > 0
+              ? { transientContextMessages: runtime.transientContextMessages }
+              : {}),
             systemPrompt: runtime.systemPrompt,
             tools: [
               ...runtime.conditionalBuiltInTools,

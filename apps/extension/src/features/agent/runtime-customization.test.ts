@@ -1,6 +1,8 @@
 import { createRequire } from "node:module";
 import { parsePromptEnvelopeXml } from "@duoflow/agent-core";
 import {
+  CanonicalMessageSchema,
+  ConversationSchema,
   CustomToolSchema,
   createId,
   MemoryEntrySchema,
@@ -13,6 +15,7 @@ import {
   executeCustomTool,
   validateCustomToolImplementation,
 } from "./runtime-customization";
+import { buildRuntimeModelContext } from "./workflow-context";
 
 interface RuntimeTestWindow extends Window {
   eval(code: string): unknown;
@@ -1004,79 +1007,154 @@ it("includes current local date context and structured UI filtering guidance in 
   expect(runtime.systemPrompt).toContain("结构化筛选与站内 UI 优先");
 });
 
-it("auto-hydrates cards, active bi-temporal facts, and adjacent raw evidence when query is provided", () => {
+it("keeps prefix memory byte-identical across queries and places per-turn recall in transient tail messages", () => {
   const settings = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   const now = 1_700_000_000_000;
   const activeFactId = createId("memory");
-  const runtime = buildAgentRuntimeCustomization(
+  const knowledge = {
+    memories: [
+      MemoryEntrySchema.parse({
+        id: createId("memory"),
+        scope: "global",
+        kind: "card",
+        title: "核心用户画像卡",
+        content: "全栈工程师，主力 TypeScript 与 pnpm",
+        provenance: "dream",
+        createdAt: now,
+        updatedAt: now,
+      }),
+      MemoryEntrySchema.parse({
+        id: createId("memory"),
+        scope: "global",
+        kind: "semantic",
+        entityId: "deploy.day",
+        content: "生产环境每周二发布",
+        active: false,
+        validUntil: now - 500,
+        supersededBy: activeFactId,
+        provenance: "dream",
+        createdAt: now - 2000,
+        updatedAt: now - 500,
+      }),
+      MemoryEntrySchema.parse({
+        id: activeFactId,
+        scope: "global",
+        kind: "semantic",
+        entityId: "deploy.day",
+        content: "生产环境改为每周四发布",
+        active: true,
+        validFrom: now - 500,
+        provenance: "dream",
+        createdAt: now - 500,
+        updatedAt: now - 500,
+      }),
+    ],
+    rawMessages: [
+      {
+        id: "message_past_1",
+        conversationId: "conv_old",
+        role: "user" as const,
+        content: "提醒一下：我们生产环境改为每周四发布了",
+        createdAt: now - 600,
+      },
+      {
+        id: "message_past_2",
+        conversationId: "conv_old",
+        role: "assistant" as const,
+        content: "好的，已记下周四发布生产环境。",
+        createdAt: now - 550,
+      },
+    ],
+  };
+
+  const runtimeTurn1 = buildAgentRuntimeCustomization(
     settings,
     "https://github.com/org/repo",
     new Set(),
-    {
-      memories: [
-        MemoryEntrySchema.parse({
-          id: createId("memory"),
-          scope: "global",
-          kind: "card",
-          title: "核心用户画像卡",
-          content: "全栈工程师，主力 TypeScript 与 pnpm",
-          provenance: "dream",
-          createdAt: now,
-          updatedAt: now,
-        }),
-        MemoryEntrySchema.parse({
-          id: createId("memory"),
-          scope: "global",
-          kind: "semantic",
-          entityId: "deploy.day",
-          content: "生产环境每周二发布",
-          active: false,
-          validUntil: now - 500,
-          supersededBy: activeFactId,
-          provenance: "dream",
-          createdAt: now - 2000,
-          updatedAt: now - 500,
-        }),
-        MemoryEntrySchema.parse({
-          id: activeFactId,
-          scope: "global",
-          kind: "semantic",
-          entityId: "deploy.day",
-          content: "生产环境改为每周四发布",
-          active: true,
-          validFrom: now - 500,
-          provenance: "dream",
-          createdAt: now - 500,
-          updatedAt: now - 500,
-        }),
-      ],
-      rawMessages: [
-        {
-          id: "message_past_1",
-          conversationId: "conv_old",
-          role: "user",
-          content: "提醒一下：我们生产环境改为每周四发布了",
-          createdAt: now - 600,
-        },
-        {
-          id: "message_past_2",
-          conversationId: "conv_old",
-          role: "assistant",
-          content: "好的，已记下周四发布生产环境。",
-          createdAt: now - 550,
-        },
-      ],
-    },
+    knowledge,
     [],
     {
       query: "我们现在每周哪天发布生产环境？",
       conversationId: "conv_current",
     },
   );
+  const runtimeTurn2 = buildAgentRuntimeCustomization(
+    settings,
+    "https://github.com/org/repo",
+    new Set(),
+    knowledge,
+    [],
+    {
+      query: "今天天气怎么样？完全无关的新话题",
+      conversationId: "conv_current",
+    },
+  );
+  const runtimeNoQuery = buildAgentRuntimeCustomization(
+    settings,
+    "https://github.com/org/repo",
+    new Set(),
+    knowledge,
+    [],
+  );
 
-  const joined = runtime.contextMessages.join("\n");
-  expect(joined).toContain("核心用户画像卡");
-  expect(joined).toContain("生产环境改为每周四发布");
-  expect(joined).not.toContain("生产环境每周二发布");
-  expect(joined).toContain("lookup_messages");
+  // Prefix `contextMessages` must stay byte-for-byte identical across different queries for Prompt Cache hits
+  expect(runtimeTurn1.contextMessages).toEqual(runtimeTurn2.contextMessages);
+  expect(runtimeTurn1.contextMessages).toEqual(runtimeNoQuery.contextMessages);
+  const prefixJoined = runtimeTurn1.contextMessages.join("\n");
+  expect(prefixJoined).toContain("核心用户画像卡");
+  expect(prefixJoined).not.toContain("memory-recall");
+  expect(prefixJoined).not.toContain("conv_old");
+
+  // Dynamic per-turn recall lives in `transientContextMessages`
+  expect(runtimeTurn1.transientContextMessages).toHaveLength(1);
+  const recallEnvelope = parsePromptEnvelopeXml(runtimeTurn1.transientContextMessages[0] ?? "");
+  expect(recallEnvelope?.attrs.source).toBe("memory-recall");
+  expect(recallEnvelope?.attrs.instruction).toContain("lookup_messages");
+  const recallText = runtimeTurn1.transientContextMessages.join("\n");
+  expect(recallText).toContain("生产环境改为每周四发布");
+  expect(recallText).not.toContain("生产环境每周二发布");
+  expect(recallText).toContain("conv_old");
+  expect(recallText).toContain("好的，已记下周四发布生产环境");
+  expect(runtimeTurn2.transientContextMessages).toEqual([]);
+  expect(runtimeNoQuery.transientContextMessages).toEqual([]);
+
+  // `buildRuntimeModelContext` places stable prefix before history and dynamic recall in `transient`
+  const conversationId = createId("conversation");
+  const conversation = ConversationSchema.parse({
+    id: conversationId,
+    title: "测试会话",
+    revision: 1,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const history = [
+    CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "我们现在每周哪天发布生产环境？",
+      createdAt: now,
+      updatedAt: now,
+    }),
+  ];
+  const prepared = buildRuntimeModelContext(
+    conversation,
+    history,
+    false,
+    [],
+    {
+      contextMessages: runtimeTurn1.contextMessages,
+      transientContextMessages: runtimeTurn1.transientContextMessages,
+      systemPrompt: runtimeTurn1.systemPrompt,
+      tools: runtimeTurn1.tools.map(({ definition }) => definition),
+    },
+    now,
+    true,
+    "https://github.com/org/repo",
+  );
+  expect(prepared.messages.some((m) => m.content.includes("核心用户画像卡"))).toBe(true);
+  expect(prepared.messages.some((m) => m.content.includes("memory-recall"))).toBe(false);
+  expect(prepared.transient).toHaveLength(1);
+  expect(prepared.transient[0]?.content).toContain('<wa_context source="memory-recall"');
+  expect(prepared.transient[0]?.content).toContain("生产环境改为每周四发布");
 });
