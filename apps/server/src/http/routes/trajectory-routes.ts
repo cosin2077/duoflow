@@ -11,17 +11,44 @@ export const MAX_TRAJECTORY_BODY_BYTES = 12 * 1024 * 1024;
 export const MAX_TRAJECTORY_FILES = 500;
 const TRAJECTORIES_DIRNAME = "trajectories";
 const TRAJECTORIES_INDEX_FILENAME = ".index.json";
-const TRAJECTORY_ID_REGEX = /^[0-9]{8}T[0-9]{6}Z-[a-zA-Z0-9_-]{1,64}$/;
+const TRAJECTORY_ID_REGEX =
+  /^(?:[0-9]{8}T[0-9]{6}Z-[a-zA-Z0-9_-]{1,64}|conv-[a-zA-Z0-9_-]{1,120})$/;
 
 export const TrajectoryUploadMetaSchema = z
   .object({
+    uploadMode: z.enum(["run", "conversation-overwrite"]).optional(),
+    schemaVersion: z.number().int().positive().optional(),
     runId: z.string().trim().min(1).max(120).optional(),
     traceId: z.string().trim().min(1).max(160).optional(),
     conversationId: z.string().trim().min(1).max(160).optional(),
     title: z.string().max(300).optional(),
     origin: z.string().max(300).optional(),
+    siteUrl: z.string().max(1000).optional(),
     clientName: z.string().trim().max(120).optional(),
     extensionVersion: z.string().trim().max(40).optional(),
+    provider: z
+      .object({
+        model: z.string().max(200).optional(),
+        kind: z.string().max(80).optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
+export const TrajectoryDiagnosticsSchema = z
+  .object({
+    turnCount: z.number().int().nonnegative().optional(),
+    runCount: z.number().int().nonnegative().optional(),
+    messageCount: z.number().int().nonnegative().optional(),
+    modelCalls: z.number().int().nonnegative().optional(),
+    toolCalls: z.number().int().nonnegative().optional(),
+    totalTokens: z.number().int().nonnegative().optional(),
+    peakInputTokens: z.number().int().nonnegative().optional(),
+    toolFailureCount: z.number().int().nonnegative().optional(),
+    compactionCount: z.number().int().nonnegative().optional(),
+    signals: z.array(z.string().max(64)).max(32).optional(),
+    hasIssues: z.boolean().optional(),
   })
   .passthrough();
 
@@ -62,7 +89,8 @@ export const TrajectoryUploadBodySchema = z
     format: z.literal("duoflow-trajectory-report"),
     version: z.literal(1),
     taskOutcome: z.string().max(60).default("unknown"),
-    runs: z.array(TrajectoryReportRunSummarySchema).min(1).max(64),
+    runs: z.array(TrajectoryReportRunSummarySchema).min(1).max(256),
+    diagnostics: TrajectoryDiagnosticsSchema.optional(),
     meta: TrajectoryUploadMetaSchema.optional(),
   })
   .passthrough();
@@ -73,16 +101,27 @@ export const TrajectoryIndexItemSchema = z
   .object({
     id: z.string().regex(TRAJECTORY_ID_REGEX),
     receivedAt: z.number().int().positive(),
+    uploadMode: z.enum(["run", "conversation-overwrite"]).optional(),
     runId: z.string().max(120),
     traceId: z.string().max(160),
     conversationId: z.string().max(160).optional(),
     title: z.string().max(300).optional(),
     origin: z.string().max(300).optional(),
+    model: z.string().max(200).optional(),
     outcome: z.string().max(120),
     taskOutcome: z.string().max(60),
     recordingComplete: z.boolean(),
+    runCount: z.number().int().nonnegative().optional(),
+    turnCount: z.number().int().nonnegative().optional(),
+    messageCount: z.number().int().nonnegative().optional(),
     modelCalls: z.number().int().nonnegative(),
     toolCalls: z.number().int().nonnegative(),
+    totalTokens: z.number().int().nonnegative().optional(),
+    peakInputTokens: z.number().int().nonnegative().optional(),
+    toolFailures: z.number().int().nonnegative().optional(),
+    compactionCount: z.number().int().nonnegative().optional(),
+    hasIssues: z.boolean().optional(),
+    signals: z.array(z.string().max(64)).max(32).optional(),
     durationMs: z.number().nullable().optional(),
     clientName: z.string().max(120).optional(),
     extensionVersion: z.string().max(40).optional(),
@@ -105,6 +144,8 @@ const TrajectoryUploadResponseSchema = z
     sizeBytes: z.number().int().nonnegative(),
     runId: z.string().max(120),
     traceId: z.string().max(160),
+    overwritten: z.boolean().optional(),
+    runCount: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -113,6 +154,7 @@ const TrajectoryListQuerySchema = z.object({
   runId: z.string().trim().min(1).max(120).optional(),
   conversationId: z.string().trim().min(1).max(160).optional(),
   outcome: z.string().trim().min(1).max(120).optional(),
+  hasIssues: z.enum(["true", "false"]).optional(),
 });
 
 const TrajectoryListResponseSchema = z
@@ -162,6 +204,11 @@ function createTrajectoryId(timestampMs: number, runId: string): string {
   return `${formatUtcTimestampSlug(timestampMs)}-${sanitizeIdFragment(runId)}-${suffix}`;
 }
 
+function createConversationTrajectoryId(conversationId: string): string {
+  const cleaned = conversationId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 120);
+  return `conv-${cleaned.length > 0 ? cleaned : "unknown"}`;
+}
+
 async function atomicWriteUtf8(targetPath: string, content: string): Promise<void> {
   const dir = path.dirname(targetPath);
   await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
@@ -181,36 +228,64 @@ function summarizeTrajectory(
   sizeBytes: number,
   body: TrajectoryUploadBody,
 ): TrajectoryIndexItem {
-  const primaryRun = body.runs[0];
-  const runId = body.meta?.runId ?? primaryRun?.runId ?? "unknown";
-  const traceId = body.meta?.traceId ?? primaryRun?.traceId ?? "unknown";
-  const origin = body.meta?.origin ?? primaryRun?.origin ?? undefined;
-  const extensionVersion = body.meta?.extensionVersion ?? primaryRun?.scriptVersion ?? undefined;
-  const modelCalls = body.runs.reduce(
-    (sum, run) => sum + (run.metrics?.modelCalls ?? run.calls?.length ?? 0),
+  const latestRun = body.runs[body.runs.length - 1];
+  const runId = body.meta?.runId ?? latestRun?.runId ?? "unknown";
+  const traceId = body.meta?.traceId ?? latestRun?.traceId ?? "unknown";
+  const origin = body.meta?.origin ?? latestRun?.origin ?? undefined;
+  const extensionVersion = body.meta?.extensionVersion ?? latestRun?.scriptVersion ?? undefined;
+  const modelCalls =
+    body.diagnostics?.modelCalls ??
+    body.runs.reduce((sum, run) => sum + (run.metrics?.modelCalls ?? run.calls?.length ?? 0), 0);
+  const toolCalls =
+    body.diagnostics?.toolCalls ??
+    body.runs.reduce((sum, run) => sum + (run.metrics?.toolCalls ?? run.tools?.length ?? 0), 0);
+  const totalDuration = body.runs.reduce(
+    (sum, run) => sum + (run.metrics?.durationMs ?? run.durationMs ?? 0),
     0,
   );
-  const toolCalls = body.runs.reduce(
-    (sum, run) => sum + (run.metrics?.toolCalls ?? run.tools?.length ?? 0),
-    0,
-  );
-  const durationMs = primaryRun?.metrics?.durationMs ?? primaryRun?.durationMs ?? null;
-  const outcome = primaryRun?.outcome ?? "unknown";
+  const durationMs =
+    body.runs.length > 1
+      ? totalDuration
+      : (latestRun?.metrics?.durationMs ?? latestRun?.durationMs ?? null);
+  const outcome = latestRun?.outcome ?? "unknown";
   const recordingComplete = body.runs.every((run) => run.recordingComplete !== false);
+  const totalTokens =
+    body.diagnostics?.totalTokens ??
+    body.runs.reduce((sum, run) => sum + (run.metrics?.totalTokens ?? 0), 0);
+  const model = body.meta?.provider?.model;
 
   return {
     id,
     receivedAt,
+    ...(body.meta?.uploadMode ? { uploadMode: body.meta.uploadMode } : {}),
     runId,
     traceId,
     ...(body.meta?.conversationId ? { conversationId: body.meta.conversationId } : {}),
     ...(body.meta?.title ? { title: body.meta.title } : {}),
     ...(origin ? { origin } : {}),
+    ...(model ? { model } : {}),
     outcome,
     taskOutcome: body.taskOutcome,
     recordingComplete,
+    runCount: body.diagnostics?.runCount ?? body.runs.length,
+    ...(body.diagnostics?.turnCount !== undefined ? { turnCount: body.diagnostics.turnCount } : {}),
+    ...(body.diagnostics?.messageCount !== undefined
+      ? { messageCount: body.diagnostics.messageCount }
+      : {}),
     modelCalls,
     toolCalls,
+    ...(totalTokens > 0 ? { totalTokens } : {}),
+    ...(body.diagnostics?.peakInputTokens !== undefined
+      ? { peakInputTokens: body.diagnostics.peakInputTokens }
+      : {}),
+    ...(body.diagnostics?.toolFailureCount !== undefined
+      ? { toolFailures: body.diagnostics.toolFailureCount }
+      : {}),
+    ...(body.diagnostics?.compactionCount !== undefined
+      ? { compactionCount: body.diagnostics.compactionCount }
+      : {}),
+    ...(body.diagnostics?.hasIssues !== undefined ? { hasIssues: body.diagnostics.hasIssues } : {}),
+    ...(body.diagnostics?.signals?.length ? { signals: body.diagnostics.signals } : {}),
     durationMs,
     ...(body.meta?.clientName ? { clientName: body.meta.clientName } : {}),
     ...(extensionVersion ? { extensionVersion } : {}),
@@ -296,8 +371,15 @@ export async function registerTrajectoryRoutes(
       const tenant = context.getTenant(request);
       const receivedAt = Date.now();
       const body = request.body;
-      const primaryRunId = body.meta?.runId ?? body.runs[0]?.runId ?? "run";
-      const id = createTrajectoryId(receivedAt, primaryRunId);
+      const latestRun = body.runs[body.runs.length - 1];
+      const primaryRunId = body.meta?.runId ?? latestRun?.runId ?? "run";
+      const isConversationOverwrite =
+        body.meta?.uploadMode === "conversation-overwrite" &&
+        typeof body.meta.conversationId === "string" &&
+        body.meta.conversationId.trim().length > 0;
+      const id = isConversationOverwrite
+        ? createConversationTrajectoryId(body.meta?.conversationId ?? primaryRunId)
+        : createTrajectoryId(receivedAt, primaryRunId);
       const storedDocument = {
         ...body,
         meta: {
@@ -314,6 +396,7 @@ export async function registerTrajectoryRoutes(
       const indexPath = trajectoryIndexPath(tenant.paths.base);
       const existingIndexStat = await fs.promises.stat(indexPath).catch(() => undefined);
       const estimatedIndexBytes = (existingIndexStat?.size ?? 64) + 1024;
+      let overwritten = false;
 
       await tenant.storagePolicy.withWrites(
         [
@@ -322,9 +405,29 @@ export async function registerTrajectoryRoutes(
         ],
         async () => {
           const existingItems = await loadIndexItems(tenant.paths.base);
-          const nextItems = [summary, ...existingItems.filter((item) => item.id !== id)];
+          const conversationId = body.meta?.conversationId;
+          const supersededLegacyItems = isConversationOverwrite
+            ? existingItems.filter(
+                (item) =>
+                  item.id !== id &&
+                  conversationId !== undefined &&
+                  item.conversationId === conversationId,
+              )
+            : [];
+          overwritten =
+            existingItems.some((item) => item.id === id) || supersededLegacyItems.length > 0;
+          const remaining = existingItems.filter(
+            (item) =>
+              item.id !== id &&
+              !(
+                isConversationOverwrite &&
+                conversationId !== undefined &&
+                item.conversationId === conversationId
+              ),
+          );
+          const nextItems = [summary, ...remaining];
           const keptItems = nextItems.slice(0, MAX_TRAJECTORY_FILES);
-          const evictedItems = nextItems.slice(MAX_TRAJECTORY_FILES);
+          const evictedItems = [...nextItems.slice(MAX_TRAJECTORY_FILES), ...supersededLegacyItems];
           const serializedIndex = JSON.stringify({ version: 1 as const, items: keptItems });
 
           await atomicWriteUtf8(targetPath, serialized);
@@ -342,6 +445,10 @@ export async function registerTrajectoryRoutes(
       request.log.info(
         {
           trajectoryId: id,
+          uploadMode: isConversationOverwrite ? "conversation-overwrite" : "run",
+          overwritten,
+          runCount: summary.runCount,
+          turnCount: summary.turnCount,
           runId: summary.runId,
           traceId: summary.traceId,
           conversationId: summary.conversationId,
@@ -349,6 +456,7 @@ export async function registerTrajectoryRoutes(
           taskOutcome: summary.taskOutcome,
           modelCalls: summary.modelCalls,
           toolCalls: summary.toolCalls,
+          hasIssues: summary.hasIssues,
           sizeBytes,
           extensionVersion: summary.extensionVersion,
         },
@@ -362,6 +470,8 @@ export async function registerTrajectoryRoutes(
         sizeBytes,
         runId: summary.runId,
         traceId: summary.traceId,
+        overwritten,
+        runCount: summary.runCount,
       };
     },
   );
@@ -383,6 +493,10 @@ export async function registerTrajectoryRoutes(
           return false;
         }
         if (request.query.outcome && item.outcome !== request.query.outcome) return false;
+        if (request.query.hasIssues !== undefined) {
+          const wantIssues = request.query.hasIssues === "true";
+          if (Boolean(item.hasIssues) !== wantIssues) return false;
+        }
         return true;
       });
       return {

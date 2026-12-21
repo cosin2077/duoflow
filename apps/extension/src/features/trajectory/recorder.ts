@@ -772,6 +772,9 @@ export class TrajectoryRecorder {
         await this.database.trajectoryTraces.put(current);
       });
     });
+    const lastUserMessage = [...input.messages]
+      .reverse()
+      .find((message) => message.role === "user");
     this.record(context, "run_start", {
       run: {
         runId,
@@ -788,6 +791,18 @@ export class TrajectoryRecorder {
         status: input.run.status,
         scriptVersion: DUOFLOW_VERSION,
         partialStart: context.partialStart,
+        ...(context.target ? { target: context.target } : {}),
+      },
+      input: {
+        messageCount: input.messages.length,
+        ...(lastUserMessage
+          ? {
+              userMessageId: lastUserMessage.id,
+              userPrompt: lastUserMessage.content,
+              attachmentCount: lastUserMessage.artifactIds.length,
+            }
+          : {}),
+        ...(context.target?.url ? { targetUrl: context.target.url } : {}),
       },
       captureMode: context.captureMode,
     });

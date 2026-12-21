@@ -719,6 +719,7 @@ export default defineBackground(() => {
           void uploadFinalizedTrajectoryToServer({
             event,
             recorder,
+            database,
             getSettings: () => settings.getSnapshot(),
             serverClient: server,
           });

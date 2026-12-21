@@ -1,7 +1,24 @@
-import type { SettingsSnapshot } from "@duoflow/contracts";
+import type {
+  AgentRun,
+  CanonicalMessage,
+  Conversation,
+  ConversationId,
+  SettingsSnapshot,
+  ToolCall,
+} from "@duoflow/contracts";
+import type {
+  DuoFlowDatabase,
+  StoredArtifact,
+  SubAgentRunRecord,
+} from "../../platform/storage/database";
 import { DUOFLOW_VERSION } from "../../version";
 import type { ServerClient } from "../server/client";
-import { buildTrajectoryReport, type TrajectoryReport } from "./analysis";
+import {
+  buildTrajectoryReport,
+  type TrajectoryContextDefinitions,
+  type TrajectoryReport,
+  type TrajectoryReportRun,
+} from "./analysis";
 import {
   isServerTrajectoryUploadActive,
   type TrajectoryRecorder,
@@ -11,18 +28,94 @@ import {
 
 export const TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS = 20_000;
 export const MAX_INLINE_DATA_URI_CHARS = 1024;
+export const SAFE_TRAJECTORY_UPLOAD_BYTES = 8 * 1024 * 1024;
+
 const DATA_URI_PATTERN =
   /data:([a-zA-Z0-9.+_-]+\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=\s]{256,})/gu;
 
+export interface ServerTrajectoryConversationData {
+  conversation?: Conversation;
+  messages: CanonicalMessage[];
+  runRecords: AgentRun[];
+  toolCallRecords: ToolCall[];
+  subAgentRuns: SubAgentRunRecord[];
+  artifacts: StoredArtifact[];
+}
+
+export interface ServerTrajectoryDiagnostics {
+  turnCount: number;
+  runCount: number;
+  messageCount: number;
+  modelCalls: number;
+  toolCalls: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalTokens: number;
+  totalCacheReadTokens: number;
+  totalReasoningTokens: number;
+  peakInputTokens: number;
+  avgCacheHitRatio: number | null;
+  totalDurationMs: number;
+  totalModelWorkMs: number;
+  toolFailureCount: number;
+  modelErrorCount: number;
+  abortedRunCount: number;
+  failedRunCount: number;
+  compactionCount: number;
+  autoSteeringCount: number;
+  repeatedToolCallCount: number;
+  incompleteMessageCount: number;
+  distinctSystemPrompts: number;
+  distinctToolDefinitionSets: number;
+  signals: string[];
+  hasIssues: boolean;
+}
+
+export interface ServerTrajectoryProviderMeta {
+  profileId?: string;
+  profileName?: string;
+  kind?: string;
+  model?: string;
+  baseUrlHost?: string;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  reasoningEffort?: string;
+}
+
 export interface ServerTrajectoryUploadPayload extends TrajectoryReport {
+  contextDefinitions?: TrajectoryContextDefinitions;
+  conversation?: Record<string, unknown>;
+  messages?: Array<Record<string, unknown>>;
+  runRecords?: Array<Record<string, unknown>>;
+  toolCallRecords?: Array<Record<string, unknown>>;
+  subAgentRuns?: Array<Record<string, unknown>>;
+  artifacts?: Array<Record<string, unknown>>;
+  diagnostics: ServerTrajectoryDiagnostics;
   meta: {
+    uploadMode: "conversation-overwrite";
+    schemaVersion: 2;
     runId: string;
     traceId: string;
     conversationId: string;
     title: string;
+    titleSource?: string;
     origin: string;
+    siteUrl?: string;
     extensionVersion: string;
     clientName?: string;
+    uploadedAt: number;
+    provider?: ServerTrajectoryProviderMeta;
+    settingsSummary: Record<string, unknown>;
+    environment: {
+      timezone?: string;
+      language?: string;
+      userAgent?: string;
+    };
+    payloadStats: {
+      serializedBytes: number;
+      omittedDataUris: number;
+      truncatedFields: number;
+    };
   };
 }
 
@@ -45,14 +138,21 @@ function collectSettingsSecrets(settings: SettingsSnapshot): string[] {
   if (settings.services.search.apiKey.trim()) {
     candidates.push(settings.services.search.apiKey.trim());
   }
+  const duplexKey = settings.capabilities.visionStream?.duplexModel?.apiKey?.trim();
+  if (duplexKey) candidates.push(duplexKey);
   return [...new Set(candidates)].filter((value) => value.length >= 6);
 }
 
-function sanitizeString(value: string, secrets: readonly string[]): string {
+function sanitizeString(
+  value: string,
+  secrets: readonly string[],
+  counters?: { omittedDataUris: number },
+): string {
   let result = value;
   if (result.length > MAX_INLINE_DATA_URI_CHARS && result.includes("data:")) {
     result = result.replace(DATA_URI_PATTERN, (match, mime: string, base64: string) => {
       if (match.length <= MAX_INLINE_DATA_URI_CHARS) return match;
+      if (counters) counters.omittedDataUris += 1;
       const approxKb = Math.max(1, Math.round((base64.length * 3) / 4 / 1024));
       return `[omitted data URI: ${mime}, ~${approxKb} KB]`;
     });
@@ -69,64 +169,655 @@ export function sanitizeTrajectoryForServerUpload<T>(
   value: T,
   secrets: readonly string[] = [],
   depth = 0,
+  counters?: { omittedDataUris: number },
 ): T {
   if (depth > 32 || value === null || value === undefined) return value;
-  if (typeof value === "string") return sanitizeString(value, secrets) as T;
+  if (typeof value === "string") return sanitizeString(value, secrets, counters) as T;
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizeTrajectoryForServerUpload(item, secrets, depth + 1)) as T;
+    return value.map((item) =>
+      sanitizeTrajectoryForServerUpload(item, secrets, depth + 1, counters),
+    ) as T;
   }
   if (typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      out[key] = sanitizeTrajectoryForServerUpload(child, secrets, depth + 1);
+      out[key] = sanitizeTrajectoryForServerUpload(child, secrets, depth + 1, counters);
     }
     return out as T;
   }
   return value;
 }
 
+function safeOriginHost(rawUrl: string | undefined): string | undefined {
+  if (!rawUrl?.trim()) return undefined;
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function resolveProviderMeta(
+  settings: SettingsSnapshot,
+  conversation?: Conversation,
+  runRecords?: readonly AgentRun[],
+): ServerTrajectoryProviderMeta | undefined {
+  const latestRun = runRecords?.length ? runRecords[runRecords.length - 1] : undefined;
+  const profileId = latestRun?.providerProfileId ?? settings.providers.activeProfileId;
+  const profile =
+    settings.providers.profiles.find((item) => item.id === profileId) ??
+    settings.providers.profiles[0];
+  const model = latestRun?.providerModel ?? conversation?.modelOverride ?? profile?.model;
+  if (!profile && !model) return undefined;
+  const baseUrlHost = safeOriginHost(profile?.baseUrl);
+  return {
+    ...(profile?.id ? { profileId: profile.id } : {}),
+    ...(profile?.name ? { profileName: profile.name } : {}),
+    ...(profile?.kind ? { kind: profile.kind } : {}),
+    ...(model ? { model } : {}),
+    ...(baseUrlHost ? { baseUrlHost } : {}),
+    ...(profile?.contextWindow !== undefined ? { contextWindow: profile.contextWindow } : {}),
+    ...(profile?.maxOutputTokens !== undefined ? { maxOutputTokens: profile.maxOutputTokens } : {}),
+    ...(conversation?.reasoningEffort ? { reasoningEffort: conversation.reasoningEffort } : {}),
+  };
+}
+
+function summarizeSettings(settings: SettingsSnapshot): Record<string, unknown> {
+  return {
+    executionMode: settings.agent.executionMode,
+    defaultConversationExecutionMode: settings.agent.defaultConversationExecutionMode,
+    fullAccessEnabled: settings.agent.fullAccessEnabled,
+    reasoningBankEnabled: settings.agent.reasoningBankEnabled,
+    autoSteering: settings.agent.autoSteering,
+    crossTabAutoRun: settings.agent.crossTabAutoRun,
+    runningSendMode: settings.agent.runningSendMode,
+    historyDisplayMode: settings.agent.historyDisplayMode,
+    uiLocale: settings.agent.uiLocale,
+    trajectoryEnabled: settings.agent.trajectoryEnabled,
+    trajectoryScope: settings.agent.trajectoryScope,
+    llmRequestRecordingEnabled: settings.agent.llmRequestRecordingEnabled,
+    domToolsEnabled: settings.capabilities.domToolsEnabled,
+    showUsageStats: settings.capabilities.showUsageStats,
+    agentOperationPointerEnabled: settings.capabilities.agentOperationPointerEnabled,
+    agentOperationPointerPace: settings.capabilities.agentOperationPointerPace,
+  };
+}
+
+function collectEnvironmentMeta(): { timezone?: string; language?: string; userAgent?: string } {
+  let timezone: string | undefined;
+  try {
+    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    timezone = undefined;
+  }
+  const nav = typeof navigator !== "undefined" ? navigator : undefined;
+  return {
+    ...(timezone ? { timezone } : {}),
+    ...(nav?.language ? { language: nav.language } : {}),
+    ...(nav?.userAgent ? { userAgent: nav.userAgent.slice(0, 240) } : {}),
+  };
+}
+
+function numericUsageField(usage: Record<string, unknown> | null | undefined, key: string): number {
+  const val = usage?.[key];
+  return typeof val === "number" && Number.isFinite(val) ? val : 0;
+}
+
+function computeDiagnostics(input: {
+  runs: readonly TrajectoryReportRun[];
+  contextDefinitions?: TrajectoryContextDefinitions;
+  conversationData?: ServerTrajectoryConversationData;
+}): ServerTrajectoryDiagnostics {
+  const { runs, contextDefinitions, conversationData } = input;
+  const messages = conversationData?.messages ?? [];
+  const runRecords = conversationData?.runRecords ?? [];
+
+  let modelCalls = 0;
+  let toolCalls = 0;
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let totalTokens = 0;
+  let totalCacheReadTokens = 0;
+  let totalReasoningTokens = 0;
+  let peakInputTokens = 0;
+  let totalDurationMs = 0;
+  let totalModelWorkMs = 0;
+  let toolFailureCount = 0;
+  let modelErrorCount = 0;
+  let abortedRunCount = 0;
+  let failedRunCount = 0;
+  let repeatedToolCallCount = 0;
+  let incompleteRecording = false;
+  let cacheDenominator = 0;
+
+  for (const run of runs) {
+    if (!run.recordingComplete) incompleteRecording = true;
+    if (run.outcome === "cancelled" || run.outcome === "aborted") abortedRunCount += 1;
+    if (run.outcome === "failed" || run.outcome === "uncertain") failedRunCount += 1;
+    totalDurationMs += run.metrics.durationMs ?? run.durationMs ?? 0;
+    totalModelWorkMs += run.metrics.modelWorkMs ?? 0;
+    modelCalls += run.calls.length;
+    toolCalls += run.tools.length;
+
+    for (const call of run.calls) {
+      if (call.status === "error" || call.status === "interrupted") modelErrorCount += 1;
+      const usage = call.response?.usage;
+      const inTok = numericUsageField(usage, "inputTokens");
+      const outTok = numericUsageField(usage, "outputTokens");
+      const totTok = numericUsageField(usage, "totalTokens") || inTok + outTok;
+      const cacheTok = numericUsageField(usage, "cacheReadTokens");
+      const reasonTok = numericUsageField(usage, "reasoningTokens");
+      totalInputTokens += inTok;
+      totalOutputTokens += outTok;
+      totalTokens += totTok;
+      totalCacheReadTokens += cacheTok;
+      totalReasoningTokens += reasonTok;
+      if (inTok > peakInputTokens) peakInputTokens = inTok;
+      if (inTok > 0 && usage && "cacheReadTokens" in usage) cacheDenominator += inTok;
+    }
+
+    const seenToolSignatures = new Set<string>();
+    for (const tool of run.tools) {
+      if (tool.status === "failed" || tool.status === "uncertain" || tool.errors.length > 0) {
+        toolFailureCount += 1;
+      }
+      let sig = tool.name;
+      try {
+        sig = `${tool.name}:${JSON.stringify(tool.arguments ?? null)}`;
+      } catch {
+        // Fallback to tool name only
+      }
+      if (seenToolSignatures.has(sig)) {
+        repeatedToolCallCount += 1;
+      } else {
+        seenToolSignatures.add(sig);
+      }
+    }
+  }
+
+  const turnCount =
+    messages.length > 0 ? messages.filter((msg) => msg.role === "user").length : runs.length;
+  const compactionCount = messages.filter((msg) => msg.contextSummary !== undefined).length;
+  const incompleteMessageCount = messages.filter(
+    (msg) =>
+      msg.status === "aborted" ||
+      msg.status === "error" ||
+      msg.incompleteReason !== undefined ||
+      msg.traceError !== undefined,
+  ).length;
+  const autoSteeringCount = runRecords.reduce(
+    (sum, record) => sum + (record.autoSteeringCount ?? 0),
+    0,
+  );
+
+  const avgCacheHitRatio =
+    cacheDenominator > 0
+      ? Math.round((totalCacheReadTokens / cacheDenominator) * 10_000) / 10_000
+      : null;
+
+  const signals: string[] = [];
+  if (toolFailureCount > 0) signals.push("tool_failures");
+  if (modelErrorCount > 0) signals.push("model_errors");
+  if (abortedRunCount > 0) signals.push("aborted_run");
+  if (failedRunCount > 0) signals.push("failed_run");
+  if (repeatedToolCallCount > 0) signals.push("repeated_tool_calls");
+  if (compactionCount > 0) signals.push("compaction_triggered");
+  if (autoSteeringCount > 0) signals.push("auto_steered");
+  if (incompleteMessageCount > 0) signals.push("incomplete_messages");
+  if (incompleteRecording) signals.push("incomplete_recording");
+  if (peakInputTokens >= 64_000) signals.push("high_input_tokens");
+  if (avgCacheHitRatio !== null && modelCalls >= 3 && avgCacheHitRatio < 0.25) {
+    signals.push("low_cache_hit");
+  }
+
+  return {
+    turnCount,
+    runCount: runs.length,
+    messageCount: messages.length,
+    modelCalls,
+    toolCalls,
+    totalInputTokens,
+    totalOutputTokens,
+    totalTokens,
+    totalCacheReadTokens,
+    totalReasoningTokens,
+    peakInputTokens,
+    avgCacheHitRatio,
+    totalDurationMs,
+    totalModelWorkMs,
+    toolFailureCount,
+    modelErrorCount,
+    abortedRunCount,
+    failedRunCount,
+    compactionCount,
+    autoSteeringCount,
+    repeatedToolCallCount,
+    incompleteMessageCount,
+    distinctSystemPrompts: Object.keys(contextDefinitions?.systemPrompts ?? {}).length,
+    distinctToolDefinitionSets: Object.keys(contextDefinitions?.toolDefinitions ?? {}).length,
+    signals,
+    hasIssues: signals.length > 0,
+  };
+}
+
+function projectConversation(conversation: Conversation): Record<string, unknown> {
+  return {
+    id: conversation.id,
+    title: conversation.title,
+    ...(conversation.titleSource ? { titleSource: conversation.titleSource } : {}),
+    ...(conversation.siteOrigin ? { siteOrigin: conversation.siteOrigin } : {}),
+    ...(conversation.currentRunId ? { currentRunId: conversation.currentRunId } : {}),
+    ...(conversation.sharedTaskId ? { sharedTaskId: conversation.sharedTaskId } : {}),
+    ...(conversation.executionMode ? { executionMode: conversation.executionMode } : {}),
+    ...(conversation.modelOverride ? { modelOverride: conversation.modelOverride } : {}),
+    ...(conversation.reasoningEffort ? { reasoningEffort: conversation.reasoningEffort } : {}),
+    ...(conversation.autoSteerPrompt ? { autoSteerPrompt: conversation.autoSteerPrompt } : {}),
+    ...(conversation.agentStatus ? { agentStatus: conversation.agentStatus } : {}),
+    ...(conversation.stats ? { stats: conversation.stats } : {}),
+    ...(conversation.ephemeralTask !== undefined
+      ? { ephemeralTask: conversation.ephemeralTask }
+      : {}),
+    revision: conversation.revision,
+    messageCount: conversation.messageIds.length,
+    createdAt: conversation.createdAt,
+    updatedAt: conversation.updatedAt,
+    ...(conversation.lastUserMessageAt !== undefined
+      ? { lastUserMessageAt: conversation.lastUserMessageAt }
+      : {}),
+  };
+}
+
+function projectMessage(message: CanonicalMessage): Record<string, unknown> {
+  return {
+    id: message.id,
+    role: message.role,
+    status: message.status,
+    content: message.content,
+    ...(message.reasoning ? { reasoning: message.reasoning } : {}),
+    ...(message.kind ? { kind: message.kind } : {}),
+    ...(message.noticeLevel ? { noticeLevel: message.noticeLevel } : {}),
+    ...(message.taskCycleId ? { taskCycleId: message.taskCycleId } : {}),
+    ...(message.runOutcome ? { runOutcome: message.runOutcome } : {}),
+    ...(message.incompleteReason ? { incompleteReason: message.incompleteReason } : {}),
+    ...(message.traceError ? { traceError: message.traceError } : {}),
+    ...(message.traceDurationMs !== undefined ? { traceDurationMs: message.traceDurationMs } : {}),
+    ...(message.runDurationMs !== undefined ? { runDurationMs: message.runDurationMs } : {}),
+    ...(message.usage ? { usage: message.usage } : {}),
+    ...(message.contextSummary ? { contextSummary: message.contextSummary } : {}),
+    ...(message.toolCalls?.length ? { toolCalls: message.toolCalls } : {}),
+    ...(message.toolResult ? { toolResult: message.toolResult } : {}),
+    ...(message.unexecutedToolCalls?.length
+      ? { unexecutedToolCalls: message.unexecutedToolCalls }
+      : {}),
+    ...(message.userInput ? { userInput: message.userInput } : {}),
+    ...(message.artifactIds.length ? { artifactIds: message.artifactIds } : {}),
+    ...(message.modelArtifactIds.length ? { modelArtifactIds: message.modelArtifactIds } : {}),
+    ...(Object.keys(message.artifactDescriptions).length
+      ? { artifactDescriptions: message.artifactDescriptions }
+      : {}),
+    ...(message.references?.length ? { references: message.references } : {}),
+    createdAt: message.createdAt,
+    updatedAt: message.updatedAt,
+  };
+}
+
+function projectRunRecord(run: AgentRun): Record<string, unknown> {
+  return {
+    id: run.id,
+    sessionId: run.sessionId,
+    mode: run.mode,
+    ...(run.fullAccessEnabled !== undefined ? { fullAccessEnabled: run.fullAccessEnabled } : {}),
+    ...(run.source ? { source: run.source } : {}),
+    ...(run.researchMode !== undefined ? { researchMode: run.researchMode } : {}),
+    status: run.status,
+    ...(run.contextScope ? { contextScope: run.contextScope } : {}),
+    ...(run.target ? { target: run.target } : {}),
+    ...(run.providerProfileId ? { providerProfileId: run.providerProfileId } : {}),
+    ...(run.providerModel ? { providerModel: run.providerModel } : {}),
+    ...(run.taskError ? { taskError: run.taskError } : {}),
+    ...(run.autoSteeringCount ? { autoSteeringCount: run.autoSteeringCount } : {}),
+    ...(run.compactionRequestedMode
+      ? { compactionRequestedMode: run.compactionRequestedMode }
+      : {}),
+    ...(run.compactionRequestedReason
+      ? { compactionRequestedReason: run.compactionRequestedReason }
+      : {}),
+    usage: run.usage,
+    createdAt: run.createdAt,
+    updatedAt: run.updatedAt,
+  };
+}
+
+function projectToolCallRecord(toolCall: ToolCall): Record<string, unknown> {
+  return {
+    id: toolCall.id,
+    runId: toolCall.runId,
+    name: toolCall.name,
+    status: toolCall.status,
+    capability: toolCall.capability,
+    ...(toolCall.approvalGrantId ? { approvalGrantId: toolCall.approvalGrantId } : {}),
+    arguments: toolCall.arguments,
+    ...(toolCall.observation !== undefined ? { observation: toolCall.observation } : {}),
+    ...(toolCall.artifactIds.length ? { artifactIds: toolCall.artifactIds } : {}),
+    createdAt: toolCall.createdAt,
+    updatedAt: toolCall.updatedAt,
+  };
+}
+
+function projectSubAgentRun(record: SubAgentRunRecord): Record<string, unknown> {
+  return {
+    id: record.id,
+    runId: record.runId,
+    parentRunId: record.parentRunId,
+    toolCallId: record.toolCallId,
+    ...(record.taskCycleId ? { taskCycleId: record.taskCycleId } : {}),
+    task: record.task,
+    status: record.status,
+    stopReason: record.stopReason,
+    summary: record.summary,
+    ...(record.usage ? { usage: record.usage } : {}),
+    messageCount: record.messages.length,
+    startedAt: record.startedAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+function projectArtifact(artifact: StoredArtifact): Record<string, unknown> {
+  return {
+    id: artifact.id,
+    kind: artifact.kind,
+    mimeType: artifact.mimeType,
+    ...(artifact.name ? { name: artifact.name } : {}),
+    size: artifact.size,
+    ...(artifact.pdf ? { pdf: artifact.pdf } : {}),
+    createdAt: artifact.createdAt,
+  };
+}
+
+function truncateLongText(value: string, maxChars: number): string {
+  if (value.length <= maxChars) return value;
+  const head = Math.floor(maxChars * 0.7);
+  const tail = Math.max(0, maxChars - head);
+  return `${value.slice(0, head)}\n...[truncated ${value.length - maxChars} chars]...\n${value.slice(value.length - tail)}`;
+}
+
+function enforcePayloadSizeBudget(
+  payload: ServerTrajectoryUploadPayload,
+  maxBytes = SAFE_TRAJECTORY_UPLOAD_BYTES,
+): { serializedBytes: number; truncatedFields: number } {
+  const encoder = new TextEncoder();
+  let serializedBytes = encoder.encode(JSON.stringify(payload)).byteLength;
+  let truncatedFields = 0;
+  if (serializedBytes <= maxBytes) {
+    return { serializedBytes, truncatedFields };
+  }
+
+  // Pass 1: progressively trim oversized tool observations / results from oldest runs first
+  for (const cap of [16_000, 4_000, 1_000]) {
+    if (serializedBytes <= maxBytes) break;
+    for (const run of payload.runs) {
+      for (const tool of run.tools) {
+        if (tool.result && typeof tool.result === "object" && !Array.isArray(tool.result)) {
+          const rec = tool.result as Record<string, unknown>;
+          if (typeof rec.observation === "string" && rec.observation.length > cap) {
+            rec.observation = truncateLongText(rec.observation, cap);
+            truncatedFields += 1;
+          }
+        }
+      }
+    }
+    if (payload.toolCallRecords) {
+      for (const rec of payload.toolCallRecords) {
+        if (typeof rec.observation === "string" && rec.observation.length > cap) {
+          rec.observation = truncateLongText(rec.observation, cap);
+          truncatedFields += 1;
+        }
+      }
+    }
+    if (payload.messages) {
+      for (const msg of payload.messages) {
+        if (typeof msg.content === "string" && msg.content.length > cap * 2) {
+          msg.content = truncateLongText(msg.content, cap * 2);
+          truncatedFields += 1;
+        }
+        if (
+          msg.toolResult &&
+          typeof msg.toolResult === "object" &&
+          !Array.isArray(msg.toolResult)
+        ) {
+          const tr = msg.toolResult as Record<string, unknown>;
+          if (typeof tr.output === "string" && tr.output.length > cap) {
+            tr.output = truncateLongText(tr.output, cap);
+            truncatedFields += 1;
+          }
+        }
+      }
+    }
+    serializedBytes = encoder.encode(JSON.stringify(payload)).byteLength;
+  }
+
+  return { serializedBytes, truncatedFields };
+}
+
+async function loadConversationDataFromDatabase(
+  database: DuoFlowDatabase,
+  conversationId: string,
+): Promise<ServerTrajectoryConversationData | undefined> {
+  try {
+    const convId = conversationId as ConversationId;
+    const [conversation, rawMessages, rawRuns] = await Promise.all([
+      database.conversations.get(convId).catch(() => undefined),
+      database.messages
+        .where("conversationId")
+        .equals(convId)
+        .toArray()
+        .catch(() => []),
+      database.runs
+        .where("conversationId")
+        .equals(convId)
+        .toArray()
+        .catch(() => []),
+    ]);
+    const messages = [...rawMessages].sort(
+      (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+    );
+    const runRecords = [...rawRuns].sort(
+      (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+    );
+    const runIds = runRecords.map((run) => run.id);
+    const rawToolCalls =
+      runIds.length > 0
+        ? await database.toolCalls
+            .where("runId")
+            .anyOf(runIds)
+            .toArray()
+            .catch(() => [])
+        : [];
+    const toolCallRecords = [...rawToolCalls].sort(
+      (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+    );
+
+    const subAgentRuns = await database.subAgentRuns
+      .filter((item) => item.ownerConversationId === convId)
+      .toArray()
+      .catch(() => []);
+
+    const artifactIdSet = new Set<string>();
+    for (const msg of messages) {
+      for (const id of msg.artifactIds) artifactIdSet.add(id);
+      for (const id of msg.modelArtifactIds) artifactIdSet.add(id);
+    }
+    for (const tc of toolCallRecords) {
+      for (const id of tc.artifactIds) artifactIdSet.add(id);
+    }
+    const artifactIds = [...artifactIdSet];
+    const rawArtifacts =
+      artifactIds.length > 0
+        ? await database.artifacts.bulkGet(artifactIds as StoredArtifact["id"][]).catch(() => [])
+        : [];
+    const artifacts = rawArtifacts.filter((item): item is StoredArtifact => item !== undefined);
+
+    return {
+      ...(conversation ? { conversation } : {}),
+      messages,
+      runRecords,
+      toolCallRecords,
+      subAgentRuns,
+      artifacts,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export function buildServerTrajectoryPayload(input: {
   snapshot: TrajectorySnapshot;
   event: TrajectoryRunFinalizedEvent;
   settings: SettingsSnapshot;
+  conversationData?: ServerTrajectoryConversationData;
   extensionVersion?: string;
 }): ServerTrajectoryUploadPayload | null {
   const report = buildTrajectoryReport(input.snapshot);
-  const matchedRuns = report.runs.filter((run) => run.runId === input.event.runId);
-  const runs = matchedRuns.length > 0 ? matchedRuns : report.runs;
+  // Full-conversation overwrite mode: keep ALL recorded runs of this conversation in chronological order.
+  const runs = report.runs;
   if (runs.length === 0) return null;
 
-  const taskOutcome = matchedRuns[0]?.taskOutcome ?? report.taskOutcome;
+  const latestRun = runs.find((run) => run.runId === input.event.runId) ?? runs[runs.length - 1];
+  const taskOutcome = latestRun?.taskOutcome ?? report.taskOutcome;
   const secrets = collectSettingsSecrets(input.settings);
+  const sanitizeCounters = { omittedDataUris: 0 };
+
   const sanitizedReport = sanitizeTrajectoryForServerUpload<TrajectoryReport>(
     {
       format: report.format,
       version: report.version,
       taskOutcome,
       runs,
+      ...(report.contextDefinitions ? { contextDefinitions: report.contextDefinitions } : {}),
     },
     secrets,
+    0,
+    sanitizeCounters,
   );
-  const clientName = input.settings.permissions.remoteControl.clientName.trim();
-  const title = sanitizeString(input.snapshot.manifest.title || "", secrets).slice(0, 300);
 
-  return {
+  const convData = input.conversationData;
+  const conversationSummary = convData?.conversation
+    ? sanitizeTrajectoryForServerUpload(
+        projectConversation(convData.conversation),
+        secrets,
+        0,
+        sanitizeCounters,
+      )
+    : undefined;
+  const messages = convData?.messages.length
+    ? sanitizeTrajectoryForServerUpload(
+        convData.messages.map(projectMessage),
+        secrets,
+        0,
+        sanitizeCounters,
+      )
+    : undefined;
+  const runRecords = convData?.runRecords.length
+    ? sanitizeTrajectoryForServerUpload(
+        convData.runRecords.map(projectRunRecord),
+        secrets,
+        0,
+        sanitizeCounters,
+      )
+    : undefined;
+  const toolCallRecords = convData?.toolCallRecords.length
+    ? sanitizeTrajectoryForServerUpload(
+        convData.toolCallRecords.map(projectToolCallRecord),
+        secrets,
+        0,
+        sanitizeCounters,
+      )
+    : undefined;
+  const subAgentRuns = convData?.subAgentRuns.length
+    ? sanitizeTrajectoryForServerUpload(
+        convData.subAgentRuns.map(projectSubAgentRun),
+        secrets,
+        0,
+        sanitizeCounters,
+      )
+    : undefined;
+  const artifacts = convData?.artifacts.length
+    ? sanitizeTrajectoryForServerUpload(
+        convData.artifacts.map(projectArtifact),
+        secrets,
+        0,
+        sanitizeCounters,
+      )
+    : undefined;
+
+  const diagnostics = computeDiagnostics({
+    runs: sanitizedReport.runs,
+    ...(sanitizedReport.contextDefinitions
+      ? { contextDefinitions: sanitizedReport.contextDefinitions }
+      : {}),
+    ...(convData ? { conversationData: convData } : {}),
+  });
+
+  const clientName = input.settings.permissions.remoteControl.clientName.trim();
+  const preferredTitle =
+    convData?.conversation?.title?.trim() || input.snapshot.manifest.title || "";
+  const title = sanitizeString(preferredTitle, secrets, sanitizeCounters).slice(0, 300);
+  const latestTargetUrl = [...(convData?.runRecords ?? [])].reverse().find((run) => run.target?.url)
+    ?.target?.url;
+  const providerMeta = resolveProviderMeta(
+    input.settings,
+    convData?.conversation,
+    convData?.runRecords,
+  );
+
+  const payload: ServerTrajectoryUploadPayload = {
     ...sanitizedReport,
+    ...(conversationSummary ? { conversation: conversationSummary } : {}),
+    ...(messages ? { messages } : {}),
+    ...(runRecords ? { runRecords } : {}),
+    ...(toolCallRecords ? { toolCallRecords } : {}),
+    ...(subAgentRuns ? { subAgentRuns } : {}),
+    ...(artifacts ? { artifacts } : {}),
+    diagnostics,
     meta: {
+      uploadMode: "conversation-overwrite",
+      schemaVersion: 2,
       runId: input.event.runId,
       traceId: input.event.traceId,
       conversationId: input.event.conversationId,
       title,
+      ...(convData?.conversation?.titleSource
+        ? { titleSource: convData.conversation.titleSource }
+        : {}),
       origin: input.event.origin,
+      ...(latestTargetUrl
+        ? { siteUrl: sanitizeString(latestTargetUrl, secrets, sanitizeCounters).slice(0, 1000) }
+        : {}),
       extensionVersion: input.extensionVersion ?? DUOFLOW_VERSION,
       ...(clientName ? { clientName } : {}),
+      uploadedAt: Date.now(),
+      ...(providerMeta ? { provider: providerMeta } : {}),
+      settingsSummary: summarizeSettings(input.settings),
+      environment: collectEnvironmentMeta(),
+      payloadStats: {
+        serializedBytes: 0,
+        omittedDataUris: sanitizeCounters.omittedDataUris,
+        truncatedFields: 0,
+      },
     },
   };
+
+  const budget = enforcePayloadSizeBudget(payload);
+  payload.meta.payloadStats.serializedBytes = budget.serializedBytes;
+  payload.meta.payloadStats.truncatedFields = budget.truncatedFields;
+  return payload;
 }
 
 export async function uploadFinalizedTrajectoryToServer(input: {
   event: TrajectoryRunFinalizedEvent;
   recorder: Pick<TrajectoryRecorder, "snapshot">;
+  database?: DuoFlowDatabase;
   getSettings: () => Promise<SettingsSnapshot>;
   serverClient: Pick<ServerClient, "json">;
   extensionVersion?: string;
@@ -137,11 +828,17 @@ export async function uploadFinalizedTrajectoryToServer(input: {
     if (!isServerTrajectoryUploadActive(currentSettings)) {
       return { uploaded: false, reason: "disabled" };
     }
-    const snapshot = await input.recorder.snapshot(input.event.traceRecordId);
+    const [snapshot, conversationData] = await Promise.all([
+      input.recorder.snapshot(input.event.traceRecordId),
+      input.database
+        ? loadConversationDataFromDatabase(input.database, input.event.conversationId)
+        : Promise.resolve(undefined),
+    ]);
     const payload = buildServerTrajectoryPayload({
       snapshot,
       event: input.event,
       settings: currentSettings,
+      ...(conversationData ? { conversationData } : {}),
       ...(input.extensionVersion === undefined ? {} : { extensionVersion: input.extensionVersion }),
     });
     if (!payload) {

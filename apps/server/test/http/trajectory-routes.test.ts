@@ -267,3 +267,189 @@ test("trajectory routes support ingest, listing, filtering, raw JSON fetch, tena
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("trajectory routes overwrite by conversationId, preserve deduplicated contextDefinitions, clean superseded legacy files, and filter hasIssues", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-trajectories-overwrite-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+  const config = loadConfig(["--root", root, "--auth-file", authFile], {
+    WA_ROOT_API_ALIAS: "true",
+  });
+  const app = await buildApp({ config, logger: false });
+
+  try {
+    const convId = "conversation_multi_turn_01";
+
+    // 0. Legacy per-run upload for the same conversation should be superseded cleanly
+    const legacyUpload = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload: sampleTrajectory({
+        meta: {
+          runId: "run_legacy_000",
+          traceId: `trace_${convId}`,
+          conversationId: convId,
+          title: "Legacy turn 0",
+          origin: "https://example.com",
+          extensionVersion: "0.99.51",
+        },
+      }),
+    });
+    assert.equal(legacyUpload.statusCode, 200);
+    const legacyId = legacyUpload.json().id;
+
+    // 1. Turn 1 full-conversation overwrite upload
+    const turn1Payload = sampleTrajectory({
+      contextDefinitions: {
+        systemPrompts: {
+          sys_abc: { hash: "sys_abc", chars: 24, text: "You are DuoFlow browser." },
+        },
+        toolDefinitions: {
+          tools_xyz: {
+            hash: "tools_xyz",
+            count: 1,
+            chars: 64,
+            names: ["read_page"],
+            tools: [{ type: "function", function: { name: "read_page" } }],
+          },
+        },
+      },
+      diagnostics: {
+        turnCount: 1,
+        runCount: 1,
+        messageCount: 2,
+        modelCalls: 1,
+        toolCalls: 1,
+        totalTokens: 1200,
+        peakInputTokens: 1000,
+        toolFailureCount: 0,
+        compactionCount: 0,
+        signals: [],
+        hasIssues: false,
+      },
+      meta: {
+        uploadMode: "conversation-overwrite",
+        schemaVersion: 2,
+        runId: "run_turn_001",
+        traceId: `trace_${convId}`,
+        conversationId: convId,
+        title: "Multi-turn Session",
+        origin: "https://example.com",
+        extensionVersion: "0.99.58",
+        provider: { model: "gpt-4o-mini", kind: "openai-compatible" },
+      },
+    });
+    const res1 = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload: turn1Payload,
+    });
+    assert.equal(res1.statusCode, 200);
+    const body1 = res1.json();
+    assert.equal(body1.id, `conv-${convId}`);
+    assert.equal(body1.overwritten, true);
+    assert.equal(body1.runCount, 1);
+
+    // Legacy per-run file for the same conversation was cleaned up
+    const legacyGone = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${legacyId}`,
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(legacyGone.statusCode, 404);
+
+    // 2. Turn 2 full-conversation overwrite upload (now 2 runs + tool failure signal)
+    const turn2Payload = {
+      ...turn1Payload,
+      runs: [
+        turn1Payload.runs[0],
+        {
+          ...turn1Payload.runs[0],
+          runId: "run_turn_002",
+          outcome: "completed",
+        },
+      ],
+      diagnostics: {
+        ...turn1Payload.diagnostics,
+        turnCount: 2,
+        runCount: 2,
+        messageCount: 5,
+        modelCalls: 3,
+        toolCalls: 2,
+        totalTokens: 85000,
+        peakInputTokens: 66000,
+        toolFailureCount: 1,
+        compactionCount: 1,
+        signals: ["tool_failures", "compaction_triggered", "high_input_tokens"],
+        hasIssues: true,
+      },
+      meta: {
+        ...turn1Payload.meta,
+        runId: "run_turn_002",
+        title: "Multi-turn Session (Updated)",
+      },
+    };
+    const res2 = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload: turn2Payload,
+    });
+    assert.equal(res2.statusCode, 200);
+    assert.equal(res2.json().id, `conv-${convId}`);
+    assert.equal(res2.json().overwritten, true);
+    assert.equal(res2.json().runCount, 2);
+
+    // Only ONE index item exists for this conversation
+    const listAll = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(listAll.statusCode, 200);
+    assert.equal(listAll.json().total, 1);
+    const summary = listAll.json().items[0];
+    assert.equal(summary.id, `conv-${convId}`);
+    assert.equal(summary.uploadMode, "conversation-overwrite");
+    assert.equal(summary.runCount, 2);
+    assert.equal(summary.turnCount, 2);
+    assert.equal(summary.totalTokens, 85000);
+    assert.equal(summary.hasIssues, true);
+    assert.deepEqual(summary.signals, [
+      "tool_failures",
+      "compaction_triggered",
+      "high_input_tokens",
+    ]);
+
+    // Filter by hasIssues=true / hasIssues=false
+    const issueList = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories?hasIssues=true",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(issueList.json().total, 1);
+    const cleanList = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories?hasIssues=false",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(cleanList.json().total, 0);
+
+    // Fetch raw JSON and confirm both runs and deduplicated contextDefinitions are preserved
+    const rawRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/conv-${convId}`,
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(rawRes.statusCode, 200);
+    const raw = rawRes.json();
+    assert.equal(raw.runs.length, 2);
+    assert.equal(raw.contextDefinitions.systemPrompts.sys_abc.text, "You are DuoFlow browser.");
+    assert.deepEqual(raw.contextDefinitions.toolDefinitions.tools_xyz.names, ["read_page"]);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -287,4 +287,260 @@ describe("trajectory server auto-upload", () => {
     expect(failed).toMatchObject({ uploaded: false, reason: "error" });
     expect(warn).toHaveBeenCalledTimes(1);
   });
+
+  it("uploads full multi-turn conversation overwrite payload with deduplicated system/tool definitions, contextStats, DB history, and diagnostics", async () => {
+    const database = createDatabase();
+    const configured = makeSettings({
+      serverUrl: "https://server.example/duoflow",
+      trajectoryEnabled: false,
+    });
+    const finalizedEvents: TrajectoryRunFinalizedEvent[] = [];
+    let tick = 1_764_000_000_000;
+    const recorder = new TrajectoryRecorder(
+      database,
+      configured,
+      () => (tick += 100),
+      undefined,
+      (event) => finalizedEvents.push(event),
+    );
+
+    const run1 = makeRun();
+    const convId = run1.conversationId;
+    const run2 = AgentRunSchema.parse({
+      ...run1,
+      id: createId("run"),
+      sessionId: createId("session"),
+      createdAt: 2000,
+      updatedAt: 2000,
+    });
+
+    const msg1 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "user",
+      content: "Turn 1: inspect dashboard",
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    const msg2 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "assistant",
+      content: "Dashboard checked.",
+      createdAt: 1500,
+      updatedAt: 1500,
+    });
+    const msg3 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "user",
+      content: "Turn 2: click export button",
+      createdAt: 2000,
+      updatedAt: 2000,
+    });
+    await database.conversations.put({
+      id: convId,
+      currentRunId: run2.id,
+      title: "Dashboard Export Session",
+      titleSource: "auto",
+      siteOrigin: "https://app.example",
+      messageIds: [msg1.id, msg2.id, msg3.id],
+      createdAt: 1000,
+      updatedAt: 2500,
+      revision: 3,
+    });
+    await database.messages.bulkPut([msg1, msg2, msg3]);
+    await database.runs.bulkPut([run1, run2]);
+
+    const sharedSystem = "You are DuoFlow. Never expose sk-super-secret-key-999999.";
+    const sharedTools = [
+      {
+        type: "function",
+        function: {
+          name: "read_page",
+          description: "Read current page",
+          parameters: { type: "object", properties: {} },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "click_element",
+          description: "Click element by idx",
+          parameters: { type: "object", properties: { idx: { type: "number" } } },
+        },
+      },
+    ];
+
+    // Turn 1 run
+    const ctx1 = recorder.startRun({ run: run1, messages: [msg1] });
+    if (!ctx1) throw new Error("expected ctx1");
+    recorder.record(ctx1, "model.http_request", {
+      requestId: "req-1",
+      logicalRequestId: "log-1",
+      attempt: 1,
+      model: "gpt-4o-mini",
+      url: "https://model.example/v1/chat/completions?key=secret",
+      startedAt: 1_764_000_000_500,
+      body: {
+        model: "gpt-4o-mini",
+        temperature: 0.2,
+        messages: [
+          { role: "system", content: sharedSystem },
+          { role: "user", content: "Turn 1: inspect dashboard" },
+        ],
+        tools: sharedTools,
+      },
+    });
+    recorder.record(ctx1, "model.response", {
+      requestId: "req-1",
+      logicalRequestId: "log-1",
+      model: "gpt-4o-mini",
+      text: "Dashboard checked.",
+      reasoning: "Checking dashboard first",
+      toolCalls: [],
+      usage: { inputTokens: 1000, outputTokens: 50, totalTokens: 1050, cacheReadTokens: 0 },
+      finishReason: "stop",
+      durationMs: 400,
+    });
+    recorder.endRun(run1.id, { status: "completed" });
+
+    // Turn 2 run in the SAME conversation with identical system + tools
+    const ctx2 = recorder.startRun({ run: run2, messages: [msg1, msg2, msg3] });
+    if (!ctx2) throw new Error("expected ctx2");
+    recorder.record(ctx2, "model.http_request", {
+      requestId: "req-2",
+      logicalRequestId: "log-2",
+      attempt: 1,
+      model: "gpt-4o-mini",
+      url: "https://model.example/v1/chat/completions",
+      startedAt: 1_764_000_002_000,
+      body: {
+        model: "gpt-4o-mini",
+        messages: [
+          { role: "system", content: sharedSystem },
+          { role: "user", content: "Turn 1: inspect dashboard" },
+          { role: "assistant", content: "Dashboard checked." },
+          { role: "user", content: "Turn 2: click export button" },
+        ],
+        tools: sharedTools,
+      },
+    });
+    recorder.record(ctx2, "tool.call", {
+      callId: "tc-2",
+      name: "click_element",
+      arguments: { idx: 7 },
+    });
+    recorder.record(ctx2, "tool.result", {
+      callId: "tc-2",
+      name: "click_element",
+      result: { ok: false, error: "Element not found" },
+    });
+    recorder.record(ctx2, "model.response", {
+      requestId: "req-2",
+      logicalRequestId: "log-2",
+      model: "gpt-4o-mini",
+      text: "Export button click failed.",
+      reasoning: "Trying click",
+      toolCalls: [],
+      usage: { inputTokens: 2000, outputTokens: 80, totalTokens: 2080, cacheReadTokens: 1500 },
+      finishReason: "stop",
+      durationMs: 600,
+    });
+    recorder.endRun(run2.id, { status: "completed" });
+    await recorder.flush();
+    await Promise.resolve();
+
+    const latestFinalized = finalizedEvents.find((e) => e.runId === run2.id);
+    expect(latestFinalized).toBeDefined();
+    if (!latestFinalized) throw new Error("expected turn 2 finalized event");
+
+    const jsonSpy = vi.fn().mockResolvedValue({ ok: true, id: `conv-${convId}` });
+    const res = await uploadFinalizedTrajectoryToServer({
+      event: latestFinalized,
+      recorder,
+      database,
+      getSettings: async () => configured,
+      serverClient: { json: jsonSpy },
+      extensionVersion: "0.99.58",
+    });
+
+    expect(res.uploaded).toBe(true);
+    const payload = jsonSpy.mock.calls[0]?.[2] as Record<string, unknown>;
+    const runs = payload.runs as Array<{
+      runId: string;
+      input: { userPrompt?: string } | null;
+      calls: Array<{
+        startedAt: number | null;
+        providerEndpoint?: string;
+        systemPromptHash?: string;
+        toolDefinitionsHash?: string;
+        contextStats?: { messageCount: number; cacheHitRatio: number | null };
+      }>;
+    }>;
+
+    // Both Turn 1 and Turn 2 runs are uploaded in chronological order
+    expect(runs).toHaveLength(2);
+    expect(runs.map((r) => r.runId)).toEqual([run1.id, run2.id]);
+    expect(runs[0]?.input?.userPrompt).toBe("Turn 1: inspect dashboard");
+    expect(runs[1]?.input?.userPrompt).toBe("Turn 2: click export button");
+
+    // System prompt and tool definitions are stored ONCE (deduplicated) and redacted
+    const defs = payload.contextDefinitions as {
+      systemPrompts: Record<string, { text: string; chars: number }>;
+      toolDefinitions: Record<string, { count: number; names: string[]; tools: unknown[] }>;
+    };
+    const sysHashes = Object.keys(defs.systemPrompts);
+    const toolHashes = Object.keys(defs.toolDefinitions);
+    expect(sysHashes).toHaveLength(1);
+    expect(toolHashes).toHaveLength(1);
+    expect(defs.systemPrompts[sysHashes[0] ?? ""]?.text).toBe(
+      "You are DuoFlow. Never expose [REDACTED].",
+    );
+    expect(defs.toolDefinitions[toolHashes[0] ?? ""]?.names).toEqual([
+      "read_page",
+      "click_element",
+    ]);
+
+    // Both calls reference the exact same deduplicated hashes and have contextStats + sanitized endpoint
+    expect(runs[0]?.calls[0]?.systemPromptHash).toBe(sysHashes[0]);
+    expect(runs[1]?.calls[0]?.systemPromptHash).toBe(sysHashes[0]);
+    expect(runs[0]?.calls[0]?.toolDefinitionsHash).toBe(toolHashes[0]);
+    expect(runs[1]?.calls[0]?.toolDefinitionsHash).toBe(toolHashes[0]);
+    expect(runs[0]?.calls[0]?.providerEndpoint).toBe("https://model.example/v1/chat/completions");
+    expect(runs[0]?.calls[0]?.startedAt).toBe(1_764_000_000_500);
+    expect(runs[1]?.calls[0]?.contextStats?.messageCount).toBe(4);
+    expect(runs[1]?.calls[0]?.contextStats?.cacheHitRatio).toBe(0.75);
+
+    // Authoritative DB conversation + messages + diagnostics + rich meta
+    expect(payload.conversation).toMatchObject({
+      id: convId,
+      title: "Dashboard Export Session",
+      titleSource: "auto",
+    });
+    expect(payload.messages).toHaveLength(3);
+    expect(payload.diagnostics).toMatchObject({
+      turnCount: 2,
+      runCount: 2,
+      messageCount: 3,
+      totalTokens: 3130,
+      peakInputTokens: 2000,
+      toolFailureCount: 1,
+      distinctSystemPrompts: 1,
+      distinctToolDefinitionSets: 1,
+      hasIssues: true,
+    });
+    expect(payload.meta).toMatchObject({
+      uploadMode: "conversation-overwrite",
+      schemaVersion: 2,
+      conversationId: convId,
+      title: "Dashboard Export Session",
+      extensionVersion: "0.99.58",
+      provider: {
+        kind: "openai-compatible",
+        model: "gpt-4o-mini",
+        baseUrlHost: "https://model.example",
+      },
+    });
+  });
 });

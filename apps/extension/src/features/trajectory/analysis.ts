@@ -4,16 +4,67 @@ import {
   type TaskOutcome,
   type TaskOutcomeStatus,
 } from "../agent/task-outcome";
+import { isEncodedRequestBody } from "./input-codec";
 import type { TrajectorySnapshot } from "./recorder";
+
+export type TrajectoryCallContextStats = {
+  messageCount: number;
+  roleCounts: {
+    system: number;
+    user: number;
+    assistant: number;
+    tool: number;
+    other: number;
+  };
+  systemChars: number;
+  toolsChars: number;
+  historyChars: number;
+  toolObservationChars: number;
+  totalRequestChars: number;
+  imageCount: number;
+  cacheHitRatio: number | null;
+  topHeavyMessages: Array<{
+    index: number;
+    role: string;
+    toolName?: string;
+    chars: number;
+  }>;
+};
+
+export type TrajectorySystemPromptDefinition = {
+  hash: string;
+  chars: number;
+  text: string;
+};
+
+export type TrajectoryToolDefinitionSet = {
+  hash: string;
+  count: number;
+  chars: number;
+  names: string[];
+  tools: unknown[];
+};
+
+export type TrajectoryContextDefinitions = {
+  systemPrompts: Record<string, TrajectorySystemPromptDefinition>;
+  toolDefinitions: Record<string, TrajectoryToolDefinitionSet>;
+};
 
 export type TrajectoryReportCall = {
   requestId: string;
+  logicalRequestId?: string;
   ordinal: number;
+  attempt?: number;
   model: string | null;
+  providerEndpoint?: string;
   status: "pending" | "completed" | "error" | "interrupted";
   startedAt: number | null;
   endedAt: number | null;
   durationMs: number | null;
+  systemPromptHash?: string;
+  toolDefinitionsHash?: string;
+  requestParams?: Record<string, unknown>;
+  contextStats?: TrajectoryCallContextStats;
   request: unknown;
   response: {
     text: string;
@@ -72,6 +123,7 @@ export type TrajectoryReport = {
   version: 1;
   taskOutcome: TaskOutcomeStatus;
   runs: TrajectoryReportRun[];
+  contextDefinitions?: TrajectoryContextDefinitions;
 };
 
 type EventData = Record<string, unknown>;
@@ -160,6 +212,323 @@ function sumUsage(calls: readonly TrajectoryReportCall[], key: string): number |
   return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
 }
 
+function fnv1a64Hex(input: string): string {
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= BigInt(input.charCodeAt(i));
+    hash = (hash * prime) & mask;
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
+function sanitizeProviderEndpoint(rawUrl: unknown): string | undefined {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return undefined;
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function extractTextFromContent(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const rec = item as Record<string, unknown>;
+          if (typeof rec.text === "string") return rec.text;
+          if (typeof rec.content === "string") return rec.content;
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+  if (value && typeof value === "object") {
+    const rec = value as Record<string, unknown>;
+    if (typeof rec.text === "string") return rec.text;
+    if (Array.isArray(rec.parts)) return extractTextFromContent(rec.parts);
+  }
+  return "";
+}
+
+function countImagesInValue(value: unknown, depth = 0): number {
+  if (depth > 8 || value === null || value === undefined) return 0;
+  if (Array.isArray(value)) {
+    let total = 0;
+    for (const item of value) total += countImagesInValue(item, depth + 1);
+    return total;
+  }
+  if (typeof value === "object") {
+    const rec = value as Record<string, unknown>;
+    if (
+      rec.type === "image_url" ||
+      rec.type === "input_image" ||
+      rec.type === "image" ||
+      "inlineData" in rec ||
+      "inline_data" in rec
+    ) {
+      return 1;
+    }
+    let total = 0;
+    for (const child of Object.values(rec)) total += countImagesInValue(child, depth + 1);
+    return total;
+  }
+  return 0;
+}
+
+function serializedChars(value: unknown): number {
+  if (typeof value === "string") return value.length;
+  try {
+    return JSON.stringify(value)?.length ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+function extractToolNameFromDefinition(def: unknown): string | undefined {
+  if (!def || typeof def !== "object") return undefined;
+  const rec = def as Record<string, unknown>;
+  if (typeof rec.name === "string" && rec.name) return rec.name;
+  const fn = rec.function;
+  if (fn && typeof fn === "object" && typeof (fn as Record<string, unknown>).name === "string") {
+    return (fn as Record<string, unknown>).name as string;
+  }
+  return undefined;
+}
+
+function normalizeToolsArray(rawTools: unknown): { tools: unknown[]; names: string[] } | null {
+  if (!Array.isArray(rawTools) || rawTools.length === 0) return null;
+  const names: string[] = [];
+  for (const item of rawTools) {
+    const direct = extractToolNameFromDefinition(item);
+    if (direct) {
+      names.push(direct);
+      continue;
+    }
+    // Gemini functionDeclarations / function_declarations wrapper
+    if (item && typeof item === "object") {
+      const rec = item as Record<string, unknown>;
+      const decls = Array.isArray(rec.functionDeclarations)
+        ? rec.functionDeclarations
+        : Array.isArray(rec.function_declarations)
+          ? rec.function_declarations
+          : undefined;
+      if (decls) {
+        for (const decl of decls) {
+          const name = extractToolNameFromDefinition(decl);
+          if (name) names.push(name);
+        }
+      }
+    }
+  }
+  return { tools: rawTools, names };
+}
+
+type ExtractedHttpRequestContext = {
+  systemPrompt: string | null;
+  toolDefinitions: { tools: unknown[]; names: string[] } | null;
+  requestParams?: Record<string, unknown>;
+  contextStats: TrajectoryCallContextStats;
+};
+
+const INTERESTING_REQUEST_PARAM_KEYS = [
+  "temperature",
+  "top_p",
+  "max_tokens",
+  "max_completion_tokens",
+  "max_output_tokens",
+  "reasoning_effort",
+  "reasoning",
+  "thinking",
+  "tool_choice",
+  "parallel_tool_calls",
+  "stream",
+  "generationConfig",
+];
+
+function resolveEncodedRequestBody(
+  rawBody: unknown,
+  payloads: ReadonlyMap<string, string>,
+): unknown {
+  if (typeof rawBody === "string") {
+    try {
+      return JSON.parse(rawBody);
+    } catch {
+      return null;
+    }
+  }
+  if (!isEncodedRequestBody(rawBody)) return rawBody;
+  const decoded: Record<string, unknown> = { ...rawBody.data };
+  const lookup = (id: string): unknown => {
+    const raw = payloads.get(id);
+    if (!raw) return undefined;
+    try {
+      const parsed = JSON.parse(raw) as { data?: unknown };
+      return decodeTrajectoryValue(parsed.data, payloads);
+    } catch {
+      return undefined;
+    }
+  };
+  if (rawBody.messageField && Array.isArray(rawBody.messageIds)) {
+    const resolvedMessages: unknown[] = [];
+    for (const id of rawBody.messageIds) {
+      const msg = lookup(id);
+      if (msg !== undefined) resolvedMessages.push(msg);
+    }
+    decoded[rawBody.messageField] = resolvedMessages;
+  }
+  if (rawBody.toolsId) {
+    const tools = lookup(rawBody.toolsId);
+    if (tools !== undefined) decoded.tools = tools;
+  }
+  return decoded;
+}
+
+function extractHttpRequestContext(body: unknown): ExtractedHttpRequestContext | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const rec = body as Record<string, unknown>;
+
+  // 1. Extract system prompt across OpenAI Compatible, OpenAI Responses, Anthropic, Gemini
+  const systemParts: string[] = [];
+  if (typeof rec.instructions === "string" && rec.instructions.trim()) {
+    systemParts.push(rec.instructions);
+  }
+  if (rec.system !== undefined) {
+    const s = extractTextFromContent(rec.system);
+    if (s.trim()) systemParts.push(s);
+  }
+  if (rec.systemInstruction !== undefined || rec.system_instruction !== undefined) {
+    const s = extractTextFromContent(rec.systemInstruction ?? rec.system_instruction);
+    if (s.trim()) systemParts.push(s);
+  }
+
+  // 2. Collect raw message list across protocols
+  const rawMessages: unknown[] = Array.isArray(rec.messages)
+    ? rec.messages
+    : Array.isArray(rec.input)
+      ? rec.input
+      : Array.isArray(rec.contents)
+        ? rec.contents
+        : [];
+
+  const roleCounts = { system: 0, user: 0, assistant: 0, tool: 0, other: 0 };
+  let historyChars = 0;
+  let toolObservationChars = 0;
+  let imageCount = 0;
+  const messageSizes: Array<{ index: number; role: string; toolName?: string; chars: number }> = [];
+
+  for (let index = 0; index < rawMessages.length; index += 1) {
+    const entry = rawMessages[index];
+    const item = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+    const rawRole = typeof item.role === "string" ? item.role.toLowerCase() : "";
+    const itemType = typeof item.type === "string" ? item.type.toLowerCase() : "";
+    const chars = serializedChars(entry);
+    imageCount += countImagesInValue(entry);
+
+    if (rawRole === "system" || rawRole === "developer") {
+      roleCounts.system += 1;
+      const text = extractTextFromContent(item.content);
+      if (text.trim()) systemParts.push(text);
+      continue;
+    }
+
+    let normalizedRole = "other";
+    let toolName = typeof item.name === "string" ? item.name : undefined;
+    if (rawRole === "tool" || itemType === "function_call_output") {
+      normalizedRole = "tool";
+      roleCounts.tool += 1;
+      toolObservationChars += chars;
+    } else if (rawRole === "user") {
+      // Anthropic tool_result blocks live inside role="user" content arrays
+      const contentArr = Array.isArray(item.content) ? item.content : undefined;
+      const isAnthropicToolResult =
+        contentArr !== undefined &&
+        contentArr.length > 0 &&
+        contentArr.every(
+          (block) =>
+            block &&
+            typeof block === "object" &&
+            (block as Record<string, unknown>).type === "tool_result",
+        );
+      // Gemini functionResponse parts live inside role="user" parts arrays
+      const partsArr = Array.isArray(item.parts) ? item.parts : undefined;
+      const isGeminiToolResult =
+        partsArr !== undefined &&
+        partsArr.length > 0 &&
+        partsArr.every(
+          (part) =>
+            part &&
+            typeof part === "object" &&
+            ("functionResponse" in (part as Record<string, unknown>) ||
+              "function_response" in (part as Record<string, unknown>)),
+        );
+      if (isAnthropicToolResult || isGeminiToolResult) {
+        normalizedRole = "tool";
+        roleCounts.tool += 1;
+        toolObservationChars += chars;
+      } else {
+        normalizedRole = "user";
+        roleCounts.user += 1;
+        historyChars += chars;
+      }
+    } else if (rawRole === "assistant" || rawRole === "model" || itemType === "function_call") {
+      normalizedRole = "assistant";
+      roleCounts.assistant += 1;
+      historyChars += chars;
+    } else {
+      roleCounts.other += 1;
+      historyChars += chars;
+    }
+
+    if (!toolName && itemType === "function_call" && typeof item.name === "string") {
+      toolName = item.name;
+    }
+    messageSizes.push({
+      index,
+      role: normalizedRole,
+      ...(toolName ? { toolName } : {}),
+      chars,
+    });
+  }
+
+  const systemPrompt = systemParts.length > 0 ? systemParts.join("\n\n") : null;
+  const toolDefinitions = normalizeToolsArray(rec.tools);
+  const systemChars = systemPrompt ? systemPrompt.length : 0;
+  const toolsChars = toolDefinitions ? serializedChars(toolDefinitions.tools) : 0;
+  const totalRequestChars = serializedChars(body);
+
+  const requestParams: Record<string, unknown> = {};
+  for (const key of INTERESTING_REQUEST_PARAM_KEYS) {
+    if (rec[key] !== undefined) requestParams[key] = rec[key];
+  }
+
+  const topHeavyMessages = messageSizes.sort((left, right) => right.chars - left.chars).slice(0, 3);
+
+  return {
+    systemPrompt,
+    toolDefinitions,
+    ...(Object.keys(requestParams).length > 0 ? { requestParams } : {}),
+    contextStats: {
+      messageCount: rawMessages.length,
+      roleCounts,
+      systemChars,
+      toolsChars,
+      historyChars,
+      toolObservationChars,
+      totalRequestChars,
+      imageCount,
+      cacheHitRatio: null,
+      topHeavyMessages,
+    },
+  };
+}
+
 export function buildTrajectoryReport(
   snapshots: TrajectorySnapshot | readonly TrajectorySnapshot[],
 ): TrajectoryReport {
@@ -167,6 +536,31 @@ export function buildTrajectoryReport(
     ? (snapshots as readonly TrajectorySnapshot[])
     : [snapshots as TrajectorySnapshot];
   const runs: TrajectoryReportRun[] = [];
+  const systemPrompts: Record<string, TrajectorySystemPromptDefinition> = {};
+  const toolDefinitions: Record<string, TrajectoryToolDefinitionSet> = {};
+
+  const registerSystemPrompt = (text: string): string => {
+    const hash = `sys_${fnv1a64Hex(text)}`;
+    if (!systemPrompts[hash]) {
+      systemPrompts[hash] = { hash, chars: text.length, text };
+    }
+    return hash;
+  };
+
+  const registerToolDefinitions = (def: { tools: unknown[]; names: string[] }): string => {
+    const serialized = JSON.stringify(def.tools) ?? "[]";
+    const hash = `tools_${fnv1a64Hex(serialized)}`;
+    if (!toolDefinitions[hash]) {
+      toolDefinitions[hash] = {
+        hash,
+        count: def.names.length > 0 ? def.names.length : def.tools.length,
+        chars: serialized.length,
+        names: def.names,
+        tools: def.tools,
+      };
+    }
+    return hash;
+  };
 
   for (const snapshot of inputs) {
     const payloads = new Map<string, string>(
@@ -187,59 +581,132 @@ export function buildTrajectoryReport(
       const runMeta = asRecord(startData.run);
       const endedData = runEnd ? eventData(runEnd, payloads) : {};
       const calls = new Map<string, TrajectoryReportCall>();
+      const callKeyByLogicalId = new Map<string, string>();
+      const callKeyByRequestId = new Map<string, string>();
       const tools = new Map<string, TrajectoryReportTool>();
       const errors: unknown[] = [];
       let recordingComplete = snapshot.manifest.complete;
 
+      const findOrCreateCall = (input: {
+        requestId?: string | null;
+        logicalRequestId?: string | null;
+        model?: string | null;
+        startedAt?: number | null;
+      }): TrajectoryReportCall => {
+        const reqId = input.requestId ?? undefined;
+        const logId = input.logicalRequestId ?? undefined;
+        const existingKey =
+          (reqId ? callKeyByRequestId.get(reqId) : undefined) ??
+          (logId ? callKeyByLogicalId.get(logId) : undefined);
+        if (existingKey) {
+          const existing = calls.get(existingKey);
+          if (existing) {
+            if (reqId) {
+              existing.requestId = reqId;
+              callKeyByRequestId.set(reqId, existingKey);
+            }
+            if (logId) {
+              existing.logicalRequestId = logId;
+              callKeyByLogicalId.set(logId, existingKey);
+            }
+            if (!existing.model && input.model) existing.model = input.model;
+            if (
+              existing.startedAt === null &&
+              input.startedAt !== undefined &&
+              input.startedAt !== null
+            ) {
+              existing.startedAt = input.startedAt;
+            }
+            return existing;
+          }
+        }
+        const key = reqId ?? logId ?? `request-${calls.size + 1}`;
+        const created: TrajectoryReportCall = {
+          requestId: reqId ?? logId ?? key,
+          ...(logId ? { logicalRequestId: logId } : {}),
+          ordinal: calls.size + 1,
+          model: input.model ?? null,
+          status: "pending",
+          startedAt: input.startedAt ?? null,
+          endedAt: null,
+          durationMs: null,
+          request: null,
+          response: null,
+          errors: [],
+        };
+        calls.set(key, created);
+        if (reqId) callKeyByRequestId.set(reqId, key);
+        if (logId) callKeyByLogicalId.set(logId, key);
+        return created;
+      };
+
       for (const event of events) {
         const data = eventData(event, payloads);
         if (event.missing || hasMissingMarker(data)) recordingComplete = false;
-        if (event.type === "model.request") {
-          const requestId = asString(data.requestId) ?? `request-${calls.size + 1}`;
-          if (!calls.has(requestId)) {
-            calls.set(requestId, {
-              requestId,
-              ordinal: calls.size + 1,
-              model: asString(data.model),
-              status: "pending",
-              startedAt: asFiniteNumber(data.startedAt) ?? event.timestamp,
-              endedAt: null,
-              durationMs: null,
-              request: data.request ?? null,
-              response: null,
-              errors: [],
-            });
+        if (event.type === "model.start") {
+          findOrCreateCall({
+            logicalRequestId: asString(data.logicalRequestId),
+            model: asString(data.model),
+            startedAt: asFiniteNumber(data.startedAt) ?? event.timestamp,
+          });
+        } else if (event.type === "model.request") {
+          const call = findOrCreateCall({
+            requestId: asString(data.requestId),
+            logicalRequestId: asString(data.logicalRequestId),
+            model: asString(data.model),
+            startedAt: asFiniteNumber(data.startedAt) ?? event.timestamp,
+          });
+          if (call.request === null) call.request = data.request ?? null;
+        } else if (event.type === "model.http_request") {
+          const call = findOrCreateCall({
+            requestId: asString(data.requestId),
+            logicalRequestId: asString(data.logicalRequestId),
+            model: asString(data.model),
+            startedAt: asFiniteNumber(data.startedAt) ?? event.timestamp,
+          });
+          const attempt = asFiniteNumber(data.attempt);
+          if (attempt !== null) call.attempt = attempt;
+          const endpoint = sanitizeProviderEndpoint(data.url);
+          if (endpoint) call.providerEndpoint = endpoint;
+          const resolvedBody = resolveEncodedRequestBody(data.body, payloads);
+          const extracted = extractHttpRequestContext(resolvedBody);
+          if (extracted) {
+            if (extracted.systemPrompt) {
+              call.systemPromptHash = registerSystemPrompt(extracted.systemPrompt);
+            }
+            if (extracted.toolDefinitions) {
+              call.toolDefinitionsHash = registerToolDefinitions(extracted.toolDefinitions);
+            }
+            if (extracted.requestParams) call.requestParams = extracted.requestParams;
+            call.contextStats = extracted.contextStats;
           }
         } else if (event.type === "model.response" || event.type === "model.failure") {
-          const requestId = asString(data.requestId) ?? `request-${calls.size + 1}`;
-          let call = calls.get(requestId);
-          if (!call) {
-            call = {
-              requestId,
-              ordinal: calls.size + 1,
-              model: asString(data.model),
-              status: "pending",
-              startedAt: asFiniteNumber(data.startedAt),
-              endedAt: null,
-              durationMs: null,
-              request: null,
-              response: null,
-              errors: [],
-            };
-            calls.set(requestId, call);
-          }
+          const call = findOrCreateCall({
+            requestId: asString(data.requestId),
+            logicalRequestId: asString(data.logicalRequestId),
+            model: asString(data.model),
+            startedAt: asFiniteNumber(data.startedAt),
+          });
           call.endedAt = event.timestamp;
           call.durationMs =
             asFiniteNumber(data.durationMs) ??
             (call.startedAt === null ? null : Math.max(0, event.timestamp - call.startedAt));
+          const usage = data.usage && typeof data.usage === "object" ? asRecord(data.usage) : null;
           call.response = {
             text: asString(data.text) ?? "",
             reasoning: asString(data.reasoning) ?? "",
             toolCalls: Array.isArray(data.toolCalls) ? data.toolCalls : [],
-            usage: data.usage && typeof data.usage === "object" ? asRecord(data.usage) : null,
+            usage,
             finishReason: asString(data.finishReason) ?? "",
             truncated: data.truncated === true,
           };
+          if (call.contextStats && usage) {
+            const inputTok = usageValue(usage, "inputTokens");
+            const cacheTok = usageValue(usage, "cacheReadTokens");
+            if (inputTok !== null && inputTok > 0 && cacheTok !== null) {
+              call.contextStats.cacheHitRatio = Math.round((cacheTok / inputTok) * 10_000) / 10_000;
+            }
+          }
           const error = asRecord(data.error);
           call.status =
             event.type === "model.failure"
@@ -250,7 +717,7 @@ export function buildTrajectoryReport(
           if (event.type === "model.failure") {
             const failure = data.error ?? { message: "模型请求失败" };
             call.errors.push(failure);
-            errors.push({ kind: "model", requestId, error: failure });
+            errors.push({ kind: "model", requestId: call.requestId, error: failure });
           }
           if (data.truncated === true) recordingComplete = false;
         } else if (
@@ -313,7 +780,7 @@ export function buildTrajectoryReport(
         origin: asString(runMeta.origin),
         mode: asString(runMeta.mode),
         source: asString(runMeta.source),
-        input: startData.messages ?? null,
+        input: startData.input ?? startData.messages ?? null,
         startedAt: runStart?.timestamp ?? null,
         endedAt: runEnd?.timestamp ?? null,
         durationMs,
@@ -340,6 +807,14 @@ export function buildTrajectoryReport(
     }
   }
 
+  runs.sort(
+    (left, right) =>
+      (left.startedAt ?? Number.MAX_SAFE_INTEGER) - (right.startedAt ?? Number.MAX_SAFE_INTEGER),
+  );
+
+  const hasContextDefinitions =
+    Object.keys(systemPrompts).length > 0 || Object.keys(toolDefinitions).length > 0;
+
   return {
     format: "duoflow-trajectory-report",
     version: 1,
@@ -348,6 +823,14 @@ export function buildTrajectoryReport(
       inputs.flatMap((input) => input.events.map((event) => event.taskCycleId).filter(Boolean)),
     ),
     runs,
+    ...(hasContextDefinitions
+      ? {
+          contextDefinitions: {
+            systemPrompts,
+            toolDefinitions,
+          },
+        }
+      : {}),
   };
 }
 
