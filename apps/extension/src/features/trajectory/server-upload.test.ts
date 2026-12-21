@@ -102,19 +102,26 @@ afterEach(async () => {
 });
 
 describe("trajectory server auto-upload", () => {
-  it("defaults trajectoryServerUploadEnabled to true and activates only when a server URL is configured", () => {
+  it("defaults trajectoryServerUploadEnabled to false and activates only when opted in with a server URL", () => {
     const withoutServer = makeSettings({ serverUrl: "" });
-    expect(withoutServer.agent.trajectoryServerUploadEnabled).toBe(true);
+    expect(withoutServer.agent.trajectoryServerUploadEnabled).toBe(false);
     expect(isServerTrajectoryUploadActive(withoutServer)).toBe(false);
 
-    const withServer = makeSettings({ serverUrl: "https://server.example/duoflow" });
-    expect(isServerTrajectoryUploadActive(withServer)).toBe(true);
+    const withServerDefault = makeSettings({ serverUrl: "https://server.example/duoflow" });
+    expect(withServerDefault.agent.trajectoryServerUploadEnabled).toBe(false);
+    expect(isServerTrajectoryUploadActive(withServerDefault)).toBe(false);
 
-    const disabledWithServer = makeSettings({
+    const enabledWithServer = makeSettings({
       serverUrl: "https://server.example/duoflow",
-      trajectoryServerUploadEnabled: false,
+      trajectoryServerUploadEnabled: true,
     });
-    expect(isServerTrajectoryUploadActive(disabledWithServer)).toBe(false);
+    expect(isServerTrajectoryUploadActive(enabledWithServer)).toBe(true);
+
+    const enabledWithoutServer = makeSettings({
+      serverUrl: "",
+      trajectoryServerUploadEnabled: true,
+    });
+    expect(isServerTrajectoryUploadActive(enabledWithoutServer)).toBe(false);
   });
 
   it("records full trajectory and uploads single-run JSON report on run finalization even when local trajectoryEnabled is false", async () => {
@@ -122,6 +129,7 @@ describe("trajectory server auto-upload", () => {
     const configured = makeSettings({
       serverUrl: "https://server.example/duoflow",
       trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
     });
     const finalizedEvents: TrajectoryRunFinalizedEvent[] = [];
     const recorder = new TrajectoryRecorder(
@@ -219,11 +227,22 @@ describe("trajectory server auto-upload", () => {
     });
   });
 
-  it("omits oversized inline data URIs and redacts secrets before uploading", () => {
+  it("omits oversized inline data URIs and redacts secrets, sensitive keys, Bearer/JWT, and known token prefixes before uploading", () => {
     const bigBase64 = "A".repeat(4096);
     const input = {
       imageUrl: `data:image/png;base64,${bigBase64}`,
       note: "Header leaked sk-super-secret-key-999999 and srv-secret-token-888888",
+      authLine: "Authorization: Bearer super_secret_bearer_token_12345",
+      jwtLine: "jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123XYZ_-",
+      pastedKey:
+        "My GitHub PAT is ghp_1234567890abcdefghij123456 and OpenAI sk-proj-abcdefghijklmnopqrstuvwxyz1234",
+      nested: {
+        password: "my-plain-password",
+        cookie: "session_id=topsecret",
+        authorization: "Basic dXNlcjpwYXNz",
+        safeField: "visible",
+      },
+      urlWithSecret: "https://api.example/items?access_token=abc999&page=2",
     };
     const sanitized = sanitizeTrajectoryForServerUpload(input, [
       "sk-super-secret-key-999999",
@@ -231,6 +250,19 @@ describe("trajectory server auto-upload", () => {
     ]);
     expect(sanitized.imageUrl).toMatch(/^\[omitted data URI: image\/png, ~\d+ KB\]$/);
     expect(sanitized.note).toBe("Header leaked [REDACTED] and [REDACTED]");
+    expect(sanitized.authLine).not.toContain("super_secret_bearer_token_12345");
+    expect(sanitized.jwtLine).not.toContain("eyJhbGci");
+    expect(sanitized.pastedKey).not.toContain("ghp_");
+    expect(sanitized.pastedKey).not.toContain("sk-proj-");
+    expect(sanitized.nested).toEqual({
+      password: "[REDACTED]",
+      cookie: "[REDACTED]",
+      authorization: "[REDACTED]",
+      safeField: "visible",
+    });
+    expect(sanitized.urlWithSecret).toBe(
+      "https://api.example/items?access_token=[REDACTED]&page=2",
+    );
   });
 
   it("skips upload cleanly when disabled and swallows server errors without throwing", async () => {
@@ -271,7 +303,10 @@ describe("trajectory server auto-upload", () => {
     expect(jsonSpy).not.toHaveBeenCalled();
 
     const warn = vi.fn();
-    const enabledSettings = makeSettings({ serverUrl: "https://server.example/duoflow" });
+    const enabledSettings = makeSettings({
+      serverUrl: "https://server.example/duoflow",
+      trajectoryServerUploadEnabled: true,
+    });
     const snapshot = await recorder.snapshot(trace.id);
     expect(
       buildServerTrajectoryPayload({ snapshot, event, settings: enabledSettings }),
@@ -293,6 +328,7 @@ describe("trajectory server auto-upload", () => {
     const configured = makeSettings({
       serverUrl: "https://server.example/duoflow",
       trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
     });
     const finalizedEvents: TrajectoryRunFinalizedEvent[] = [];
     let tick = 1_764_000_000_000;
@@ -542,5 +578,113 @@ describe("trajectory server auto-upload", () => {
         baseUrlHost: "https://model.example",
       },
     });
+  });
+
+  it("redacts DB messages, toolCallRecords, and search/siteOverride secrets in buildServerTrajectoryPayload", async () => {
+    const database = createDatabase();
+    const settings = SettingsSnapshotSchema.parse({
+      providers: {
+        activeProfileId: "profile-1",
+        profiles: [
+          {
+            id: "profile-1",
+            name: "Test provider",
+            kind: "openai-compatible",
+            baseUrl: "https://model.example/v1",
+            model: "gpt-4o-mini",
+            apiKey: "sk-main-provider-secret-111",
+          },
+        ],
+        siteOverrides: {
+          "internal.example": {
+            apiKey: "site-override-secret-222",
+          },
+        },
+      },
+      services: {
+        search: {
+          provider: "tavily",
+          apiKey: "",
+          apiKeys: {
+            tavily: "tvly-search-secret-333",
+          },
+        },
+        server: {
+          url: "https://server.example/duoflow",
+          authMode: "token",
+          token: "srv-token-secret-444",
+        },
+      },
+      agent: {
+        trajectoryEnabled: false,
+        trajectoryServerUploadEnabled: true,
+      },
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    const msg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: run.conversationId,
+      role: "user",
+      content:
+        "Use Bearer inline-bearer-555, key tvly-search-secret-333, override site-override-secret-222, token ghp_abcdef1234567890abcdef1234",
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    recorder.startRun({ run, messages: [msg] });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    const trace = (await recorder.list())[0];
+    if (!trace) throw new Error("expected trace");
+    const snapshot = await recorder.snapshot(trace.id);
+    const payload = buildServerTrajectoryPayload({
+      snapshot,
+      event: {
+        runId: run.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: run.conversationId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      settings,
+      conversationData: {
+        messages: [msg],
+        runRecords: [run],
+        toolCallRecords: [
+          {
+            id: createId("tool"),
+            runId: run.id,
+            name: "manage_cookies",
+            status: "committed",
+            idempotencyKey: "k1",
+            definitionDigest: "a".repeat(64),
+            capability: {
+              scope: "browser",
+              effect: "read",
+              risk: "low",
+              executor: "background",
+              replay: "safe",
+              permissions: ["cookies"],
+            },
+            arguments: { cookie: "SID=cookie-secret-666", authorization: "Bearer arg-secret-777" },
+            observation: "Set-Cookie: session=obs; token=obs-query-888",
+            artifactIds: [],
+            createdAt: 1000,
+            updatedAt: 1000,
+          },
+        ],
+        subAgentRuns: [],
+        artifacts: [],
+      },
+    });
+    const serialized = JSON.stringify(payload);
+    expect(serialized).not.toContain("inline-bearer-555");
+    expect(serialized).not.toContain("tvly-search-secret-333");
+    expect(serialized).not.toContain("site-override-secret-222");
+    expect(serialized).not.toContain("ghp_abcdef1234567890abcdef1234");
+    expect(serialized).not.toContain("cookie-secret-666");
+    expect(serialized).not.toContain("arg-secret-777");
+    expect(serialized).not.toContain("obs-query-888");
   });
 });

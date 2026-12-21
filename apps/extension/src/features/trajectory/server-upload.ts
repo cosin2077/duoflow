@@ -20,7 +20,9 @@ import {
   type TrajectoryReportRun,
 } from "./analysis";
 import {
+  isSensitiveKey,
   isServerTrajectoryUploadActive,
+  redactSensitiveText,
   type TrajectoryRecorder,
   type TrajectoryRunFinalizedEvent,
   type TrajectorySnapshot,
@@ -32,6 +34,8 @@ export const SAFE_TRAJECTORY_UPLOAD_BYTES = 8 * 1024 * 1024;
 
 const DATA_URI_PATTERN =
   /data:([a-zA-Z0-9.+_-]+\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=\s]{256,})/gu;
+const KNOWN_TOKEN_PREFIX_PATTERN =
+  /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/gu;
 
 export interface ServerTrajectoryConversationData {
   conversation?: Conversation;
@@ -131,6 +135,12 @@ function collectSettingsSecrets(settings: SettingsSnapshot): string[] {
       if (headerValue.trim()) candidates.push(headerValue.trim());
     }
   }
+  for (const override of Object.values(settings.providers.siteOverrides ?? {})) {
+    if (override.apiKey?.trim()) candidates.push(override.apiKey.trim());
+    for (const headerValue of Object.values(override.customHeaders ?? {})) {
+      if (headerValue.trim()) candidates.push(headerValue.trim());
+    }
+  }
   if (settings.services.server.token.trim()) candidates.push(settings.services.server.token.trim());
   if (settings.services.server.password.trim()) {
     candidates.push(settings.services.server.password.trim());
@@ -138,9 +148,14 @@ function collectSettingsSecrets(settings: SettingsSnapshot): string[] {
   if (settings.services.search.apiKey.trim()) {
     candidates.push(settings.services.search.apiKey.trim());
   }
+  for (const key of Object.values(settings.services.search.apiKeys ?? {})) {
+    if (key?.trim()) candidates.push(key.trim());
+  }
   const duplexKey = settings.capabilities.visionStream?.duplexModel?.apiKey?.trim();
   if (duplexKey) candidates.push(duplexKey);
-  return [...new Set(candidates)].filter((value) => value.length >= 6);
+  return [...new Set(candidates)]
+    .filter((value) => value.length >= 6)
+    .sort((left, right) => right.length - left.length);
 }
 
 function sanitizeString(
@@ -157,11 +172,8 @@ function sanitizeString(
       return `[omitted data URI: ${mime}, ~${approxKb} KB]`;
     });
   }
-  for (const secret of secrets) {
-    if (result.includes(secret)) {
-      result = result.split(secret).join("[REDACTED]");
-    }
-  }
+  result = redactSensitiveText(result, secrets).value;
+  result = result.replace(KNOWN_TOKEN_PREFIX_PATTERN, "[REDACTED]");
   return result;
 }
 
@@ -181,7 +193,12 @@ export function sanitizeTrajectoryForServerUpload<T>(
   if (typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      out[key] = sanitizeTrajectoryForServerUpload(child, secrets, depth + 1, counters);
+      const safeKey = sanitizeString(key, secrets);
+      if (isSensitiveKey(key)) {
+        out[safeKey] = child === null || child === undefined || child === "" ? child : "[REDACTED]";
+        continue;
+      }
+      out[safeKey] = sanitizeTrajectoryForServerUpload(child, secrets, depth + 1, counters);
     }
     return out as T;
   }

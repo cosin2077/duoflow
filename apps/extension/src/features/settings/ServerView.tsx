@@ -126,7 +126,7 @@ export function ServerView({
   remoteClientName = `${PRODUCT_NAME} Browser`,
   onRemoteControlChange,
   onRemoteClientNameChange,
-  trajectoryServerUploadEnabled = true,
+  trajectoryServerUploadEnabled = false,
   onTrajectoryServerUploadChange,
   onRestore,
 }: {
@@ -1074,8 +1074,8 @@ export function ServerView({
             </div>
             <div className="wa-hint">
               {isZh
-                ? "开发阶段默认开启。配置 Server 后，每次任务结束会自动上传脱敏后的完整 JSON 轨迹到服务端（/trajectories），便于查看、评估与训练优化。"
-                : "Enabled by default during pre-release development. When a Server is configured, each completed run automatically uploads its redacted JSON trajectory to /trajectories for inspection and training."}
+                ? "默认关闭。开启并配置自托管 Server 后，每次任务结束会将凭据脱敏后的 JSON 轨迹同步到你的服务端（/trajectories），便于个人复盘与评估。"
+                : "Off by default. When enabled with your self-hosted Server, each completed run syncs a credential-redacted JSON trajectory to /trajectories for personal review and evaluation."}
             </div>
           </div>
         </div>

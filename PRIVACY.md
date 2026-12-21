@@ -18,11 +18,13 @@ DuoFlow is an open-source, local-first Chrome MV3 extension. Your conversations,
 
 DuoFlow declares only the Chrome permissions required by its features (see [`apps/extension/wxt.config.ts`](apps/extension/wxt.config.ts)):
 
-- **Page interaction & context**: `<all_urls>`, `tabs`, `tabGroups`, `webNavigation`, `scripting`, `debugger` (CDP), `cookies`, `downloads`, `clipboardWrite`, `userScripts`, `webRequest` (passive HTTP metadata observation; no blocking/auth modification).
+- **Page interaction & context**: `<all_urls>`, `tabs`, `tabGroups`, `webNavigation`, `scripting`, `debugger` (CDP), `cookies`, `downloads`, `clipboardWrite`, `userScripts`, `webRequest` (passive XHR observation with credential redaction stored only in ephemeral `chrome.storage.session`, strictly skipping paused state and excluded sensitive sites).
 - **Visual & recording capabilities**: `storage`, `unlimitedStorage`, `offscreen`, `tabCapture` (dual-track video capture for *Teach Me Once* recordings and optional Vision Stream frames), `notifications`, `alarms`, `contextMenus`, `sidePanel`, `identity`.
 - **Optional permissions** (requested only when enabled): `nativeMessaging` (Native Companion).
 
 Injecting lightweight page components does **not** automatically send page content to any AI model. Page data or screenshots are processed only when you explicitly invoke an action or enable a background capability (such as a monitor, lifecycle hook, or execution tracing).
+
+- **Excluded sites & zero-hook browsing**: Built-in excluded site patterns (major banking and payment domains, customizable in Settings) prevent page content scripts, floating UI, and background `webRequest` observation on matching domains. MAIN-world `fetch`/`XHR` body hooking (`pageNetworkHookEnabled`) is **disabled by default** so normal browsing leaves host-page network APIs untouched unless you explicitly opt in.
 
 ## 3. Model Providers & Optional Vision Stream
 
@@ -36,7 +38,7 @@ All cloud sync integrations are strictly opt-in:
 
 - **GitHub Encrypted Config Sync**: Authenticates via GitHub OAuth Device Flow (or a personal access token) scoped strictly to `gist`. Settings (including configured provider API keys) are encrypted client-side with **AES-256-GCM** (PBKDF2-SHA-256) using your passphrase before uploading to a **private** GitHub Gist. When the *"Remember passphrase"* option is enabled (on by default for convenience), the passphrase is stored alongside the GitHub token in `chrome.storage.local`; uncheck it if you prefer entering your passphrase each time.
 - **Google Drive Backup**: Uses `drive.file` (limited) or `drive` (full Drive management) depending on your choice. Google user data is used strictly for the backup/file feature you enable and never for advertising or unrelated model training.
-- **Self-Hosted Server & Native Companion**: Connects exclusively to the server URL or local companion directories you configure.
+- **Self-Hosted Server & Native Companion**: Connects exclusively to the server URL or local companion directories you configure. Optional Server trajectory sync (`trajectoryServerUploadEnabled`) and local execution recording (`trajectoryEnabled`) are both **disabled by default**; when explicitly enabled, DuoFlow redacts configured secrets, sensitive headers/fields, Bearer/JWT tokens, and oversized inline data URIs before syncing JSON trajectories solely to your own Server.
 
 ## 5. User Control & Contact
 

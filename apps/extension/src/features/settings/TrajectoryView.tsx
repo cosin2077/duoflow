@@ -186,9 +186,9 @@ export function TrajectoryView({
             自动上传 JSON 轨迹到 DuoFlow Server
           </strong>
           <span id="wa-trajectory-server-upload-description" className="wa-capability-description">
-            开发阶段默认开启。每次任务运行结束后，自动将凭据脱敏后的标准 JSON 轨迹上传至已配置的
-            DuoFlow Server 保存，用于能力评估与训练增强。
-            {serverUrlConfigured ? "" : "（当前未配置 Server 地址，配置后自动生效）"}
+            默认关闭。开启后，每次任务运行结束会将凭据脱敏后的标准 JSON 轨迹同步至你自托管的 DuoFlow
+            Server 保存，用于个人复盘与能力评估。
+            {serverUrlConfigured ? "" : "（当前未配置 Server 地址，配置后才会生效）"}
           </span>
         </label>
         <label className="wa-switch" htmlFor="wa-trajectory-server-upload">

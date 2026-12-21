@@ -880,7 +880,7 @@ describe("shared contracts", () => {
       fabEnabled: true,
       selectionToolbarEnabled: true,
       attachActivePageByDefault: true,
-      pageNetworkHookEnabled: true,
+      pageNetworkHookEnabled: false,
       excludedSitePatterns: [
         "*.alipay.com",
         "*.paypal.com",
@@ -921,7 +921,7 @@ describe("shared contracts", () => {
       reasoningBankEnabled: true,
       trajectoryEnabled: false,
       llmRequestRecordingEnabled: false,
-      trajectoryServerUploadEnabled: true,
+      trajectoryServerUploadEnabled: false,
       trajectoryMaxMiB: 128,
       trajectoryRetentionDays: 7,
       trajectoryScope: "site",

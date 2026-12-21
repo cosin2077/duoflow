@@ -34,13 +34,20 @@ describe("resolveContentGateForSender", () => {
     expect(decision).toEqual({ excluded: true, pageNetworkHookEnabled: false });
   });
 
-  it("respects pageNetworkHookEnabled=false for non-excluded sites", async () => {
-    const decision = await resolveContentGateForSender(
+  it("respects pageNetworkHookEnabled=false by default and allows opt-in true for non-excluded sites", async () => {
+    const disabled = await resolveContentGateForSender(
       { id: "ext-id", url: "https://docs.example.com/guide" },
       "ext-id",
       mockSnapshot(["*.bank.example.com"], false),
     );
-    expect(decision).toEqual({ excluded: false, pageNetworkHookEnabled: false });
+    expect(disabled).toEqual({ excluded: false, pageNetworkHookEnabled: false });
+
+    const enabled = await resolveContentGateForSender(
+      { id: "ext-id", url: "https://docs.example.com/guide" },
+      "ext-id",
+      mockSnapshot(["*.bank.example.com"], true),
+    );
+    expect(enabled).toEqual({ excluded: false, pageNetworkHookEnabled: true });
   });
 
   it("fails closed when sender.id does not match the extension runtime id", async () => {

@@ -161,7 +161,7 @@ const SENSITIVE_KEYS = new Set([
   "searchapikey",
 ]);
 
-function isSensitiveKey(key: string): boolean {
+export function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEYS.has(key.replace(/[_-]/gu, "").toLowerCase());
 }
 
@@ -211,11 +211,18 @@ function textSecrets(settings: SettingsSnapshot): string[] {
       if (isSensitiveKey(name) && value) values.add(value);
     }
   }
+  for (const override of Object.values(settings.providers.siteOverrides ?? {})) {
+    if (override.apiKey) values.add(override.apiKey);
+    for (const [name, value] of Object.entries(override.customHeaders ?? {})) {
+      if (isSensitiveKey(name) && value) values.add(value);
+    }
+  }
   for (const value of [
     settings.services.search.apiKey,
     ...Object.values(settings.services.search.apiKeys ?? {}),
     settings.services.server.token,
     settings.services.server.password,
+    settings.capabilities.visionStream?.duplexModel?.apiKey,
   ]) {
     if (value) values.add(value);
   }
@@ -227,6 +234,13 @@ export function sanitizeDiagnosticData(value: unknown, settings?: SettingsSnapsh
   const result = encodeValue(value, settings ? textSecrets(settings) : [], true);
   if (result.missing) throw domainError("INVALID_MESSAGE", "诊断内容无法完整脱敏");
   return result.data;
+}
+
+export function redactSensitiveText(
+  input: string,
+  secrets: readonly string[],
+): { value: string; redacted: boolean } {
+  return redactText(input, secrets);
 }
 
 function redactText(
@@ -250,9 +264,10 @@ function redactText(
     .replace(/\b(?:bearer|basic)\s+[a-z\d._~+/-]+=*/giu, "[REDACTED]")
     .replace(/\beyJ[a-z\d_-]*\.[a-z\d_-]+\.[a-z\d_-]+\b/giu, "[REDACTED]")
     .replace(
-      /((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}]+)/giu,
+      /(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|secret|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}]+)/giu,
       "$1[REDACTED]",
-    );
+    )
+    .replace(/(\b(?:set[-_]?cookie|cookie)\s*:\s*)[^\r\n]+/giu, "$1[REDACTED]");
   return { value, redacted: value !== input };
 }
 

@@ -206,8 +206,8 @@ export const AgentBehaviorSettingsSchema = z
     conversationExportIncludeAttachments: z.boolean().default(false),
     trajectoryEnabled: z.boolean().default(false),
     llmRequestRecordingEnabled: z.boolean().default(false),
-    // Pre-release default: automatically upload redacted JSON trajectories to configured DuoFlow Server.
-    trajectoryServerUploadEnabled: z.boolean().default(true),
+    // Strictly opt-in: only upload redacted JSON trajectories to user's self-hosted DuoFlow Server when enabled.
+    trajectoryServerUploadEnabled: z.boolean().default(false),
     trajectoryScope: z.enum(["site", "global"]).default("site"),
     trajectoryRetentionDays: z.number().int().min(1).max(365).default(7),
     trajectoryMaxMiB: z.number().int().min(8).max(128).default(128),
@@ -240,9 +240,9 @@ export const AgentBehaviorSettingsSchema = z
     fabEnabled: z.boolean().default(true),
     selectionToolbarEnabled: z.boolean().default(true),
     attachActivePageByDefault: z.boolean().default(true),
-    // Enabled by default (excluded sites are skipped) so network_log can inspect fetch/XHR bodies;
-    // users can turn it off to rely solely on zero-trace background chrome.webRequest metadata.
-    pageNetworkHookEnabled: z.boolean().default(true),
+    // Opt-in: off by default so normal browsing never wraps host-page fetch/XHR;
+    // enable when network_log needs fetch/XHR request & response bodies (excluded sites are always skipped).
+    pageNetworkHookEnabled: z.boolean().default(false),
     // Domains excluded from page content-script / MAIN-world injection.
     excludedSitePatterns: z
       .array(z.string().trim().min(1).max(200))
@@ -495,7 +495,7 @@ export const SettingsSnapshotSchema = z
       conversationExportIncludeAttachments: false,
       trajectoryEnabled: false,
       llmRequestRecordingEnabled: false,
-      trajectoryServerUploadEnabled: true,
+      trajectoryServerUploadEnabled: false,
       trajectoryScope: "site",
       trajectoryRetentionDays: 7,
       trajectoryMaxMiB: 128,
@@ -523,7 +523,7 @@ export const SettingsSnapshotSchema = z
       fabEnabled: true,
       selectionToolbarEnabled: true,
       attachActivePageByDefault: true,
-      pageNetworkHookEnabled: true,
+      pageNetworkHookEnabled: false,
       excludedSitePatterns: [...DEFAULT_EXCLUDED_SITE_PATTERNS],
     }),
   })

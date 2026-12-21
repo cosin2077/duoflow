@@ -455,7 +455,7 @@ describe("ServerView probe failure", () => {
     );
   });
 
-  it("renders trajectory JSON server auto-upload enabled by default and propagates toggle changes", () => {
+  it("renders trajectory JSON server auto-upload disabled by default and propagates toggle changes", () => {
     const onTrajectoryServerUploadChange = vi.fn();
     render(
       <ServerView
@@ -472,9 +472,9 @@ describe("ServerView probe failure", () => {
     );
 
     const checkbox = screen.getByLabelText("自动上传运行轨迹（JSON）到 Server") as HTMLInputElement;
-    expect(checkbox.checked).toBe(true);
+    expect(checkbox.checked).toBe(false);
 
     fireEvent.click(checkbox);
-    expect(onTrajectoryServerUploadChange).toHaveBeenCalledWith(false);
+    expect(onTrajectoryServerUploadChange).toHaveBeenCalledWith(true);
   });
 });

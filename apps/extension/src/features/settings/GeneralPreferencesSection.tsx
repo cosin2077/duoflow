@@ -175,8 +175,8 @@ export function PageContextAndExclusionSettings({
         }
         description={
           isZh
-            ? "默认开启（已自动跳过下方排除名单），供 network_log 读取接口请求与响应正文。关闭后浏览网页时不劫持原生 fetch/XHR（后台仍零痕迹记录 URL 与状态码），刷新页面后生效。"
-            : "On by default (excluded sites are skipped automatically) so network_log can read request/response bodies. Turn off to keep host-page fetch/XHR untouched (background webRequest still observes HTTP metadata invisibly; reload page to apply)."
+            ? "默认关闭（平时不劫持网页原生 fetch/XHR，仅由后台按需观察非排除站点的 HTTP 摘要）。开启后可让 network_log 读取接口请求与响应正文（自动跳过下方排除名单，刷新页面后生效）。"
+            : "Off by default (keeps host-page fetch/XHR untouched during normal browsing). Turn on when you want network_log to inspect fetch/XHR request and response bodies (excluded sites are always skipped; reload page to apply)."
         }
         checked={settings.agent.pageNetworkHookEnabled}
         disabled={!settingsLoaded}

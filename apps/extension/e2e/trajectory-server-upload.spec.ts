@@ -146,15 +146,15 @@ test("auto-uploads real multi-round runtime JSON trajectories to DuoFlow Server 
     const health = (await healthRes.json()) as { capabilities: string[] };
     expect(health.capabilities).toContain("trajectories");
 
-    // Configure provider + real DuoFlow Server; leave trajectoryEnabled=false and trajectoryServerUploadEnabled=true (defaults)
+    // Configure provider + real DuoFlow Server; both trajectoryEnabled and trajectoryServerUploadEnabled default to false (opt-in)
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.configureServer(server.baseUrl, serverToken);
 
     const initialSettings = await extension.rpc<SettingsSnapshot>("settings.get", {});
     expect(initialSettings.agent.trajectoryEnabled).toBe(false);
-    expect(initialSettings.agent.trajectoryServerUploadEnabled).toBe(true);
+    expect(initialSettings.agent.trajectoryServerUploadEnabled).toBe(false);
 
-    // Open Options -> 服务与集成 -> DuoFlow Server and verify the toggle is visible & checked by default
+    // Open Options -> 服务与集成 -> DuoFlow Server and verify the toggle starts unchecked, then explicitly opt in
     const optionsPage = await extension.openExtensionPage("options.html");
     await openOptionsCategory(optionsPage, "服务与集成");
     const serverDisclosure = optionsPage.locator('[data-service-disclosure="server"]');
@@ -164,7 +164,15 @@ test("auto-uploads real multi-round runtime JSON trajectories to DuoFlow Server 
     }
     const uploadCheckbox = optionsPage.getByLabel("自动上传运行轨迹（JSON）到 Server");
     await expect(uploadCheckbox).toBeVisible();
-    await expect(uploadCheckbox).toBeChecked();
+    await expect(uploadCheckbox).not.toBeChecked();
+    await uploadCheckbox.check();
+    await expect
+      .poll(
+        async () =>
+          (await extension.rpc<SettingsSnapshot>("settings.get", {})).agent
+            .trajectoryServerUploadEnabled,
+      )
+      .toBe(true);
 
     // Open real page and DuoFlow Side Panel
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);

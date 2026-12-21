@@ -1,4 +1,4 @@
-import { domainError, type RpcRequest } from "@duoflow/contracts";
+import { domainError, matchesExcludedSitePattern, type RpcRequest } from "@duoflow/contracts";
 import { z } from "zod";
 import { redactNetworkUrl, redactObservationSummary } from "../../content/network-observer";
 import type { BackgroundMessageSender } from "../../platform/messaging/background-handler";
@@ -49,7 +49,7 @@ interface HttpEvent {
   frameId: number;
   documentId?: string | undefined;
   documentLifecycle?: string;
-  initiator?: string;
+  initiator?: string | undefined;
   type: string;
   url: string;
   method: string;
@@ -153,6 +153,29 @@ function bodySummary(
   }
 }
 
+export interface NativeHttpObservationPolicy {
+  shouldObserve(event: { url: string; initiator?: string | undefined; tabId: number }): boolean;
+}
+
+export function createNativeHttpObservationPolicy(
+  getState: () => { extensionEnabled: boolean; excludedSitePatterns: readonly string[] },
+  getTabUrl?: (tabId: number) => string | undefined,
+): NativeHttpObservationPolicy {
+  return {
+    shouldObserve(event) {
+      const state = getState();
+      if (!state.extensionEnabled) return false;
+      const patterns = state.excludedSitePatterns;
+      if (patterns.length === 0) return true;
+      if (event.url && matchesExcludedSitePattern(event.url, patterns)) return false;
+      if (event.initiator && matchesExcludedSitePattern(event.initiator, patterns)) return false;
+      const tabUrl = getTabUrl?.(event.tabId);
+      if (tabUrl && matchesExcludedSitePattern(tabUrl, patterns)) return false;
+      return true;
+    },
+  };
+}
+
 /** Browser-owned metadata only: never reads, converts or reflects page arguments. */
 export class NativeHttpObserver {
   private entries: Entry[] = [];
@@ -174,6 +197,7 @@ export class NativeHttpObserver {
       record(owner: CaptureOwner, entry: NativeHttpEntry): void;
       gap?(owner: CaptureOwner): void;
     },
+    private policy?: NativeHttpObservationPolicy,
   ) {}
   private async load(): Promise<void> {
     if (this.loaded) return;
@@ -246,13 +270,19 @@ export class NativeHttpObserver {
     return removedCount;
   }
   accept(phase: Entry["phase"] | "headers", event: HttpEvent): Promise<void> {
-    // No blocking/auth callbacks, extension traffic, subframes or guessed physical documents.
+    // No blocking/auth callbacks, extension traffic, subframes, excluded sites, or paused state.
     if (
       event.type !== "xmlhttprequest" ||
       event.tabId < 0 ||
       event.frameId !== 0 ||
       event.initiator?.startsWith("chrome-extension://") ||
-      !/^https?:/u.test(event.url)
+      !/^https?:/u.test(event.url) ||
+      (this.policy &&
+        !this.policy.shouldObserve({
+          url: event.url,
+          initiator: event.initiator,
+          tabId: event.tabId,
+        }))
     )
       return Promise.resolve();
     // Sanitize before asynchronous storage; raw headers/body never enter persistent state.
@@ -413,6 +443,37 @@ export class NativeHttpObserver {
       this.bufferChars = kept.reduce((total, row) => total + JSON.stringify(row).length, 0);
       this.dirty = false;
       return { cleared: old.length - kept.length };
+    });
+  }
+  pruneDisallowed(): Promise<number> {
+    if (!this.policy) return Promise.resolve(0);
+    const policy = this.policy;
+    return this.work(async () => {
+      const oldLen = this.entries.length;
+      const oldPendingLen = this.pending.size;
+      const kept = this.entries.filter((entry) =>
+        policy.shouldObserve({ url: entry.url, tabId: entry.tabId }),
+      );
+      const nextPending = new Map<string, RequestState>();
+      for (const [id, state] of this.pending) {
+        if (policy.shouldObserve({ url: state.entry.url, tabId: state.entry.tabId })) {
+          nextPending.set(id, state);
+        }
+      }
+      if (kept.length === oldLen && nextPending.size === oldPendingLen) return 0;
+      await this.storage.set({
+        [STORAGE_KEY]: {
+          entries: kept,
+          bufferDiscarded: this.bufferDiscarded,
+          pendingDiscarded: this.pendingDiscarded,
+          pending: [...nextPending.values()],
+        },
+      });
+      this.entries = kept;
+      this.pending = nextPending;
+      this.bufferChars = kept.reduce((total, row) => total + JSON.stringify(row).length, 0);
+      this.dirty = false;
+      return oldLen - kept.length;
     });
   }
   route(

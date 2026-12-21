@@ -1,6 +1,6 @@
 import { createId, RpcRequestSchema } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NativeHttpObserver } from "./native-http-observer";
+import { createNativeHttpObservationPolicy, NativeHttpObserver } from "./native-http-observer";
 
 function harness() {
   const data: Record<string, unknown> = {};
@@ -274,5 +274,75 @@ describe("browser-owned HTTP observations", () => {
     h.storage.set.mockRejectedValueOnce(Error("fixture storage failure"));
     await expect(h.observer.clear(1, "doc")).rejects.toThrow("fixture storage failure");
     expect((await h.observer.snapshot(1, "doc", 100)).total).toBe(1);
+  });
+
+  it("skips excluded sites (by url, initiator, or tab url) and paused extension state, and prunes newly disallowed entries", async () => {
+    const h = harness();
+    const state = {
+      extensionEnabled: true,
+      excludedSitePatterns: ["*.alipay.com", "bank.example"],
+    };
+    const tabUrls = new Map<number, string>([
+      [1, "https://docs.example/page"],
+      [2, "https://portal.alipay.com/home"],
+    ]);
+    const policy = createNativeHttpObservationPolicy(
+      () => state,
+      (tabId) => tabUrls.get(tabId),
+    );
+    const observer = new NativeHttpObserver(h.storage, undefined, policy);
+
+    // Allowed site is recorded.
+    await observer.accept("request", event({ requestId: "ok-1", tabId: 1 }));
+    // Excluded by request URL -> skipped.
+    await observer.accept(
+      "request",
+      event({
+        requestId: "exc-url",
+        tabId: 1,
+        url: "https://bank.example/api/transfer",
+        initiator: "https://docs.example",
+      }),
+    );
+    // Excluded by initiator -> skipped.
+    await observer.accept(
+      "request",
+      event({
+        requestId: "exc-init",
+        tabId: 1,
+        url: "https://cdn.thirdparty.test/metrics",
+        initiator: "https://pay.alipay.com",
+      }),
+    );
+    // Excluded by tracked tab URL -> skipped even when request URL & initiator differ.
+    await observer.accept(
+      "request",
+      event({
+        requestId: "exc-tab",
+        tabId: 2,
+        url: "https://api.thirdparty.test/ping",
+        initiator: undefined,
+      }),
+    );
+
+    expect((await observer.snapshot(1, "doc", 100)).entries.map((r) => r.requestId)).toEqual([
+      "ok-1",
+    ]);
+    expect((await observer.snapshot(2, "doc", 100)).entries).toEqual([]);
+
+    // Adding page.test to excludedSitePatterns prunes buffered entries and blocks new ones.
+    state.excludedSitePatterns = ["*.alipay.com", "bank.example", "page.test"];
+    expect(await observer.pruneDisallowed()).toBe(1);
+    expect((await observer.snapshot(1, "doc", 100)).entries).toEqual([]);
+
+    // Re-allowing page.test then pausing the extension blocks observation and prunes all entries.
+    state.excludedSitePatterns = [];
+    await observer.accept("request", event({ requestId: "ok-2", tabId: 1 }));
+    expect((await observer.snapshot(1, "doc", 100)).total).toBe(1);
+
+    state.extensionEnabled = false;
+    await observer.accept("request", event({ requestId: "paused-1", tabId: 1 }));
+    expect(await observer.pruneDisallowed()).toBe(1);
+    expect((await observer.snapshot(1, "doc", 100)).entries).toEqual([]);
   });
 });

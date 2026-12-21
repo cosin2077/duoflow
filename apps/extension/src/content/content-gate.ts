@@ -39,7 +39,7 @@ export async function resolveContentGateForSender(
     (tabUrl.length > 0 && matchesExcludedSitePattern(tabUrl, patterns));
   return {
     excluded,
-    pageNetworkHookEnabled: !excluded && snapshot.agent.pageNetworkHookEnabled !== false,
+    pageNetworkHookEnabled: !excluded && snapshot.agent.pageNetworkHookEnabled === true,
   };
 }
 
@@ -58,12 +58,12 @@ export async function queryContentGate(currentUrl: string): Promise<ContentGateD
     if (response && typeof response.excluded === "boolean") {
       return {
         excluded: response.excluded,
-        pageNetworkHookEnabled: !response.excluded && response.pageNetworkHookEnabled !== false,
+        pageNetworkHookEnabled: !response.excluded && response.pageNetworkHookEnabled === true,
       };
     }
   } catch {
     // Fall back to default built-in excluded site patterns if the background worker is unreachable.
   }
   const excluded = matchesExcludedSitePattern(currentUrl, DEFAULT_EXCLUDED_SITE_PATTERNS);
-  return { excluded, pageNetworkHookEnabled: !excluded };
+  return { excluded, pageNetworkHookEnabled: false };
 }

@@ -7,6 +7,7 @@ import {
   ConversationIdSchema,
   canonicalSha256Digest,
   createId,
+  DEFAULT_EXCLUDED_SITE_PATTERNS,
   DomainErrorSchema,
   domainError,
   excludedPatternsToMatchPatterns,
@@ -197,6 +198,7 @@ import { installConsoleHistoryLifecycle } from "../src/features/page-control/cdp
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
 import { createTrustedPageCommandSender } from "../src/features/page-control/cdp/trusted-input";
 import {
+  createNativeHttpObservationPolicy,
   installNativeHttpObserver,
   NativeHttpObserver,
 } from "../src/features/page-control/native-http-observer";
@@ -643,12 +645,37 @@ function fileSystemWorkspaceId(ownerConvId?: string, site?: string): string {
 
 export default defineBackground(() => {
   let recordingObservers: ObservationCoordinator | undefined;
-  const nativeHttp = new NativeHttpObserver(chrome.storage.session, {
-    owner: (tabId, documentId) => recordingObservers?.nativeHttpOwner(tabId, documentId),
-    record: (owner, entry) => recordingObservers?.recordNativeHttp(owner, entry),
-    gap: (owner) => recordingObservers?.noteNativeHttpGap(owner),
-  });
+  const knownTabUrls = new Map<number, string>();
+  let nativeHttpPolicyState: {
+    extensionEnabled: boolean;
+    excludedSitePatterns: readonly string[];
+  } = {
+    extensionEnabled: true,
+    excludedSitePatterns: [...DEFAULT_EXCLUDED_SITE_PATTERNS],
+  };
+  const nativeHttp = new NativeHttpObserver(
+    chrome.storage.session,
+    {
+      owner: (tabId, documentId) => recordingObservers?.nativeHttpOwner(tabId, documentId),
+      record: (owner, entry) => recordingObservers?.recordNativeHttp(owner, entry),
+      gap: (owner) => recordingObservers?.noteNativeHttpGap(owner),
+    },
+    createNativeHttpObservationPolicy(
+      () => nativeHttpPolicyState,
+      (tabId) => knownTabUrls.get(tabId),
+    ),
+  );
   installNativeHttpObserver(chrome.webRequest, nativeHttp);
+  void chrome.tabs
+    .query({})
+    .then((tabs) => {
+      for (const tab of tabs) {
+        if (typeof tab.id === "number" && typeof tab.url === "string") {
+          knownTabUrls.set(tab.id, tab.url);
+        }
+      }
+    })
+    .catch(() => undefined);
   void configureSidePanel().catch(() => undefined);
   const database = new DuoFlowDatabase();
   const offscreenCoordinator = new OffscreenDocumentCoordinator(
@@ -713,6 +740,11 @@ export default defineBackground(() => {
     .catch(() => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }))
     .then(async (snapshot) => {
       reflectionSettings = snapshot;
+      nativeHttpPolicyState = {
+        extensionEnabled: snapshot.agent.extensionEnabled,
+        excludedSitePatterns: snapshot.agent.excludedSitePatterns,
+      };
+      void nativeHttp.pruneDisallowed().catch(() => undefined);
       const recorder = new TrajectoryRecorder(
         database,
         snapshot,
@@ -768,6 +800,11 @@ export default defineBackground(() => {
     const next = changes[SETTINGS_STORAGE_KEY]?.newValue;
     const parsed = SettingsSnapshotSchema.safeParse(next);
     if (!parsed.success) return;
+    nativeHttpPolicyState = {
+      extensionEnabled: parsed.data.agent.extensionEnabled,
+      excludedSitePatterns: parsed.data.agent.excludedSitePatterns,
+    };
+    void nativeHttp.pruneDisallowed().catch(() => undefined);
     void trajectoryRecorder
       .then(async (recorder) => {
         const targets = recorder
@@ -6178,6 +6215,7 @@ export default defineBackground(() => {
   });
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url) {
+      knownTabUrls.set(tabId, changeInfo.url);
       void workflow
         .then((wf) => wf.handleTabNavigated(tabId, changeInfo.url, tab.title, tab.active))
         .catch(() => undefined);
@@ -6191,6 +6229,7 @@ export default defineBackground(() => {
     }
     if (changeInfo.status === "complete") {
       if (tab.url) {
+        knownTabUrls.set(tabId, tab.url);
         void workflow
           .then((wf) => wf.handleTabNavigated(tabId, tab.url, tab.title, tab.active))
           .catch(() => undefined);
@@ -6213,6 +6252,7 @@ export default defineBackground(() => {
     }
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
+    knownTabUrls.delete(tabId);
     const binding = documents.get(tabId, 0);
     remoteControlCoordinator.removeTab(tabId, binding?.chromeDocumentId ?? binding?.documentId);
     documents.removeTab(tabId);

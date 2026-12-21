@@ -6,6 +6,11 @@ import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 test.beforeEach(async ({ extension }) => {
   const check = await reserveRegionAcceptanceRunner(extension, "playwright-live-wxt-dev");
   await check();
+  // Opt into the MAIN-world fetch/XHR hook (off by default) for network-observer E2E coverage.
+  const current = await extension.rpc<{ agent: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...current.agent, pageNetworkHookEnabled: true },
+  });
 });
 
 async function readNetwork(extension: ExtensionHarness, prompt: string) {
