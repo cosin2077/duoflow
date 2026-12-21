@@ -1,12 +1,9 @@
 import {
   type AgentRun,
   type AgentSessionSnapshot,
-  type ArtifactId,
-  type CanonicalMessage,
   type ConversationDraft,
   type ConversationId,
   createId,
-  type QueuedInstruction,
   type RunMode,
   type StarterTemplate,
   type ToolCall,
@@ -26,12 +23,7 @@ import { setRpcTargetTab } from "../../platform/messaging/client";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
-import {
-  type AgentSource,
-  createChromeAgentSource,
-  MANUAL_LIVE_PORT,
-  MANUAL_LIVE_STATE_BROADCAST_TYPE,
-} from "../agent/source";
+import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { downloadArtifactFile } from "../artifacts/preview";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
@@ -42,7 +34,6 @@ import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
 import { projectHistoryForDisplay } from "../chat/history-display";
 import { useInlineNotice } from "../chat/InlineNotice";
-import type { LiveHandoffCardStatus } from "../chat/LiveHandoffCard";
 import { LiveComposerDock, LiveStageCard, LiveTurnStreamFooter } from "../chat/LiveModeSurface";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
 import { isOlderSnapshot } from "../chat/session-snapshots";
@@ -50,16 +41,7 @@ import { projectSessionUsage } from "../chat/session-usage";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import type { Toast } from "../notifications/page-toasts";
 import { chromeExtensionSource } from "../shell/source";
-import type { ApprovalScope } from "../tools/approval-scope";
 import { chromeTrajectorySource } from "../trajectory/source";
-import { LiveAudioPlayer, LiveMicrophoneCapture } from "../vision-stream/live-audio-io";
-import type { LiveHandoffProposalPayload } from "../vision-stream/live-handoff";
-import {
-  classifyMicrophoneError,
-  MIC_PERMISSION_GRANTED_MESSAGE,
-  queryMicrophonePermissionState,
-} from "../vision-stream/MicPermissionView";
-import type { ManualLiveStateSnapshot } from "../vision-stream/manual-live-session";
 import { getSidePanelActiveSession, setSidePanelActiveSession } from "./active-session";
 import {
   type ActiveTabSource,
@@ -79,21 +61,20 @@ import {
   errorText,
   extensionPageLabel,
   isExtensionPageUrl,
-  isSavedPageAvailable,
   isStaleRunConflictError,
   isTargetLocked,
   isTargetUnavailableError,
   MAX_CONTEXT_REFERENCES,
   newConversationId,
-  pageLabel,
   RESUMABLE,
-  sameOrigin,
   sameTab,
   unavailablePageHint,
 } from "./sidepanel-chat-helpers";
 import { pageIdentity } from "./target-identity";
 import { isActiveBackgroundStatus } from "./unread-completed";
+import { type ClosedTabRecoveryState, useSidePanelChatActions } from "./use-sidepanel-chat-actions";
 import { useSidePanelHistory } from "./use-sidepanel-history";
+import { useSidePanelLiveSession } from "./use-sidepanel-live-session";
 import { useSidePanelPageSelection } from "./use-sidepanel-page-selection";
 import { useSidePanelReadiness } from "./use-sidepanel-readiness";
 import { useSidePanelSessionControls } from "./use-sidepanel-session-controls";
@@ -153,29 +134,6 @@ export interface SidePanelChatProps {
   readinessRevision?: number;
   onActivateChat?: () => void;
   onToastReady?: ChatShellProps["onToastReady"];
-}
-
-function isLiveUserStopAbortError(cause: unknown): boolean {
-  if (cause instanceof DOMException && cause.name === "AbortError") return true;
-  if (typeof cause === "object" && cause !== null) {
-    if ("code" in cause && (cause as { code?: unknown }).code === "ABORTED") return true;
-    if (
-      "message" in cause &&
-      typeof (cause as { message?: unknown }).message === "string" &&
-      /^(Live session stopped|Live 会话已(关闭|取消|结束))/iu.test(
-        (cause as { message: string }).message.trim(),
-      )
-    ) {
-      return true;
-    }
-  }
-  if (
-    typeof cause === "string" &&
-    /^(Live session stopped|Live 会话已(关闭|取消|结束))/iu.test(cause.trim())
-  ) {
-    return true;
-  }
-  return false;
 }
 
 export function SidePanelChat({
@@ -355,53 +313,11 @@ export function SidePanelChat({
   });
   const [error, setError] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
-  const [closedTabRecovery, setClosedTabRecovery] = useState<
-    | {
-        kind: "edit";
-        runId: AgentRun["id"];
-        messageId: CanonicalMessage["id"];
-        prompt: string;
-      }
-    | {
-        kind: "regenerate";
-        runId: AgentRun["id"];
-        messageId: CanonicalMessage["id"];
-      }
-    | {
-        kind: "queue.run";
-        runId: AgentRun["id"];
-      }
-  >();
+  const [closedTabRecovery, setClosedTabRecovery] = useState<ClosedTabRecoveryState>();
   const [loadRetry, setLoadRetry] = useState(0);
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [stopping, setStopping] = useState(false);
-  const [liveState, setLiveState] = useState<ManualLiveStateSnapshot>({
-    status: "idle",
-    framesSent: 0,
-    turnsCompleted: 0,
-    toolCallsExecuted: 0,
-    duplicateToolCallsSkipped: 0,
-    microphoneEnabled: false,
-  });
-  const liveStateRef = useRef<ManualLiveStateSnapshot>(liveState);
-  liveStateRef.current = liveState;
-  const [liveFramePreview, setLiveFramePreview] = useState<string | undefined>();
-  const [pendingCommittedLiveReply, setPendingCommittedLiveReply] = useState<
-    { messageId: string; text: string } | undefined
-  >();
-  const [liveMicEnabled, setLiveMicEnabled] = useState(false);
-  const [liveMicBusy, setLiveMicBusy] = useState(false);
-  const [liveMicLevel, setLiveMicLevel] = useState(0);
-  const [liveMicError, setLiveMicError] = useState<string | undefined>();
-  const [liveSpeakerMuted, setLiveSpeakerMuted] = useState(false);
-  const [liveSendingText, setLiveSendingText] = useState(false);
-  const [liveHandoffCardStates, setLiveHandoffCardStates] = useState<
-    Record<string, { status: LiveHandoffCardStatus; error?: string | undefined }>
-  >({});
-  const livePortRef = useRef<chrome.runtime.Port | undefined>(undefined);
-  const liveAudioPlayerRef = useRef<LiveAudioPlayer | undefined>(undefined);
-  const liveMicCaptureRef = useRef<LiveMicrophoneCapture | undefined>(undefined);
   const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(
     undefined,
   );
@@ -585,11 +501,10 @@ export function SidePanelChat({
           !activeRunId &&
           !requestedRunId &&
           Boolean(historySource?.getHistory);
+        const getHistory = usingHistory ? historySource?.getHistory : undefined;
         let loaded: AgentSessionSnapshot | undefined;
         try {
-          loaded = usingHistory
-            ? await historySource!.getHistory!(typedRunId)
-            : await source.get(typedRunId);
+          loaded = getHistory ? await getHistory(typedRunId) : await source.get(typedRunId);
         } catch (cause) {
           const code =
             typeof cause === "object" && cause !== null && "code" in cause
@@ -1301,6 +1216,53 @@ export function SidePanelChat({
     return fresh;
   }, [hasChrome, tabSource]);
 
+  const {
+    liveState,
+    trySendLiveDraft,
+    liveFramePreview,
+    liveMicEnabled,
+    liveMicBusy,
+    liveMicLevel,
+    liveMicError,
+    setLiveMicError,
+    liveSpeakerMuted,
+    liveSendingText,
+    liveHandoffCardStates,
+    isManualLiveEngaged,
+    visiblePendingLiveReply,
+    hasManualLiveStreamFooter,
+    handleLiveSendText,
+    handleToggleLiveMic,
+    handleToggleLiveSpeaker,
+    handleToggleLive,
+    handleAcceptLiveHandoff,
+    handleDeclineLiveHandoff,
+    openMicPermissionPopup,
+  } = useSidePanelLiveSession({
+    hasChrome,
+    agentSource,
+    tabSource,
+    source,
+    activeSource,
+    historySource,
+    attachCurrentPage,
+    browsedTab,
+    conversationId,
+    session,
+    sessionRef,
+    setSession,
+    setError,
+    setPageNotice,
+    liveConfigured,
+    liveReadinessReason,
+    notifiedCrossTabCompletionRef,
+    toastPush,
+    applySessionReceipt,
+    rememberRun,
+    replaceHistoryEntry,
+    resolveLiveBrowsedTab,
+  });
+
   const createDraftSafely = useCallback(
     async (fallbackSource: AgentSource, convId: ConversationId): Promise<AgentSessionSnapshot> => {
       if (!hasChrome || agentSource !== undefined) {
@@ -1510,25 +1472,9 @@ export function SidePanelChat({
       setLoadError(undefined);
       setClosedTabRecovery(undefined);
       setPageNotice();
-      if (liveStateRef.current.status === "active") {
-        const liveSource = activeSource ?? source ?? historySource;
-        if (!liveSource?.sendLive) return false;
-        setError(undefined);
-        try {
-          const result = await liveSource.sendLive({
-            text: draft.text,
-            conversationId: liveStateRef.current.conversationId,
-            runId: liveStateRef.current.runId,
-          });
-          setLiveState(result.live);
-          sessionRef.current = result.snapshot;
-          setSession(result.snapshot);
-          rememberRun(
-            result.snapshot.run.id,
-            result.snapshot.run.target?.tabId,
-            result.snapshot.conversation.id,
-          );
-          replaceHistoryEntry(result.snapshot);
+      const liveSendOutcome = await trySendLiveDraft(draft.text);
+      if (liveSendOutcome !== "not-live") {
+        if (liveSendOutcome === "sent") {
           await draftController
             .consume(draft.conversationId, draft.revision, {
               text: draft.text,
@@ -1536,20 +1482,8 @@ export function SidePanelChat({
             })
             .catch(() => draftController.load(draft.conversationId).catch(() => undefined));
           return true;
-        } catch (cause) {
-          if (!isLiveUserStopAbortError(cause)) {
-            setError(errorText(cause, t("chat.error.draftTaskCreate"), t));
-          }
-          if (liveSource.getLiveState) {
-            void liveSource
-              .getLiveState()
-              .then((freshLive) => {
-                if (freshLive) setLiveState(freshLive);
-              })
-              .catch(() => undefined);
-          }
-          return false;
         }
+        return false;
       }
       if (providerConfigured === false) {
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
@@ -1587,7 +1521,6 @@ export function SidePanelChat({
     },
     [
       activeLiveSelection,
-      activeSource,
       attachCurrentPage,
       browsedTab,
       contextReferences,
@@ -1597,472 +1530,62 @@ export function SidePanelChat({
       historySource,
       liveSelectionReference,
       providerConfigured,
-      rememberRun,
-      replaceHistoryEntry,
       resolveLiveBrowsedTab,
       setPageNotice,
       source,
       startDraft,
-      t,
       tabSource,
+      trySendLiveDraft,
     ],
   );
 
   onSendRef.current = onSend;
-  const [queued, setQueued] = useState<QueuedInstruction[]>([]);
-  const [pendingSteers, setPendingSteers] = useState<
-    Array<{ id: string; runId: AgentRun["id"]; text: string; baseUserCount: number }>
-  >([]);
-  const queueRunId = session?.run.id;
-  const sessionStatus = session?.run.status;
-  const sessionMessages = session?.messages;
-  useEffect(() => {
-    setPendingSteers((current) => {
-      if (current.length === 0) return current;
-      if (
-        !queueRunId ||
-        !sessionStatus ||
-        !["running", "waiting_model", "waiting_tool", "waiting_document", "paused"].includes(
-          sessionStatus,
-        )
-      ) {
-        return [];
-      }
-      const userMessages = (sessionMessages ?? []).filter((m) => m.role === "user");
-      const next = current.filter((item) => {
-        if (item.runId !== queueRunId) return false;
-        const addedAfter = userMessages.slice(item.baseUserCount);
-        return !addedAfter.some((m) => m.content.trim() === item.text.trim());
-      });
-      return next.length === current.length ? current : next;
-    });
-  }, [queueRunId, sessionStatus, sessionMessages]);
-  const reloadQueue = useCallback(() => {
-    if (!queueRunId || !activeSource) {
-      setQueued((current) => (current.length === 0 ? current : []));
-      return;
-    }
-    void Promise.resolve()
-      .then(() => activeSource.listQueue(queueRunId))
-      .then((items) => {
-        const next = Array.isArray(items) ? items : [];
-        setQueued((current) => (current.length === 0 && next.length === 0 ? current : next));
-      })
-      .catch(() => undefined);
-  }, [activeSource, queueRunId]);
-  useEffect(() => {
-    void sessionStatus;
-    reloadQueue();
-  }, [reloadQueue, sessionStatus]);
-
-  const executeRestart = useCallback(
-    async (
-      current: AgentSessionSnapshot,
-      messageId: CanonicalMessage["id"],
-      input: { action: "edit"; prompt: string } | { action: "regenerate" },
-      mode: "auto" | "current" | "unbound" = "auto",
-    ): Promise<boolean> => {
-      const isUnboundRun =
-        current.run.contextScope === "unbound" || current.run.target === undefined;
-      const targetTabId = current.run.target?.tabId;
-      const liveTab =
-        (hasChrome && !tabSource ? await resolveLiveBrowsedTab() : browsedTabRef.current) ??
-        targetRef.current;
-      const liveReadable = liveTab?.id !== undefined && !unavailablePageHint(liveTab.url);
-      const liveSameOrigin = liveReadable && sameOrigin(current.run.target?.url, liveTab.url);
-      let restartSource: AgentSource | undefined;
-      let rebindTarget: FollowedTab | undefined;
-
-      if (mode === "unbound") {
-        restartSource = historySource ?? activeSource ?? source;
-      } else if (mode === "current") {
-        if (!liveReadable || !liveTab) {
-          setError(t("errors.targetUnavailable"));
-          return false;
-        }
-        restartSource =
-          !agentSource && hasChrome
-            ? createChromeAgentSource(liveTab.id)
-            : (activeSource ?? source);
-        rebindTarget = liveTab;
-      } else {
-        const needsReturnToPage =
-          !isUnboundRun &&
-          !liveSameOrigin &&
-          ((targetTabId !== undefined && targetTabId !== tabRef.current?.id) ||
-            (getOpenedHistory() === current.conversation.id &&
-              (!current.run.target ||
-                !(await isSavedPageAvailable(targetRef.current, browsedTabRef.current)))));
-        if (!isUnboundRun && !liveSameOrigin) {
-          const originalAlive =
-            targetTabId !== undefined && hasChrome && !tabSource
-              ? Boolean(await lookupLiveTab(targetTabId))
-              : undefined;
-          if (originalAlive === false) {
-            setError(undefined);
-            setClosedTabRecovery(
-              input.action === "edit"
-                ? { kind: "edit", runId: current.run.id, messageId, prompt: input.prompt }
-                : { kind: "regenerate", runId: current.run.id, messageId },
-            );
-            return false;
-          }
-          if (needsReturnToPage) {
-            setError(t("chat.error.returnBeforeEdit"));
-            return false;
-          }
-        }
-        if (
-          !isUnboundRun &&
-          liveSameOrigin &&
-          liveTab?.id !== undefined &&
-          liveTab.id !== targetTabId
-        ) {
-          restartSource =
-            !agentSource && hasChrome
-              ? createChromeAgentSource(liveTab.id)
-              : (activeSource ?? source);
-          rebindTarget = liveTab;
-        } else {
-          restartSource = activeSource ?? source;
-        }
-      }
-
-      if (!restartSource) return false;
-      if (sessionRef.current?.run.id !== current.run.id) return false;
-      setError(undefined);
-      setClosedTabRecovery(undefined);
-      const fallbackError =
-        input.action === "edit" ? t("chat.error.editRegenerate") : t("chat.error.regenerate");
-      return restartSource
-        .restart(current.run.id, messageId, input)
-        .then((snapshot) => {
-          if (rebindTarget && !sameTab(rebindTarget, targetRef.current)) {
-            ++currentReadVersion.current;
-            targetRef.current = rebindTarget;
-            setOpenedHistory(undefined);
-            setLoadRequest({ tabId: rebindTarget.id, empty: true });
-            setTab(rebindTarget);
-          } else if (mode === "unbound") {
-            setOpenedHistory(undefined);
-          }
-          sessionRef.current = snapshot;
-          setSession(snapshot);
-          rememberRun(snapshot.run.id, snapshot.run.target?.tabId, snapshot.conversation.id);
-          replaceHistoryEntry(snapshot);
-          return true;
-        })
-        .catch((cause: unknown) => {
-          if (isTargetUnavailableError(cause) && mode === "auto") {
-            setError(undefined);
-            setClosedTabRecovery(
-              input.action === "edit"
-                ? { kind: "edit", runId: current.run.id, messageId, prompt: input.prompt }
-                : { kind: "regenerate", runId: current.run.id, messageId },
-            );
-            return false;
-          }
-          if (isStaleRunConflictError(cause)) {
-            void syncLatestConversationRun(current.conversation.id);
-          }
-          setError(errorText(cause, fallbackError, t));
-          return false;
-        });
-    },
-    [
-      activeSource,
-      agentSource,
-      getOpenedHistory,
-      hasChrome,
-      historySource,
-      rememberRun,
-      replaceHistoryEntry,
-      resolveLiveBrowsedTab,
-      setOpenedHistory,
-      source,
-      syncLatestConversationRun,
-      t,
-      tabSource,
-    ],
-  );
-
-  const executeRunQueued = useCallback(
-    async (runId: AgentRun["id"], mode: "auto" | "current" | "unbound" = "auto"): Promise<void> => {
-      const current = sessionRef.current;
-      const isUnboundRun =
-        current !== undefined &&
-        (current.run.contextScope === "unbound" || current.run.target === undefined);
-      const targetTabId = current?.run.target?.tabId;
-      let runSource = activeSource;
-      let pageBinding: { url: string; previousTabId?: number } | undefined;
-      let rebindTarget: FollowedTab | undefined;
-
-      if (mode === "unbound") {
-        runSource = historySource ?? activeSource;
-      } else if (mode === "current") {
-        const liveTab = await resolveLiveBrowsedTab();
-        if (!liveTab?.url || unavailablePageHint(liveTab.url)) {
-          setError(t("errors.targetUnavailable"));
-          return;
-        }
-        runSource = !agentSource && hasChrome ? createChromeAgentSource(liveTab.id) : activeSource;
-        pageBinding = {
-          url: liveTab.url,
-          ...(targetTabId !== undefined && targetTabId !== liveTab.id
-            ? { previousTabId: targetTabId }
-            : {}),
-        };
-        rebindTarget = liveTab;
-      } else if (!isUnboundRun && targetTabId !== undefined && hasChrome && !tabSource) {
-        const originalAlive = await lookupLiveTab(targetTabId);
-        if (!originalAlive) {
-          const liveTab = await resolveLiveBrowsedTab();
-          if (
-            liveTab?.url &&
-            !unavailablePageHint(liveTab.url) &&
-            sameOrigin(current?.run.target?.url, liveTab.url)
-          ) {
-            runSource = !agentSource ? createChromeAgentSource(liveTab.id) : activeSource;
-            pageBinding = {
-              url: liveTab.url,
-              ...(targetTabId !== liveTab.id ? { previousTabId: targetTabId } : {}),
-            };
-            rebindTarget = liveTab;
-          } else {
-            setError(undefined);
-            setClosedTabRecovery({ kind: "queue.run", runId });
-            return;
-          }
-        }
-      }
-
-      if (!runSource) return;
-      setError(undefined);
-      setClosedTabRecovery(undefined);
-      try {
-        const next = await (pageBinding
-          ? runSource.runQueued(runId, pageBinding)
-          : runSource.runQueued(runId));
-        if (rebindTarget && !sameTab(rebindTarget, targetRef.current)) {
-          ++currentReadVersion.current;
-          targetRef.current = rebindTarget;
-          setOpenedHistory(undefined);
-          setLoadRequest({ tabId: rebindTarget.id, empty: true });
-          setTab(rebindTarget);
-        } else if (mode === "unbound") {
-          setOpenedHistory(undefined);
-        }
-        sessionRef.current = next;
-        setSession(next);
-        rememberRun(next.run.id, next.run.target?.tabId, next.conversation.id);
-        replaceHistoryEntry(next);
-        reloadQueue();
-      } catch (cause) {
-        if (isTargetUnavailableError(cause) && mode === "auto") {
-          setError(undefined);
-          setClosedTabRecovery({ kind: "queue.run", runId });
-          return;
-        }
-        setError(errorText(cause, t("chat.error.runQueued"), t));
-      }
-    },
-    [
-      activeSource,
-      agentSource,
-      hasChrome,
-      historySource,
-      reloadQueue,
-      rememberRun,
-      replaceHistoryEntry,
-      resolveLiveBrowsedTab,
-      setOpenedHistory,
-      t,
-      tabSource,
-    ],
-  );
-
-  const handleClosedTabRecovery = useCallback(
-    async (mode: "current" | "unbound") => {
-      const pending = closedTabRecovery;
-      if (!pending) return;
-      if (pending.kind === "queue.run") {
-        await executeRunQueued(pending.runId, mode);
-        return;
-      }
-      const current = sessionRef.current;
-      if (!current || current.run.id !== pending.runId) {
-        setClosedTabRecovery(undefined);
-        return;
-      }
-      await executeRestart(
-        current,
-        pending.messageId,
-        pending.kind === "edit"
-          ? { action: "edit", prompt: pending.prompt }
-          : { action: "regenerate" },
-        mode,
-      );
-    },
-    [closedTabRecovery, executeRestart, executeRunQueued],
-  );
-  const sendRunInstruction = async (
-    message: string,
-    kind: "queue" | "steer",
-    artifactIds: readonly string[] = [],
-  ) => {
-    if (!session || !activeSource || editorStatus.current.busy || editorStatus.current.readOnly)
-      return false;
-    const runId = session.run.id;
-    const draftId = conversationRef.current;
-    const execute = async () => {
-      if (sessionRef.current?.run.id !== runId || conversationRef.current !== draftId) {
-        throw new Error("任务状态已变化，请重新发送");
-      }
-      if (kind === "queue") {
-        try {
-          await activeSource.enqueue(runId, message, undefined, artifactIds as ArtifactId[]);
-          reloadQueue();
-        } catch (cause) {
-          const raw = cause instanceof Error ? cause.message : "";
-          if (/Instructions can only queue for an active run/i.test(raw)) {
-            const { draft } = await draftController.prepareSubmission(
-              conversationRef.current,
-              message,
-            );
-            return await onSend(draft);
-          }
-          throw cause;
-        }
-      } else {
-        const accepted = await activeSource.steer(runId, message, artifactIds as ArtifactId[]);
-        if (accepted === false) {
-          toastPush.current?.({
-            kind: "error",
-            key: "steer",
-            title: "插话失败：任务已结束",
-            action: {
-              label: "改为发送",
-              onClick: () => {
-                void draftController
-                  .prepareSubmission(conversationRef.current, message)
-                  .then(({ draft }) => onSend(draft));
-              },
-            },
-          });
-          return false;
-        }
-      }
-      return true;
-    };
-    const report = (operation: Promise<boolean>) =>
-      operation
-        .then((accepted) => {
-          if (accepted && kind === "steer") {
-            const trimmed = message.trim();
-            const attachmentBadge =
-              artifactIds.length > 0
-                ? t("queue.attachmentsCount", { count: artifactIds.length })
-                : undefined;
-            const pendingText = [trimmed, attachmentBadge].filter(Boolean).join(" · ");
-            if (pendingText) {
-              const baseUserCount = (sessionRef.current?.messages ?? []).filter(
-                (m) => m.role === "user",
-              ).length;
-              setPendingSteers((current) => [
-                ...current,
-                { id: createId("message"), runId, text: pendingText, baseUserCount },
-              ]);
-            }
-            toastPush.current?.({
-              kind: "success",
-              title: "已插话，下一步生效",
-            });
-          }
-          return accepted;
-        })
-        .catch((cause: unknown) => {
-          const messageText = errorText(cause, "无法发送补充指令");
-          toastPush.current?.({ kind: "error", title: messageText });
-          return false;
-        });
-    return report(execute());
-  };
-
-  const queueAction = (
-    action: (
-      runId: AgentSessionSnapshot["run"]["id"],
-      currentSource: AgentSource,
-    ) => Promise<unknown>,
-  ) =>
-    session && activeSource
-      ? run(async () => {
-          await action(session.run.id, activeSource);
-          reloadQueue();
-        }, "无法更新待运行队列")
-      : undefined;
-
-  const resolveApproval = (
-    decision: "approve" | "reject",
-    scope?: ApprovalScope,
-    feedback?: string,
-  ) => {
-    if (!session || !activeSource?.resolveApproval) return;
-    const currentPending = pendingApproval;
-    const callId = currentPending?.id;
-    const trimmedFeedback = feedback?.trim();
-    setApprovalError(undefined);
-    void activeSource
-      .resolveApproval(
-        session.run.id,
-        decision,
-        currentPending
-          ? {
-              callId: currentPending.id,
-              ...(scope === "conversation" && approvalView !== undefined
-                ? { conversationViewId: approvalView }
-                : {}),
-              ...(decision === "reject" && trimmedFeedback ? { feedback: trimmedFeedback } : {}),
-            }
-          : undefined,
-      )
-      .then(() => {
-        setPendingApproval((current) => (current?.id === callId ? undefined : current));
-      })
-      .catch((cause: unknown) => {
-        const raw = cause instanceof Error ? cause.message : "";
-        const stale = /no pending approval exists|待审批调用已变化|任务正在停止/i.test(raw);
-        if (stale) {
-          setPendingApproval((current) => (current?.id === callId ? undefined : current));
-          setApprovalError(undefined);
-          toastPush.current?.({
-            kind: "info",
-            title: "该权限请求已失效或已处理，已同步最新状态",
-          });
-          const runIdToSync = session.run.id;
-          void activeSource
-            .get(runIdToSync)
-            .then((latest) => {
-              if (!latest || sessionRef.current?.run.id !== runIdToSync) return;
-              sessionRef.current = latest;
-              setSession(latest);
-              replaceHistoryEntry(latest);
-            })
-            .catch(() => undefined);
-          return;
-        }
-        setApprovalError(errorText(cause, t("chat.error.approvalAction"), t));
-      });
-  };
-
-  const run = (action: () => Promise<unknown>, fallback: string) => {
-    setError(undefined);
-    void action().catch((cause: unknown) => {
-      if (isStaleRunConflictError(cause) && sessionRef.current) {
-        void syncLatestConversationRun(sessionRef.current.conversation.id);
-      }
-      setError(errorText(cause, fallback, t));
-    });
-  };
+  const {
+    queued,
+    pendingSteers,
+    setPendingSteers,
+    executeRestart,
+    executeRunQueued,
+    handleClosedTabRecovery,
+    sendRunInstruction,
+    queueAction,
+    resolveApproval,
+    run,
+  } = useSidePanelChatActions({
+    hasChrome,
+    agentSource,
+    tabSource,
+    source,
+    activeSource,
+    historySource,
+    session,
+    sessionRef,
+    setSession,
+    targetRef,
+    tabRef,
+    browsedTabRef,
+    conversationRef,
+    currentReadVersion,
+    editorStatus,
+    toastPush,
+    draftController,
+    closedTabRecovery,
+    setClosedTabRecovery,
+    setError,
+    setTab,
+    setLoadRequest,
+    getOpenedHistory,
+    setOpenedHistory,
+    rememberRun,
+    replaceHistoryEntry,
+    resolveLiveBrowsedTab,
+    syncLatestConversationRun,
+    onSend,
+    pendingApproval,
+    setPendingApproval,
+    setApprovalError,
+    approvalView,
+  });
 
   const conversationTitle = session?.conversation.title;
   // R11: 无会话（或仍是占位标题）时头部显示「新对话」；目标网页 title 已由目标 chip 承载。
@@ -2192,765 +1715,6 @@ export function SidePanelChat({
     onSend,
     toastPush,
   });
-
-  const applySessionReceiptRef = useRef(applySessionReceipt);
-  applySessionReceiptRef.current = applySessionReceipt;
-
-  const stopLocalLiveAudio = useCallback((notifyBackground = false) => {
-    liveMicCaptureRef.current?.stop();
-    liveMicCaptureRef.current = undefined;
-    setLiveMicEnabled(false);
-    setLiveMicBusy(false);
-    setLiveMicLevel(0);
-    liveAudioPlayerRef.current?.interrupt();
-    if (notifyBackground) {
-      try {
-        livePortRef.current?.postMessage({ type: "live.mic.state", enabled: false });
-      } catch {
-        // Ignore disconnected port during teardown.
-      }
-    }
-  }, []);
-
-  const applyIncomingLiveState = useCallback(
-    (next: ManualLiveStateSnapshot) => {
-      const prevStatus = liveStateRef.current.status;
-      const prevTabId = liveStateRef.current.tabId;
-      const prevCompletedId = liveStateRef.current.lastCompletedMessageId;
-      setLiveState(next);
-      if (next.status === "idle" || next.status === "error") {
-        stopLocalLiveAudio(false);
-        setLiveFramePreview(undefined);
-        setLiveMicError(undefined);
-        setPendingCommittedLiveReply(undefined);
-      } else {
-        if (
-          next.screenMode === "paused" ||
-          next.screenMode === "unbound" ||
-          (prevTabId !== undefined && next.tabId !== prevTabId)
-        ) {
-          setLiveFramePreview(undefined);
-        }
-        if (next.streamingText?.trim()) {
-          setPendingCommittedLiveReply(undefined);
-        } else if (
-          next.lastCompletedMessageId &&
-          next.lastCompletedText &&
-          next.lastCompletedMessageId !== prevCompletedId
-        ) {
-          const alreadyPersisted = Boolean(
-            sessionRef.current?.messages.some((m) => m.id === next.lastCompletedMessageId),
-          );
-          if (!alreadyPersisted) {
-            setPendingCommittedLiveReply({
-              messageId: next.lastCompletedMessageId,
-              text: next.lastCompletedText,
-            });
-          }
-          const liveRunId = next.runId ?? sessionRef.current?.run.id;
-          const refreshSource = activeSource ?? historySource ?? source;
-          if (liveRunId && refreshSource) {
-            void refreshSource
-              .get(liveRunId)
-              .then((fresh) => {
-                if (fresh) applySessionReceiptRef.current(fresh);
-              })
-              .catch(() => undefined);
-          }
-        }
-      }
-      if (
-        (prevStatus === "active" || prevStatus === "connecting" || prevStatus === "stopping") &&
-        (next.status === "idle" || next.status === "error")
-      ) {
-        if (next.stopReason === "user_stopped" && next.runId) {
-          notifiedCrossTabCompletionRef.current.add(next.runId);
-        }
-        if (next.status === "error" && next.error && next.stopReason !== "user_stopped") {
-          setError(next.error);
-        }
-        const stoppedRunId = next.runId ?? sessionRef.current?.run.id;
-        const refreshSource = activeSource ?? historySource ?? source;
-        if (stoppedRunId && refreshSource) {
-          void refreshSource
-            .get(stoppedRunId)
-            .then((fresh) => {
-              if (fresh) applySessionReceiptRef.current(fresh);
-            })
-            .catch(() => undefined);
-        }
-      }
-    },
-    [activeSource, historySource, source, stopLocalLiveAudio],
-  );
-  const applyIncomingLiveStateRef = useRef(applyIncomingLiveState);
-  applyIncomingLiveStateRef.current = applyIncomingLiveState;
-
-  useEffect(() => {
-    if (!pendingCommittedLiveReply) return;
-    if (session?.messages.some((m) => m.id === pendingCommittedLiveReply.messageId)) {
-      setPendingCommittedLiveReply(undefined);
-    }
-  }, [pendingCommittedLiveReply, session?.messages]);
-
-  useEffect(() => {
-    const querySource = historySource ?? source;
-    if (querySource?.getLiveState) {
-      void querySource
-        .getLiveState()
-        .then((initialLive) => {
-          if (initialLive) setLiveState(initialLive);
-        })
-        .catch(() => undefined);
-    }
-    if (!hasChrome || !chrome.runtime) return;
-
-    // Persistent Live Port for low-latency streaming deltas, 24 kHz PCM voice out, 16 kHz mic in, and previews.
-    let port: chrome.runtime.Port | undefined;
-    if (typeof chrome.runtime.connect === "function") {
-      try {
-        port = chrome.runtime.connect({ name: MANUAL_LIVE_PORT });
-        livePortRef.current = port;
-        port.onMessage.addListener((raw: unknown) => {
-          if (!raw || typeof raw !== "object") return;
-          const msg = raw as {
-            type?: unknown;
-            state?: ManualLiveStateSnapshot;
-            dataBase64?: unknown;
-            sampleRate?: unknown;
-            dataUrl?: unknown;
-          };
-          if (msg.type === "live.state" && msg.state) {
-            applyIncomingLiveStateRef.current(msg.state);
-          } else if (msg.type === "live.audio.out" && typeof msg.dataBase64 === "string") {
-            if (!liveAudioPlayerRef.current) {
-              liveAudioPlayerRef.current = new LiveAudioPlayer();
-            }
-            liveAudioPlayerRef.current.enqueuePcm16(
-              msg.dataBase64,
-              typeof msg.sampleRate === "number" ? msg.sampleRate : 24000,
-            );
-          } else if (msg.type === "live.audio.interrupt") {
-            liveAudioPlayerRef.current?.interrupt();
-          } else if (msg.type === "live.frame.preview") {
-            setLiveFramePreview(typeof msg.dataUrl === "string" ? msg.dataUrl : undefined);
-          }
-        });
-        port.onDisconnect.addListener(() => {
-          if (livePortRef.current === port) {
-            livePortRef.current = undefined;
-          }
-        });
-      } catch {
-        // Fallback cleanly to runtime.onMessage when port connect is unavailable (e.g. unit tests).
-      }
-    }
-
-    const listener = (message: unknown) => {
-      if (
-        !message ||
-        typeof message !== "object" ||
-        (message as { type?: unknown }).type !== MANUAL_LIVE_STATE_BROADCAST_TYPE
-      ) {
-        return;
-      }
-      const next = (message as { state?: ManualLiveStateSnapshot }).state;
-      if (!next) return;
-      applyIncomingLiveStateRef.current(next);
-    };
-    chrome.runtime.onMessage?.addListener(listener);
-    return () => {
-      if (typeof chrome !== "undefined") {
-        chrome.runtime?.onMessage?.removeListener(listener);
-      }
-      if (port) {
-        if (livePortRef.current === port) livePortRef.current = undefined;
-        try {
-          port.disconnect();
-        } catch {
-          // Ignore already-disconnected port.
-        }
-      }
-      liveMicCaptureRef.current?.stop();
-      liveMicCaptureRef.current = undefined;
-      liveAudioPlayerRef.current?.dispose();
-      liveAudioPlayerRef.current = undefined;
-    };
-  }, [hasChrome, historySource, source]);
-
-  const handleLiveSendText = useCallback(
-    async (text: string): Promise<boolean> => {
-      const trimmed = text.trim();
-      if (!trimmed || liveStateRef.current.status !== "active") return false;
-      const liveSource = activeSource ?? source ?? historySource;
-      if (!liveSource?.sendLive) return false;
-      setError(undefined);
-      setLiveSendingText(true);
-      try {
-        const result = await liveSource.sendLive({
-          text: trimmed,
-          conversationId: liveStateRef.current.conversationId,
-          runId: liveStateRef.current.runId,
-        });
-        setLiveState(result.live);
-        sessionRef.current = result.snapshot;
-        setSession(result.snapshot);
-        rememberRun(
-          result.snapshot.run.id,
-          result.snapshot.run.target?.tabId,
-          result.snapshot.conversation.id,
-        );
-        replaceHistoryEntry(result.snapshot);
-        return true;
-      } catch (cause) {
-        if (!isLiveUserStopAbortError(cause)) {
-          setError(errorText(cause, t("chat.error.draftTaskCreate"), t));
-        }
-        if (liveSource.getLiveState) {
-          void liveSource
-            .getLiveState()
-            .then((freshLive) => {
-              if (freshLive) setLiveState(freshLive);
-            })
-            .catch(() => undefined);
-        }
-        return false;
-      } finally {
-        setLiveSendingText(false);
-      }
-    },
-    [activeSource, historySource, rememberRun, replaceHistoryEntry, source, t],
-  );
-
-  const openMicPermissionPopup = useCallback(() => {
-    if (!hasChrome || !chrome.runtime?.getURL) return;
-    const url = chrome.runtime.getURL("options.html?micPermission=1");
-    // Always open in a normal browser tab (with a real address bar), NOT a frameless
-    // `type: "popup"` window: Chrome anchors permission prompts to the tab omnibox and
-    // users need the address bar / site settings link to unblock previously denied access.
-    void (async () => {
-      try {
-        if (chrome.tabs?.query) {
-          const existing = await chrome.tabs.query({ url });
-          const reused = existing.find((tab) => typeof tab.id === "number");
-          if (reused?.id !== undefined && chrome.tabs.update) {
-            await chrome.tabs.update(reused.id, { active: true });
-            if (typeof reused.windowId === "number" && chrome.windows?.update) {
-              await chrome.windows
-                .update(reused.windowId, { focused: true })
-                .catch(() => undefined);
-            }
-            return;
-          }
-        }
-      } catch {
-        // Fall through to creating a new tab.
-      }
-      if (chrome.tabs?.create) {
-        await chrome.tabs.create({ url, active: true }).catch(() => undefined);
-      }
-    })();
-  }, [hasChrome]);
-
-  const startLiveMicCapture = useCallback(async () => {
-    if (liveStateRef.current.status !== "active") return;
-    if (liveMicCaptureRef.current?.isActive()) return;
-    setLiveMicError(undefined);
-    setLiveMicBusy(true);
-    try {
-      const capture = new LiveMicrophoneCapture({
-        onChunk: (dataBase64) => {
-          try {
-            livePortRef.current?.postMessage({ type: "live.audio.in", dataBase64 });
-          } catch {
-            // Ignore if port disconnected.
-          }
-        },
-        onLevel: (level) => {
-          setLiveMicLevel(level);
-        },
-      });
-      await capture.start();
-      if (liveStateRef.current.status !== "active") {
-        capture.stop();
-        return;
-      }
-      liveMicCaptureRef.current = capture;
-      setLiveMicEnabled(true);
-      try {
-        livePortRef.current?.postMessage({ type: "live.mic.state", enabled: true });
-      } catch {
-        // Ignore if port disconnected.
-      }
-    } catch (cause) {
-      const permState = await queryMicrophonePermissionState();
-      const classified = classifyMicrophoneError(cause, permState);
-      if (classified.kind === "dismissed" && hasChrome) {
-        openMicPermissionPopup();
-        setLiveMicError(t("live.micPermissionPromptOpened"));
-      } else if (classified.kind === "blocked_system") {
-        setLiveMicError(t("live.micPermissionBlockedBySystem"));
-      } else if (classified.kind === "not_found") {
-        setLiveMicError(t("live.micPermissionNotFound"));
-      } else if (classified.kind === "device_busy") {
-        setLiveMicError(t("live.micPermissionDeviceBusy"));
-      } else if (classified.kind === "blocked_browser") {
-        setLiveMicError(t("live.micPermissionDenied"));
-      } else {
-        setLiveMicError(classified.rawMessage || t("live.micPermissionDenied"));
-      }
-      stopLocalLiveAudio(true);
-    } finally {
-      setLiveMicBusy(false);
-    }
-  }, [hasChrome, openMicPermissionPopup, stopLocalLiveAudio, t]);
-
-  const startLiveMicCaptureRef = useRef(startLiveMicCapture);
-  startLiveMicCaptureRef.current = startLiveMicCapture;
-
-  useEffect(() => {
-    if (!hasChrome || !chrome.runtime?.onMessage) return;
-    const onMicGranted = (message: unknown) => {
-      if (
-        !message ||
-        typeof message !== "object" ||
-        (message as { type?: unknown }).type !== MIC_PERMISSION_GRANTED_MESSAGE
-      ) {
-        return;
-      }
-      setLiveMicError(undefined);
-      if (liveStateRef.current.status === "active" && !liveMicCaptureRef.current?.isActive()) {
-        void startLiveMicCaptureRef.current();
-      }
-    };
-    chrome.runtime.onMessage.addListener(onMicGranted);
-    return () => {
-      if (typeof chrome !== "undefined") {
-        chrome.runtime?.onMessage?.removeListener(onMicGranted);
-      }
-    };
-  }, [hasChrome]);
-
-  const handleToggleLiveMic = useCallback(() => {
-    void (async () => {
-      if (liveStateRef.current.status !== "active") return;
-      if (liveMicCaptureRef.current?.isActive()) {
-        stopLocalLiveAudio(true);
-        return;
-      }
-      // Chrome native Side Panel suppresses getUserMedia permission prompts ("Permission dismissed").
-      // For both "prompt" and "denied" states, open the dedicated extension tab (with a real
-      // omnibox) so Chrome can display the native prompt or provide a 1-click link to site settings.
-      if (hasChrome) {
-        const permState = await queryMicrophonePermissionState();
-        if (permState === "prompt" || permState === "denied") {
-          openMicPermissionPopup();
-          setLiveMicError(
-            permState === "denied"
-              ? t("live.micPermissionDenied")
-              : t("live.micPermissionPromptOpened"),
-          );
-          return;
-        }
-      }
-      await startLiveMicCapture();
-    })();
-  }, [hasChrome, openMicPermissionPopup, startLiveMicCapture, stopLocalLiveAudio, t]);
-
-  const handleToggleLiveSpeaker = useCallback(() => {
-    setLiveSpeakerMuted((prev) => {
-      const next = !prev;
-      if (!liveAudioPlayerRef.current) {
-        liveAudioPlayerRef.current = new LiveAudioPlayer();
-      }
-      liveAudioPlayerRef.current.setMuted(next);
-      return next;
-    });
-  }, []);
-
-  const liveUnconfiguredErrorMessage = useCallback(() => {
-    if (liveReadinessReason === "unsupported_model") {
-      return t("live.errorUnsupportedModel");
-    }
-    if (liveReadinessReason === "disabled") {
-      return t("live.errorDisabled");
-    }
-    return t("live.errorMissingApiKey");
-  }, [liveReadinessReason, t]);
-
-  const handleToggleLive = useCallback(() => {
-    void (async () => {
-      const currentLive = liveStateRef.current;
-      if (currentLive.status === "active" || currentLive.status === "connecting") {
-        const stopSource = activeSource ?? historySource ?? source;
-        if (!stopSource?.stopLive) return;
-        const stoppingRunId = currentLive.runId ?? sessionRef.current?.run.id;
-        if (stoppingRunId) {
-          notifiedCrossTabCompletionRef.current.add(stoppingRunId);
-        }
-        stopLocalLiveAudio(true);
-        setLiveFramePreview(undefined);
-        setLiveMicError(undefined);
-        setLiveState((prev) => ({ ...prev, status: "stopping" }));
-        try {
-          const stopped = await stopSource.stopLive("user_stopped");
-          setLiveState(stopped);
-          const targetRunId = stopped.runId ?? currentLive.runId ?? sessionRef.current?.run.id;
-          if (targetRunId) {
-            const fresh = await stopSource.get(targetRunId).catch(() => undefined);
-            if (fresh) applySessionReceiptRef.current(fresh);
-          }
-          toastPush.current?.({ kind: "info", title: t("live.stoppedNotice") });
-        } catch (cause) {
-          setError(errorText(cause, t("chat.error.stop"), t));
-          setLiveState((prev) => ({ ...prev, status: "idle" }));
-        }
-        return;
-      }
-
-      if (liveConfigured === false) {
-        setPageNotice();
-        setError(liveUnconfiguredErrorMessage());
-        return;
-      }
-
-      setError(undefined);
-      setPageNotice();
-      const destination = hasChrome && !tabSource ? await resolveLiveBrowsedTab() : browsedTab;
-      const hasWebPage = Boolean(
-        attachCurrentPage &&
-          destination?.id !== undefined &&
-          destination.url &&
-          !unavailablePageHint(destination.url),
-      );
-      const liveSource = hasWebPage
-        ? !agentSource && hasChrome
-          ? createChromeAgentSource(destination!.id)
-          : (source ?? historySource)
-        : !agentSource && hasChrome
-          ? createChromeAgentSource(null)
-          : (historySource ?? source);
-      if (!liveSource?.startLive) return;
-
-      setLiveState({
-        status: "connecting",
-        conversationId,
-        ...(hasWebPage && destination?.id !== undefined ? { tabId: destination.id } : {}),
-        ...(hasWebPage && destination?.url ? { pageUrl: destination.url } : {}),
-        screenMode: hasWebPage ? "sharing" : "unbound",
-        framesSent: 0,
-        turnsCompleted: 0,
-        toolCallsExecuted: 0,
-        duplicateToolCallsSkipped: 0,
-        microphoneEnabled: false,
-      });
-      try {
-        const existingRun = sessionRef.current;
-        const canReuse =
-          existingRun &&
-          (existingRun.run.status === "created" ||
-            ["completed", "failed", "aborted"].includes(existingRun.run.status));
-        const started = await liveSource.startLive({
-          conversationId,
-          ...(canReuse ? { runId: existingRun.run.id } : {}),
-        });
-        setLiveState(started.live);
-        sessionRef.current = started.snapshot;
-        setSession(started.snapshot);
-        rememberRun(
-          started.snapshot.run.id,
-          started.snapshot.run.target?.tabId,
-          started.snapshot.conversation.id,
-        );
-        replaceHistoryEntry(started.snapshot);
-      } catch (cause) {
-        if (
-          isLiveUserStopAbortError(cause) ||
-          liveStateRef.current.status === "stopping" ||
-          liveStateRef.current.status === "idle"
-        ) {
-          setError(undefined);
-          setLiveState((prev) => ({
-            ...prev,
-            status: "idle",
-            stopReason: "user_stopped",
-            error: undefined,
-          }));
-          return;
-        }
-        const message = errorText(cause, t("chat.error.draftTaskCreate"), t);
-        setError(message);
-        setLiveState({
-          status: "idle",
-          framesSent: 0,
-          turnsCompleted: 0,
-          toolCallsExecuted: 0,
-          duplicateToolCallsSkipped: 0,
-          microphoneEnabled: false,
-          error: message,
-        });
-      }
-    })();
-  }, [
-    activeSource,
-    agentSource,
-    attachCurrentPage,
-    browsedTab,
-    conversationId,
-    hasChrome,
-    historySource,
-    liveConfigured,
-    liveUnconfiguredErrorMessage,
-    rememberRun,
-    replaceHistoryEntry,
-    resolveLiveBrowsedTab,
-    setPageNotice,
-    source,
-    stopLocalLiveAudio,
-    t,
-    tabSource,
-  ]);
-
-  const handleAcceptLiveHandoff = useCallback(
-    async (proposal: LiveHandoffProposalPayload) => {
-      if (
-        liveStateRef.current.status === "active" ||
-        liveStateRef.current.status === "connecting"
-      ) {
-        setLiveHandoffCardStates((prev) => ({
-          ...prev,
-          [proposal.proposalId]: { status: "accepted" },
-        }));
-        return;
-      }
-      if (liveConfigured === false) {
-        const message = liveUnconfiguredErrorMessage();
-        setError(message);
-        setLiveHandoffCardStates((prev) => ({
-          ...prev,
-          [proposal.proposalId]: { status: "pending", error: message },
-        }));
-        return;
-      }
-
-      setError(undefined);
-      setPageNotice();
-      setLiveHandoffCardStates((prev) => ({
-        ...prev,
-        [proposal.proposalId]: { status: "starting" },
-      }));
-
-      try {
-        // 1. Ensure any still-settling normal run cleanly releases its active mutex before startLive.
-        const currentSession = sessionRef.current;
-        const stopSource = activeSource ?? source ?? historySource;
-        const activeStatuses = new Set([
-          "running",
-          "waiting_model",
-          "waiting_tool",
-          "waiting_document",
-          "paused",
-        ]);
-        if (currentSession && activeStatuses.has(currentSession.run.status) && stopSource) {
-          const deadline = Date.now() + 2_500;
-          let latest = await stopSource.get(currentSession.run.id).catch(() => currentSession);
-          while (latest && activeStatuses.has(latest.run.status) && Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 120));
-            latest = await stopSource.get(currentSession.run.id).catch(() => latest);
-          }
-          if (latest && activeStatuses.has(latest.run.status)) {
-            await stopSource.stop(currentSession.run.id).catch(() => undefined);
-            const stopDeadline = Date.now() + 2_500;
-            while (Date.now() < stopDeadline) {
-              const polled = await stopSource.get(currentSession.run.id).catch(() => undefined);
-              if (!polled || !activeStatuses.has(polled.run.status)) {
-                latest = polled;
-                break;
-              }
-              await new Promise((resolve) => setTimeout(resolve, 120));
-            }
-          }
-          if (latest) {
-            sessionRef.current = latest;
-            setSession(latest);
-          }
-        }
-
-        // 2. Resolve destination tab and start Live via the trusted agent.live.start path.
-        const destination = hasChrome && !tabSource ? await resolveLiveBrowsedTab() : browsedTab;
-        if (!destination?.id || !destination.url || unavailablePageHint(destination.url)) {
-          throw new Error(t("live.pageUnavailable"));
-        }
-        const liveSource =
-          !agentSource && hasChrome
-            ? createChromeAgentSource(destination.id)
-            : (source ?? historySource);
-        if (!liveSource?.startLive) {
-          throw new Error(t("chat.error.draftTaskCreate"));
-        }
-
-        setLiveState({
-          status: "connecting",
-          conversationId,
-          tabId: destination.id,
-          pageUrl: destination.url,
-          model: proposal.recommendedModel,
-          isDuplex: proposal.recommendedMode === "duplex",
-          supportsTextInput: proposal.recommendedMode !== "duplex",
-          framesSent: 0,
-          turnsCompleted: 0,
-          toolCallsExecuted: 0,
-          duplicateToolCallsSkipped: 0,
-          microphoneEnabled: false,
-        });
-
-        const existingRun = sessionRef.current;
-        const canReuse =
-          existingRun &&
-          (existingRun.run.status === "created" ||
-            ["completed", "failed", "aborted"].includes(existingRun.run.status));
-        const started = await liveSource.startLive({
-          conversationId,
-          ...(canReuse ? { runId: existingRun.run.id } : {}),
-          recommendedMode: proposal.recommendedMode,
-        });
-        liveStateRef.current = started.live;
-        setLiveState(started.live);
-        sessionRef.current = started.snapshot;
-        setSession(started.snapshot);
-        rememberRun(
-          started.snapshot.run.id,
-          started.snapshot.run.target?.tabId,
-          started.snapshot.conversation.id,
-        );
-        replaceHistoryEntry(started.snapshot);
-        if (started.live.status !== "active") {
-          setLiveHandoffCardStates((prev) => ({
-            ...prev,
-            [proposal.proposalId]: { status: "pending" },
-          }));
-          return;
-        }
-        setLiveHandoffCardStates((prev) => ({
-          ...prev,
-          [proposal.proposalId]: { status: "accepted" },
-        }));
-
-        // 3. Seamless continuation:
-        // - For duplex voice mode, trigger the user-gesture mic permission / capture flow.
-        // - For live text+video mode, auto-forward `initialGoal` into Live via agent.live.send.
-        if (started.live.isDuplex || proposal.recommendedMode === "duplex") {
-          handleToggleLiveMic();
-        } else if (proposal.initialGoal?.trim() && liveSource.sendLive) {
-          const sent = await liveSource
-            .sendLive({
-              text: proposal.initialGoal.trim(),
-              conversationId: started.snapshot.conversation.id,
-              runId: started.snapshot.run.id,
-            })
-            .catch(() => undefined);
-          if (sent) {
-            liveStateRef.current = sent.live;
-            setLiveState(sent.live);
-            sessionRef.current = sent.snapshot;
-            setSession(sent.snapshot);
-            replaceHistoryEntry(sent.snapshot);
-          }
-        }
-      } catch (cause) {
-        if (
-          isLiveUserStopAbortError(cause) ||
-          liveStateRef.current.status === "stopping" ||
-          liveStateRef.current.status === "idle"
-        ) {
-          setError(undefined);
-          setLiveHandoffCardStates((prev) => ({
-            ...prev,
-            [proposal.proposalId]: { status: "pending" },
-          }));
-          setLiveState((prev) => ({
-            ...prev,
-            status: "idle",
-            stopReason: "user_stopped",
-            error: undefined,
-          }));
-          return;
-        }
-        const message = errorText(cause, t("chat.error.draftTaskCreate"), t);
-        setLiveHandoffCardStates((prev) => ({
-          ...prev,
-          [proposal.proposalId]: { status: "pending", error: message },
-        }));
-        setLiveState((prev) =>
-          prev.status === "connecting"
-            ? {
-                status: "idle",
-                framesSent: 0,
-                turnsCompleted: 0,
-                toolCallsExecuted: 0,
-                duplicateToolCallsSkipped: 0,
-                microphoneEnabled: false,
-                error: message,
-              }
-            : prev,
-        );
-      }
-    },
-    [
-      activeSource,
-      agentSource,
-      browsedTab,
-      conversationId,
-      handleToggleLiveMic,
-      hasChrome,
-      historySource,
-      liveConfigured,
-      liveUnconfiguredErrorMessage,
-      rememberRun,
-      replaceHistoryEntry,
-      resolveLiveBrowsedTab,
-      setPageNotice,
-      source,
-      t,
-      tabSource,
-    ],
-  );
-
-  const handleDeclineLiveHandoff = useCallback(
-    async (proposal: LiveHandoffProposalPayload) => {
-      setLiveHandoffCardStates((prev) => ({
-        ...prev,
-        [proposal.proposalId]: { status: "declined" },
-      }));
-      const declineSource = activeSource ?? source ?? historySource;
-      if (declineSource?.declineLiveHandoff) {
-        await declineSource.declineLiveHandoff(conversationId).catch(() => undefined);
-      }
-    },
-    [activeSource, conversationId, historySource, source],
-  );
-
-  const isManualLiveRunning =
-    liveState.status === "connecting" ||
-    liveState.status === "active" ||
-    liveState.status === "stopping";
-  const isManualLiveEngaged =
-    isManualLiveRunning &&
-    (!liveState.conversationId || liveState.conversationId === conversationId);
-  const visiblePendingLiveReply =
-    pendingCommittedLiveReply &&
-    !session?.messages.some((m) => m.id === pendingCommittedLiveReply.messageId)
-      ? pendingCommittedLiveReply.text
-      : undefined;
-  const hasManualLiveStreamFooter =
-    isManualLiveEngaged &&
-    Boolean(
-      liveState.liveUserTranscript?.trim() ||
-        liveState.streamingText?.trim() ||
-        visiblePendingLiveReply ||
-        liveState.turnPhase === "responding" ||
-        liveState.turnPhase === "tool",
-    );
 
   return (
     <section className="wa-sidepanel-chat" aria-label={t("chat.sidepanelAria")}>
