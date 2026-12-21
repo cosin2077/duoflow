@@ -1,11 +1,15 @@
 import { queryContentGate } from "../../src/content/content-gate";
 import { mountPageShell } from "../../src/content/mount-page-shell";
 import {
+  installContentShellLifecycle,
+  isExtensionContextInvalidated,
   isolatePageShellHost,
+  PAGE_SHELL_GEN_ATTR,
   PAGE_SHELL_UI_ANCHOR,
   type PageShellMountState,
   pageShellReattachTarget,
   pageShellWatchdogAction,
+  pruneStalePageShellHosts,
 } from "../../src/content/page-shell-anchor";
 import { installContentExecutor } from "../../src/content/runtime";
 import { parseShellCommandDetail, publishShellCommand } from "../../src/content/shell-command-bus";
@@ -38,21 +42,52 @@ export default defineContentScript({
       /Extension context invalidated/i.test(
         reason instanceof Error ? reason.message : String(reason ?? ""),
       );
-    window.addEventListener("unhandledrejection", (event) => {
-      if (isInvalidated(event.reason)) event.preventDefault();
+    const cleanupTasks: Array<() => void> = [];
+    const lifecycle = installContentShellLifecycle({
+      onDispose: () => {
+        for (let i = cleanupTasks.length - 1; i >= 0; i -= 1) {
+          try {
+            cleanupTasks[i]?.();
+          } catch {
+            // Best-effort teardown when the extension context is already invalidated.
+          }
+        }
+        cleanupTasks.length = 0;
+      },
     });
-    window.addEventListener("error", (event) => {
-      if (isInvalidated(event.error ?? event.message)) event.preventDefault();
+    ctx.onInvalidated(() => lifecycle.dispose());
+    const shouldAbort = () =>
+      lifecycle.isDisposed() || ctx.isInvalid || isExtensionContextInvalidated();
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (isInvalidated(event.reason)) {
+        event.preventDefault();
+        lifecycle.dispose();
+      }
+    };
+    const onWindowError = (event: ErrorEvent) => {
+      if (isInvalidated(event.error ?? event.message)) {
+        event.preventDefault();
+        lifecycle.dispose();
+      }
+    };
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    window.addEventListener("error", onWindowError);
+    cleanupTasks.push(() => {
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+      window.removeEventListener("error", onWindowError);
     });
     const gate = await queryContentGate(window.location.href);
-    if (gate.excluded) {
+    if (gate.excluded || shouldAbort()) {
+      lifecycle.dispose();
       return;
     }
     const pageNetworkHookEnabled = gate.pageNetworkHookEnabled;
     installChromeLifecycleHookToolApprovalSource();
+    cleanupTasks.push(() => disposeChromeLifecycleHookToolApprovalSource());
     const installedExecutor = installContentExecutor({
       isPageNetworkHookEnabled: () => pageNetworkHookEnabled,
     });
+    cleanupTasks.push(() => installedExecutor.dispose());
     const handlePageMessage = (
       message: unknown,
       sender: chrome.runtime.MessageSender,
@@ -148,10 +183,17 @@ export default defineContentScript({
       if (shellCommand) publishShellCommand(shellCommand);
     };
     chrome.runtime.onMessage.addListener(handlePageMessage);
+    cleanupTasks.push(() => {
+      try {
+        chrome.runtime.onMessage.removeListener(handlePageMessage);
+      } catch {
+        // Ignore when extension context is already invalidated.
+      }
+    });
     let selectionTimer: ReturnType<typeof setTimeout> | undefined;
     let lastBroadcastKey = "";
     const broadcastPageSelection = () => {
-      if (disposed || window !== window.top) return;
+      if (shouldAbort() || window !== window.top) return;
       const snapshot = readHostPageSelection(document);
       const nextKey = `${snapshot.url}\0${snapshot.text}`;
       if (nextKey === lastBroadcastKey) return;
@@ -169,7 +211,7 @@ export default defineContentScript({
       }
     };
     const scheduleSelectionBroadcast = () => {
-      if (disposed || window !== window.top) return;
+      if (shouldAbort() || window !== window.top) return;
       if (selectionTimer !== undefined) clearTimeout(selectionTimer);
       selectionTimer = setTimeout(() => {
         selectionTimer = undefined;
@@ -180,8 +222,13 @@ export default defineContentScript({
       document.addEventListener("selectionchange", scheduleSelectionBroadcast);
       document.addEventListener("pointerup", scheduleSelectionBroadcast, true);
       document.addEventListener("keyup", scheduleSelectionBroadcast, true);
+      cleanupTasks.push(() => {
+        if (selectionTimer !== undefined) clearTimeout(selectionTimer);
+        document.removeEventListener("selectionchange", scheduleSelectionBroadcast);
+        document.removeEventListener("pointerup", scheduleSelectionBroadcast, true);
+        document.removeEventListener("keyup", scheduleSelectionBroadcast, true);
+      });
     }
-    let disposed = false;
     const shellMountState: PageShellMountState = {
       autoMountPending: false,
       mountInProgress: false,
@@ -193,12 +240,17 @@ export default defineContentScript({
       anchor: PAGE_SHELL_UI_ANCHOR,
       zIndex: 2147483645,
       onMount(container) {
+        if (shouldAbort()) {
+          return { unmount() {} };
+        }
         shellMountState.mountInProgress = true;
         try {
           const root = container.getRootNode();
           if (root instanceof ShadowRoot && root.host instanceof HTMLElement) {
+            root.host.setAttribute(PAGE_SHELL_GEN_ATTR, lifecycle.generation);
             isolatePageShellHost(root.host);
           }
+          pruneStalePageShellHosts(document, lifecycle.generation);
           const mounted = mountPageShell(
             container,
             installedExecutor.executor.operationPointerSource,
@@ -215,10 +267,16 @@ export default defineContentScript({
           root?.unmount();
         } finally {
           // WXT's autoMount owns the next mount after the anchor disappears.
-          if (!disposed) shellMountState.autoMountPending = true;
+          if (!lifecycle.isDisposed()) shellMountState.autoMountPending = true;
         }
       },
     });
+    ui.shadowHost.setAttribute(PAGE_SHELL_GEN_ATTR, lifecycle.generation);
+    cleanupTasks.push(() => ui.remove());
+    if (shouldAbort()) {
+      lifecycle.dispose();
+      return;
+    }
     let shellCheckQueued = false;
     let shellUnavailableReported = false;
     let reattachWindowStart = 0;
@@ -227,7 +285,15 @@ export default defineContentScript({
     const REATTACH_WINDOW_MS = 1_000;
     const ensurePageShellConnected = () => {
       shellCheckQueued = false;
-      if (disposed || pageUiStateFor(document).snapshot() || ui.shadowHost.isConnected) {
+      if (isExtensionContextInvalidated()) {
+        lifecycle.dispose();
+        return;
+      }
+      if (
+        lifecycle.isDisposed() ||
+        pageUiStateFor(document).snapshot() ||
+        ui.shadowHost.isConnected
+      ) {
         if (ui.shadowHost.isConnected) shellUnavailableReported = false;
         return;
       }
@@ -292,26 +358,12 @@ export default defineContentScript({
       shellUnavailableReported = false;
     };
     const shellObserver = new MutationObserver(() => {
-      if (disposed || shellCheckQueued) return;
+      if (lifecycle.isDisposed() || shellCheckQueued) return;
       shellCheckQueued = true;
       queueMicrotask(ensurePageShellConnected);
     });
     shellObserver.observe(document, { childList: true, subtree: true });
-
-    ctx.onInvalidated(() => {
-      disposed = true;
-      if (selectionTimer !== undefined) clearTimeout(selectionTimer);
-      if (window === window.top) {
-        document.removeEventListener("selectionchange", scheduleSelectionBroadcast);
-        document.removeEventListener("pointerup", scheduleSelectionBroadcast, true);
-        document.removeEventListener("keyup", scheduleSelectionBroadcast, true);
-      }
-      shellObserver.disconnect();
-      chrome.runtime.onMessage.removeListener(handlePageMessage);
-      disposeChromeLifecycleHookToolApprovalSource();
-      installedExecutor.dispose();
-      ui.remove();
-    });
+    cleanupTasks.push(() => shellObserver.disconnect());
     shellMountState.autoMountPending = true;
     ui.autoMount();
   },

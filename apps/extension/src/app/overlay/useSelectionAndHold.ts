@@ -1,5 +1,6 @@
 import type { ResearchAnchorRecord, ShortcutSettings, TextQuoteAnchor } from "@duoflow/contracts";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { isExtensionContextInvalidated } from "../../content/page-shell-anchor";
 import {
   positionResearchPopover,
   type ResearchPopoverPosition,
@@ -43,11 +44,13 @@ export function useSelectionAndHold({
   const [holdArmed, setHoldArmed] = useState(false);
   const [selectionSpeech, setSelectionSpeech] = useState<SelectionSpeechState>();
 
-  // Selection toolbar tracking (respects global selectionToolbarEnabled and per-site hostSelectionBySite).
+  // Selection toolbar tracking (respects global selectionToolbarEnabled, active modals, and per-site hostSelectionBySite).
   useEffect(() => {
     const selectionBlocked =
       !extensionEnabled ||
       !selectionToolbarEnabled ||
+      hasBlockingModal ||
+      isExtensionContextInvalidated() ||
       (typeof location !== "undefined" && Boolean(hostSelectionBySite[location.host]));
     if (selectionBlocked) {
       setSelection(undefined);
@@ -55,6 +58,11 @@ export function useSelectionAndHold({
       return;
     }
     const updateSelection = (event: Event) => {
+      if (isExtensionContextInvalidated()) {
+        selectionRef.current = undefined;
+        setSelection(undefined);
+        return;
+      }
       const current = document.getSelection();
       if (!current || current.rangeCount === 0 || current.isCollapsed) {
         selectionRef.current = undefined;
@@ -183,7 +191,7 @@ export function useSelectionAndHold({
       document.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("selectionchange", onSelectionChange);
     };
-  }, [extensionEnabled, hostSelectionBySite, selectionToolbarEnabled]);
+  }, [extensionEnabled, hasBlockingModal, hostSelectionBySite, selectionToolbarEnabled]);
 
   const dismissSelection = useCallback(() => {
     selectionRef.current = undefined;

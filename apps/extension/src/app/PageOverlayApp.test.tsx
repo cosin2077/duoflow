@@ -303,6 +303,11 @@ describe("PageOverlayApp", () => {
     expect(dialog).toHaveTextContent("侧边栏设置 → 通用 → 通用偏好 → 显示划词操作面板");
     expect(dialog).toHaveTextContent("扩展设置 → 通用与数据管理 → 通用偏好 → 显示划词操作面板");
 
+    // While the confirmation modal is open, SelectionToolbar must stay dismissed and must not reopen on new text selections.
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    selectText();
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+
     // Cancelling keeps selectionToolbarEnabled untouched.
     await userEvent.click(within(dialog).getByRole("button", { name: "暂不关闭" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();

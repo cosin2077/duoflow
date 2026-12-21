@@ -895,6 +895,25 @@ export default defineBackground(() => {
     void archiveAutoBackup?.schedule().catch(() => undefined);
   });
   const documents = new DocumentRegistry();
+  const inflightContentInjections = new Map<number, Promise<void>>();
+  const injectContentScriptOnce = async (tabId: number) => {
+    let pending = inflightContentInjections.get(tabId);
+    if (!pending) {
+      pending = (async () => {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: ["content-scripts/content.js"],
+        });
+        await new Promise((resolve) => setTimeout(resolve, 180));
+      })().finally(() => {
+        if (inflightContentInjections.get(tabId) === pending) {
+          inflightContentInjections.delete(tabId);
+        }
+      });
+      inflightContentInjections.set(tabId, pending);
+    }
+    await pending;
+  };
   const recoverRegisteredDocument = async ({
     tabId,
     frameId,
@@ -982,11 +1001,7 @@ export default defineBackground(() => {
         }
         if (tabUrl && /^https?:\/\//iu.test(tabUrl)) {
           try {
-            await chrome.scripting.executeScript({
-              target: { tabId },
-              files: ["content-scripts/content.js"],
-            });
-            await new Promise((resolve) => setTimeout(resolve, 180));
+            await injectContentScriptOnce(tabId);
             await resolveFrameIdentity();
             identityData = await queryIdentity().catch(() => undefined);
           } catch {

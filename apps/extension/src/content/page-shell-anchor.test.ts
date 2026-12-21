@@ -1,13 +1,19 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   applyPageShellMountTypography,
+  CONTENT_GEN_ATTR,
+  installContentShellLifecycle,
+  isExtensionContextInvalidated,
   isolatePageShellHost,
+  PAGE_SHELL_GEN_ATTR,
+  PAGE_SHELL_TAG_NAME,
   PAGE_SHELL_UI_ANCHOR,
   type PageShellMountState,
   pageShellReattachTarget,
   pageShellWatchdogAction,
+  pruneStalePageShellHosts,
 } from "./page-shell-anchor";
 
 describe("in-page UI mount order", () => {
@@ -162,5 +168,121 @@ describe("in-page UI mount order", () => {
     expect(
       pageShellWatchdogAction(state, { hostConnected: host.isConnected, targetAvailable: true }),
     ).toBe("skip");
+  });
+
+  it("detects invalidated chrome extension contexts safely across extension and test runtimes", () => {
+    expect(isExtensionContextInvalidated(undefined, false)).toBe(false);
+    expect(isExtensionContextInvalidated({ id: "ext-123" }, true)).toBe(false);
+    expect(isExtensionContextInvalidated({}, true)).toBe(true);
+    expect(isExtensionContextInvalidated(undefined, true)).toBe(true);
+    const throwingRuntime = Object.defineProperty({}, "id", {
+      get() {
+        throw new Error("Extension context invalidated.");
+      },
+    }) as { id?: string };
+    expect(isExtensionContextInvalidated(throwingRuntime, true)).toBe(true);
+  });
+
+  it("prunes stale duoflow-ui hosts while keeping the active generation host", () => {
+    const page = document.implementation.createHTMLDocument("stale hosts");
+    const legacyHost = page.createElement(PAGE_SHELL_TAG_NAME);
+    const oldGenHost = page.createElement(PAGE_SHELL_TAG_NAME);
+    oldGenHost.setAttribute(PAGE_SHELL_GEN_ATTR, "gen-old");
+    const activeHost = page.createElement(PAGE_SHELL_TAG_NAME);
+    activeHost.setAttribute(PAGE_SHELL_GEN_ATTR, "gen-active");
+    page.body.append(legacyHost, oldGenHost, activeHost);
+
+    const removed = pruneStalePageShellHosts(page, "gen-active");
+
+    expect(removed).toBe(2);
+    expect(legacyHost.isConnected).toBe(false);
+    expect(oldGenHost.isConnected).toBe(false);
+    expect(activeHost.isConnected).toBe(true);
+  });
+
+  it("enforces same-world singleton teardown when a second instance starts in the same Isolated World", () => {
+    const page = document.implementation.createHTMLDocument("same world");
+    const fakeGlobal = {} as typeof globalThis;
+    const disposeFirst = vi.fn();
+    const disposeSecond = vi.fn();
+
+    const first = installContentShellLifecycle({
+      doc: page,
+      host: fakeGlobal,
+      generation: "gen-1",
+      isInvalidated: () => false,
+      onDispose: disposeFirst,
+    });
+    expect(first.isDisposed()).toBe(false);
+    expect(page.documentElement.getAttribute(CONTENT_GEN_ATTR)).toBe("gen-1");
+
+    const second = installContentShellLifecycle({
+      doc: page,
+      host: fakeGlobal,
+      generation: "gen-2",
+      isInvalidated: () => false,
+      onDispose: disposeSecond,
+    });
+
+    expect(disposeFirst).toHaveBeenCalledTimes(1);
+    expect(first.isDisposed()).toBe(true);
+    expect(disposeSecond).not.toHaveBeenCalled();
+    expect(second.isDisposed()).toBe(false);
+    expect(page.documentElement.getAttribute(CONTENT_GEN_ATTR)).toBe("gen-2");
+
+    second.dispose();
+    expect(disposeSecond).toHaveBeenCalledTimes(1);
+    expect(second.isDisposed()).toBe(true);
+  });
+
+  it("disposes an invalidated cross-world instance when a reloaded script takes ownership, but ignores host-page tampering while healthy", async () => {
+    const page = document.implementation.createHTMLDocument("cross world");
+    const worldA = {} as typeof globalThis;
+    const worldB = {} as typeof globalThis;
+    let worldAInvalidated = false;
+    const disposeA = vi.fn();
+    const disposeB = vi.fn();
+
+    const hostA = page.createElement(PAGE_SHELL_TAG_NAME);
+    hostA.setAttribute(PAGE_SHELL_GEN_ATTR, "gen-a");
+    page.body.append(hostA);
+
+    const lifecycleA = installContentShellLifecycle({
+      doc: page,
+      host: worldA,
+      generation: "gen-a",
+      isInvalidated: () => worldAInvalidated,
+      onDispose: () => {
+        hostA.remove();
+        disposeA();
+      },
+    });
+
+    // Host page tampering with the attribute while extension context is healthy must NOT tear down world A.
+    page.documentElement.setAttribute(CONTENT_GEN_ATTR, "spoofed-by-page");
+    await Promise.resolve();
+    expect(disposeA).not.toHaveBeenCalled();
+    expect(lifecycleA.isDisposed()).toBe(false);
+    expect(hostA.isConnected).toBe(true);
+
+    // Extension reloads: world A's chrome.runtime is invalidated and world B mounts with gen-b.
+    worldAInvalidated = true;
+    const lifecycleB = installContentShellLifecycle({
+      doc: page,
+      host: worldB,
+      generation: "gen-b",
+      isInvalidated: () => false,
+      onDispose: disposeB,
+    });
+
+    // World B immediately prunes world A's DOM host, and MutationObserver disposes world A cleanly.
+    expect(hostA.isConnected).toBe(false);
+    await Promise.resolve();
+    expect(disposeA).toHaveBeenCalledTimes(1);
+    expect(lifecycleA.isDisposed()).toBe(true);
+    expect(disposeB).not.toHaveBeenCalled();
+    expect(lifecycleB.isDisposed()).toBe(false);
+
+    lifecycleB.dispose();
   });
 });

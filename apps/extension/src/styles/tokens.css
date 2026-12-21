@@ -4959,7 +4959,7 @@ mark.wa-research-text.is-pending {
   background: var(--wa-paper-raised);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-md);
-  box-shadow: var(--wa-shadow);
+  box-shadow: var(--wa-popover-shadow);
   padding: 3px var(--wa-xs);
   font-size: var(--wa-font-xs);
   color: var(--wa-ink);
