@@ -593,8 +593,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         } = normalizeTaskInput(input, timestamp);
         if (
           notBefore !== undefined &&
-          (channel !== "a2a" ||
-            !Number.isSafeInteger(notBefore) ||
+          (!Number.isSafeInteger(notBefore) ||
             notBefore < 0 ||
             notBefore > timestamp + MAX_TTL - DEFAULT_TTL)
         )

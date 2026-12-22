@@ -254,3 +254,170 @@ test("Console 回环无鉴权开发模式自动签发会话", async (t) => {
   assert.equal(meRes.json().authRequired, false);
   assert.ok(meRes.json().csrfToken);
 });
+
+test("Console 概览与远控透出 A2A 1.0 状态、节点版本与预约执行且保持 A2A Bearer-only 边界", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-console-a2a-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = loadConfig(
+    [],
+    {
+      WA_ROOT: root,
+      WA_AUTH_TOKEN: "a2a-bearer-secret",
+      WA_A2A_ORIGIN: "https://agent.example.org",
+    },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  const loginRes = await app.inject({
+    method: "POST",
+    url: `${API}/console/auth/login`,
+    payload: { mode: "token", token: "a2a-bearer-secret" },
+  });
+  assert.equal(loginRes.statusCode, 200);
+  const { csrfToken } = loginRes.json();
+  const cookie = extractCookie(loginRes.headers["set-cookie"], "duoflow_console_sid");
+
+  // 1. 注册一个支持 A2A 1.0 的节点和一个旧版节点，clients 列表应保留 a2aVersion
+  const registerA2a = await app.inject({
+    method: "POST",
+    url: `${API}/remote-control/pull`,
+    headers: { authorization: "Bearer a2a-bearer-secret" },
+    payload: {
+      registerOnly: true,
+      endpoint: {
+        a2aVersion: "1.0",
+        clientId: "node-a2a",
+        clientName: "Desktop A2A",
+        documentId: "doc-1",
+        documentSequence: 1,
+        tab: {
+          tabId: "tab-1",
+          host: "example.com",
+          url: "https://example.com/",
+          title: "Example",
+          state: "ready",
+        },
+      },
+    },
+  });
+  assert.equal(registerA2a.statusCode, 200);
+
+  const registerLegacy = await app.inject({
+    method: "POST",
+    url: `${API}/remote-control/pull`,
+    headers: { authorization: "Bearer a2a-bearer-secret" },
+    payload: {
+      registerOnly: true,
+      endpoint: {
+        clientId: "node-legacy",
+        clientName: "Legacy Node",
+        documentId: "doc-2",
+        documentSequence: 1,
+        tab: {
+          tabId: "tab-2",
+          host: "example.org",
+          url: "https://example.org/",
+          title: "Legacy",
+          state: "ready",
+        },
+      },
+    },
+  });
+  assert.equal(registerLegacy.statusCode, 200);
+
+  const clientsRes = await app.inject({
+    method: "GET",
+    url: `${API}/remote-control/clients`,
+    headers: { cookie },
+  });
+  assert.equal(clientsRes.statusCode, 200);
+  const clients = clientsRes.json().clients as Array<{ clientId: string; a2aVersion?: string }>;
+  assert.equal(clients.find((c) => c.clientId === "node-a2a")?.a2aVersion, "1.0");
+  assert.equal(clients.find((c) => c.clientId === "node-legacy")?.a2aVersion, undefined);
+
+  // 2. 通过 Console Cookie + CSRF 创建预约远控任务（notBefore），并拒绝过期/超窗预约
+  const futureNotBefore = Date.now() + 30 * 60 * 1000;
+  const scheduledRes = await app.inject({
+    method: "POST",
+    url: `${API}/remote-control/tasks`,
+    headers: { cookie, "x-duoflow-csrf": csrfToken },
+    payload: {
+      action: "tab.open_run",
+      target: { clientId: "node-a2a", conversation: { mode: "new" } },
+      input: { text: "check nightly build", url: "https://example.com/" },
+      notBefore: futureNotBefore,
+    },
+  });
+  assert.equal(scheduledRes.statusCode, 201);
+  assert.equal(scheduledRes.json().task.blockedReason, `scheduled:${futureNotBefore}`);
+
+  const pastRes = await app.inject({
+    method: "POST",
+    url: `${API}/remote-control/tasks`,
+    headers: { cookie, "x-duoflow-csrf": csrfToken },
+    payload: {
+      action: "agent.run",
+      target: { clientId: "node-a2a" },
+      input: { text: "past schedule" },
+      notBefore: Date.now() - 10_000,
+    },
+  });
+  assert.equal(pastRes.statusCode, 400);
+
+  // 3. 通过 A2A Bearer 入口创建一条 A2A 任务，核对 overview 统计与能力摘要
+  const a2aTaskRes = await app.inject({
+    method: "POST",
+    url: `${API}/a2a/message:send`,
+    headers: {
+      authorization: "Bearer a2a-bearer-secret",
+      "a2a-version": "1.0",
+      "content-type": "application/a2a+json",
+    },
+    payload: {
+      message: {
+        messageId: "msg-console-a2a-1",
+        role: "ROLE_USER",
+        parts: [{ text: "read page title" }],
+      },
+      configuration: { returnImmediately: true },
+      metadata: {
+        duoflow: {
+          clientId: "node-a2a",
+          url: "https://example.com/",
+          notBefore: futureNotBefore + 60_000,
+        },
+      },
+    },
+  });
+  assert.equal(a2aTaskRes.statusCode, 200);
+
+  // 4. Console Cookie 仍不得直接访问 A2A 端点（保持 Bearer-only 边界）
+  const cookieA2aRes = await app.inject({
+    method: "GET",
+    url: `${API}/a2a/tasks`,
+    headers: { cookie, "a2a-version": "1.0" },
+  });
+  assert.equal(cookieA2aRes.statusCode, 401);
+
+  // 5. Console overview 准确汇总 A2A 开关、Card URL、A2A 节点数、A2A 任务数和预约数
+  const overviewRes = await app.inject({
+    method: "GET",
+    url: `${API}/console/overview`,
+    headers: { cookie },
+  });
+  assert.equal(overviewRes.statusCode, 200);
+  const overview = overviewRes.json();
+  assert.ok(overview.server.capabilities.includes("a2a_1_0"));
+  assert.equal(overview.a2a.enabled, true);
+  assert.equal(overview.a2a.origin, "https://agent.example.org");
+  assert.equal(overview.a2a.cardUrl, "https://agent.example.org/.well-known/agent-card.json");
+  assert.equal(overview.a2a.endpointUrl, "https://agent.example.org/duoflow/api/a2a");
+  assert.equal(overview.a2a.nodeCount, 1);
+  assert.equal(overview.a2a.taskCount, 1);
+  assert.equal(overview.a2a.activeCount, 1);
+  assert.equal(overview.a2a.scheduledCount, 2);
+  assert.equal(overview.remote.a2aNodeCount, 1);
+  assert.equal(overview.remote.scheduledCount, 2);
+});

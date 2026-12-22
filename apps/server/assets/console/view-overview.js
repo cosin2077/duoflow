@@ -7,12 +7,32 @@ import {
   formatUptime,
   icon,
   renderEmptyState,
+  safeCopy,
   statusPillClass,
 } from "./utils.js";
 
 function computeOverviewData(ctx) {
   const ov = ctx.overview || {};
-  const remote = ov.remote || { onlineClients: 0, totalTabs: 0, activePulls: 0, statusCounts: {} };
+  const remote = ov.remote || {
+    onlineClients: 0,
+    a2aNodeCount: 0,
+    totalTabs: 0,
+    activePulls: 0,
+    statusCounts: {},
+    scheduledCount: 0,
+    attentionCount: 0,
+  };
+  const a2a = ov.a2a || {
+    enabled: false,
+    origin: null,
+    cardUrl: null,
+    endpointUrl: null,
+    nodeCount: Number(remote.a2aNodeCount || 0),
+    taskCount: 0,
+    activeCount: 0,
+    scheduledCount: Number(remote.scheduledCount || 0),
+    attentionCount: Number(remote.attentionCount || 0),
+  };
   const traj = ov.trajectories || { total: 0, issueCount: 0, latestReceivedAt: null };
   const storage = ov.storage || { usageBytes: 0, availableBytes: 0, quotaBytes: 0 };
   const server = ov.server || { version: "", uptime: 0, capabilities: [] };
@@ -25,13 +45,20 @@ function computeOverviewData(ctx) {
   const runningTasks =
     Number(remote.statusCounts?.running || 0) +
     Number(remote.statusCounts?.queued || 0) +
-    Number(remote.statusCounts?.claimed || 0);
+    Number(remote.statusCounts?.claimed || 0) +
+    Number(remote.statusCounts?.opening || 0) +
+    Number(remote.statusCounts?.dispatched || 0) +
+    Number(remote.statusCounts?.cancel_requested || 0) +
+    Number(remote.statusCounts?.uncertain || 0);
+  const scheduledCount = Number(remote.scheduledCount ?? a2a.scheduledCount ?? 0);
+  const attentionCount = Number(remote.attentionCount ?? a2a.attentionCount ?? 0);
   const quotaPct =
     storage.quotaBytes > 0
       ? Math.min(100, Math.round((storage.usageBytes / storage.quotaBytes) * 100))
       : 0;
   return {
     remote,
+    a2a,
     traj,
     storage,
     server,
@@ -39,8 +66,45 @@ function computeOverviewData(ctx) {
     archives,
     totalTasks,
     runningTasks,
+    scheduledCount,
+    attentionCount,
     quotaPct,
   };
+}
+
+function renderA2aStripMarkup(a2a) {
+  if (!a2a?.enabled) {
+    return `
+      <div class="df-a2a-strip-main">
+        <span class="df-pill">${esc(t("overview.a2aDisabled"))}</span>
+        <span class="muted">${esc(t("overview.a2aDisabledHint"))}</span>
+      </div>
+    `;
+  }
+  return `
+    <div class="df-a2a-strip-main">
+      <span class="df-pill df-pill-green">${esc(t("overview.a2aEnabled"))}</span>
+      <span class="mono truncate" title="${esc(a2a.cardUrl || a2a.origin || "")}">${esc(a2a.cardUrl || a2a.origin || "")}</span>
+      <span class="muted">· ${formatNumber(a2a.nodeCount || 0)} ${esc(t("overview.a2aNodes"))} · ${formatNumber(a2a.taskCount || 0)} ${esc(t("overview.a2aTasks"))}</span>
+      ${a2a.scheduledCount > 0 ? `<span class="df-pill df-pill-accent">${formatNumber(a2a.scheduledCount)} ${esc(t("overview.a2aScheduledPill"))}</span>` : ""}
+      ${a2a.attentionCount > 0 ? `<span class="df-pill df-pill-amber">${formatNumber(a2a.attentionCount)} ${esc(t("overview.a2aAttentionPill"))}</span>` : ""}
+    </div>
+    ${
+      a2a.cardUrl
+        ? `<div class="df-a2a-strip-actions">
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="ov-copy-a2a-card" data-card-url="${esc(a2a.cardUrl)}">${icon("copy")}<span>${esc(t("overview.a2aCopyCard"))}</span></button>
+          </div>`
+        : ""
+    }
+  `;
+}
+
+function bindA2aStrip(root) {
+  root.querySelector("#ov-copy-a2a-card")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const url = btn.getAttribute("data-card-url") || "";
+    if (url) await safeCopy(url, btn);
+  });
 }
 
 function patchOverviewInPlace(container, ctx) {
@@ -67,11 +131,19 @@ function patchOverviewInPlace(container, ctx) {
   }
 
   setText("#ov-val-tasks", formatNumber(d.totalTasks));
-  setText("#ov-sub-tasks", `${formatNumber(d.remote.activePulls)} ${t("overview.activePulls")}`);
+  setText(
+    "#ov-sub-tasks",
+    `${formatNumber(d.remote.activePulls)} ${t("overview.activePulls")}${d.scheduledCount > 0 ? ` · ${formatNumber(d.scheduledCount)} ${t("overview.a2aScheduledPill")}` : ""}`,
+  );
   const runPill = container.querySelector("#ov-pill-running");
   if (runPill) {
     runPill.style.display = d.runningTasks > 0 ? "" : "none";
     runPill.textContent = `${d.runningTasks} ${t("overview.activePill")}`;
+  }
+  const attnPill = container.querySelector("#ov-pill-attention");
+  if (attnPill) {
+    attnPill.style.display = d.attentionCount > 0 ? "" : "none";
+    attnPill.textContent = `${d.attentionCount} ${t("overview.a2aAttentionPill")}`;
   }
 
   setText("#ov-val-storage", formatBytes(d.storage.usageBytes));
@@ -111,6 +183,11 @@ function patchOverviewInPlace(container, ctx) {
     "#ov-btn-archives",
     `${t("overview.archiveV5Prefix")}: ${formatNumber(d.archives.count || 0)} →`,
   );
+  const a2aEl = container.querySelector("#ov-a2a-strip");
+  if (a2aEl && !a2aEl.contains(document.activeElement)) {
+    a2aEl.innerHTML = renderA2aStripMarkup(d.a2a);
+    bindA2aStrip(a2aEl);
+  }
   const capsEl = container.querySelector("#ov-caps");
   if (capsEl) {
     const caps = Array.isArray(d.server.capabilities) ? d.server.capabilities : [];
@@ -148,6 +225,7 @@ function renderFleetCardBody(clients, locale) {
           <div class="df-row-title">
             <span class="df-live-dot"></span>
             <span class="truncate">${esc(c.clientName || c.clientId)}</span>
+            ${c.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
           </div>
           <div class="df-row-meta">
             <span class="mono truncate" style="max-width:168px">${esc(c.clientId)}</span>
@@ -271,11 +349,14 @@ export function renderOverviewView(container, ctx, opts = {}) {
           <div>
             <div class="df-kpi-label">
               <span>${esc(t("overview.remoteTasks"))}</span>
-              <span class="df-pill df-pill-blue" id="ov-pill-running" style="${d.runningTasks > 0 ? "" : "display:none"}">${d.runningTasks} ${esc(t("overview.activePill"))}</span>
+              <span style="display:inline-flex;gap:4px;align-items:center">
+                <span class="df-pill df-pill-amber" id="ov-pill-attention" style="${d.attentionCount > 0 ? "" : "display:none"}">${d.attentionCount} ${esc(t("overview.a2aAttentionPill"))}</span>
+                <span class="df-pill df-pill-blue" id="ov-pill-running" style="${d.runningTasks > 0 ? "" : "display:none"}">${d.runningTasks} ${esc(t("overview.activePill"))}</span>
+              </span>
             </div>
             <div class="df-kpi-value" id="ov-val-tasks">${formatNumber(d.totalTasks)}</div>
           </div>
-          <div class="df-kpi-sub" id="ov-sub-tasks">${formatNumber(d.remote.activePulls)} ${esc(t("overview.activePulls"))}</div>
+          <div class="df-kpi-sub" id="ov-sub-tasks">${formatNumber(d.remote.activePulls)} ${esc(t("overview.activePulls"))}${d.scheduledCount > 0 ? ` · ${formatNumber(d.scheduledCount)} ${esc(t("overview.a2aScheduledPill"))}` : ""}</div>
         </button>
 
         <button type="button" class="df-card df-kpi-card" data-kpi-nav="sync">
@@ -342,6 +423,9 @@ export function renderOverviewView(container, ctx, opts = {}) {
             </button>
           </div>
         </div>
+        <div id="ov-a2a-strip" class="df-a2a-strip">
+          ${renderA2aStripMarkup(d.a2a)}
+        </div>
         <div id="ov-caps" class="df-caps-strip" style="${(d.server.capabilities || []).length > 0 ? "display:flex" : "display:none"}">
           ${(d.server.capabilities || [])
             .map((cap) => `<span class="df-cap-chip">${esc(cap)}</span>`)
@@ -369,4 +453,5 @@ export function renderOverviewView(container, ctx, opts = {}) {
   });
   bindFleetRows(container, navigate);
   bindTrajRows(container, navigate);
+  bindA2aStrip(container);
 }

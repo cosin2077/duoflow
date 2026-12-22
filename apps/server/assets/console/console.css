@@ -896,6 +896,38 @@ textarea {
   margin-top: 2px;
 }
 
+.df-stream-notice {
+  padding: 9px 14px;
+  background: var(--amber-soft);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.28);
+  color: var(--amber-text);
+  font-size: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.df-stream-notice.is-danger {
+  background: var(--red-soft);
+  border-bottom-color: rgba(244, 63, 94, 0.28);
+  color: var(--red-text);
+}
+
+.df-stream-notice[hidden] {
+  display: none;
+}
+
+.df-stream-notice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.df-stream-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
 /* ==================== App Shell (Linear 2-column) ==================== */
 .df-shell {
   display: flex;
@@ -1391,6 +1423,84 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.df-a2a-strip {
+  padding: 10px 15px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--bg-panel);
+}
+
+.df-a2a-strip-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.df-a2a-strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.df-schedule-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.df-schedule-input {
+  width: auto;
+  min-width: 190px;
+  max-width: 230px;
+  height: 30px;
+  font-size: 12px;
+  padding: 0 8px;
+}
+
+.df-task-filters {
+  padding: 8px 15px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--bg-panel);
+}
+
+.df-task-notice {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  color: var(--amber-text);
+  font-size: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.df-task-notice.is-danger {
+  background: var(--red-soft);
+  border-color: rgba(244, 63, 94, 0.28);
+  color: var(--red-text);
+}
+
+.df-task-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .df-card-header {

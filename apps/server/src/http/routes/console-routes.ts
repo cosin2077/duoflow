@@ -263,9 +263,10 @@ export async function registerConsoleRoutes(
   // Authenticated Overview aggregation endpoint for fast Console rendering.
   app.get(`${apiMount}/console/overview`, { schema: { hide: true } }, async (request) => {
     const tenant = context.getTenant(request);
-    const [clients, remoteStats, usageBytes, availableBytes] = await Promise.all([
+    const [clients, remoteStats, allTasks, usageBytes, availableBytes] = await Promise.all([
       tenant.remote.clients(),
       tenant.remote.stats(),
+      tenant.remote.list({ limit: 500 }),
       tenant.storagePolicy.usageBytes(),
       tenant.storagePolicy.availableBytes(),
     ]);
@@ -305,12 +306,28 @@ export async function registerConsoleRoutes(
     const archiveSnapshots = archiveResult.snapshots;
 
     const vpsReady = context.config.vpsEnabled && context.vpsJudge.available;
+    const a2aOrigin = context.config.a2aOrigin || null;
+    const a2aEnabled = Boolean(a2aOrigin);
+    const a2aNodeCount = clients.filter((c) => c.a2aVersion === "1.0").length;
+    const a2aTaskCount = allTasks.filter((task) => task.taskId.startsWith("a2a_")).length;
+    const a2aActiveCount = allTasks.filter(
+      (task) => task.taskId.startsWith("a2a_") && task.finishedAt === null,
+    ).length;
+    const scheduledCount = allTasks.filter(
+      (task) => task.finishedAt === null && task.blockedReason.startsWith("scheduled:"),
+    ).length;
+    const attentionCount = allTasks.filter(
+      (task) =>
+        task.finishedAt === null &&
+        (task.blockedReason.startsWith("run:") || task.status === "uncertain"),
+    ).length;
     const capabilities = [
       "fetch",
       "fetch_batch",
       "fs",
       "tts",
       "remote_control",
+      ...(a2aEnabled ? ["a2a_1_0"] : []),
       "archive_v5",
       "config_sync",
       "trajectories",
@@ -328,6 +345,17 @@ export async function registerConsoleRoutes(
         username: tenant.user.username,
         capabilities,
       },
+      a2a: {
+        enabled: a2aEnabled,
+        origin: a2aOrigin,
+        cardUrl: a2aOrigin ? `${a2aOrigin}/.well-known/agent-card.json` : null,
+        endpointUrl: a2aOrigin ? `${a2aOrigin}${context.apiMount}/a2a` : null,
+        nodeCount: a2aNodeCount,
+        taskCount: a2aTaskCount,
+        activeCount: a2aActiveCount,
+        scheduledCount,
+        attentionCount,
+      },
       storage: {
         usageBytes,
         availableBytes,
@@ -335,9 +363,12 @@ export async function registerConsoleRoutes(
       },
       remote: {
         onlineClients: clients.length,
+        a2aNodeCount,
         totalTabs: clients.reduce((sum, c) => sum + c.tabs.length, 0),
         activePulls: remoteStats.activePulls,
         statusCounts: remoteStats.statusCounts,
+        scheduledCount,
+        attentionCount,
       },
       trajectories: {
         total: trajItems.length,

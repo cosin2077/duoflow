@@ -62,6 +62,7 @@ const RemoteTabSchema = z.looseObject({
   recentConversations: z.array(RecentConversationSchema).max(20).optional(),
 });
 const RemoteClientSchema = z.object({
+  a2aVersion: z.literal("1.0").optional(),
   clientId: NonEmptyStringSchema,
   clientName: OptionalStringSchema,
   tabs: z.array(RemoteTabSchema).max(100),
@@ -93,6 +94,7 @@ export const RemoteTaskCreateBodySchema = z.looseObject({
     })
     .optional(),
   input: z.looseObject({ text: NonEmptyStringSchema, url: OptionalStringSchema }),
+  notBefore: z.number().int().positive().optional(),
   expiresInMs: z
     .number()
     .int()
