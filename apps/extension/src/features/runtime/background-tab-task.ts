@@ -14,6 +14,8 @@ import {
 } from "../../platform/storage/database";
 import { type DocumentBinding, pageTargetFromDocument } from "../supervisor/document-registry";
 
+import { type BackgroundState, backgroundState } from "./background-run";
+
 const terminalStatuses = new Set<AgentRun["status"]>(["completed", "failed", "aborted"]);
 const terminalEnvelopeStatuses = new Set<BackgroundTabTaskEnvelope["status"]>([
   "completed",
@@ -613,34 +615,42 @@ export class BackgroundTabTaskService {
       host: string;
       status: "preparing" | "active";
       phase: BackgroundTabTaskEnvelope["phase"];
+      state?: BackgroundState;
       createdAt: number;
     }>
   > {
     const envelopes = await this.dependencies.listRecoverableEnvelopes();
-    return envelopes
-      .filter(
-        (envelope): envelope is BackgroundTabTaskEnvelope & { status: "preparing" | "active" } =>
-          envelope.status === "preparing" || envelope.status === "active",
-      )
-      .map((envelope) => {
-        let host = envelope.url;
-        try {
-          host = new URL(envelope.url).host;
-        } catch {
-          // keep raw url fallback
-        }
-        return {
-          id: envelope.id,
-          sourceRunId: envelope.sourceRunId,
-          ...(envelope.childRunId === undefined ? {} : { childRunId: envelope.childRunId }),
-          ...(envelope.tabId === undefined ? {} : { tabId: envelope.tabId }),
-          url: envelope.url,
-          host,
-          status: envelope.status,
-          phase: envelope.phase,
-          createdAt: envelope.createdAt,
-        };
-      });
+    return Promise.all(
+      envelopes
+        .filter(
+          (envelope): envelope is BackgroundTabTaskEnvelope & { status: "preparing" | "active" } =>
+            envelope.status === "preparing" || envelope.status === "active",
+        )
+        .map(async (envelope) => {
+          const run = envelope.childRunId
+            ? await this.dependencies.getRun(envelope.childRunId)
+            : undefined;
+          const state = run && backgroundState(run);
+          let host = envelope.url;
+          try {
+            host = new URL(envelope.url).host;
+          } catch {
+            // keep raw url fallback
+          }
+          return {
+            id: envelope.id,
+            sourceRunId: envelope.sourceRunId,
+            ...(envelope.childRunId === undefined ? {} : { childRunId: envelope.childRunId }),
+            ...(envelope.tabId === undefined ? {} : { tabId: envelope.tabId }),
+            url: envelope.url,
+            host,
+            status: envelope.status,
+            phase: envelope.phase,
+            ...(state ? { state } : {}),
+            createdAt: envelope.createdAt,
+          };
+        }),
+    );
   }
 
   async cancel(sourceRunId: RunId, options?: { appendOutcome?: boolean }): Promise<void> {
@@ -707,7 +717,15 @@ export class BackgroundTabTaskService {
     const run = await this.dependencies.getRun(envelope.childRunId);
     if (!run) return;
     if (terminalStatuses.has(run.status)) {
-      await this.settle(envelope, run.status === "completed" ? "completed" : "failed", run.status);
+      await this.settle(
+        envelope,
+        run.status === "completed"
+          ? "completed"
+          : run.status === "aborted"
+            ? "cancelled"
+            : "failed",
+        run.status,
+      );
       return;
     }
     if (run.status === "created") {
@@ -793,7 +811,11 @@ export class BackgroundTabTaskService {
         const appendOutcome = options?.shouldAppendOutcome ? options.shouldAppendOutcome() : true;
         void this.settle(
           envelope,
-          run.status === "completed" ? "completed" : "failed",
+          run.status === "completed"
+            ? "completed"
+            : run.status === "aborted"
+              ? "cancelled"
+              : "failed",
           run.status,
           undefined,
           { appendOutcome },

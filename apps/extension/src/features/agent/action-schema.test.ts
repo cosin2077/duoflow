@@ -91,7 +91,7 @@ describe("action-schema and ToolDispatcher end-to-end tool contracts", () => {
           messages: [],
         }),
         continueDraft: async () => ({ run: { id: createId("run") } }),
-        enqueueInstruction: async () => undefined,
+        enqueueInstruction: async () => ({ id: createId("queue") }),
         steer: () => undefined,
         waitForIdle: async () => undefined,
         getSnapshot: async () => undefined,

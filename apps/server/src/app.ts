@@ -11,6 +11,7 @@ import { FetchGateway } from "./fetch/fetch-gateway.js";
 import { FileWorkspace } from "./files/file-workspace.js";
 import { registerOpenApiGenerator, registerOpenApiRoutes } from "./http/openapi.js";
 import type { RouteContext, TenantModules } from "./http/route-context.js";
+import { registerA2ARoutes } from "./http/routes/a2a-routes.js";
 import { registerArchiveRoutes } from "./http/routes/archive-routes.js";
 import { registerConfigSyncRoutes } from "./http/routes/config-sync-routes.js";
 import { registerDriveAuthRoutes } from "./http/routes/drive-auth-routes.js";
@@ -192,6 +193,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.setSerializerCompiler(serializerCompiler);
   await registerOpenApiGenerator(app);
   const authConfig = loadAuthConfig(config);
+  if (config.a2aOrigin && !authConfig.users.every((user) => user.token)) {
+    throw new Error("WA_A2A_ORIGIN requires token authentication");
+  }
   const authenticator = createAuthenticator(authConfig);
   const fetchGateway = options.fetchGateway ?? new FetchGateway();
   const tts = new EdgeTtsAdapter();
@@ -278,13 +282,24 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (origin && config.corsOrigins.includes(origin)) {
       reply.header("access-control-allow-origin", origin);
       reply.header("vary", "Origin");
-      reply.header("access-control-allow-headers", "content-type, authorization, x-request-id");
+      reply.header(
+        "access-control-allow-headers",
+        config.a2aOrigin && requestPath.startsWith(`${apiMount}/a2a/`)
+          ? "content-type, authorization, x-request-id, a2a-version"
+          : "content-type, authorization, x-request-id",
+      );
       reply.header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     }
     if (request.method === "OPTIONS") {
       await reply.code(204).send();
       return;
     }
+    if (
+      config.a2aOrigin &&
+      request.method === "GET" &&
+      requestPath === "/.well-known/agent-card.json"
+    )
+      return;
     if (requestPath !== apiMount && !requestPath.startsWith(`${apiMount}/`)) {
       throw new AppError(404, "NOT_FOUND", "请求路径不存在");
     }
@@ -515,6 +530,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   };
   await registerHealthRoutes(app, routeContext);
   await registerRemoteControlRoutes(app, routeContext);
+  const a2aOrigin = config.a2aOrigin;
+  if (a2aOrigin)
+    await app.register(async (scope) => registerA2ARoutes(scope, routeContext, a2aOrigin));
   await registerFetchFileRoutes(app, routeContext);
   await registerArchiveRoutes(app, routeContext);
   await registerConfigSyncRoutes(app, routeContext);

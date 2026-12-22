@@ -436,6 +436,45 @@ describe("AgentWorkflow", () => {
     expect(afterDraft.messages).toHaveLength(0);
   });
 
+  it.each([
+    ["read_only", "autonomous", "read_only"],
+    ["autonomous", "read_only", "read_only"],
+    ["autonomous", "autonomous", "guarded"],
+  ] as const)(
+    "limits A2A runs with global %s and conversation %s to %s",
+    async (executionMode, defaultConversationExecutionMode, expected) => {
+      const database = createDatabase();
+      const workflow = new AgentWorkflow({
+        database,
+        supervisor: await AgentSupervisor.open(database),
+        loadProviderProfile: async () => profile,
+        loadAgentSettings: async () => ({
+          executionMode,
+          defaultConversationExecutionMode,
+          fullAccessEnabled: true,
+        }),
+        createProvider: () => ({
+          profile,
+          async *stream() {
+            yield { type: "text" as const, delta: "done" };
+            yield { type: "finish" as const, reason: "stop" };
+          },
+        }),
+        tools: [],
+        dispatchTool: vi.fn(),
+      });
+      const draft = await workflow.createDraft(target());
+      const started = await workflow.continueDraftFromRemote(draft.run.id, "work", target(), "a2a");
+      expect(started.run).toMatchObject({
+        id: draft.run.id,
+        mode: expected,
+        source: "server-remote",
+        fullAccessEnabled: false,
+      });
+      await workflow.waitForIdle(draft.run.id);
+    },
+  );
+
   it("remembers the last committed permission for new drafts, start and forks without changing old conversations", async () => {
     const database = createDatabase(),
       supervisor = await AgentSupervisor.open(database);
@@ -2425,7 +2464,10 @@ describe("AgentWorkflow", () => {
     });
     const started = await workflow.start({ prompt: "初始任务", target: target() });
     await workflow.waitForIdle(started.run.id);
-    await new RunQueueRepository(database).enqueue(started.conversation.id, "显式运行队首");
+    const instruction = await new RunQueueRepository(database).enqueue(
+      started.conversation.id,
+      "显式运行队首",
+    );
     await new ConversationAutomationRepository(database).freeze(
       started.conversation.id,
       "USER_STOPPED",
@@ -2436,7 +2478,7 @@ describe("AgentWorkflow", () => {
 
     expect(continued).toMatchObject({
       conversation: { id: started.conversation.id },
-      run: { target: reboundTarget },
+      run: { target: reboundTarget, queuedInstructionId: instruction.id },
     });
     await expect(workflow.listQueuedInstructions(continued.run.id)).resolves.toEqual([]);
     await workflow.waitForIdle(continued.run.id);

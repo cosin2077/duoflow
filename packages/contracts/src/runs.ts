@@ -156,6 +156,7 @@ export const AgentRunSchema = z
     mode: RunModeSchema,
     fullAccessEnabled: z.boolean().optional(),
     source: AgentRunSourceSchema.optional(),
+    queuedInstructionId: QueuedInstructionIdSchema.optional(),
     researchMode: z.boolean().optional(),
     status: RunStatusSchema,
     contextScope: RunContextScopeSchema.optional(),

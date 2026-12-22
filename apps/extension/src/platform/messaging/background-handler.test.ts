@@ -37,6 +37,29 @@ function dependencies() {
 }
 
 describe("background runtime message handler", () => {
+  it.each(["system.background-tabs.list", "system.background-tabs.stop"])(
+    "checks the Chrome sender for %s before routing",
+    async (method) => {
+      const deps = dependencies();
+      const handle = createBackgroundMessageHandler(deps);
+      const input = request(method, { id: "remote:a2a_test" });
+      const sender = { id: "extension-id", url: "https://site.test" };
+      deps.isTrusted.mockReturnValueOnce(false);
+      await expect(handle(input, sender)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "PERMISSION_DENIED" },
+      });
+      expect(deps.isTrusted).toHaveBeenCalledWith(sender, "extension-id");
+      expect(deps.trustedRoutes.runtime).not.toHaveBeenCalled();
+      await expect(
+        handle(input, {
+          id: "extension-id",
+          url: "chrome-extension://extension-id/sidepanel.html",
+        }),
+      ).resolves.toMatchObject({ routed: "runtime" });
+      expect(deps.fallback).not.toHaveBeenCalled();
+    },
+  );
   it("restricts favicon reads to authenticated top-level content documents", async () => {
     const deps = {
       ...dependencies(),

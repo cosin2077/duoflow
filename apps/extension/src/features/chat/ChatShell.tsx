@@ -1436,12 +1436,20 @@ export function ChatShell({
       ) : null}
       <div className="wa-chat-composer-slot">
         {backgroundTabTasks.length > 0 ? (
-          <div className="wa-bg-tab-tasks" role="status" aria-label="后台标签页任务">
+          <div className="wa-bg-tab-tasks" role="status" aria-label={t("chat.background.tasks")}>
             {backgroundTabTasks.map((task) => (
               <div className="wa-bg-tab-task-row" key={task.id}>
                 <span className="wa-bg-tab-task-dot" aria-hidden="true" />
                 <span className="wa-bg-tab-task-label" title={task.url}>
-                  后台标签页运行中 · {task.host}
+                  {task.channel === "a2a"
+                    ? "A2A · "
+                    : task.channel === "remote"
+                      ? t("chat.background.remote")
+                      : ""}
+                  {t(
+                    `chat.background.${task.state ?? (task.status === "preparing" ? "preparing" : "working")}`,
+                  )}{" "}
+                  · {task.host}
                 </span>
                 {task.tabId !== undefined && onFocusBackgroundTabTask ? (
                   <button
@@ -1449,17 +1457,17 @@ export function ChatShell({
                     className="wa-bg-tab-task-btn"
                     onClick={() => onFocusBackgroundTabTask(task.tabId!)}
                   >
-                    查看
+                    {t("chat.background.view")}
                   </button>
                 ) : null}
                 {onStopBackgroundTabTask ? (
                   <button
                     type="button"
                     className="wa-bg-tab-task-btn is-danger"
-                    aria-label={`停止后台标签页任务 ${task.host}`}
+                    aria-label={`${t("chat.background.stop")} ${task.host}`}
                     onClick={() => onStopBackgroundTabTask(task.id)}
                   >
-                    停止
+                    {t("chat.background.stop")}
                   </button>
                 ) : null}
               </div>

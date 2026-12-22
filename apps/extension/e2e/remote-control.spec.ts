@@ -44,6 +44,7 @@ async function startServer(
     env: {
       ...process.env,
       WA_PORT: String(port),
+      WA_A2A_ORIGIN: `http://127.0.0.1:${port}`,
       WA_ROOT: root,
       WA_AUTH_TOKEN: token,
       WA_AUTH_USERS: "",
@@ -245,6 +246,140 @@ test("recovers an upstream Remote Control task after the extension Worker restar
       .toContainEqual(
         expect.objectContaining({ content: "Remote task recovered after Worker restart" }),
       );
+  } finally {
+    delete providerServer.agentResponder;
+    await server.close();
+    await rm(root, { recursive: true });
+  }
+});
+
+test("A2A dispatches a single guarded background tab and returns its artifact", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(90_000);
+  const root = await mkdtemp(path.join(tmpdir(), "duoflow-a2a-e2e-"));
+  const token = crypto.randomUUID();
+  const server = await startServer(root, token);
+  const api = `${server.origin}/duoflow/api`;
+  const headers = { authorization: `Bearer ${token}`, "A2A-Version": "1.0" };
+  try {
+    const check = await reserveRegionAcceptanceRunner(extension, "playwright-live-mv3-production");
+    await check();
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.configureServer(`${server.origin}/duoflow`, token);
+    await extension.enablePermissions(["remoteControl"]);
+    await extension.page.bringToFront();
+    await check();
+    let clientId = "";
+    await expect
+      .poll(async () => {
+        const response = await fetch(`${api}/remote-control/clients`, { headers });
+        const data = (await response.json()) as { clients: { clientId: string }[] };
+        clientId = data.clients[0]?.clientId ?? "";
+        return clientId;
+      })
+      .not.toBe("");
+    providerServer.agentResponder = ({ prompt }) => {
+      if (prompt === "A2A_BACKGROUND") return { content: "A2A_RESULT" };
+      if (prompt === "A2A_HOLD") return { hold: true, progress: "Waiting for cancellation" };
+      if (prompt === "A2A_APPROVAL")
+        return providerServer.requestCount(prompt) === 1
+          ? { name: "var_save", args: { name: "approval_fixture", value: "test" } }
+          : { content: "A2A_APPROVED" };
+      return undefined;
+    };
+    const activeTab = async () =>
+      (await extension.worker()).evaluate(
+        async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id,
+      );
+    const before = await activeTab();
+    expect(before).toBeDefined();
+    const send = async (prompt = "A2A_BACKGROUND") => {
+      const res = await fetch(`${api}/a2a/message:send`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/a2a+json" },
+        body: JSON.stringify({
+          message: {
+            messageId: prompt,
+            role: "ROLE_USER",
+            parts: [{ text: prompt }],
+          },
+          configuration: { returnImmediately: true },
+          metadata: { duoflow: { clientId, url: `${providerServer.primaryUrl}/basic?a2a=1` } },
+        }),
+      });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { task: { id: string } }).task.id;
+    };
+    const id = await send();
+    expect(await send()).toBe(id);
+    const get = async (taskId = id) =>
+      (await (await fetch(`${api}/a2a/tasks/${taskId}`, { headers })).json()) as {
+        status: { state: string };
+        artifacts?: { parts: { text: string }[] }[];
+        metadata: unknown;
+      };
+    await expect
+      .poll(
+        async () => {
+          const result = await get();
+          return [result.status.state, result.metadata];
+        },
+        { timeout: 35000 },
+      )
+      .toEqual(["TASK_STATE_COMPLETED", expect.anything()]);
+    expect((await get()).artifacts?.[0]?.parts[0]?.text).toBe("A2A_RESULT");
+    expect(providerServer.requestCount("A2A_BACKGROUND")).toBe(1);
+    expect(await activeTab()).toBe(before);
+    const runs = await extension.rpc<Array<{ mode: string; source: string }>>("run.list", {});
+    expect(runs).toContainEqual(
+      expect.objectContaining({ mode: "guarded", source: "server-remote" }),
+    );
+    const pending = await send("A2A_APPROVAL");
+    await expect
+      .poll(async () => (await get(pending)).status.state, { timeout: 20000 })
+      .toBe("TASK_STATE_INPUT_REQUIRED");
+    expect((await get(pending)).metadata).toMatchObject({ duoflow: { state: "approval" } });
+    expect(providerServer.requestCount("A2A_APPROVAL")).toBe(1);
+    const entries = await extension.rpc<Array<{ id: string; childRunId: string }>>(
+      "system.background-tabs.list",
+      {},
+    );
+    const entry = entries.find((item) => item.id === `remote:${pending}`);
+    if (!entry) throw new Error("Missing assigned approval Run");
+    const approval = await extension.rpc<{ toolName?: string }>("agent.approval.get", {
+      runId: entry.childRunId,
+    });
+    expect(approval).toBeTruthy();
+    await extension.rpc("agent.approval.resolve", { runId: entry.childRunId, decision: "approve" });
+    await expect.poll(async () => (await get(pending)).status.state).toBe("TASK_STATE_COMPLETED");
+    expect((await get(pending)).artifacts?.[0]?.parts[0]?.text).toBe("A2A_APPROVED");
+    const held = await send("A2A_HOLD");
+    await expect.poll(() => providerServer.requestCount("A2A_HOLD")).toBe(1);
+    await expect(extension.rpc("system.background-tabs.list", {})).resolves.toContainEqual(
+      expect.objectContaining({ channel: "a2a", state: "working" }),
+    );
+    const panel = await extension.openExtensionPage("sidepanel.html");
+    await panel.setViewportSize({ width: 320, height: 680 });
+    const row = panel.locator(".wa-bg-tab-task-row").filter({ hasText: "A2A" });
+    await expect(row).toContainText("后台运行中");
+    await expect(row.getByRole("button", { name: "查看" })).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await panel.emulateMedia({ colorScheme });
+      await expect
+        .poll(() => row.evaluate((element) => element.scrollWidth <= element.clientWidth))
+        .toBe(true);
+      await panel.screenshot({ path: test.info().outputPath(`a2a-${colorScheme}.png`) });
+    }
+    await row.getByRole("button", { name: /停止/ }).click();
+    await expect(row).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const res = await fetch(`${api}/a2a/tasks/${held}`, { headers });
+        return ((await res.json()) as { status: { state: string } }).status.state;
+      })
+      .toBe("TASK_STATE_CANCELED");
   } finally {
     delete providerServer.agentResponder;
     await server.close();

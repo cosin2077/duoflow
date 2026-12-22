@@ -307,7 +307,6 @@ export function SidePanelChat({
     refreshHistory,
     replaceHistoryEntry,
     backgroundTabTasks,
-    setBackgroundTabTasks,
     refreshBackgroundTabTasks,
   } = useSidePanelHistory({
     historySource,
@@ -789,7 +788,23 @@ export function SidePanelChat({
       });
     };
     const unsubscribe = streamSource.subscribe(
-      (run) => {
+      (run, eventType) => {
+        if (
+          run.source === "server-remote" &&
+          eventType &&
+          [
+            "started",
+            "paused",
+            "resumed",
+            "uncertain",
+            "completed",
+            "aborted",
+            "failed",
+            "runtime_recovered",
+          ].includes(eventType)
+        ) {
+          refreshBackgroundTabTasks();
+        }
         const activeConversationId = sessionRef.current?.conversation.id ?? draftIdRef.current;
         if (run.conversationId !== activeConversationId) {
           if (isActiveBackgroundStatus(run.status)) {
@@ -850,9 +865,9 @@ export function SidePanelChat({
             consumeKnownActive(run.conversationId) ||
             (sessionRef.current?.run.status !== undefined &&
               isActiveBackgroundStatus(sessionRef.current.run.status));
-          if (wasActive) {
+          if (wasActive && sessionRef.current?.run.id === run.id) {
+            notifyCrossTabCompleted(run);
             if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-              notifyCrossTabCompleted(run);
               markConversationUnreadCompleted(run.conversationId, run.id);
             }
           }
@@ -887,6 +902,12 @@ export function SidePanelChat({
         // Background conversations only affect history badges on status/completion transitions,
         // never on per-token transcript_updated deltas.
         if (eventType === "transcript_updated") return false;
+        if (
+          "source" in rawRun &&
+          rawRun.source === "server-remote" &&
+          ["aborted", "failed", "uncertain"].includes(String(eventType))
+        )
+          return true;
         const status = rawRun.status;
         return (
           status === "completed" ||
@@ -905,6 +926,7 @@ export function SidePanelChat({
     historySource,
     locale,
     markConversationUnreadCompleted,
+    refreshBackgroundTabTasks,
     rememberRun,
     replaceHistoryEntry,
     setHistory,
@@ -2016,11 +2038,11 @@ export function SidePanelChat({
         onStopBackgroundTabTask={(id) => {
           void historySource
             ?.stopBackgroundTabTask?.(id)
-            .then(() => {
-              setBackgroundTabTasks((current) => current.filter((task) => task.id !== id));
-              refreshBackgroundTabTasks();
+            .then((stopped) => {
+              if (!stopped) setError(t("chat.stopError"));
             })
-            .catch(() => undefined);
+            .catch(() => setError(t("chat.stopError")))
+            .finally(refreshBackgroundTabTasks);
         }}
         onDeleteConversation={(runId) =>
           run(async () => {

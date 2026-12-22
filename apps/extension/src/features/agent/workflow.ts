@@ -584,6 +584,7 @@ export class AgentWorkflow {
     queuedClaim?: QueuedContinuationClaim,
     source: AgentRunSource = "user",
     researchMode?: boolean,
+    remoteChannel?: "a2a",
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
     return this.conversationLease.run(snapshot.conversation.id, () =>
@@ -596,6 +597,8 @@ export class AgentWorkflow {
         queuedClaim,
         source,
         researchMode,
+        undefined,
+        remoteChannel,
       ),
     );
   }
@@ -632,6 +635,7 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     prompt: string,
     targetInput: PageTarget,
+    channel?: "a2a",
   ): Promise<AgentSessionSnapshot> {
     return this.continueDraft(
       runId,
@@ -641,6 +645,8 @@ export class AgentWorkflow {
       undefined,
       undefined,
       "server-remote",
+      undefined,
+      channel,
     );
   }
 
@@ -706,6 +712,7 @@ export class AgentWorkflow {
     source: AgentRunSource = "user",
     researchMode?: boolean,
     interaction?: CanonicalMessage,
+    remoteChannel?: "a2a",
   ): Promise<AgentSessionSnapshot> {
     const initialSnapshot = await this.requireSnapshot(runId);
     this.assertNoActiveManualLive(
@@ -769,10 +776,15 @@ export class AgentWorkflow {
       ...(await this.options.loadAgentSettings?.()),
     });
     const policyMode =
-      snapshot.conversation.executionMode ??
-      (source === "server-remote" && policySettings.executionMode !== "read_only"
-        ? "autonomous"
-        : policySettings.executionMode);
+      remoteChannel === "a2a"
+        ? policySettings.executionMode === "read_only" ||
+          snapshot.conversation.executionMode === "read_only"
+          ? "read_only"
+          : "guarded"
+        : (snapshot.conversation.executionMode ??
+          (source === "server-remote" && policySettings.executionMode !== "read_only"
+            ? "autonomous"
+            : policySettings.executionMode));
     const policyFullAccess =
       source === "user" &&
       (snapshot.conversation.executionMode === undefined ||
@@ -834,6 +846,7 @@ export class AgentWorkflow {
           sessionId: SessionIdSchema.parse(createId("session")),
           conversationId: conversation.id,
           mode: policyMode,
+          ...(queuedClaim ? { queuedInstructionId: queuedClaim.instructionId } : {}),
           fullAccessEnabled: policyFullAccess,
           source,
           ...(enableResearchMode ? { researchMode: true } : {}),

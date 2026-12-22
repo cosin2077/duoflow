@@ -1152,6 +1152,15 @@ describe("RemoteControlCoordinator", () => {
         token: "exec-delta-token",
         delta: { kind: "text", text: "，第二段", detail: { messageId } },
       });
+      const paused = { ...run, status: "paused" as const, revision: 5 };
+      snapshotListener?.(paused, { type: "paused" });
+      snapshotListener?.({ ...paused, revision: 6 }, { type: "paused" });
+      snapshotListener?.({ ...run, revision: 7 }, { type: "running" });
+      snapshotListener?.(paused, { type: "paused" });
+      expect(emitted.slice(3).map((entry) => entry.delta)).toEqual([
+        { kind: "status", detail: { event: "run.state", revision: 5, state: "paused" } },
+        { kind: "status", detail: { event: "run.state", revision: 7, state: "working" } },
+      ]);
     } finally {
       database.close();
     }

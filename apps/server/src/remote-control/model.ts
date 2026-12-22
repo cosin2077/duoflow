@@ -71,6 +71,8 @@ export interface RemoteTask {
   result: string;
   error: string;
   requestHash: string;
+  /** Only accepted from the execution owner. Kept off the strict v1 wire format. */
+  runProgress?: { revision: number; state: "working" | "approval" | "paused" | "uncertain" };
   createdAt: number;
   updatedAt: number;
   expiresAt: number;
@@ -78,7 +80,10 @@ export interface RemoteTask {
   finishedAt: number | null;
 }
 
-export type PublicRemoteTask = Omit<RemoteTask, "requestHash" | "claim" | "execution"> & {
+export type PublicRemoteTask = Omit<
+  RemoteTask,
+  "requestHash" | "runProgress" | "claim" | "execution"
+> & {
   claim: Omit<RemoteClaim, "token"> | null;
   execution: Omit<RemoteExecution, "token" | "claimToken"> | null;
 };
@@ -107,6 +112,7 @@ export interface RemoteClient {
 }
 
 export interface RemoteEndpoint {
+  a2aVersion?: "1.0";
   clientId: string;
   clientName: string;
   documentId: string;
