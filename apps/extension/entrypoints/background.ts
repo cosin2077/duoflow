@@ -237,6 +237,7 @@ import {
   createBackgroundTabTaskPersistence,
 } from "../src/features/runtime/background-tab-task";
 import { CrossTabAgentService } from "../src/features/runtime/cross-tab-agent";
+import { detachedKey, detachedTasks, detachInput } from "../src/features/runtime/detached-task";
 import { RuntimeEventBus } from "../src/features/runtime/event-bus";
 import { connectRunLifecycle } from "../src/features/runtime/lifecycle";
 import { PageMonitorService } from "../src/features/runtime/monitor";
@@ -3742,6 +3743,7 @@ export default defineBackground(() => {
         },
         toolCallProtection,
         onRunTerminal: async (runId, status) => {
+          await chrome.storage.session.remove(detachedKey(runId)).catch(() => undefined);
           await recordingObservers?.stop(runId);
           await database.globalState.delete(`tool-discovery:${runId}`);
           const run = await ready.getRun(runId);
@@ -4172,27 +4174,52 @@ export default defineBackground(() => {
       throw domainError("PERMISSION_DENIED", `The ${name} permission is disabled`);
     }
   };
+  const detached = detachedTasks({
+    storage: chrome.storage.session,
+    getRun: async (id) => (await supervisor).getRun(id),
+    isLive: async (id) => (await workflow).getManualLiveState().runId === id,
+    document: (tabId, frameId) => documents.get(tabId, frameId)?.documentId,
+    stop: async (id) => (await workflow).stop(id, { kind: "user", code: "USER_STOPPED" }),
+    moveToWindow: async (tabId) => {
+      const tab = await chrome.tabs.get(tabId);
+      const siblings = await chrome.tabs.query({ windowId: tab.windowId });
+      if (tab.pinned || siblings.length < 2)
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "Keep another tab open and unpin the target before moving it",
+        );
+      const created = await chrome.windows.create({ tabId, focused: false, type: "normal" });
+      if (!created || (await chrome.tabs.get(tabId)).windowId !== created.id)
+        throw domainError("STALE_TARGET", "Unable to move the task tab");
+    },
+  });
   const router = registerPageSourceRoutes(
     registerConversationDraftRoutes(
       registerArtifactRoutes(
         registerResearchRoutes(
           new RpcRouter()
             .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
+            .register("system.background-tabs.detach", detachInput, (input) =>
+              detached.detach(input),
+            )
             .register("system.background-tabs.list", z.object({}).strict(), async () => {
-              const [local, remote] = await Promise.all([
+              const [local, remote, personal] = await Promise.all([
                 backgroundTabTasks.listActive(),
                 remoteControlCoordinator.listBackgroundTasks(),
+                detached.list(),
               ]);
-              return [...local, ...remote].sort((a, b) => b.createdAt - a.createdAt);
+              return [...local, ...remote, ...personal].sort((a, b) => b.createdAt - a.createdAt);
             })
             .register(
               "system.background-tabs.stop",
               z.object({ id: z.string().min(1) }).strict(),
               async (input) => {
                 return {
-                  stopped: input.id.startsWith("remote:")
-                    ? await remoteControlCoordinator.stopBackgroundTask(input.id)
-                    : await backgroundTabTasks.cancelById(input.id, { appendOutcome: false }),
+                  stopped: input.id.startsWith("detached:")
+                    ? await detached.stop(input.id)
+                    : input.id.startsWith("remote:")
+                      ? await remoteControlCoordinator.stopBackgroundTask(input.id)
+                      : await backgroundTabTasks.cancelById(input.id, { appendOutcome: false }),
                 };
               },
             )

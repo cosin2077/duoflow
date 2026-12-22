@@ -124,6 +124,8 @@ export interface ChatShellProps {
     | undefined;
   onExportTrajectory?: ((runId: AgentRun["id"]) => Promise<{ traceCount: number }>) | undefined;
   onManageTrajectory?: ((conversationId?: string) => void) | undefined;
+  onDetachTask?: ((environment: "tab" | "window") => void) | undefined;
+  canMoveTask?: boolean | undefined;
   onNewConversation?: (() => void) | undefined;
   onRenameConversation?: ((runId: AgentRun["id"], title: string) => void) | undefined;
   onPinConversation?: ((runId: AgentRun["id"], pinned: boolean) => void) | undefined;
@@ -329,6 +331,8 @@ export function ChatShell({
   onExportLatestRequest,
   onPreviewLatestRequest,
   onManageTrajectory,
+  onDetachTask,
+  canMoveTask,
   onNewConversation,
   onRenameConversation,
   onPinConversation,
@@ -966,6 +970,26 @@ export function ChatShell({
         >
           <FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
+        {sidepanel && onDetachTask && !isManualLiveMode ? (
+          <SidePanelButton
+            type="button"
+            aria-label={t("chat.background.detach")}
+            onClick={() => onDetachTask("tab")}
+          >
+            <ArrowRightLeft size={16} aria-hidden="true" />
+            {t("chat.background.detach")}
+          </SidePanelButton>
+        ) : null}
+        {sidepanel && onDetachTask && canMoveTask && !isManualLiveMode ? (
+          <SidePanelButton
+            type="button"
+            aria-label={t("chat.background.window")}
+            onClick={() => onDetachTask("window")}
+          >
+            <ExternalLink size={16} aria-hidden="true" />
+            {t("chat.background.window")}
+          </SidePanelButton>
+        ) : null}
         {sidepanel && onOpenTasks ? (
           <SidePanelButton type="button" aria-label={t("common.tasks")} onClick={onOpenTasks}>
             <ListChecks aria-hidden="true" size={16} />
@@ -1440,20 +1464,35 @@ export function ChatShell({
             {backgroundTabTasks.map((task) => (
               <div className="wa-bg-tab-task-row" key={task.id}>
                 <span className="wa-bg-tab-task-dot" aria-hidden="true" />
-                <span className="wa-bg-tab-task-copy" title={task.host}>
+                <span
+                  className="wa-bg-tab-task-copy"
+                  title={task.host || t("chat.background.unbound")}
+                >
                   <span className="wa-bg-tab-task-label">
                     {task.channel === "a2a"
                       ? "A2A · "
-                      : task.channel === "remote"
-                        ? t("chat.background.remote")
-                        : ""}
+                      : task.channel === "window"
+                        ? t("chat.background.workWindow")
+                        : task.channel === "remote"
+                          ? t("chat.background.remote")
+                          : ""}
                     {t(
                       `chat.background.${task.state ?? (task.status === "preparing" ? "preparing" : "working")}`,
                     )}
                   </span>
-                  <span className="wa-bg-tab-task-host">{task.host}</span>
+                  <span className="wa-bg-tab-task-host">
+                    {task.host || t("chat.background.unbound")}
+                  </span>
                 </span>
-                {task.tabId !== undefined && onFocusBackgroundTabTask ? (
+                {(task.channel === "tab" || task.channel === "window") && onSelectConversation ? (
+                  <button
+                    type="button"
+                    className="wa-bg-tab-task-btn"
+                    onClick={() => onSelectConversation(task.sourceRunId)}
+                  >
+                    {t("chat.background.back")}
+                  </button>
+                ) : task.tabId !== undefined && onFocusBackgroundTabTask ? (
                   <button
                     type="button"
                     className="wa-bg-tab-task-btn"

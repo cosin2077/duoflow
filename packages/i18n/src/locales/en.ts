@@ -392,6 +392,13 @@ export const en = {
   "chat.exportRequestError": "Failed to export LLM request",
   "chat.dropNeedEditHere": "Continue editing here before adding attachments",
   "chat.starterSendError": "Failed to send starter prompt",
+  "chat.background.detach": "Continue in background",
+  "chat.background.window": "Move to work window",
+  "chat.background.workWindow": "Window · ",
+  "chat.background.unbound": "Chat only",
+  "chat.background.back": "Resume chat",
+  "chat.background.detachError":
+    "Check the target page. Moving requires an unpinned tab and another tab in the window.",
   "chat.background.tasks": "Background tabs",
   "chat.background.remote": "Remote · ",
   "chat.background.preparing": "Opening",
