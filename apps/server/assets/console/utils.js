@@ -41,8 +41,9 @@ export function prefersReducedMotion() {
 export function formatBytes(bytes) {
   const n = Number(bytes ?? 0);
   if (!Number.isFinite(n) || n <= 0) return "0 B";
+  if (n < 1) return "< 1 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
-  const idx = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  const idx = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024))));
   const val = n / 1024 ** idx;
   return `${val >= 100 || idx === 0 ? Math.round(val) : val.toFixed(1)} ${units[idx]}`;
 }
@@ -57,14 +58,17 @@ export function formatDuration(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return "—";
   const v = Math.max(0, Number(ms));
   if (v < 1000) return `${Math.round(v)}ms`;
-  if (v < 60_000) return `${(v / 1000).toFixed(1)}s`;
-  const mins = Math.floor(v / 60_000);
-  const secs = Math.round((v % 60_000) / 1000);
+  if (v < 59_950) return `${(v / 1000).toFixed(1)}s`;
+  const totalSecs = Math.round(v / 1000);
+  const mins = Math.floor(totalSecs / 60);
+  const secs = totalSecs % 60;
   return `${mins}m ${secs}s`;
 }
 
 export function formatUptime(sec) {
-  const s = Math.max(0, Math.floor(Number(sec ?? 0)));
+  const raw = Number(sec ?? 0);
+  if (!Number.isFinite(raw) || raw < 0) return "0m 0s";
+  const s = Math.floor(raw);
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -85,6 +89,11 @@ export function formatRelativeTime(ts, locale = "zh-CN") {
   if (!Number.isFinite(ms) || ms <= 0) return "—";
   const diffSec = Math.round((Date.now() - ms) / 1000);
   const zh = locale === "zh-CN";
+  if (diffSec < -60) {
+    const aheadMin = Math.max(1, Math.round(-diffSec / 60));
+    if (aheadMin < 60) return zh ? `${aheadMin} 分钟后` : `in ${aheadMin}m`;
+    return formatTime(ms);
+  }
   if (diffSec < 10) return zh ? "刚刚" : "just now";
   if (diffSec < 60) return zh ? `${diffSec} 秒前` : `${diffSec}s ago`;
   const min = Math.floor(diffSec / 60);
@@ -93,7 +102,7 @@ export function formatRelativeTime(ts, locale = "zh-CN") {
   if (hr < 24) return zh ? `${hr} 小时前` : `${hr}h ago`;
   const day = Math.floor(hr / 24);
   if (day < 30) return zh ? `${day} 天前` : `${day}d ago`;
-  return new Date(ms).toLocaleDateString();
+  return new Date(ms).toLocaleDateString(locale);
 }
 
 export function formatTime(ts) {
@@ -160,8 +169,11 @@ export async function copyText(text) {
   ta.value = text;
   document.body.appendChild(ta);
   ta.select();
-  document.execCommand("copy");
+  const ok = document.execCommand("copy");
   ta.remove();
+  if (!ok) {
+    throw new Error(t("common.copyFailed"));
+  }
 }
 
 export async function safeCopy(text, btn = null) {
@@ -300,6 +312,10 @@ export function showToast(message, kind = "info") {
 
   const el = document.createElement("div");
   el.className = `df-toast is-${kind}`;
+  // Avoid double SR announcement: error toasts are announced assertively via #df-toast-alert
+  if (kind === "error") {
+    el.setAttribute("aria-hidden", "true");
+  }
   const dot = document.createElement("span");
   dot.className = "df-toast-dot";
   const text = document.createElement("span");

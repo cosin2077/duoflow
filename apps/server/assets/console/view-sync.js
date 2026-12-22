@@ -23,6 +23,8 @@ const state = {
   configMeta: null,
   archives: [],
   requestSeq: 0,
+  lastContainer: null,
+  lastCtx: null,
 };
 
 export function resetSyncState() {
@@ -33,6 +35,13 @@ export function resetSyncState() {
   state.archiveError = "";
   state.configMeta = null;
   state.archives = [];
+}
+
+function rerenderActiveSyncView() {
+  const container = state.lastContainer;
+  const ctx = state.lastCtx;
+  if (!container?.isConnected || container.dataset.view !== "sync" || !ctx) return;
+  renderSyncView(container, ctx, { isPoll: false });
 }
 
 export async function loadSyncData(onDone, opts = {}) {
@@ -57,7 +66,9 @@ export async function loadSyncData(onDone, opts = {}) {
       state.configError = cfgResult.reason?.message || t("sync.configLoadFailed");
     }
     if (archResult.status === "fulfilled") {
-      state.archives = Array.isArray(archResult.value?.snapshots) ? archResult.value.snapshots : [];
+      state.archives = Array.isArray(archResult.value?.snapshots)
+        ? archResult.value.snapshots.filter((s) => s && typeof s === "object")
+        : [];
     } else {
       state.archiveError = archResult.reason?.message || t("sync.archiveLoadFailed");
     }
@@ -75,22 +86,22 @@ export async function loadSyncData(onDone, opts = {}) {
       if (seq === state.requestSeq) {
         state.loaded = true;
         state.loading = false;
-        onDone?.();
+        if (onDone) onDone();
+        else rerenderActiveSyncView();
       }
     }
   }
 }
 
 export function renderSyncView(container, ctx, opts = {}) {
+  state.lastContainer = container;
+  state.lastCtx = ctx;
   const locale = getLocale();
-  const rerender = () => {
-    if (!container.isConnected || container.dataset.view !== "sync") return;
-    renderSyncView(container, ctx, { isPoll: false });
-  };
+  const rerender = () => rerenderActiveSyncView();
 
   if (!state.loaded) {
     container.innerHTML = `<div class="df-page">${renderSkeletonRows(4)}</div>`;
-    if (!state.loading) void loadSyncData(rerender);
+    if (!state.loading) void loadSyncData();
     return;
   }
 
@@ -99,7 +110,9 @@ export function renderSyncView(container, ctx, opts = {}) {
   }
 
   const cfg = state.configMeta;
-  const history = Array.isArray(cfg?.history) ? cfg.history : [];
+  const history = Array.isArray(cfg?.history)
+    ? cfg.history.filter((h) => h && typeof h === "object")
+    : [];
   const snapshots = Array.isArray(state.archives) ? state.archives : [];
 
   container.innerHTML = `
@@ -177,7 +190,7 @@ export function renderSyncView(container, ctx, opts = {}) {
                               </div>
                             </div>
                             <div class="df-row-right">
-                              <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm df-btn-icon" data-del-cs="${esc(h.id)}" aria-label="${esc(t("common.delete"))}" title="${esc(t("common.delete"))}">
+                              <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm df-btn-icon" data-del-cs="${esc(h.id)}" aria-label="${esc(`${t("common.delete")} ${h.id}`)}" title="${esc(t("common.delete"))}">
                                 ${icon("trash")}
                               </button>
                             </div>
@@ -240,7 +253,7 @@ export function renderSyncView(container, ctx, opts = {}) {
                         </div>
                       </div>
                       <div class="df-row-right">
-                        <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm df-btn-icon" data-del-arch="${esc(s.id)}" aria-label="${esc(t("common.delete"))}" title="${esc(t("common.delete"))}">
+                        <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm df-btn-icon" data-del-arch="${esc(s.id)}" aria-label="${esc(`${t("common.delete")} ${s.id}`)}" title="${esc(t("common.delete"))}">
                           ${icon("trash")}
                         </button>
                       </div>
@@ -260,14 +273,26 @@ export function renderSyncView(container, ctx, opts = {}) {
       btn.classList.add("is-refreshing");
       btn.disabled = true;
     }
-    void loadSyncData(rerender, { force: true });
+    void loadSyncData(undefined, { force: true });
   };
 
   container.querySelector("#sy-reload")?.addEventListener("click", triggerReload);
   container.querySelector("#sy-retry-config")?.addEventListener("click", triggerReload);
   container.querySelector("#sy-retry-archive")?.addEventListener("click", triggerReload);
 
-  container.querySelectorAll("[data-del-cs]").forEach((btn) => {
+  const restoreFocusAfterDelete = (selector, prevIdx, fallbackSel) => {
+    const live = state.lastContainer;
+    if (!live?.isConnected || live.dataset.view !== "sync") return;
+    const btns = Array.from(live.querySelectorAll(selector));
+    if (btns.length > 0) {
+      btns[Math.min(prevIdx, btns.length - 1)]?.focus();
+    } else {
+      live.querySelector(fallbackSel)?.focus();
+    }
+  };
+
+  const csBtns = Array.from(container.querySelectorAll("[data-del-cs]"));
+  csBtns.forEach((btn, idx) => {
     btn.addEventListener("click", async () => {
       if (btn.disabled) return;
       const id = btn.getAttribute("data-del-cs");
@@ -283,14 +308,16 @@ export function renderSyncView(container, ctx, opts = {}) {
         await api.deleteConfigSyncVersion(id);
         showToast(t("sync.toastConfigDeleted"), "success");
         await loadSyncData(rerender, { force: true });
+        restoreFocusAfterDelete("[data-del-cs]", idx, "#sy-reload");
       } catch (err) {
-        setButtonBusy(btn, false);
+        if (btn.isConnected) setButtonBusy(btn, false);
         showToast(err.message || t("error.deleteFailed"), "error");
       }
     });
   });
 
-  container.querySelectorAll("[data-del-arch]").forEach((btn) => {
+  const archBtns = Array.from(container.querySelectorAll("[data-del-arch]"));
+  archBtns.forEach((btn, idx) => {
     btn.addEventListener("click", async () => {
       if (btn.disabled) return;
       const id = btn.getAttribute("data-del-arch");
@@ -306,8 +333,9 @@ export function renderSyncView(container, ctx, opts = {}) {
         await api.deleteArchiveSnapshot(id);
         showToast(t("sync.toastArchiveDeleted"), "success");
         await loadSyncData(rerender, { force: true });
+        restoreFocusAfterDelete("[data-del-arch]", idx, "#sy-reload");
       } catch (err) {
-        setButtonBusy(btn, false);
+        if (btn.isConnected) setButtonBusy(btn, false);
         showToast(err.message || t("error.deleteFailed"), "error");
       }
     });

@@ -39,6 +39,8 @@ const state = {
   openDetails: new Set(),
   expandedLargeBlocks: new Set(),
   largeTextRegistry: new Map(),
+  copyTextRegistry: new Map(),
+  copySeq: 0,
   skeletonTimer: null,
   mobilePane: "list", // list | detail (<=960px two-step view)
   lastContainer: null,
@@ -63,7 +65,24 @@ export function resetTrajectoriesState() {
   state.openDetails.clear();
   state.expandedLargeBlocks.clear();
   state.largeTextRegistry.clear();
+  state.copyTextRegistry.clear();
+  state.copySeq = 0;
   state.mobilePane = "list";
+}
+
+function registerCopyText(text) {
+  const key = `cp_${++state.copySeq}`;
+  state.copyTextRegistry.set(key, String(text ?? ""));
+  return key;
+}
+
+function rerenderActiveInspector() {
+  const liveContainer = state.lastContainer;
+  const liveCtx = state.lastCtx;
+  if (!liveContainer?.isConnected || liveContainer.dataset.view !== "trajectories" || !liveCtx) {
+    return;
+  }
+  renderInspectorOnly(liveContainer, liveCtx);
 }
 
 export function selectTrajectoryId(id) {
@@ -170,21 +189,13 @@ function selectAndLoadDetail(id, container, ctx) {
     renderInspectorOnly(container, ctx);
     return;
   }
-  void loadDetail(id, () => {
-    if (
-      state.lastContainer === container &&
-      container.isConnected &&
-      container.dataset.view === "trajectories"
-    ) {
-      renderInspectorOnly(container, ctx);
-    }
-  });
+  void loadDetail(id);
 }
 
-async function loadDetail(id, onReady, force = false) {
+async function loadDetail(id, force = false) {
   if (!id) return;
   if (!force && (state.detailCache.has(id) || state.errorCache.has(id))) {
-    onReady();
+    rerenderActiveInspector();
     return;
   }
   if (force) state.errorCache.delete(id);
@@ -192,7 +203,7 @@ async function loadDetail(id, onReady, force = false) {
   clearTimeout(state.skeletonTimer);
   // Delay skeleton 120ms so fast cached/LAN fetches never flash shimmer
   state.skeletonTimer = setTimeout(() => {
-    if (state.loadingId === id && state.selectedId === id) onReady();
+    if (state.loadingId === id && state.selectedId === id) rerenderActiveInspector();
   }, 120);
   if (!force && state.inFlight.has(id)) return;
   state.inFlight.add(id);
@@ -215,7 +226,7 @@ async function loadDetail(id, onReady, force = false) {
       state.skeletonTimer = null;
       state.loadingId = null;
     }
-    if (state.selectedId === id) onReady();
+    if (state.selectedId === id) rerenderActiveInspector();
   }
 }
 
@@ -264,8 +275,14 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
     syncMobilePaneClass(container);
     syncSignalSelect(container, allItems);
     const listEl = container.querySelector("#tr-list-scroll");
-    if (!listEl?.contains(document.activeElement)) {
-      renderListOnly(container, ctx);
+    const focusedRowId = listEl?.contains(document.activeElement)
+      ? document.activeElement?.getAttribute?.("data-traj-id") || null
+      : null;
+    renderListOnly(container, ctx);
+    if (focusedRowId && listEl) {
+      listEl
+        .querySelector(`[data-traj-id="${CSS.escape(focusedRowId)}"]`)
+        ?.focus({ preventScroll: true });
     }
     if (wasEmpty !== isEmpty || !state.selectedId) {
       renderInspectorOnly(container, ctx);
@@ -318,15 +335,7 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
     !state.detailCache.has(state.selectedId) &&
     !state.errorCache.has(state.selectedId)
   ) {
-    void loadDetail(state.selectedId, () => {
-      if (
-        state.lastContainer === container &&
-        container.isConnected &&
-        container.dataset.view === "trajectories"
-      ) {
-        renderInspectorOnly(container, ctx);
-      }
-    });
+    void loadDetail(state.selectedId);
   }
 }
 
@@ -358,15 +367,25 @@ function syncSignalSelect(container, items) {
   sel.innerHTML = buildSignalOptions(signals);
 }
 
+function syncInspectorSignalPills(container) {
+  container?.querySelectorAll("[data-filter-signal]").forEach((btn) => {
+    const active = btn.getAttribute("data-filter-signal") === state.signal && Boolean(state.signal);
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}
+
 function bindFilterChrome(container, ctx) {
   const searchEl = container.querySelector("#tr-search");
   const clearEl = container.querySelector("#tr-search-clear");
+  const getCtx = () => state.lastCtx || ctx;
 
   const applySearch = (val) => {
+    const activeCtx = getCtx();
     state.search = val;
     if (clearEl) clearEl.style.display = val ? "" : "none";
-    ctx.onFilterChange?.();
-    renderListOnly(container, ctx);
+    activeCtx.onFilterChange?.();
+    renderListOnly(container, activeCtx);
   };
 
   let composing = false;
@@ -403,33 +422,38 @@ function bindFilterChrome(container, ctx) {
 
   container.querySelectorAll("[data-outcome]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      const activeCtx = getCtx();
       state.outcome = btn.getAttribute("data-outcome");
       container.querySelectorAll("[data-outcome]").forEach((el) => {
         const active = el === btn;
         el.classList.toggle("is-active", active);
         el.setAttribute("aria-pressed", String(active));
       });
-      ctx.onFilterChange?.();
-      renderListOnly(container, ctx);
+      activeCtx.onFilterChange?.();
+      renderListOnly(container, activeCtx);
     });
   });
 
   container.querySelector("#tr-issues-toggle")?.addEventListener("click", (e) => {
+    const activeCtx = getCtx();
     state.issuesOnly = !state.issuesOnly;
     e.currentTarget.classList.toggle("is-active", state.issuesOnly);
     e.currentTarget.setAttribute("aria-pressed", String(state.issuesOnly));
-    ctx.onFilterChange?.();
-    renderListOnly(container, ctx);
+    activeCtx.onFilterChange?.();
+    renderListOnly(container, activeCtx);
   });
 
   container.querySelector("#tr-signal-select")?.addEventListener("change", (e) => {
+    const activeCtx = getCtx();
     state.signal = e.target.value;
-    ctx.onFilterChange?.();
-    renderListOnly(container, ctx);
+    syncInspectorSignalPills(container);
+    activeCtx.onFilterChange?.();
+    renderListOnly(container, activeCtx);
   });
 }
 
 function resetFilters(container, ctx) {
+  const activeCtx = state.lastCtx || ctx;
   state.search = "";
   state.outcome = "all";
   state.issuesOnly = false;
@@ -446,11 +470,12 @@ function resetFilters(container, ctx) {
   const issuesBtn = container.querySelector("#tr-issues-toggle");
   issuesBtn?.classList.remove("is-active");
   issuesBtn?.setAttribute("aria-pressed", "false");
-  syncSignalSelect(container, ctx.trajectories || []);
+  syncSignalSelect(container, activeCtx.trajectories || []);
   const sel = container.querySelector("#tr-signal-select");
   if (sel) sel.value = "";
-  ctx.onFilterChange?.();
-  renderListOnly(container, ctx);
+  syncInspectorSignalPills(container);
+  activeCtx.onFilterChange?.();
+  renderListOnly(container, activeCtx);
 }
 
 function renderListOnly(container, ctx) {
@@ -622,8 +647,25 @@ function renderInspectorOnly(container, ctx) {
 
   const bindBackBtn = () => {
     pane.querySelector("#tr-mobile-back")?.addEventListener("click", () => {
+      const activeCtx = state.lastCtx || ctx;
+      const items = activeCtx.trajectories || [];
+      if (items.length === 0) {
+        state.selectedId = null;
+        state.lastRenderedDocId = null;
+        state.mobilePane = "list";
+        syncMobilePaneClass(container);
+        activeCtx.onSelectTrajectory?.(null);
+        renderListOnly(container, activeCtx);
+        renderInspectorOnly(container, activeCtx);
+        return;
+      }
       state.mobilePane = "list";
       syncMobilePaneClass(container);
+      const listEl = container.querySelector("#tr-list-scroll");
+      const targetRow = state.selectedId
+        ? listEl?.querySelector(`[data-traj-id="${CSS.escape(state.selectedId)}"]`)
+        : null;
+      (targetRow || container.querySelector("#tr-search"))?.focus();
     });
   };
 
@@ -667,23 +709,16 @@ function renderInspectorOnly(container, ctx) {
       });
     bindBackBtn();
     pane.querySelector("#tr-err-clear")?.addEventListener("click", () => {
+      const activeCtx = state.lastCtx || ctx;
       state.selectedId = null;
       state.mobilePane = "list";
       syncMobilePaneClass(container);
-      ctx.onSelectTrajectory?.(null);
-      renderListOnly(container, ctx);
-      renderInspectorOnly(container, ctx);
+      activeCtx.onSelectTrajectory?.(null);
+      renderListOnly(container, activeCtx);
+      renderInspectorOnly(container, activeCtx);
     });
     pane.querySelector("#tr-err-retry")?.addEventListener("click", () => {
-      void loadDetail(
-        selectedId,
-        () => {
-          if (state.lastContainer === container && container.isConnected) {
-            renderInspectorOnly(container, ctx);
-          }
-        },
-        true,
-      );
+      void loadDetail(selectedId, true);
     });
     return;
   }
@@ -699,6 +734,8 @@ function renderInspectorOnly(container, ctx) {
   const sameDoc = state.lastRenderedDocId === selectedId;
   const prevScroll = sameDoc ? pane.scrollTop : 0;
   state.lastRenderedDocId = selectedId;
+  state.largeTextRegistry.clear();
+  state.copyTextRegistry.clear();
 
   pane.innerHTML = renderDetailMarkup(selectedDoc, selectedItem, selectedId);
   pane.scrollTop = prevScroll;
@@ -752,10 +789,10 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
           signals.length > 0
             ? `<div class="df-signal-row" style="margin-top:8px">
                 ${signals
-                  .map(
-                    (s) =>
-                      `<button type="button" class="df-pill df-pill-amber df-pill-action" data-filter-signal="${esc(s)}">${esc(s)}</button>`,
-                  )
+                  .map((s) => {
+                    const active = state.signal === s;
+                    return `<button type="button" class="df-pill df-pill-amber df-pill-action ${active ? "is-active" : ""}" aria-pressed="${active}" data-filter-signal="${esc(s)}">${esc(s)}</button>`;
+                  })
                   .join("")}
               </div>`
             : ""
@@ -822,15 +859,17 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
 
   pane.querySelectorAll("[data-filter-signal]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      const activeCtx = state.lastCtx || ctx;
       const sig = btn.getAttribute("data-filter-signal") || "";
       state.signal = state.signal === sig ? "" : sig;
       const container = state.lastContainer;
       if (container) {
-        syncSignalSelect(container, ctx.trajectories || []);
+        syncSignalSelect(container, activeCtx.trajectories || []);
         const sel = container.querySelector("#tr-signal-select");
         if (sel) sel.value = state.signal;
-        ctx.onFilterChange?.();
-        renderListOnly(container, ctx);
+        syncInspectorSignalPills(container);
+        activeCtx.onFilterChange?.();
+        renderListOnly(container, activeCtx);
       }
     });
   });
@@ -862,6 +901,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
   });
 
   pane.querySelector("#tr-delete")?.addEventListener("click", async (e) => {
+    const activeCtx = state.lastCtx || ctx;
     const btn = e.currentTarget;
     const targetId = renderedId;
     if (!targetId || btn.disabled) return;
@@ -882,21 +922,26 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
         state.lastRenderedDocId = null;
         state.mobilePane = "list";
         syncMobilePaneClass(state.lastContainer);
-        ctx.onSelectTrajectory?.(null);
+        activeCtx.onSelectTrajectory?.(null);
       }
-      ctx.removeTrajectoryLocally?.(targetId);
+      activeCtx.removeTrajectoryLocally?.(targetId);
       if (state.lastContainer?.isConnected) {
         const splitRoot = state.lastContainer.querySelector("#tr-split-root");
         if (splitRoot) {
-          splitRoot.classList.toggle("is-empty-dataset", (ctx.trajectories || []).length === 0);
+          splitRoot.classList.toggle(
+            "is-empty-dataset",
+            (activeCtx.trajectories || []).length === 0,
+          );
         }
-        renderListOnly(state.lastContainer, ctx);
-        renderInspectorOnly(state.lastContainer, ctx);
+        renderListOnly(state.lastContainer, activeCtx);
+        renderInspectorOnly(state.lastContainer, activeCtx);
+        const nextRow = state.lastContainer.querySelector("[data-traj-id]");
+        (nextRow || state.lastContainer.querySelector("#tr-search"))?.focus();
       }
       showToast(t("traj.toastDeleted"), "success");
-      await ctx.reloadTrajectories();
+      await activeCtx.reloadTrajectories();
     } catch (err) {
-      setButtonBusy(btn, false);
+      if (btn.isConnected) setButtonBusy(btn, false);
       showToast(err.message || t("error.deleteFailed"), "error");
     }
   });
@@ -907,6 +952,8 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
 function swapDetailBody(pane, selectedDoc, renderedId) {
   const bodyEl = pane.querySelector("#tr-detail-body");
   if (!bodyEl) return;
+  state.largeTextRegistry.clear();
+  state.copyTextRegistry.clear();
   bodyEl.classList.remove("df-view-enter");
   bodyEl.innerHTML = renderDetailTabBody(selectedDoc, renderedId);
   void bodyEl.offsetWidth;
@@ -956,10 +1003,11 @@ function bindTabBodyEvents(pane, selectedDoc, renderedId) {
     syncExpandAllLabel(pane);
   });
 
-  pane.querySelectorAll("[data-copy-text]").forEach((btn) => {
+  pane.querySelectorAll("[data-copy-key]").forEach((btn) => {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
-      const raw = btn.getAttribute("data-copy-text") || "";
+      const key = btn.getAttribute("data-copy-key") || "";
+      const raw = state.copyTextRegistry.get(key) ?? "";
       await safeCopy(raw, btn);
     });
   });
@@ -970,12 +1018,15 @@ function bindTabBodyEvents(pane, selectedDoc, renderedId) {
       if (!key) return;
       state.expandedLargeBlocks.add(key);
       const fullText = state.largeTextRegistry.get(key);
+      state.largeTextRegistry.delete(key);
       const wrap = btn.closest("[data-large-wrap]");
       if (wrap && typeof fullText === "string") {
         const pre = document.createElement("pre");
         pre.className = wrap.dataset.preClass || "df-pre";
+        pre.tabIndex = 0;
         pre.textContent = fullText;
         wrap.replaceChildren(pre);
+        pre.focus({ preventScroll: true });
       } else {
         swapDetailBody(pane, selectedDoc, renderedId);
       }
@@ -1006,7 +1057,13 @@ function syncExpandAllLabel(pane) {
   btn.textContent = anyClosed ? t("common.expandAll") : t("common.collapseAll");
 }
 
-function renderTruncatablePre(text, blockKey, limit = 4000, preClass = "df-pre") {
+function renderTruncatablePre(
+  text,
+  blockKey,
+  limit = 4000,
+  preClass = "df-pre",
+  expandLabel = t("common.showFull"),
+) {
   if (text.length <= limit || state.expandedLargeBlocks.has(blockKey)) {
     return `<pre class="${preClass}">${esc(text)}</pre>`;
   }
@@ -1016,7 +1073,7 @@ function renderTruncatablePre(text, blockKey, limit = 4000, preClass = "df-pre")
     <div data-large-wrap="${esc(blockKey)}" data-pre-class="${esc(preClass)}">
       <pre class="${preClass}">${esc(preview)}</pre>
       <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-large="${esc(blockKey)}" style="margin-top:6px">
-        ${esc(t("common.showFull"))} (${formatNumber(text.length)} ${esc(t("traj.charsUnit"))})
+        ${esc(expandLabel)} (${formatNumber(text.length)} ${esc(t("traj.charsUnit"))})
       </button>
     </div>
   `;
@@ -1075,7 +1132,10 @@ function renderTimelineTab(doc, renderedId) {
       ).trim();
       const reasonKey = `${docKey}:msg:${i}:reason`;
       const emptyLabel =
-        role === "assistant" && !contentText ? t("traj.emptyAssistantToolTurn") : "(empty)";
+        role === "assistant" && !contentText
+          ? t("traj.emptyAssistantToolTurn")
+          : t("traj.emptyContent");
+      const msgCopyKey = contentText ? registerCopyText(contentText) : "";
       contentParts.push(`
         <div class="df-msg-card">
           <div class="df-msg-head">
@@ -1083,7 +1143,7 @@ function renderTimelineTab(doc, renderedId) {
             <span class="muted mono">#${i + 1}</span>
             <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
               ${m.timestamp ? `<span class="muted">${esc(formatTime(m.timestamp))}</span>` : ""}
-              ${contentText ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-text="${esc(contentText)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
+              ${msgCopyKey ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(msgCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
             </div>
           </div>
           <div class="df-msg-body">
@@ -1123,6 +1183,7 @@ function renderTimelineTab(doc, renderedId) {
     }
 
     const runId = run.runId || `run-${rIdx + 1}`;
+    const promptCopyKey = run.input?.prompt ? registerCopyText(String(run.input.prompt)) : "";
     const toolsMeta =
       state.timelineFilter === "errors"
         ? `${tools.length} ${esc(t("traj.errOfTools"))} ${allTools.length} ${esc(t("traj.toolsShort"))}`
@@ -1131,7 +1192,7 @@ function renderTimelineTab(doc, renderedId) {
       <div class="df-msg-card">
         <div class="df-msg-head">
           <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
-          <span class="mono" style="font-weight:600">Run #${rIdx + 1} · ${esc(runId)}</span>
+          <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
           <span class="muted" style="margin-left:auto">
             ${calls.length} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
           </span>
@@ -1140,8 +1201,8 @@ function renderTimelineTab(doc, renderedId) {
           ${
             run.input?.prompt
               ? `<div class="df-prompt-box">
-                  <div class="df-msg-text"><strong>Prompt:</strong> ${esc(String(run.input.prompt).trim())}</div>
-                  <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-text="${esc(String(run.input.prompt))}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
+                  <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
                 </div>`
               : ""
           }
@@ -1199,6 +1260,10 @@ function renderTimelineTab(doc, renderedId) {
                       result: resultVal,
                       error: tc.error,
                     });
+                    const argsCopyKey = registerCopyText(argsStr);
+                    const fullCopyKey = registerCopyText(fullCopy);
+                    const errCopyKey = errStr ? registerCopyText(errStr) : "";
+                    const resCopyKey = resultStr ? registerCopyText(resultStr) : "";
                     return `
                     <details class="df-details" data-detail-key="${esc(toolKey)}" ${state.openDetails.has(toolKey) ? "open" : ""}>
                       <summary>
@@ -1209,18 +1274,18 @@ function renderTimelineTab(doc, renderedId) {
                       </summary>
                       <div class="df-details-body">
                         <div class="df-tool-section-head">
-                          <span>Args</span>
+                          <span>${esc(t("traj.argsLabel"))}</span>
                           <div style="display:flex;gap:4px">
-                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-text="${esc(argsStr)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
-                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-text="${esc(fullCopy)}" style="padding:2px 7px;font-size:11px">${esc(t("traj.copyAll"))}</button>
+                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(argsCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(fullCopyKey)}" style="padding:2px 7px;font-size:11px">${esc(t("traj.copyAll"))}</button>
                           </div>
                         </div>
                         ${renderTruncatablePre(argsStr, `${toolKey}:args`)}
                         ${
                           errStr
                             ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:8px">
-                                <span>Error</span>
-                                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-text="${esc(errStr)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                                <span>${esc(t("traj.errorLabel"))}</span>
+                                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(errCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
                               </div>
                               ${renderTruncatablePre(errStr, `${toolKey}:err`)}`
                             : ""
@@ -1228,8 +1293,8 @@ function renderTimelineTab(doc, renderedId) {
                         ${
                           resultStr
                             ? `<div class="df-tool-section-head" style="margin-top:8px">
-                                <span>Result</span>
-                                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-text="${esc(resultStr)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                                <span>${esc(t("traj.resultLabel"))}</span>
+                                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(resCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
                               </div>
                               ${renderTruncatablePre(resultStr, `${toolKey}:res`)}`
                             : ""
@@ -1285,6 +1350,13 @@ function renderDefsTab(doc, renderedId) {
 
   return `
     <div class="df-timeline">
+      ${
+        promptEntries.length + toolSetEntries.length > 0
+          ? `<div style="display:flex;justify-content:flex-end">
+              <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-expand-all">${esc(t("common.expandAll"))}</button>
+            </div>`
+          : ""
+      }
       <div class="df-msg-card">
         <div class="df-msg-head">
           <strong>${esc(t("traj.systemPrompts"))}</strong>
@@ -1333,10 +1405,10 @@ function renderDefsTab(doc, renderedId) {
                         <summary>
                           ${icon("chevron")}
                           <span class="mono truncate">${esc(key)}</span>
-                          <span class="muted" style="margin-left:auto;flex-shrink:0">${count !== null ? `${count} ${esc(t("traj.toolsShort"))} · ` : ""}${formatNumber(text.length)} ${esc(t("traj.charsUnit"))}</span>
+                          <span class="muted" style="margin-left:auto;flex-shrink:0">${count !== null ? `${count} ${esc(t("traj.toolsCountUnit"))} · ` : ""}${formatNumber(text.length)} ${esc(t("traj.charsUnit"))}</span>
                         </summary>
                         <div class="df-details-body">
-                          ${renderTruncatablePre(text, `${detKey}:pre`, 6000)}
+                          ${renderTruncatablePre(text, `${detKey}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
                         </div>
                       </details>`;
                   })
@@ -1357,7 +1429,7 @@ function renderRawTab(doc, renderedId) {
         <button type="button" class="df-btn df-btn-sm" id="tr-copy-raw">${icon("copy")}<span>${esc(t("common.copy"))} JSON</span></button>
         <button type="button" class="df-btn df-btn-sm" id="tr-download-raw">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
       </div>
-      ${renderTruncatablePre(fullJson, rawKey, 20000, "df-pre df-pre-unbounded")}
+      ${renderTruncatablePre(fullJson, rawKey, 20000, "df-pre df-pre-unbounded", t("traj.showFullRawJson"))}
     </div>
   `;
 }

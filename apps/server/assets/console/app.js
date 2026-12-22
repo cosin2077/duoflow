@@ -140,16 +140,30 @@ function syncThemeButtons() {
 applyTheme(store.theme, false);
 document.documentElement.lang = getLocale();
 
+function rebuildLoginForLocale(focusLangBtn = false) {
+  if (store.loginBusy) return;
+  const prevSecret =
+    appEl.querySelector("#df-login-pass")?.value ??
+    appEl.querySelector("#df-login-token")?.value ??
+    "";
+  if (store.loginErrorKey) {
+    store.loginError = t(store.loginErrorKey);
+  }
+  loginMounted = false;
+  renderLogin(null, { skipEnterAnim: true, preservedSecret: prevSecret });
+  if (focusLangBtn) appEl.querySelector("#df-login-lang")?.focus();
+}
+
 window.addEventListener("storage", (e) => {
   if (e.key === "df.console.theme" && (e.newValue === "light" || e.newValue === "dark")) {
     if (e.newValue !== store.theme) applyTheme(e.newValue, false);
   } else if (e.key === "df.console.locale" && (e.newValue === "en" || e.newValue === "zh-CN")) {
     if (e.newValue !== getLocale()) {
       setLocale(e.newValue);
-      if (shellMounted) mountShell({ animateView: false });
-      else if (loginMounted) {
-        loginMounted = false;
-        renderLogin(null, { skipEnterAnim: true });
+      if (shellMounted) {
+        mountShell({ animateView: false, preserveScroll: true });
+      } else if (loginMounted) {
+        rebuildLoginForLocale(false);
       }
     }
   }
@@ -237,6 +251,9 @@ function syncHashFromState(replace = false) {
 
 window.addEventListener("hashchange", () => {
   if (!store.auth?.authenticated) return;
+  closeCommandPalette(false);
+  closeShortcutsModal(false);
+  dismissAllDialogs();
   const route = parseHashRoute();
   if (route.clientId) selectRemoteClient(route.clientId);
   if (route.view === "trajectories") {
@@ -244,7 +261,12 @@ window.addEventListener("hashchange", () => {
     if (route.filters) setTrajectoryFilters(route.filters);
   }
   navigate(route.view, { fromHash: true });
-  if (!route.recognized) syncHashFromState(true);
+  if (
+    !route.recognized ||
+    (route.view === "remote" && !route.clientId && getSelectedRemoteClientId())
+  ) {
+    syncHashFromState(true);
+  }
 });
 
 /* ==================== Polling & Data ==================== */
@@ -303,6 +325,9 @@ function computeDataSignature(overview, clients, trajectories) {
       r: overview?.remote,
       t: overview?.trajectories,
       s: overview?.storage?.usageBytes,
+      sa: overview?.storage?.availableBytes,
+      sq: overview?.storage?.quotaBytes,
+      csf: Boolean(overview?.configSync?.found),
       cs: overview?.configSync?.updatedAt,
       csh: overview?.configSync?.historyCount,
       ar: overview?.archives?.count,
@@ -344,7 +369,9 @@ async function refreshLiveData(manual = true) {
     }
 
     if (cliRes.status === "fulfilled") {
-      store.clients = Array.isArray(cliRes.value?.clients) ? cliRes.value.clients : [];
+      store.clients = Array.isArray(cliRes.value?.clients)
+        ? cliRes.value.clients.filter((c) => c && typeof c === "object")
+        : [];
       anyFulfilled = true;
     } else {
       if (cliRes.reason?.status === 401) saw401 = true;
@@ -352,7 +379,9 @@ async function refreshLiveData(manual = true) {
     }
 
     if (trajRes.status === "fulfilled") {
-      store.trajectories = Array.isArray(trajRes.value?.items) ? trajRes.value.items : [];
+      store.trajectories = Array.isArray(trajRes.value?.items)
+        ? trajRes.value.items.filter((it) => it && typeof it === "object")
+        : [];
       anyFulfilled = true;
     } else {
       if (trajRes.reason?.status === 401) saw401 = true;
@@ -407,7 +436,9 @@ async function reloadTrajectories() {
     ]);
     if (gen !== authGeneration || !store.auth?.authenticated) return;
     store.overview = overview;
-    store.trajectories = trajRes.items || [];
+    store.trajectories = Array.isArray(trajRes.items)
+      ? trajRes.items.filter((it) => it && typeof it === "object")
+      : [];
     store.lastDataSignature = computeDataSignature(
       store.overview,
       store.clients,
@@ -479,6 +510,11 @@ function setNavOpen(open) {
 
 function navigate(nextView, opts = {}) {
   const viewChanged = store.view !== nextView;
+  if (viewChanged || opts.fromHash) {
+    closeCommandPalette(false);
+    closeShortcutsModal(false);
+    dismissAllDialogs();
+  }
   if (nextView !== "remote" && store.view === "remote") {
     closeRemoteStream();
   }
@@ -615,18 +651,8 @@ function mountLoginShell(opts = {}) {
 
   appEl.querySelector("#df-login-lang")?.addEventListener("click", () => {
     if (store.loginBusy) return;
-    // Preserve typed secret locally across language rebuild without persisting it in store
-    const prevSecret =
-      appEl.querySelector("#df-login-pass")?.value ??
-      appEl.querySelector("#df-login-token")?.value ??
-      "";
     setLocale(getLocale() === "zh-CN" ? "en" : "zh-CN");
-    if (store.loginErrorKey) {
-      store.loginError = t(store.loginErrorKey);
-    }
-    loginMounted = false;
-    renderLogin(null, { skipEnterAnim: true, preservedSecret: prevSecret });
-    appEl.querySelector("#df-login-lang")?.focus();
+    rebuildLoginForLocale(true);
   });
 
   appEl.querySelectorAll("[data-login-mode]").forEach((btn) => {
@@ -698,6 +724,7 @@ function mountLoginShell(opts = {}) {
       triggerLoginError(
         err.message || t("login.signInFailed"),
         store.loginMode === "token" ? "token" : "password",
+        err.i18nKey || "",
       );
     }
   });
@@ -906,6 +933,9 @@ function positionNavIndicator(animate = true) {
 
 function mountShell({ animateView = true, preserveScroll = false, focusId = "" } = {}) {
   const prevScroll = preserveScroll ? document.getElementById("df-view-root")?.scrollTop || 0 : 0;
+  closeCommandPalette(false);
+  closeShortcutsModal(false);
+  dismissAllDialogs();
   untrapDrawer?.();
   untrapDrawer = null;
   loginMounted = false;
@@ -921,7 +951,7 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
     <div class="df-shell" id="df-shell">
       <a class="df-skip-link" href="#df-view-root">${esc(t("a11y.skipToContent"))}</a>
       <div class="df-nav-backdrop ${store.navOpen ? "is-open" : ""}" id="df-nav-backdrop"></div>
-      <aside class="df-sidebar ${store.navOpen ? "is-open" : ""}" id="df-sidebar" ${isMobileDrawerOpen ? 'role="dialog" aria-modal="true"' : ""} aria-label="Primary navigation">
+      <aside class="df-sidebar ${store.navOpen ? "is-open" : ""}" id="df-sidebar" ${isMobileDrawerOpen ? 'role="dialog" aria-modal="true"' : ""} aria-label="${esc(t("a11y.primaryNav"))}">
         <div class="df-brand-bar">
           ${logoHref ? `<img src="${esc(logoHref)}" alt="DuoFlow">` : ""}
           <span class="df-brand-name">DuoFlow</span>
@@ -1070,7 +1100,7 @@ function bindShellEvents() {
 
   appEl.querySelector("#df-refresh-btn")?.addEventListener("click", () => {
     void refreshLiveData(true);
-    if (store.view === "sync") void loadSyncData(() => renderCurrentView({ isPoll: false }));
+    if (store.view === "sync") void loadSyncData(undefined, { force: true });
   });
 
   appEl.querySelector("#df-toggle-theme")?.addEventListener("click", () => {
@@ -1181,6 +1211,7 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
     getClients: () => store.clients,
     navigate,
     refreshAll: () => refreshLiveData(true),
+    refreshSilently: () => refreshLiveData(false),
     reloadTrajectories,
     removeTrajectoryLocally: (id) => {
       store.trajectories = store.trajectories.filter((item) => item.id !== id);
@@ -1337,7 +1368,7 @@ function openCommandPalette() {
   if (!modalRoot) return;
   modalRoot.innerHTML = `
     <div class="df-modal-backdrop" id="df-cmd-backdrop">
-      <div class="df-cmd-modal" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div class="df-cmd-modal" role="dialog" aria-modal="true" aria-label="${esc(t("a11y.commandPalette"))}">
         <div class="df-cmd-input-row">
           ${icon("search")}
           <input class="df-cmd-input" id="df-cmd-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="df-cmd-list" aria-activedescendant="df-cmd-opt-0" aria-label="${esc(t("cmd.placeholder"))}" placeholder="${esc(t("cmd.placeholder"))}" value="">
@@ -1734,7 +1765,7 @@ window.addEventListener("keydown", (e) => {
   if (key === "r") {
     e.preventDefault();
     void refreshLiveData(true);
-    if (store.view === "sync") void loadSyncData(() => renderCurrentView({ isPoll: false }));
+    if (store.view === "sync") void loadSyncData(undefined, { force: true });
     return;
   }
 
@@ -1760,6 +1791,8 @@ window.addEventListener("keydown", (e) => {
 
 setUnauthorizedHandler(() => {
   const wasAuthenticated = Boolean(store.auth?.authenticated);
+  // Idempotent guard: concurrent 401s (e.g. parallel polls or SSE reconcile) must not wipe the expired banner!
+  if (!wasAuthenticated && loginMounted) return;
   resetAuthenticatedSessionState({
     loginError: wasAuthenticated ? t("error.sessionExpired") : "",
     loginErrorKey: wasAuthenticated ? "error.sessionExpired" : "",

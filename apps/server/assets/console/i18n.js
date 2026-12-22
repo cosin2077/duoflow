@@ -19,6 +19,8 @@ const DICT = {
     "login.hideSecret": "隐藏明文",
     "login.signInFailed": "身份验证失败",
     "a11y.skipToContent": "跳到主内容",
+    "a11y.primaryNav": "主导航",
+    "a11y.commandPalette": "命令面板",
     "a11y.commandsList": "命令列表",
     "a11y.switchLangToZh": "切换语言为简体中文",
     "a11y.switchLangToEn": "Switch language to English",
@@ -70,7 +72,7 @@ const DICT = {
     "common.synced": "已同步",
     "common.syncPaused": "同步异常",
     "common.clearSelection": "清除选择",
-    "common.showFull": "展开完整 JSON",
+    "common.showFull": "展开完整内容",
     "common.working": "处理中…",
     "common.deleting": "删除中…",
     "common.copyFailed": "复制失败，请检查剪贴板权限",
@@ -94,7 +96,7 @@ const DICT = {
     "remote.toastFocused": "已在客户端侧栏聚焦该会话",
     "remote.toastConvDeleted": "会话已删除",
     "remote.toastTabClosed": "标签页已关闭",
-    "overview.onlineClients": "在线浏览器客户端",
+    "overview.onlineClients": "在线客户端",
     "overview.openTabs": "个标签页已注册",
     "overview.trajectories": "已保存轨迹",
     "overview.issuesCount": "条含诊断信号",
@@ -127,7 +129,18 @@ const DICT = {
     "remote.setupStep1": "打开 DuoFlow 浏览器扩展「设置 → DuoFlow Server」",
     "remote.setupStep2": "填入当前服务器地址与凭据，开启「允许 Server Remote Control」",
     "remote.setupStep3": "连接建立后节点与标签页将自动出现在此控制台",
-    "remote.selectClient": "选择一个在线浏览器客户端开始操控",
+    "remote.selectClient": "当前暂无在线浏览器节点，请先连接客户端",
+    "remote.waitingStreamOutput": "等待浏览器 Agent 输出…",
+    "remote.streamOutputLabel": "实时任务输出",
+    "remote.evalPlaceholder": "输入 JavaScript 表达式（Enter 运行）",
+    "remote.untitledTab": "（无标题）",
+    "remote.domContentPrefix": "页面正文",
+    "remote.evalResultPrefix": "Eval 结果",
+    "remote.tabPrefix": "标签页",
+    "remote.clientDisconnected": "原选中的浏览器节点已离线",
+    "remote.convRenameLabel": "会话标题",
+    "remote.resultLabel": "执行结果",
+    "remote.errorLabel": "错误信息",
     "remote.tabAgent": "Agent 调度与实时流",
     "remote.tabTabs": "标签页直控 & 截屏",
     "remote.tabConvs": "客户端会话",
@@ -168,7 +181,7 @@ const DICT = {
     "remote.convSelect": "聚焦",
     "remote.convRename": "重命名",
     "remote.convEmpty": "该客户端暂无会话",
-    "remote.convSelectPrompt": "选择左侧会话以查看消息记录",
+    "remote.convSelectPrompt": "选择一个会话以查看消息记录",
     "remote.targetLabel": "目标节点",
     "remote.runBtn": "运行",
     "remote.download": "下载",
@@ -233,6 +246,13 @@ const DICT = {
     "traj.charsUnit": "字符",
     "traj.modelShort": "次模型",
     "traj.toolsShort": "次工具",
+    "traj.toolsCountUnit": "个工具",
+    "traj.runLabel": "轮次",
+    "traj.promptLabel": "指令",
+    "traj.argsLabel": "参数",
+    "traj.errorLabel": "错误",
+    "traj.resultLabel": "结果",
+    "traj.emptyContent": "（空）",
     "traj.noTools": "本轮运行未记录工具调用。",
     "traj.systemPrompts": "系统提示词",
     "traj.toolSets": "工具定义集",
@@ -311,6 +331,8 @@ const DICT = {
     "login.hideSecret": "Hide secret",
     "login.signInFailed": "Authentication failed",
     "a11y.skipToContent": "Skip to main content",
+    "a11y.primaryNav": "Primary navigation",
+    "a11y.commandPalette": "Command palette",
     "a11y.commandsList": "Commands",
     "a11y.switchLangToZh": "切换语言为简体中文",
     "a11y.switchLangToEn": "Switch language to English",
@@ -362,7 +384,7 @@ const DICT = {
     "common.synced": "Synced",
     "common.syncPaused": "Sync error",
     "common.clearSelection": "Clear selection",
-    "common.showFull": "Show full JSON",
+    "common.showFull": "Show full text",
     "common.working": "Working…",
     "common.deleting": "Deleting…",
     "common.copyFailed": "Copy failed — check clipboard permissions",
@@ -419,7 +441,18 @@ const DICT = {
     "remote.setupStep1": "Open DuoFlow Extension → Settings → DuoFlow Server",
     "remote.setupStep2": "Configure this server URL & credentials and enable Remote Control",
     "remote.setupStep3": "Connected clients and open tabs appear here automatically",
-    "remote.selectClient": "Select an online browser client to start",
+    "remote.selectClient": "No browser nodes are connected yet",
+    "remote.waitingStreamOutput": "Waiting for browser Agent output…",
+    "remote.streamOutputLabel": "Live task stream output",
+    "remote.evalPlaceholder": "JavaScript expression (Enter to run)",
+    "remote.untitledTab": "(untitled)",
+    "remote.domContentPrefix": "DOM Content",
+    "remote.evalResultPrefix": "Eval Result",
+    "remote.tabPrefix": "Tab",
+    "remote.clientDisconnected": "Selected browser client disconnected",
+    "remote.convRenameLabel": "Title",
+    "remote.resultLabel": "Result",
+    "remote.errorLabel": "Error",
     "remote.tabAgent": "Agent Dispatch & Live Stream",
     "remote.tabTabs": "Tabs & Fast Path",
     "remote.tabConvs": "Client Conversations",
@@ -527,6 +560,13 @@ const DICT = {
     "traj.charsUnit": "chars",
     "traj.modelShort": "model",
     "traj.toolsShort": "tools",
+    "traj.toolsCountUnit": "tools",
+    "traj.runLabel": "Run",
+    "traj.promptLabel": "Prompt",
+    "traj.argsLabel": "Args",
+    "traj.errorLabel": "Error",
+    "traj.resultLabel": "Result",
+    "traj.emptyContent": "(empty)",
     "traj.noTools": "No tool calls recorded in this run.",
     "traj.systemPrompts": "System Prompts",
     "traj.toolSets": "Tool Sets",
@@ -634,7 +674,33 @@ export function formatOutcomeLabel(val) {
   if (s === "completed") return t("traj.completed");
   if (s === "failed") return t("traj.failed");
   if (s === "aborted") return t("traj.aborted");
+  if (s === "run") return t("traj.runLabel");
   return val || "unknown";
+}
+
+export function formatTaskStatus(status) {
+  const s = String(status ?? "").toLowerCase();
+  if (currentLocale !== "zh-CN") return status || "unknown";
+  if (s === "running") return "运行中";
+  if (s === "queued") return "排队中";
+  if (s === "claimed") return "已领取";
+  if (s === "dispatched") return "已下发";
+  if (s === "completed") return "已完成";
+  if (s === "failed") return "失败";
+  if (s === "cancelled") return "已取消";
+  if (s === "cancel_requested") return "取消中";
+  return status || "未知";
+}
+
+export function formatTabState(stateVal) {
+  const s = String(stateVal ?? "ready").toLowerCase();
+  if (currentLocale !== "zh-CN") return stateVal || "ready";
+  if (s === "ready") return "就绪";
+  if (s === "loading") return "加载中";
+  if (s === "busy" || s === "running") return "忙碌";
+  if (s === "idle") return "空闲";
+  if (s === "error") return "异常";
+  return stateVal || "就绪";
 }
 
 export function formatTabCount(count) {

@@ -54,6 +54,7 @@ export async function apiRequest(path, options = {}) {
       : null;
 
   let res;
+  let text;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
@@ -62,18 +63,20 @@ export async function apiRequest(path, options = {}) {
       credentials: "same-origin",
       ...(controller ? { signal: controller.signal } : {}),
     });
+    text = await res.text();
   } catch (networkErr) {
     if (timer) clearTimeout(timer);
-    const err = new Error(timedOut ? t("error.timeout") : t("error.network"));
+    const i18nKey = timedOut ? "error.timeout" : "error.network";
+    const err = new Error(t(i18nKey));
     err.status = 0;
     err.code = timedOut ? "TIMEOUT" : "NETWORK_ERROR";
+    err.i18nKey = i18nKey;
     err.cause = networkErr;
     throw err;
   } finally {
     if (timer) clearTimeout(timer);
   }
 
-  const text = await res.text();
   const contentType = res.headers.get("content-type") || "";
   let data = null;
   const trimmedText = text.trim();
@@ -91,14 +94,18 @@ export async function apiRequest(path, options = {}) {
   }
   if (!res.ok) {
     let message = data?.error || `HTTP ${res.status}`;
+    let i18nKey = "";
     if (res.status === 429 || data?.code === "RATE_LIMITED") {
-      message = t("error.rateLimited");
+      i18nKey = "error.rateLimited";
+      message = t(i18nKey);
     } else if (res.status === 403 && data?.code === "CSRF_FAILED") {
-      message = t("error.csrfFailed");
+      i18nKey = "error.csrfFailed";
+      message = t(i18nKey);
     }
     const err = new Error(message);
     err.status = res.status;
     err.code = data?.code;
+    if (i18nKey) err.i18nKey = i18nKey;
     throw err;
   }
   return data;
