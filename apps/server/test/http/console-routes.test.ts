@@ -34,6 +34,7 @@ test("Console UI HTML 与静态资源可访问、包含安全响应头且支持�
   t.after(() => app.close());
 
   for (const [url, expectedBase] of [
+    ["/", "/console"],
     ["/duoflow/console", "/duoflow/console"],
     ["/duoflow/console/", "/duoflow/console"],
     ["/console", "/console"],

@@ -195,6 +195,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       ) {
         return `${config.basePath}${url}`;
       }
+      if (config.rootApiAlias && (url === "/" || url.startsWith("/?"))) {
+        return `${config.basePath}/console${url.slice(1)}`;
+      }
       if (
         config.rootApiAlias &&
         (url === "/console" || url.startsWith("/console/") || url.startsWith("/console?"))

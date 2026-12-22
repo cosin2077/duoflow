@@ -111,7 +111,12 @@ export async function registerConsoleRoutes(
       // Determine the browser-visible prefix for asset links (honoring reverse proxies & rootApiAlias).
       const rawPath = new URL(context.getOriginalUrl(request) || mountPrefix, "http://127.0.0.1")
         .pathname;
-      const trimmed = rawPath.endsWith("/") && rawPath.length > 1 ? rawPath.slice(0, -1) : rawPath;
+      const trimmed =
+        rawPath === "/"
+          ? "/console"
+          : rawPath.endsWith("/") && rawPath.length > 1
+            ? rawPath.slice(0, -1)
+            : rawPath;
       applyConsoleSecurityHeaders(reply);
       reply.header("cache-control", "no-store");
       return reply.type("text/html; charset=utf-8").send(buildConsoleHtml(trimmed));
