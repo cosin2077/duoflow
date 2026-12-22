@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRODUCT_NAME } from "@duoflow/brand";
 
-import { expect, test } from "./fixtures/extension";
+import { expect, isolatedBrowser, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
@@ -352,7 +352,17 @@ test("A2A dispatches a single guarded background tab and returns its artifact", 
       runId: entry.childRunId,
     });
     expect(approval).toBeTruthy();
-    await extension.rpc("agent.approval.resolve", { runId: entry.childRunId, decision: "approve" });
+    const center = await extension.openExtensionPage("sidepanel.html");
+    await center.setViewportSize({ width: 320, height: 780 });
+    await center.getByRole("button", { name: "更多对话操作" }).click();
+    await center.getByRole("menuitem", { name: "任务", exact: true }).click();
+    await center.getByRole("button", { name: /待处理/ }).click({ timeout: 12000 });
+    const approve = center.getByRole("button", { name: "批准并继续" });
+    await expect(approve).toBeVisible();
+    await approve.scrollIntoViewIfNeeded();
+    await center.screenshot({ path: test.info().outputPath("approval.png") });
+    await approve.click();
+    await center.close();
     await expect.poll(async () => (await get(pending)).status.state).toBe("TASK_STATE_COMPLETED");
     expect((await get(pending)).artifacts?.[0]?.parts[0]?.text).toBe("A2A_APPROVED");
     const held = await send("A2A_HOLD");
@@ -397,6 +407,87 @@ test("A2A dispatches a single guarded background tab and returns its artifact", 
         return ((await res.json()) as { status: { state: string } }).status.state;
       })
       .toBe("TASK_STATE_CANCELED");
+  } finally {
+    delete providerServer.agentResponder;
+    await server.close();
+    await rm(root, { recursive: true });
+  }
+});
+
+test("the assigned browser completes a hosted task after the controller exits", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(155000);
+  const root = await mkdtemp(path.join(tmpdir(), "duoflow-hosted-e2e-"));
+  const token = crypto.randomUUID();
+  const server = await startServer(root, token);
+  const base = server.origin + "/duoflow";
+  const headers = { authorization: `Bearer ${token}`, "A2A-Version": "1.0" };
+  const prompt = "HOSTED_ON_OTHER_BROWSER";
+  let controllerClosed = false;
+  let sawClosed = false;
+  try {
+    const check = await reserveRegionAcceptanceRunner(extension, "playwright-live-mv3-production");
+    await check();
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.configureServer(base, token);
+    await extension.enablePermissions(["remoteControl"]);
+    providerServer.agentResponder = ({ prompt: incoming }) => {
+      if (incoming !== prompt) return undefined;
+      sawClosed = controllerClosed;
+      return { content: "REMOTE_RECEIPT" };
+    };
+    let id = "";
+    await isolatedBrowser.run({ providerServer }, async (controller) => {
+      const checked = await reserveRegionAcceptanceRunner(
+        controller,
+        "playwright-live-mv3-production",
+      );
+      await checked();
+      await controller.configureServer(base, token);
+      await controller.enablePermissions(["remoteControl"]);
+      const panel = await controller.openExtensionPage("sidepanel.html");
+      await panel.setViewportSize({ width: 320, height: 780 });
+      await panel.getByRole("button", { name: "更多对话操作" }).click();
+      await panel.getByRole("menuitem", { name: "任务", exact: true }).click();
+      await panel.getByText("托管到另一台浏览器", { exact: true }).click();
+      const nodes = panel.getByLabel("执行节点");
+      await expect(nodes.locator("option")).toHaveCount(2);
+      await nodes.selectOption({ index: 1 });
+      await panel.getByLabel("托管网址").fill(providerServer.primaryUrl + "/basic");
+      await panel.getByLabel("托管指令").fill(prompt);
+      const when = new Date(Date.now() + 22000);
+      const local = new Date(when.getTime() - when.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 19);
+      await panel.locator('input[type="datetime-local"]').fill(local);
+      await panel.getByRole("button", { name: "确认托管" }).click();
+      await expect(panel.getByText("已提交", { exact: true })).toBeVisible();
+      await expect(panel.getByText("查看回执", { exact: true })).toBeVisible();
+      await panel.screenshot({ path: test.info().outputPath("hosted.png") });
+      id = (await panel.locator(".wa-delegation-result small").first().innerText()).trim();
+      expect(id).toMatch(/^a2a_/);
+      expect(providerServer.requestCount(prompt)).toBe(0);
+    });
+    controllerClosed = true;
+    const rebound = await reserveRegionAcceptanceRunner(
+      extension,
+      "playwright-live-mv3-production",
+    );
+    await rebound();
+    const task = async () =>
+      (await (await fetch(`${base}/api/a2a/tasks/${id}`, { headers })).json()) as {
+        status: { state: string };
+        artifacts: { parts: { text: string }[] }[];
+      };
+    await expect
+      .poll(async () => (await task()).status.state, { timeout: 105000, intervals: [1000, 3000] })
+      .toBe("TASK_STATE_COMPLETED");
+    expect((await task()).artifacts[0]?.parts[0]?.text).toBe("REMOTE_RECEIPT");
+    expect(sawClosed).toBe(true);
+    expect(providerServer.requestCount(prompt)).toBe(1);
+    expect(await extension.runStatuses()).toContain("completed");
   } finally {
     delete providerServer.agentResponder;
     await server.close();

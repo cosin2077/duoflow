@@ -30,6 +30,7 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import { CONTENT_GATE_MESSAGE, resolveContentGateForSender } from "../src/content/content-gate";
+import { hostedTasks, hostingSchema } from "../src/features/a2a/hosted";
 import { peerAccess } from "../src/features/a2a/peer";
 import { getActiveRun, setActiveRun } from "../src/features/agent/active-run";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
@@ -4326,6 +4327,11 @@ export default defineBackground(() => {
                   `ui:${crypto.randomUUID()}`,
                 );
               },
+            )
+            .register(
+              "runtime.a2a.hosted",
+              hostingSchema,
+              hostedTasks(() => settings.getSnapshot(), chrome.storage.local, chrome.runtime.id),
             )
             .register("runtime.task.relations", z.object({}).strict(), async () =>
               taskRelations(database),

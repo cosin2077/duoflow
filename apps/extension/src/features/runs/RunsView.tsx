@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
 import { Delegation } from "../a2a/Delegation";
-import { selectCanonicalRunsByConversation } from "../agent/canonical-run";
+import { HostedTasks } from "../a2a/HostedTasks";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { displayConversationTitle } from "../chat/display-title";
@@ -65,7 +65,11 @@ export function visibleTaskRuns(
   titles: ReadonlyMap<string, string>,
   selectedId?: string,
 ): AgentRun[] {
-  const latest = selectCanonicalRunsByConversation(runs);
+  const latest = new Map<string, AgentRun>();
+  for (const run of runs) {
+    const current = latest.get(run.conversationId);
+    if (!current || run.updatedAt >= current.updatedAt) latest.set(run.conversationId, run);
+  }
   return [...latest.values()]
     .filter((run) => run.status !== "created" || titles.has(run.id) || run.id === selectedId)
     .sort((a, b) => {
@@ -551,7 +555,12 @@ export function RunsView({
   return (
     <main className="wa-surface wa-side-panel wa-r11-tasks">
       <h1 className="wa-sr-only">{L("浏览器任务", "Browser tasks")}</h1>
-      {typeof chrome !== "undefined" && chrome.runtime?.id ? <Delegation /> : null}
+      {typeof chrome !== "undefined" && chrome.runtime?.id ? (
+        <>
+          <Delegation />
+          <HostedTasks />
+        </>
+      ) : null}
       <div
         className="wa-run-summary"
         role="toolbar"
@@ -593,6 +602,9 @@ export function RunsView({
       </div>
       {relationError ? (
         <p role="alert">{L("无法读取子任务", "Unable to load child tasks")}</p>
+      ) : null}
+      {statusFilter === "research" && relations.research.length === 0 ? (
+        <p>{L("暂无研究子代理", "No research subagents")}</p>
       ) : null}
       {statusFilter === "research" ? (
         <ol className="wa-run-list">

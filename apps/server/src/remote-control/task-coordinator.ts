@@ -67,10 +67,13 @@ export type RemoteStoreEvent =
     };
 
 export interface RemoteTaskStore {
+  listHosted(controllerId: string): Promise<Array<{ task: PublicRemoteTask; notBefore?: number }>>;
   listA2A(): Promise<PublicRemoteTask[]>;
   create(
     input: unknown,
     channel?: "remote" | "a2a",
+    notBefore?: number,
+    controllerId?: string,
   ): Promise<{ task: PublicRemoteTask; created: boolean }>;
   get(taskId: string): Promise<PublicRemoteTask | null>;
   claim(
@@ -282,6 +285,8 @@ export function publicRemoteTask(task: RemoteTask | null): PublicRemoteTask | nu
   if (!task) return null;
   const {
     requestHash: _requestHash,
+    notBefore,
+    controllerId: _controllerId,
     runProgress,
     claim: rawClaim,
     execution: rawExecution,
@@ -300,6 +305,8 @@ export function publicRemoteTask(task: RemoteTask | null): PublicRemoteTask | nu
   ) {
     rest.blockedReason = `run:${runProgress.state}`;
   }
+  if (notBefore !== undefined && task.status === "queued" && task.blockedReason === "scheduled")
+    rest.blockedReason = `scheduled:${notBefore}`;
   return { ...rest, claim, execution };
 }
 
@@ -382,6 +389,19 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         updatedAt: timestamp,
         claim: null,
       });
+      return next;
+    }
+    if (
+      task.status === "queued" &&
+      task.blockedReason === "scheduled" &&
+      task.notBefore !== undefined &&
+      timestamp >= task.notBefore
+    ) {
+      const next = cloneTask(task);
+      next.blockedReason = registry.all().some((endpoint) => taskMatchesEndpoint(task, endpoint))
+        ? ""
+        : "waiting_target";
+      next.updatedAt = timestamp;
       return next;
     }
     if (task.status === "claimed" && task.claim && timestamp >= task.claim.expiresAt) {
@@ -537,17 +557,50 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   };
 
   return {
+    async listHosted(controllerId) {
+      await initialize();
+      await ensureFresh();
+      return [...tasks.values()]
+        .filter((item) => item.taskId.startsWith("a2a_") && item.controllerId === controllerId)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 100)
+        .map((item) => ({
+          task: exposeTask(item),
+          ...(item.notBefore ? { notBefore: item.notBefore } : {}),
+        }));
+    },
     async listA2A() {
       await initialize();
       await ensureFresh();
       return [...tasks.values()].filter((task) => task.taskId.startsWith("a2a_")).map(exposeTask);
     },
-    async create(input, channel = "remote") {
+    async create(input, channel = "remote", notBefore, controllerId) {
       await initialize();
       const outcome = await serialize(async () => {
         await sweepIfDueLocked();
         const timestamp = now();
-        const { normalized, expiresAt, requestHash } = normalizeTaskInput(input, timestamp);
+        const {
+          normalized,
+          expiresAt,
+          requestHash: originalHash,
+        } = normalizeTaskInput(input, timestamp);
+        if (
+          notBefore !== undefined &&
+          (channel !== "a2a" ||
+            !Number.isSafeInteger(notBefore) ||
+            notBefore < 0 ||
+            notBefore > timestamp + MAX_TTL - DEFAULT_TTL)
+        )
+          throw new AppError(400, "REMOTE_INVALID_INPUT", "Schedule outside supported window");
+        if (
+          controllerId !== undefined &&
+          (channel !== "a2a" || controllerId === normalized.target.clientId)
+        )
+          throw new AppError(400, "REMOTE_INVALID_INPUT", "A different browser is required");
+        const requestHash =
+          notBefore === undefined && !controllerId
+            ? originalHash
+            : JSON.stringify([originalHash, notBefore, controllerId]);
         const existingId = normalized.idempotencyKey
           ? idempotency.get(`${channel}:${normalized.idempotencyKey}`)
           : undefined;
@@ -562,6 +615,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         ) {
           throw new AppError(429, "REMOTE_TASK_LIMIT", "未完成的 Remote Control 任务已达上限");
         }
+        if (notBefore !== undefined && notBefore <= timestamp)
+          throw new AppError(400, "REMOTE_INVALID_INPUT", "Schedule must be in the future");
         const taskId = randomId(channel === "a2a" ? "a2a" : "rt");
         const task: RemoteTask = {
           taskId,
@@ -570,11 +625,14 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           resolvedTabId: "",
           resolvedConvId: "",
           status: "queued",
-          blockedReason: registry
-            .all()
-            .some((endpoint) => taskMatchesEndpoint({ ...normalized, taskId }, endpoint))
-            ? ""
-            : "waiting_target",
+          blockedReason:
+            notBefore !== undefined
+              ? "scheduled"
+              : registry
+                    .all()
+                    .some((endpoint) => taskMatchesEndpoint({ ...normalized, taskId }, endpoint))
+                ? ""
+                : "waiting_target",
           claim: null,
           execution: null,
           opening: null,
@@ -583,7 +641,9 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           requestHash,
           createdAt: timestamp,
           updatedAt: timestamp,
-          expiresAt,
+          expiresAt: notBefore === undefined ? expiresAt : notBefore + DEFAULT_TTL,
+          ...(notBefore === undefined ? {} : { notBefore }),
+          ...(controllerId ? { controllerId } : {}),
           stateDeadlineAt: null,
           finishedAt: null,
         };
@@ -615,11 +675,12 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
             for (const queued of [...tasks.values()].filter(
               (candidate) => candidate.status === "queued",
             )) {
-              const blockedReason = registry
-                .all()
-                .some((known) => taskMatchesEndpoint(queued, known))
-                ? ""
-                : "waiting_target";
+              const blockedReason =
+                queued.notBefore && queued.notBefore > now()
+                  ? "scheduled"
+                  : registry.all().some((known) => taskMatchesEndpoint(queued, known))
+                    ? ""
+                    : "waiting_target";
               if (queued.blockedReason === blockedReason) continue;
               const refreshed = cloneTask(queued);
               Object.assign(refreshed, { blockedReason, updatedAt: now() });
@@ -635,6 +696,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
                   !candidate.execution &&
                   // sweep 现在最多每 60s 跑一次，过期的排队任务可能还留在 queued 上。
                   // 在这里挡掉，认领语义才不受 sweep 降频影响。
+                  timestamp >= (candidate.notBefore ?? 0) &&
                   timestamp < candidate.expiresAt &&
                   taskMatchesEndpoint(candidate, endpoint),
               )
@@ -1118,9 +1180,12 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         for (const queued of [...tasks.values()].filter(
           (candidate) => candidate.status === "queued",
         )) {
-          const blockedReason = registry.all().some((known) => taskMatchesEndpoint(queued, known))
-            ? ""
-            : "waiting_target";
+          const blockedReason =
+            queued.notBefore && queued.notBefore > now()
+              ? "scheduled"
+              : registry.all().some((known) => taskMatchesEndpoint(queued, known))
+                ? ""
+                : "waiting_target";
           if (queued.blockedReason === blockedReason) continue;
           const refreshed = cloneTask(queued);
           Object.assign(refreshed, { blockedReason, updatedAt: now() });
@@ -1141,9 +1206,12 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         for (const queued of [...tasks.values()].filter(
           (candidate) => candidate.status === "queued",
         )) {
-          const blockedReason = registry.all().some((known) => taskMatchesEndpoint(queued, known))
-            ? ""
-            : "waiting_target";
+          const blockedReason =
+            queued.notBefore && queued.notBefore > now()
+              ? "scheduled"
+              : registry.all().some((known) => taskMatchesEndpoint(queued, known))
+                ? ""
+                : "waiting_target";
           if (queued.blockedReason === blockedReason) continue;
           const refreshed = cloneTask(queued);
           Object.assign(refreshed, { blockedReason, updatedAt: now() });
@@ -1170,6 +1238,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
             (candidate) =>
               candidate.status === "queued" &&
               !candidate.execution &&
+              timestamp >= (candidate.notBefore ?? 0) &&
               timestamp < candidate.expiresAt,
           )
           .sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId));

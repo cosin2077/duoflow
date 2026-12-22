@@ -216,6 +216,30 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     },
     use,
   ) => {
+    await isolatedBrowser.run(
+      {
+        nativeMessagingRequired,
+        backForwardCacheRequired,
+        classicScrollbarRequired,
+        providerServer,
+        deviceScaleFactor,
+      },
+      use,
+    );
+  },
+});
+
+export const isolatedBrowser = {
+  async run(
+    {
+      nativeMessagingRequired = false,
+      backForwardCacheRequired = false,
+      classicScrollbarRequired = false,
+      providerServer,
+      deviceScaleFactor,
+    }: Partial<TestOptions> & WorkerFixtures & { deviceScaleFactor?: number | undefined },
+    use: (extension: ExtensionHarness) => Promise<void>,
+  ) {
     await assertExtensionBuild({
       extensionPath: EXTENSION_PATH,
       expectedVersion: DUOFLOW_VERSION,
@@ -952,6 +976,6 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       ]);
     }
   },
-});
+};
 
 export { expect };

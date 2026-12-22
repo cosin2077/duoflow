@@ -150,8 +150,8 @@ export function client(fetcher: typeof fetch = fetch) {
     signal?: AbortSignal,
     hosted?: { authorization: string; metadata?: Record<string, unknown> },
   ): Promise<Receipt> {
-    const command = input;
-    commandSchema.parse(command);
+    const command = commandSchema.parse(input);
+    if (command.action === "discover") throw new Error("Invalid task operation");
     const base = command.endpoint.replace(/\/+$/, "");
     const send = command.action === "send";
     const path = send
@@ -188,6 +188,8 @@ export function client(fetcher: typeof fetch = fetch) {
         text: text(result.message.parts),
       };
     const value = result.task;
+    if (send && command.contextId && value.contextId && command.contextId !== value.contextId)
+      throw new Error("Context mismatch");
     if (command.taskId && command.taskId !== value.id) throw new Error("Task mismatch");
     return {
       id: value.id,

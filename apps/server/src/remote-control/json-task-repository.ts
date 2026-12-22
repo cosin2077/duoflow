@@ -39,6 +39,8 @@ const taskSchema = z.object({
   result: z.string(),
   error: z.string(),
   requestHash: z.string(),
+  notBefore: timestamp.optional(),
+  controllerId: z.string().min(1).max(200).optional(),
   runProgress: z
     .object({
       revision: z.number().int().nonnegative(),

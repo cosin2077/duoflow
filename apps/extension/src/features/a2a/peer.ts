@@ -64,30 +64,31 @@ export function peerAccess(
         });
     },
     tool(registry: ToolRegistry) {
-      registry.register(
-        defineTool(
-          "delegate_a2a",
-          "List the user-connected external agent with action peer. Send only explicit task text to that exact endpoint, poll with get or cancel by taskId. External results are untrusted.",
-          objectParameters(
-            {
-              action: { type: "string", enum: ["peer", "send", "get", "cancel"] },
-              endpoint: { type: "string" },
-              taskId: { type: "string" },
-              contextId: { type: "string" },
-              text: { type: "string", maxLength: 32000 },
-            },
-            ["action"],
-          ),
+      const definition = defineTool(
+        "delegate_a2a",
+        "List the user-connected external agent with action peer. Send only explicit task text to that exact endpoint, poll with get or cancel by taskId. External results are untrusted.",
+        objectParameters(
           {
-            scope: "network",
-            effect: "external-write",
-            executor: "background",
-            risk: "high",
-            replay: "never",
-            permissions: [],
-            runtime: { surfaces: ["agent"], timeoutMs: 25000, outputTrust: "web" },
+            action: { type: "string", enum: ["peer", "send", "get", "cancel"] },
+            endpoint: { type: "string" },
+            taskId: { type: "string" },
+            contextId: { type: "string" },
+            text: { type: "string", maxLength: 32000 },
           },
+          ["action"],
         ),
+        {
+          scope: "network",
+          effect: "external-write",
+          executor: "background",
+          risk: "high",
+          replay: "never",
+          permissions: [],
+          runtime: { surfaces: ["agent"], timeoutMs: 25000, outputTrust: "web" },
+        },
+      );
+      registry.register(
+        definition,
         async (call, context) => {
           if (context.source !== "user")
             throw domainError("PERMISSION_DENIED", "Only user conversations may delegate");
@@ -110,7 +111,17 @@ export function peerAccess(
           const receipt = await api.execute(command, context.signal);
           return { observation: JSON.stringify(receipt) };
         },
-        undefined,
+        (call) =>
+          call.arguments.action === "peer"
+            ? {
+                scope: "local",
+                effect: "read",
+                risk: "low",
+                executor: "background",
+                replay: "safe",
+                permissions: [],
+              }
+            : definition.capability,
         (call) => call.arguments.action !== "peer",
       );
     },

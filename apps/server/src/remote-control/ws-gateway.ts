@@ -328,7 +328,12 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
 
     const unsubscribe = tenant.remote.subscribe((event) => {
       if (!conn.clientId) return;
-      if (event.type === "task.created") {
+      if (
+        event.type === "task.created" ||
+        (event.type === "task.updated" &&
+          event.task.status === "queued" &&
+          !event.task.blockedReason)
+      ) {
         void dispatchPending(conn, conn.clientId).catch((error: unknown) => {
           options.log.warn({ err: error }, "WS remote task dispatch failed");
         });

@@ -187,6 +187,7 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
           tabs: [],
           updatedAt: 0,
         };
+        if (endpoint.a2aVersion) client.a2aVersion = endpoint.a2aVersion;
         client.tabs.push(structuredClone(endpoint.tab));
         client.updatedAt = Math.max(client.updatedAt, endpoint.updatedAt);
         clients.set(client.clientId, client);
