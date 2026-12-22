@@ -68,6 +68,7 @@ const RemoteClientSchema = z.object({
   updatedAt: z.number(),
 });
 export const RemoteEndpointSchema = z.object({
+  a2aVersion: z.literal("1.0").optional(),
   clientId: NonEmptyStringSchema.max(200),
   clientName: z.string().max(200).optional(),
   documentId: NonEmptyStringSchema.max(200),

@@ -1008,7 +1008,13 @@ describe("BackgroundTabTaskService", () => {
       wait: false,
     });
 
+    dependencies.getRun.mockResolvedValueOnce({
+      ...child,
+      status: "paused",
+      activity: { phase: "approval", detail: "", startedAt: 1 },
+    });
     const active = await service.listActive();
+    expect(active[0]?.state).toBe("approval");
     expect(active).toHaveLength(1);
     expect(active[0]).toMatchObject({
       sourceRunId,

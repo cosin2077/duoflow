@@ -1,5 +1,7 @@
 import type { RemoteTask } from "@duoflow/contracts";
 
+import { RemoteRunCancelled } from "./run-execution";
+
 export interface RemoteTaskExecutorDependencies {
   run(task: RemoteTask, signal: AbortSignal): Promise<void>;
   steer(task: RemoteTask, signal: AbortSignal): Promise<void>;
@@ -69,7 +71,7 @@ export class RemoteTaskExecutor {
         }
       }
     } catch (error) {
-      if (signal.aborted) {
+      if (signal.aborted || error instanceof RemoteRunCancelled) {
         await this.dependencies.cancelExecution(task.taskId);
         return;
       }

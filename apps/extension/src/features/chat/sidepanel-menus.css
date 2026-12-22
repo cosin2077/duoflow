@@ -210,12 +210,15 @@
   white-space: nowrap;
 }
 .wa-bg-tab-tasks {
+  max-height: 25vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
   margin-bottom: 6px;
 }
 .wa-bg-tab-task-row {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;

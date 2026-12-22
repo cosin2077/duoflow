@@ -30,6 +30,37 @@ import { useConversationDraft } from "./use-conversation-draft";
 
 afterEach(cleanup);
 
+it("labels background approval and stops the selected task by id", async () => {
+  const { conversationId, controller } = createDraftTestHarness();
+  const stop = vi.fn();
+  render(
+    <ChatShell
+      conversationId={conversationId}
+      draftController={controller}
+      messages={[]}
+      status="created"
+      onSend={vi.fn()}
+      backgroundTabTasks={[
+        {
+          id: "remote:a2a_1",
+          sourceRunId: createId("run"),
+          status: "active",
+          channel: "a2a",
+          host: "example.test",
+          url: "https://example.test",
+          phase: "monitoring",
+          state: "approval",
+          createdAt: 1,
+        },
+      ]}
+      onStopBackgroundTabTask={stop}
+    />,
+  );
+  expect(await screen.findByText("A2A · 待审批 · example.test")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "停止 example.test" }));
+  expect(stop).toHaveBeenCalledWith("remote:a2a_1");
+});
+
 it("shows a recoverable composer when the persisted draft cannot be loaded", async () => {
   const harness = createDraftTestHarness();
   vi.spyOn(harness.controller, "load").mockRejectedValueOnce(new Error("storage unavailable"));

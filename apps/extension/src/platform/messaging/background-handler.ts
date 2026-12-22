@@ -137,7 +137,9 @@ function trustedRoute(
   if (method.startsWith("companion.")) return routes.companion;
   if (method.startsWith("server.")) return routes.server;
   if (method.startsWith("archive.")) return routes.archive;
-  if (method.startsWith("runtime.")) return routes.runtime;
+  // Check the actual Chrome sender before RpcRouter reduces the call to params + request.
+  if (method.startsWith("runtime.") || method.startsWith("system.background-tabs."))
+    return routes.runtime;
   if (method.startsWith("remote-control.")) return routes["remote-control"];
   if (method.startsWith("page.source.")) return routes["page.source"];
   return undefined;

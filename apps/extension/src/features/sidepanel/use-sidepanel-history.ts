@@ -96,11 +96,15 @@ export function useSidePanelHistory({
   );
 
   const [backgroundTabTasks, setBackgroundTabTasks] = useState<ActiveBackgroundTabTask[]>([]);
+  const backgroundVersion = useRef(0);
   const refreshBackgroundTabTasks = useCallback(() => {
     const loader = historySource?.listBackgroundTabTasks;
     if (!loader) return;
+    const version = ++backgroundVersion.current;
     void loader()
-      .then((tasks) => setBackgroundTabTasks(tasks))
+      .then((tasks) => {
+        if (version === backgroundVersion.current) setBackgroundTabTasks(tasks);
+      })
       .catch(() => undefined);
   }, [historySource]);
 
@@ -112,10 +116,24 @@ export function useSidePanelHistory({
       session?.run.status === "waiting_tool" ||
       session?.run.status === "waiting_model" ||
       session?.run.status === "waiting_document";
-    if (!shouldPoll) return;
-    const timer = window.setInterval(refreshBackgroundTabTasks, 3_000);
-    return () => window.clearInterval(timer);
-  }, [backgroundTabTasks.length, refreshBackgroundTabTasks, session?.run.status]);
+    if (!historySource?.listBackgroundTabTasks) return;
+    // Idle side panels receive run transitions through the existing snapshot port.
+    // Avoid waking a dormant MV3 worker solely to check an empty list.
+    const timer = shouldPoll
+      ? window.setInterval(() => {
+          if (!document.hidden) refreshBackgroundTabTasks();
+        }, 3_000)
+      : undefined;
+    const visible = () => {
+      if (!document.hidden) refreshBackgroundTabTasks();
+    };
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      backgroundVersion.current++;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [backgroundTabTasks.length, refreshBackgroundTabTasks, session?.run.status, historySource]);
 
   const refreshHistory = useCallback(async () => {
     if (!historySource) return;
@@ -230,7 +248,6 @@ export function useSidePanelHistory({
     refreshHistory,
     replaceHistoryEntry,
     backgroundTabTasks,
-    setBackgroundTabTasks,
     refreshBackgroundTabTasks,
   };
 }

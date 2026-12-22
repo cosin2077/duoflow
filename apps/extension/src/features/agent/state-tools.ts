@@ -1585,7 +1585,7 @@ const crossPageParameters = objectParameters(
   {
     action: {
       type: "string",
-      enum: ["send", "inbox", "mark_read", "clear", "peers"],
+      enum: ["send", "inbox", "mark_read", "clear", "peers", "status"],
       description: `操作类型（${crossPageRequirementsDescription}）`,
     },
     to: { type: "string", description: "目标站点 hostname（广播通知可传 '*'）" },
@@ -1749,7 +1749,7 @@ export function registerStateTools(
     .register(
       defineTool(
         "cross_page",
-        "发现在线页面，并通过持久邮箱向精确 Tab 发送通知、Agent 任务或 Steering",
+        "发现在线页面，向指定 Tab 发送通知、Agent 任务或 Steering。同一发送 Run 可用 status 和回执 id 查询执行状态",
         crossPageParameters,
         {
           ...browserWrite,
@@ -1766,7 +1766,7 @@ export function registerStateTools(
       }),
       (call) => {
         const action = String(call.arguments.action ?? "");
-        if (action === "peers" || action === "inbox") {
+        if (action === "peers" || action === "inbox" || action === "status") {
           return {
             scope: "browser",
             effect: "read",

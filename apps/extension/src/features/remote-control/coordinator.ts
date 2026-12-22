@@ -21,6 +21,7 @@ import type {
 } from "../../platform/storage/repositories";
 import { remoteControlConnectionFingerprint } from "../../platform/storage/settings";
 import type { AgentWorkflow } from "../agent/workflow";
+import { type BackgroundState, backgroundState } from "../runtime/background-run";
 import { cancelPersistedRun } from "../runtime/background-tab-task";
 import type { RuntimeEventBus } from "../runtime/event-bus";
 import {
@@ -173,8 +174,12 @@ export class RemoteControlCoordinator {
   private readonly executor: RemoteTaskExecutor;
   private transport: RemoteControlTransport | undefined;
   private readonly recoveredExecutions = new Map<string, AbortController>();
-  private readonly activeRemoteRuns = new Map<string, { taskId: string; executionToken: string }>();
+  private readonly activeRemoteRuns = new Map<RunId, { taskId: string; executionToken: string }>();
   private readonly nonRemoteRuns = new Set<string>();
+  private readonly publishedStates = new Map<
+    string,
+    { state: BackgroundState; revision: number }
+  >();
   private readonly deltaOffsets = new Map<string, number>();
   private pendingRecoveryTaskIds = new Set<string>();
   private pendingRecoveryPromise: Promise<void> | undefined;
@@ -207,6 +212,8 @@ export class RemoteControlCoordinator {
     void this.options.supervisor
       .then((supervisor) =>
         supervisor.subscribeSnapshots((run, event) => {
+          const owner = this.activeRemoteRuns.get(run.id);
+          if (owner) this.publishState(owner, run);
           void this.forwardRunDelta(run, event).catch(() => undefined);
           void reportRecoveredRunTerminal(run, {
             listRecoverable: () => this.options.remoteTasks.listRecoverable(),
@@ -407,7 +414,36 @@ export class RemoteControlCoordinator {
     if (transport !== undefined) await this.recoverPendingTasks(transport);
     await this.replayOutbox();
     await transport?.heartbeat();
+    if (transport?.emitDelta) await this.refreshRunStates(transport);
     await transport?.pull();
+  }
+
+  private publishState(
+    owner: { taskId: string; executionToken: string },
+    run: AgentRun,
+    force = false,
+  ) {
+    const state = backgroundState(run);
+    const previous = this.publishedStates.get(owner.taskId);
+    if (!state || !this.transport?.emitDelta || (previous && previous.revision > run.revision))
+      return;
+    this.publishedStates.set(owner.taskId, { state, revision: run.revision });
+    if (!force && (previous?.state ?? "working") === state) return;
+    this.transport.emitDelta(owner.taskId, owner.executionToken, {
+      kind: "status",
+      detail: { event: "run.state", state, revision: run.revision },
+    });
+  }
+
+  // Repair missed WS notifications after a reconnect or worker restart. Only
+  // recover records belonging to the current accepted transport.
+  private async refreshRunStates(transport: RemoteControlTransport) {
+    const supervisor = await this.options.supervisor;
+    for (const [runId, owner] of this.activeRemoteRuns) {
+      const run = await supervisor.getRun(runId);
+      if (run && this.transport === transport && this.activeRemoteRuns.get(runId) === owner)
+        this.publishState(owner, run, true);
+    }
   }
 
   private async recoverPendingTasks(transport: RemoteControlTransport): Promise<void> {
@@ -488,6 +524,7 @@ export class RemoteControlCoordinator {
       this.transport = undefined;
       this.pendingRecoveryTaskIds.clear();
       this.activeRemoteRuns.clear();
+      this.publishedStates.clear();
       this.nonRemoteRuns.clear();
       this.deltaOffsets.clear();
       previous?.stop();
@@ -564,6 +601,7 @@ export class RemoteControlCoordinator {
       clientId,
       clientName,
       documentId: binding.chromeDocumentId ?? binding.documentId,
+      a2aVersion: "1.0",
       documentSequence: await getRemoteDocumentSequence(
         this.options.clientIdStorage,
         String(binding.tabId),
@@ -822,11 +860,18 @@ export class RemoteControlCoordinator {
       });
     }
     try {
+      const supervisor = await this.options.supervisor;
       await executeRemoteAgentRun(prepared.runId, task.input.text, signal, {
-        getRun: (id) => this.options.supervisor.then((supervisor) => supervisor.getRun(id)),
+        subscribe: (listener) => supervisor.subscribeSnapshots(listener),
+        getRun: (id) => supervisor.getRun(id),
         continueDraft: (id, prompt, target) => workflow.continueDraft(id, prompt, target),
         continueDraftFromRemote: (id, prompt, target) =>
-          workflow.continueDraftFromRemote(id, prompt, target),
+          workflow.continueDraftFromRemote(
+            id,
+            prompt,
+            target,
+            task.taskId.startsWith("a2a_") ? "a2a" : undefined,
+          ),
         waitForIdle: (id) => workflow.waitForIdle(id),
         stop: (id) => workflow.stop(id, { kind: "programmatic", code: "REMOTE_CONTROL_CANCELLED" }),
       });
@@ -865,8 +910,10 @@ export class RemoteControlCoordinator {
       });
     }
     try {
+      const supervisor = await this.options.supervisor;
       await executeRemoteAgentRun(prepared.runId, input.instruction, signal, {
-        getRun: (id) => this.options.supervisor.then((supervisor) => supervisor.getRun(id)),
+        subscribe: (listener) => supervisor.subscribeSnapshots(listener),
+        getRun: (id) => supervisor.getRun(id),
         continueDraft: (id, prompt, target) =>
           this.options
             .loadWorkflow()
@@ -874,7 +921,14 @@ export class RemoteControlCoordinator {
         continueDraftFromRemote: (id, prompt, target) =>
           this.options
             .loadWorkflow()
-            .then((workflow) => workflow.continueDraftFromRemote(id, prompt, target)),
+            .then((workflow) =>
+              workflow.continueDraftFromRemote(
+                id,
+                prompt,
+                target,
+                taskId.startsWith("a2a_") ? "a2a" : undefined,
+              ),
+            ),
         waitForIdle: (id) =>
           this.options.loadWorkflow().then((workflow) => workflow.waitForIdle(id)),
         stop: (id) =>
@@ -890,7 +944,10 @@ export class RemoteControlCoordinator {
       const run = await this.options.supervisor.then((supervisor) =>
         supervisor.getRun(prepared.runId),
       );
-      return { status: run?.status === "failed" ? "failed" : "closed" };
+      return {
+        status:
+          run?.status === "aborted" ? "cancelled" : run?.status === "failed" ? "failed" : "closed",
+      };
     } finally {
       this.activeRemoteRuns.delete(prepared.runId);
       if (input.closeOnDone && prepared.createdTab) {
@@ -1536,7 +1593,18 @@ export class RemoteControlCoordinator {
         return prepared;
       },
       recoverAcceptance: (task) => transport.recoverAcceptance(task),
-      refreshAcceptance: (task) => this.options.remoteTasks.refreshAcceptance(task),
+      refreshAcceptance: async (task) => {
+        await this.options.remoteTasks.refreshAcceptance(task);
+        if (task.action === "agent.steer" || !task.executionToken || transport !== this.transport)
+          return;
+        const stored = await this.options.database.remoteTasks.get(task.taskId);
+        if (!stored?.runId || stored.executionStatus !== "executing") return;
+        const run = await (await this.options.supervisor).getRun(stored.runId);
+        if (!run || transport !== this.transport || !backgroundState(run)) return;
+        const owner = { taskId: task.taskId, executionToken: task.executionToken };
+        this.activeRemoteRuns.set(run.id, owner);
+        this.publishState(owner, run, true);
+      },
       getRunForTask: (task) => {
         const runId = task.runId;
         if (!runId) return Promise.resolve(undefined);
@@ -1547,6 +1615,48 @@ export class RemoteControlCoordinator {
         this.options.loadWorkflow().then((workflow) => workflow.recoverRun(runId)),
       reportTerminal: (taskId, type, payload) => this.recordTerminal(taskId, type, payload),
     });
+  }
+
+  async listBackgroundTasks() {
+    const supervisor = await this.options.supervisor;
+    const items = [];
+    for (const [runId, owner] of [...this.activeRemoteRuns]) {
+      const stored = await this.options.database.remoteTasks.get(owner.taskId);
+      if (
+        !stored?.createdTab ||
+        stored.task.action !== "tab.open_run" ||
+        stored.runId !== runId ||
+        stored.executionStatus !== "executing" ||
+        stored.tabId === undefined
+      )
+        continue;
+      const run = await supervisor.getRun(runId);
+      const state = run && backgroundState(run);
+      if (!state || this.activeRemoteRuns.get(runId) !== owner) continue;
+      const url = new URL(stored.task.input.url);
+      items.push({
+        id: `remote:${owner.taskId}`,
+        sourceRunId: runId,
+        childRunId: runId,
+        tabId: stored.tabId,
+        url: url.origin,
+        host: url.host,
+        status: "active" as const,
+        phase: "monitoring",
+        state,
+        createdAt: stored.receivedAt,
+        channel: owner.taskId.startsWith("a2a_") ? "a2a" : "remote",
+      });
+    }
+    return items;
+  }
+
+  async stopBackgroundTask(id: string): Promise<boolean> {
+    const item = (await this.listBackgroundTasks()).find((task) => task.id === id);
+    if (!item || this.activeRemoteRuns.get(item.childRunId)?.taskId !== id.slice("remote:".length))
+      return false;
+    await this.cancelRun(item.childRunId);
+    return true;
   }
 
   private async cancelTask(taskId: string): Promise<void> {
@@ -1649,5 +1759,8 @@ export class RemoteControlCoordinator {
     this.transport.release(pending.taskId);
     this.preparedTargets.delete(pending.taskId);
     this.clearDeltaOffsets(pending.taskId);
+    this.publishedStates.delete(pending.taskId);
+    for (const [id, owner] of this.activeRemoteRuns)
+      if (owner.taskId === pending.taskId) this.activeRemoteRuns.delete(id);
   }
 }

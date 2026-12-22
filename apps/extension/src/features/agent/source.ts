@@ -23,6 +23,7 @@ import {
   type RunSnapshotPreFilter,
   subscribeChromeRunSnapshots,
 } from "../../platform/messaging/streams";
+import { type BackgroundState, BackgroundStateSchema } from "../runtime/background-run";
 import type { ApprovalSelection, ApprovalViewReport } from "../tools/approval-scope";
 import type {
   ManualLiveStateSnapshot,
@@ -37,6 +38,8 @@ export type { AgentStatusSummary };
 export type HistorySearchHit = AgentHistorySearchHit;
 
 export interface ActiveBackgroundTabTask {
+  state?: BackgroundState;
+  channel?: "remote" | "a2a";
   id: string;
   sourceRunId: AgentRun["id"];
   childRunId?: AgentRun["id"];
@@ -223,6 +226,8 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
             url: z.string(),
             host: z.string(),
             status: z.enum(["preparing", "active"]),
+            state: BackgroundStateSchema.optional(),
+            channel: z.enum(["remote", "a2a"]).optional(),
             phase: z.string(),
             createdAt: z.number(),
           })
@@ -232,6 +237,8 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
       return entries.map((entry) => ({
         id: entry.id,
         sourceRunId: entry.sourceRunId,
+        ...(entry.state ? { state: entry.state } : {}),
+        ...(entry.channel ? { channel: entry.channel } : {}),
         ...(entry.childRunId === undefined ? {} : { childRunId: entry.childRunId }),
         ...(entry.tabId === undefined ? {} : { tabId: entry.tabId }),
         url: entry.url,

@@ -76,6 +76,70 @@ afterEach(async () => {
 });
 
 describe("CrossTabAgentService", () => {
+  it("keeps a suspended delegation pending without handing back partial output", async () => {
+    const { service, target, workflow, database } = setup({ autoRun: true });
+    workflow.getSnapshot.mockImplementation(async (id) => ({
+      run: { id, status: "paused" },
+      conversation: { id: createId("conversation") },
+      messages: [{ role: "assistant", content: "partial" }],
+    }));
+    const response = await service.execute(
+      createId("run"),
+      {
+        action: "send",
+        to: "target.example",
+        target_tab_id: 12,
+        payload: "work",
+        mode: "run",
+        conversation_mode: "new",
+        wait: true,
+      },
+      { source: { ...target, tabId: 7 } },
+    );
+    expect(response).toMatchObject({ ok: true, status: "running", runState: "paused" });
+    expect(response).not.toHaveProperty("result");
+    expect(await database.crossPageMailbox.toArray()).toMatchObject([{ status: "running" }]);
+  });
+  it("binds async receipts to the source run, tab and host without exposing the target transcript", async () => {
+    const { service, target, workflow, database } = setup({ autoRun: true });
+    const owner = createId("run");
+    const source = { ...target, tabId: 7, url: "https://source.example/" };
+    const runId = createId("run");
+    workflow.continueDraft.mockResolvedValue({ run: { id: runId } });
+    await service.execute(
+      owner,
+      { action: "send", mode: "run", to: "target.example", target_tab_id: 12, payload: "work" },
+      { source },
+    );
+    const [item] = await database.crossPageMailbox.toArray();
+    if (!item) throw new Error("Missing receipt");
+    const read = { action: "status", id: item.id };
+    await database.runs.put({
+      id: runId,
+      conversationId: item.targetConversationId,
+      status: "paused",
+    } as AgentRun);
+    expect(await service.execute(owner, read, { source })).toMatchObject({
+      status: "running",
+      runState: "paused",
+      runId,
+    });
+    expect(await service.execute(createId("run"), read, { source })).toMatchObject({
+      error: "receipt_not_found",
+    });
+    expect(await service.execute(owner, read, { source: target })).toMatchObject({
+      error: "receipt_not_found",
+    });
+    await database.runs.update(runId, { status: "completed" });
+    expect(await service.execute(owner, read, { source })).toEqual({
+      ok: true,
+      id: item.id,
+      status: "completed",
+      runId,
+    });
+    expect(workflow.getSnapshot).not.toHaveBeenCalled();
+  });
+
   it("lists currently registered top-frame tabs as exact peers", async () => {
     const { service } = setup();
     await expect(service.execute(createId("run"), { action: "peers" })).resolves.toEqual({
@@ -180,7 +244,7 @@ describe("CrossTabAgentService", () => {
   });
 
   it("waits for the queued run created after an active target run", async () => {
-    const { service, target, workflow } = setup({ autoRun: true });
+    const { service, target, workflow, database } = setup({ autoRun: true });
     const activeRunId = createId("run");
     const queuedRunId = createId("run");
     const conversationId = createId("conversation");
@@ -194,6 +258,17 @@ describe("CrossTabAgentService", () => {
       conversation: { id: conversationId },
       messages: [{ role: "assistant" as const, content: "排队任务结果" }],
     };
+    const instructionId = createId("queue");
+    workflow.enqueueInstruction.mockResolvedValue({ id: instructionId });
+    await database.runs.bulkPut([
+      {
+        id: createId("run"),
+        conversationId,
+        status: "completed",
+        queuedInstructionId: createId("queue"),
+      },
+      { id: queuedRunId, conversationId, status: "completed", queuedInstructionId: instructionId },
+    ] as AgentRun[]);
     workflow.listForTab.mockResolvedValueOnce([active]).mockResolvedValue([queued, active]);
     workflow.getSnapshot.mockImplementation(async (runId: AgentRun["id"]) =>
       runId === queuedRunId ? queued : active,

@@ -108,6 +108,8 @@ export const CrossPageEnvelopeSchema = z
     payload: z.string().min(1).max(2_000),
     status: z.enum(["pending", "running", "completed", "failed", "rejected", "read"]),
     targetConversationId: z.string().min(1).optional(),
+    targetRunId: RunIdSchema.optional(),
+    queuedInstructionId: QueuedInstructionIdSchema.optional(),
     result: z.string().max(2_000).optional(),
     error: z.string().max(300).optional(),
     createdAt: StorageTimestampSchema,

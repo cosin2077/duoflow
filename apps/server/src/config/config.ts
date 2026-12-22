@@ -36,6 +36,7 @@ export interface ServerConfig {
   readonly archiveRetentionSnapshots: number;
   readonly archiveRetentionBytes: number;
   readonly archiveMaxTenantBytes: number;
+  readonly a2aOrigin?: string;
   readonly vpsEnabled: boolean;
   readonly llmApiBase: string;
   readonly llmApiKey: string;
@@ -216,6 +217,17 @@ export function loadConfig(
     cliValue(argv, "--base-path") ?? (env.WA_BASE_PATH?.trim() || "/duoflow"),
     "WA_BASE_PATH",
   );
+  const a2aOrigin = env.WA_A2A_ORIGIN?.trim();
+  if (a2aOrigin) {
+    const url = new URL(a2aOrigin);
+    if (
+      url.origin !== a2aOrigin ||
+      (url.protocol !== "https:" &&
+        !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+    ) {
+      throw new Error("WA_A2A_ORIGIN requires a canonical HTTPS origin (HTTP only on loopback)");
+    }
+  }
   const driveAuthUrlRaw = env.WA_DRIVE_AUTH_URL?.trim() || "";
   const driveAuthApiKeyRaw = env.WA_DRIVE_AUTH_API_KEY?.trim() || "";
   const driveAuthClientIdRaw = env.WA_DRIVE_AUTH_CLIENT_ID?.trim() || "";
@@ -307,6 +319,7 @@ export function loadConfig(
     archiveRetentionBytes,
     archiveMaxTenantBytes,
     // VPS 能力层：默认关；judge LLM 复用 .env 通用变量（LLM_JUDGE_MODEL 缺省回退 LLM_MODEL）
+    ...(a2aOrigin ? { a2aOrigin } : {}),
     vpsEnabled: parseBoolean(env.WA_VPS_ENABLED, false),
     llmApiBase: env.LLM_API_BASE?.trim() || "",
     llmApiKey: env.LLM_API_KEY?.trim() || "",

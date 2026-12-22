@@ -191,6 +191,7 @@ export type RemoteClient = z.infer<typeof RemoteClientSchema>;
 
 export const RemoteEndpointSchema = z
   .object({
+    a2aVersion: z.literal("1.0").optional(),
     clientId: RemoteIdSchema,
     clientName: z.string().max(200).default(""),
     documentId: RemoteIdSchema,

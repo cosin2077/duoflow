@@ -1,6 +1,7 @@
 import type { AgentRun, PageTarget, RunId } from "@duoflow/contracts";
 
 interface RemoteAgentRunDependencies {
+  subscribe?(listener: (run: AgentRun) => void): () => void;
   getRun(runId: RunId): Promise<AgentRun | undefined>;
   continueDraft(runId: RunId, instruction: string, target: PageTarget): Promise<{ run: AgentRun }>;
   continueDraftFromRemote?(
@@ -11,6 +12,8 @@ interface RemoteAgentRunDependencies {
   waitForIdle(runId: RunId): Promise<void>;
   stop(runId: RunId): Promise<void>;
 }
+
+export class RemoteRunCancelled extends Error {}
 
 function abortError(): DOMException {
   return new DOMException("Remote Agent Run aborted", "AbortError");
@@ -58,12 +61,34 @@ export async function executeRemoteAgentRun(
 
   const stop = () => void dependencies.stop(continued.id).catch(() => undefined);
   signal.addEventListener("abort", stop, { once: true });
+  let unsubscribe: (() => void) | undefined;
   try {
     await abortable(dependencies.waitForIdle(continued.id), signal);
+    // Idle can mean a suspended workflow. Keep the claim and heartbeat until the
+    // same Run settles. Subscribe before re-reading to cover a concurrent resume.
+    if (dependencies.subscribe) {
+      const subscribe = dependencies.subscribe;
+      await abortable(
+        new Promise<void>((resolve, reject) => {
+          const check = (run: AgentRun) => {
+            if (run.id === runId && ["completed", "aborted", "failed"].includes(run.status))
+              resolve();
+          };
+          unsubscribe = subscribe(check);
+          void dependencies.getRun(runId).then((run) => {
+            if (!run) reject(new Error("Remote Agent lost"));
+            else check(run);
+          }, reject);
+        }),
+        signal,
+      );
+    }
   } finally {
+    unsubscribe?.();
     signal.removeEventListener("abort", stop);
   }
   const terminal = await dependencies.getRun(continued.id);
+  if (terminal?.status === "aborted") throw new RemoteRunCancelled("Remote Agent aborted");
   if (terminal?.status !== "completed") {
     throw new Error(`Remote Agent ${terminal?.status ?? "lost"}`);
   }

@@ -39,6 +39,12 @@ const taskSchema = z.object({
   result: z.string(),
   error: z.string(),
   requestHash: z.string(),
+  runProgress: z
+    .object({
+      revision: z.number().int().nonnegative(),
+      state: z.enum(["working", "approval", "paused", "uncertain"]),
+    })
+    .optional(),
   claim: z
     .object({
       token: z.string().min(1),

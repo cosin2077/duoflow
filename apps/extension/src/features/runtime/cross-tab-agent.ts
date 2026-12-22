@@ -5,6 +5,7 @@ import {
   type Conversation,
   domainError,
   type PageTarget,
+  type QueuedInstructionId,
 } from "@duoflow/contracts";
 import { z } from "zod";
 
@@ -16,11 +17,14 @@ import {
 import { parseDiscriminatedActionInput } from "../agent/action-schema";
 import { type DocumentBinding, pageTargetFromDocument } from "../supervisor/document-registry";
 
+import { backgroundState } from "./background-run";
+
 const MESSAGE_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
-const terminalRunStatuses = new Set<AgentRun["status"]>(["completed", "failed", "aborted"]);
+
 export const CrossTabActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("peers") }).strict(),
   z.object({ action: z.literal("inbox") }).strict(),
+  z.object({ action: z.literal("status"), id: z.string().min(1) }).strict(),
   z.object({ action: z.literal("mark_read"), id: z.string().min(1) }).strict(),
   z.object({ action: z.literal("clear") }).strict(),
   z
@@ -70,15 +74,15 @@ interface CrossTabWorkflow {
     prompt: string,
     target: PageTarget,
   ): Promise<{ run: Pick<AgentRun, "id"> }>;
-  enqueueInstruction(runId: AgentRun["id"], content: string): Promise<unknown>;
+  enqueueInstruction(runId: AgentRun["id"], content: string): Promise<{ id: QueuedInstructionId }>;
   steer(runId: AgentRun["id"], message: string): void;
   waitForIdle(runId: AgentRun["id"]): Promise<void>;
   getSnapshot(runId: AgentRun["id"]): Promise<CrossTabSnapshot | undefined>;
 }
 
 interface CrossTabSnapshot {
-  run: Pick<AgentRun, "id" | "status">;
-  conversation: Pick<Conversation, "id">;
+  run: Pick<AgentRun, "id" | "status" | "activity">;
+  conversation: Pick<Conversation, "id" | "currentRunId">;
   messages: Array<Pick<CanonicalMessage, "role" | "content">>;
 }
 
@@ -121,6 +125,7 @@ export class CrossTabAgentService {
         false,
       );
     }
+    if (input.action === "status") return this.receipt(input.id, runId, context.source);
     if (input.action === "inbox") return this.inbox(context.source.tabId);
     if (input.action === "mark_read") return this.markRead(input.id, context.source.tabId);
     if (input.action === "clear") return this.clear(context.source.tabId);
@@ -134,12 +139,13 @@ export class CrossTabAgentService {
         .filter(({ frameId }) => frameId === 0)
         .map(async (binding) => {
           const snapshots = await this.dependencies.workflow.listForTab(binding.tabId);
-          const active = snapshots.find(({ run }) => !terminalRunStatuses.has(run.status));
+          const active = snapshots.find(({ run }) => backgroundState(run) !== undefined);
           const latest = active ?? snapshots[0];
           return {
             hostname: hostname(binding.url),
             tab_id: String(binding.tabId),
             state: active ? "running" : "idle",
+            ...(active ? { runState: backgroundState(active.run) } : {}),
             active_conversation_id: latest?.conversation.id ?? "",
             url: binding.url,
             ts: binding.registeredAt,
@@ -246,7 +252,7 @@ export class CrossTabAgentService {
     target: PageTarget,
   ): Promise<unknown> {
     const snapshots = await this.dependencies.workflow.listForTab(target.tabId);
-    const active = snapshots.find(({ run }) => !terminalRunStatuses.has(run.status));
+    const active = snapshots.find(({ run }) => backgroundState(run) !== undefined);
     let selected: CrossTabSnapshot | undefined;
     if (input.conversation_mode === "new") {
       selected = await this.dependencies.workflow.createDraft(target);
@@ -278,11 +284,12 @@ export class CrossTabAgentService {
     }
     const prompt = `收到来自 ${envelope.sourceHost} 的跨页面任务：\n${envelope.payload}`;
     let targetRunId: AgentRun["id"];
-    let queuedBehindRunId: AgentRun["id"] | undefined;
+    let queuedInstructionId: QueuedInstructionId | undefined;
     if (active && active.conversation.id === selected.conversation.id) {
-      await this.dependencies.workflow.enqueueInstruction(active.run.id, prompt);
+      queuedInstructionId = (
+        await this.dependencies.workflow.enqueueInstruction(active.run.id, prompt)
+      ).id;
       targetRunId = active.run.id;
-      queuedBehindRunId = active.run.id;
     } else {
       targetRunId = (
         await (this.dependencies.workflow.continueDraftFromRuntime
@@ -290,23 +297,41 @@ export class CrossTabAgentService {
           : this.dependencies.workflow.continueDraft(selected.run.id, prompt, target))
       ).run.id;
     }
-    envelope = await this.update(envelope, { status: "running" });
-    if (!input.wait) return { ok: true, id: envelope.id, status: "running", runId: targetRunId };
+    envelope = await this.update(envelope, {
+      status: "running",
+      ...(queuedInstructionId ? { queuedInstructionId } : { targetRunId }),
+    });
+    if (!input.wait)
+      return {
+        ok: true,
+        id: envelope.id,
+        ...(queuedInstructionId ? { status: "queued" } : { status: "running", runId: targetRunId }),
+      };
     await this.dependencies.workflow.waitForIdle(targetRunId);
-    if (queuedBehindRunId !== undefined) {
-      const queued = (await this.dependencies.workflow.listForTab(target.tabId)).find(
-        (snapshot) =>
-          snapshot.conversation.id === selected.conversation.id &&
-          snapshot.run.id !== queuedBehindRunId,
-      );
-      if (!queued) {
-        await this.update(envelope, { status: "failed", error: "queued_run_unavailable" });
-        return { ok: false, id: envelope.id, status: "failed", result: "" };
-      }
-      targetRunId = queued.run.id;
+    if (queuedInstructionId) {
+      const queued = await this.queuedRun(envelope);
+      if (!queued) return this.runReceipt(envelope);
+      targetRunId = queued.id;
+      envelope = await this.update(envelope, { targetRunId });
       await this.dependencies.workflow.waitForIdle(targetRunId);
     }
     const completed = await this.dependencies.workflow.getSnapshot(targetRunId);
+    if (completed && backgroundState(completed.run)) {
+      return {
+        ok: true,
+        id: envelope.id,
+        status: "running",
+        runId: targetRunId,
+        runState: backgroundState(completed.run),
+      };
+    }
+    if (
+      completed?.conversation.currentRunId &&
+      completed.conversation.currentRunId !== targetRunId
+    ) {
+      // A newer turn owns the conversation transcript. Never return its answer.
+      return this.runReceipt(envelope);
+    }
     const result =
       completed?.messages.findLast(
         (message) => message.role === "assistant" && Boolean(message.content.trim()),
@@ -317,6 +342,56 @@ export class CrossTabAgentService {
       ...(result ? { result: result.slice(0, 2_000) } : { error: "agent_result_unavailable" }),
     });
     return { ok: status === "completed", id: envelope.id, status, result };
+  }
+
+  private async queuedRun(envelope: CrossPageEnvelope) {
+    if (!envelope.queuedInstructionId || !envelope.targetConversationId) return undefined;
+    const runs = await this.dependencies.database.runs
+      .where("conversationId")
+      .equals(envelope.targetConversationId)
+      .toArray();
+    return runs
+      .filter((run) => run.queuedInstructionId === envelope.queuedInstructionId)
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+  }
+
+  private async receipt(id: string, sourceRunId: string, source: PageTarget) {
+    const envelope = await this.dependencies.database.crossPageMailbox.get(id);
+    if (
+      !envelope ||
+      envelope.sourceRunId !== sourceRunId ||
+      envelope.sourceTabId !== source.tabId ||
+      envelope.sourceHost !== hostname(source.url)
+    ) {
+      return { ok: false, error: "receipt_not_found" };
+    }
+    if (envelope.mode !== "run" || (!envelope.targetRunId && !envelope.queuedInstructionId))
+      return { ok: true, id, status: envelope.status };
+    if (!(await this.dependencies.loadSettings()).crossTabAutoRun)
+      return { ok: false, error: "permission_required" };
+    return this.runReceipt(envelope);
+  }
+
+  private async runReceipt(envelope: CrossPageEnvelope) {
+    const run = envelope.targetRunId
+      ? await this.dependencies.database.runs.get(envelope.targetRunId)
+      : await this.queuedRun(envelope);
+    if (
+      !run &&
+      envelope.queuedInstructionId &&
+      (await this.dependencies.database.queuedInstructions.get(envelope.queuedInstructionId))
+    )
+      return { ok: true, id: envelope.id, status: "queued" };
+    if (!run || run.conversationId !== envelope.targetConversationId)
+      return { ok: false, id: envelope.id, error: "target_run_unavailable" };
+    const state = backgroundState(run);
+    return {
+      ok: true,
+      id: envelope.id,
+      runId: run.id,
+      status: state ? "running" : run.status,
+      ...(state ? { runState: state } : {}),
+    };
   }
 
   private async inbox(tabId: number): Promise<unknown> {

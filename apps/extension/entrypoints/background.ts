@@ -4177,31 +4177,21 @@ export default defineBackground(() => {
         registerResearchRoutes(
           new RpcRouter()
             .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
-            .register(
-              "system.background-tabs.list",
-              z.object({}).strict(),
-              async (_input, sender) => {
-                if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
-                  throw domainError(
-                    "PERMISSION_DENIED",
-                    "Background tab tasks require extension UI",
-                  );
-                }
-                return backgroundTabTasks.listActive();
-              },
-            )
+            .register("system.background-tabs.list", z.object({}).strict(), async () => {
+              const [local, remote] = await Promise.all([
+                backgroundTabTasks.listActive(),
+                remoteControlCoordinator.listBackgroundTasks(),
+              ]);
+              return [...local, ...remote].sort((a, b) => b.createdAt - a.createdAt);
+            })
             .register(
               "system.background-tabs.stop",
               z.object({ id: z.string().min(1) }).strict(),
-              async (input, sender) => {
-                if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
-                  throw domainError(
-                    "PERMISSION_DENIED",
-                    "Background tab tasks require extension UI",
-                  );
-                }
+              async (input) => {
                 return {
-                  stopped: await backgroundTabTasks.cancelById(input.id, { appendOutcome: false }),
+                  stopped: input.id.startsWith("remote:")
+                    ? await remoteControlCoordinator.stopBackgroundTask(input.id)
+                    : await backgroundTabTasks.cancelById(input.id, { appendOutcome: false }),
                 };
               },
             )
