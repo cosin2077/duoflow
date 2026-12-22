@@ -278,6 +278,7 @@ function buildServicesSummary(snapshot: SettingsSnapshot) {
         },
         tavily: { configured: Boolean(rawSearchKeyForProvider(search, "tavily").trim()) },
         brave: { configured: Boolean(rawSearchKeyForProvider(search, "brave").trim()) },
+        deepseek: { configured: Boolean(rawSearchKeyForProvider(search, "deepseek").trim()) },
         searxng: {
           configured: Boolean(search.endpoint.trim()),
           hasApiKey: Boolean(rawSearchKeyForProvider(search, "searxng").trim()),

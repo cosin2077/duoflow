@@ -29,6 +29,77 @@ describe("ConfigurableWebSearch", () => {
     expect(String(init?.body)).toContain("tvly-test");
   });
 
+  it("posts a DeepSeek Search query with bearer auth and prefers model summary", async () => {
+    const fetchImplementation = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        results: [
+          {
+            rerank_score: 2.4,
+            title: "DeepSeek V4",
+            url: "https://api-docs.deepseek.com/guides/search/",
+            snippet: "short snippet",
+            summary: "rich model-oriented summary from DeepSeek Search",
+            content: "",
+          },
+        ],
+      }),
+    );
+    const search = new ConfigurableWebSearch(
+      { provider: "deepseek", apiKey: "sk-deepseek-test", endpoint: "" },
+      fetchImplementation,
+    );
+    const result = await search.search(
+      { query: "DeepSeek V4", maxResults: 3 },
+      new AbortController().signal,
+    );
+    expect(result.provider).toBe("deepseek");
+    expect(result.text).toContain("https://api-docs.deepseek.com/guides/search/");
+    expect(result.text).toContain("rich model-oriented summary from DeepSeek Search");
+    const call = fetchImplementation.mock.calls[0];
+    if (!call) throw new Error("DeepSeek search request was not sent");
+    const [url, init] = call;
+    expect(url).toBe("https://api.deepseek.com/v1/tools/search");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer sk-deepseek-test");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      query: "DeepSeek V4",
+      count: 3,
+      need_content: false,
+    });
+  });
+
+  it("extracts Markdown via DeepSeek Fetch API and respects custom proxy prefix", async () => {
+    const fetchImplementation = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        title: "DeepSeek Search Guide",
+        content: "# Search & Fetch\n\nLive web content as Markdown.",
+      }),
+    );
+    const search = new ConfigurableWebSearch(
+      {
+        provider: "deepseek",
+        apiKey: "sk-deepseek-test",
+        endpoint: "https://proxy.example/v1/tools/search",
+      },
+      fetchImplementation,
+    );
+    const result = await search.extract(
+      { url: "https://api-docs.deepseek.com/guides/search/" },
+      new AbortController().signal,
+    );
+    expect(result.provider).toBe("deepseek");
+    expect(result.tool).toBe("extract");
+    expect(result.text).toContain("# DeepSeek Search Guide");
+    expect(result.text).toContain("Live web content as Markdown.");
+    const call = fetchImplementation.mock.calls[0];
+    if (!call) throw new Error("DeepSeek fetch request was not sent");
+    const [url, init] = call;
+    expect(url).toBe("https://proxy.example/v1/tools/fetch");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer sk-deepseek-test");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      url: "https://api-docs.deepseek.com/guides/search/",
+    });
+  });
+
   it("sends the Brave key as a subscription header", async () => {
     const fetchImplementation = vi.fn<typeof fetch>(async () =>
       jsonResponse({

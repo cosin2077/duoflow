@@ -31,7 +31,7 @@ const ManagedServerSchema = z
 
 const ManagedSearchSchema = z
   .object({
-    provider: z.enum(["anysearch", "tavily", "brave", "searxng"]).default("anysearch"),
+    provider: z.enum(["anysearch", "tavily", "brave", "deepseek", "searxng"]).default("anysearch"),
     apiKey: z.string().max(10_000).default(""),
     endpoint: z.string().max(2_000).default(""),
   })

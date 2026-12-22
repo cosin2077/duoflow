@@ -9,7 +9,13 @@ import {
   SubDomainRequestSchema,
 } from "./provider";
 
-export const WEB_SEARCH_PROVIDERS = ["anysearch", "tavily", "brave", "searxng"] as const;
+export const WEB_SEARCH_PROVIDERS = [
+  "anysearch",
+  "tavily",
+  "brave",
+  "deepseek",
+  "searxng",
+] as const;
 export type WebSearchProviderId = (typeof WEB_SEARCH_PROVIDERS)[number];
 
 export interface WebSearchConfig {
@@ -22,6 +28,7 @@ const DEFAULT_ENDPOINTS: Record<WebSearchProviderId, string> = {
   anysearch: "https://api.anysearch.com/v1/search",
   tavily: "https://api.tavily.com/search",
   brave: "https://api.search.brave.com/res/v1/web/search",
+  deepseek: "https://api.deepseek.com/v1/tools/search",
   searxng: "",
 };
 
@@ -100,7 +107,7 @@ export class ConfigurableWebSearch implements SearchProvider {
     signal: AbortSignal,
   ): Promise<SearchResult> {
     const request = ExtractRequestSchema.parse(input);
-    if (this.config.provider !== "tavily") {
+    if (this.config.provider !== "tavily" && this.config.provider !== "deepseek") {
       return {
         provider: this.config.provider,
         tool: "extract",
@@ -110,6 +117,24 @@ export class ConfigurableWebSearch implements SearchProvider {
     const key = this.config.apiKey.trim();
     if (!key) {
       throw domainError("INVALID_CONFIGURATION", "搜索 API Key 未配置");
+    }
+    if (this.config.provider === "deepseek") {
+      const searchEndpoint = this.endpoint();
+      const fetchEndpoint = searchEndpoint.endsWith("/search")
+        ? `${searchEndpoint.slice(0, -"/search".length)}/fetch`
+        : "https://api.deepseek.com/v1/tools/fetch";
+      const response = await this.post(fetchEndpoint, { url: request.url }, signal, {
+        authorization: `Bearer ${key}`,
+      });
+      const payload = asRecord(await readJson(response, signal));
+      const title = String(payload.title ?? "").trim();
+      const content = String(payload.content ?? "").trim();
+      const markdown = title && content ? `# ${title}\n\n${content}` : content || title;
+      return {
+        provider: "deepseek",
+        tool: "extract",
+        text: markdown.slice(0, 12_000),
+      };
     }
     const response = await this.post(
       "https://api.tavily.com/extract",
@@ -152,6 +177,32 @@ export class ConfigurableWebSearch implements SearchProvider {
       const payload = asRecord(await readJson(response, signal));
       const results = Array.isArray(payload.results) ? payload.results : [];
       return lines(results.map((item) => resultOf(item)));
+    }
+    if (this.config.provider === "deepseek") {
+      const response = await this.post(
+        this.endpoint(),
+        {
+          query,
+          count: Math.min(Math.max(count, 1), 50),
+          need_content: false,
+        },
+        signal,
+        {
+          authorization: `Bearer ${key}`,
+        },
+      );
+      const payload = asRecord(await readJson(response, signal));
+      const results = Array.isArray(payload.results) ? payload.results : [];
+      return lines(
+        results.map((item) => {
+          const record = asRecord(item);
+          return {
+            title: String(record.title ?? ""),
+            url: String(record.url ?? ""),
+            snippet: String(record.summary || record.snippet || record.content || ""),
+          };
+        }),
+      );
     }
     if (this.config.provider === "brave") {
       const url = new URL(this.endpoint());
