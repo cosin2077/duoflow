@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 export function esc(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -10,6 +12,10 @@ export function esc(value) {
 export const IS_MAC = /Mac|iPhone|iPad|iPod/i.test(
   navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "",
 );
+
+export function prefersReducedMotion() {
+  return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+}
 
 export function formatBytes(bytes) {
   const n = Number(bytes ?? 0);
@@ -115,7 +121,32 @@ export async function copyText(text) {
   ta.remove();
 }
 
+export function flashCopied(btn) {
+  if (!btn || !(btn instanceof HTMLElement)) return;
+  if (!btn.dataset.origHtml) {
+    btn.dataset.origHtml = btn.innerHTML;
+  }
+  clearTimeout(Number(btn.dataset.copyTimer || 0));
+  btn.classList.add("is-copied");
+  const hasLabel = btn.textContent.trim().length > 0;
+  btn.innerHTML = hasLabel
+    ? `${icon("check")}<span>${esc(t("common.copied"))}</span>`
+    : icon("check");
+  const timer = setTimeout(() => {
+    btn.classList.remove("is-copied");
+    if (btn.dataset.origHtml) {
+      btn.innerHTML = btn.dataset.origHtml;
+      delete btn.dataset.origHtml;
+    }
+    delete btn.dataset.copyTimer;
+  }, 1400);
+  btn.dataset.copyTimer = String(timer);
+}
+
+/* ==================== Toasts (Deduplicated, Capped at 3, Smooth Collapse) ==================== */
 let toastContainer = null;
+const activeToasts = [];
+
 export function showToast(message, kind = "info") {
   if (!toastContainer) {
     toastContainer = document.createElement("div");
@@ -124,6 +155,22 @@ export function showToast(message, kind = "info") {
     toastContainer.setAttribute("aria-live", "polite");
     document.body.appendChild(toastContainer);
   }
+
+  // Deduplicate matching visible toast: pulse & extend lifetime
+  const existing = activeToasts.find((entry) => entry.message === message && entry.kind === kind);
+  if (existing) {
+    existing.el.classList.remove("is-pulsing");
+    void existing.el.offsetWidth;
+    existing.el.classList.add("is-pulsing");
+    existing.resetTimer();
+    return;
+  }
+
+  // Cap stack at 3 visible toasts
+  while (activeToasts.length >= 3) {
+    activeToasts[0].dismiss();
+  }
+
   const el = document.createElement("div");
   el.className = `df-toast is-${kind}`;
   const dot = document.createElement("span");
@@ -135,22 +182,280 @@ export function showToast(message, kind = "info") {
 
   let timer = null;
   let removed = false;
+  const entry = { message, kind, el, dismiss: () => {}, resetTimer: () => {} };
+
   const dismiss = () => {
     if (removed) return;
     removed = true;
+    clearTimeout(timer);
+    const idx = activeToasts.indexOf(entry);
+    if (idx >= 0) activeToasts.splice(idx, 1);
+    el.style.maxHeight = `${el.offsetHeight}px`;
+    void el.offsetHeight;
     el.classList.add("is-leaving");
     const done = () => el.remove();
     el.addEventListener("animationend", done, { once: true });
     setTimeout(done, 240);
   };
-  const schedule = (delay = 3000) => {
+  const schedule = (delay = 3200) => {
     clearTimeout(timer);
     timer = setTimeout(dismiss, delay);
   };
+
+  entry.dismiss = dismiss;
+  entry.resetTimer = () => schedule(3000);
+  activeToasts.push(entry);
+
   el.addEventListener("mouseenter", () => clearTimeout(timer));
   el.addEventListener("mouseleave", () => schedule(1400));
   el.addEventListener("click", dismiss);
   schedule(3200);
+}
+
+/* ==================== Focus Trap & In-App Linear Modals ==================== */
+function getFocusableElements(root) {
+  return Array.from(
+    root.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => el.offsetParent !== null);
+}
+
+export function bindModalFocusTrap(modalEl, onEscape) {
+  const onKeyDown = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onEscape?.();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const focusables = getFocusableElements(modalEl);
+    if (focusables.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first || !modalEl.contains(document.activeElement)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (document.activeElement === last || !modalEl.contains(document.activeElement)) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+  document.addEventListener("keydown", onKeyDown, true);
+  return () => document.removeEventListener("keydown", onKeyDown, true);
+}
+
+export function openConfirmDialog({
+  title,
+  description = "",
+  confirmLabel = t("common.confirm"),
+  cancelLabel = t("common.cancel"),
+  destructive = false,
+}) {
+  return new Promise((resolve) => {
+    const prevFocused = document.activeElement;
+    const host = document.createElement("div");
+    host.className = "df-modal-backdrop";
+    host.innerHTML = `
+      <div class="df-dialog-modal" role="alertdialog" aria-modal="true" aria-labelledby="df-dlg-title">
+        <div class="df-dialog-head">
+          <h2 class="df-dialog-title" id="df-dlg-title">${esc(title)}</h2>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-dlg-cancel aria-label="${esc(t("common.close"))}">${icon("close")}</button>
+        </div>
+        ${description ? `<p class="df-dialog-desc">${esc(description)}</p>` : ""}
+        <div class="df-dialog-footer">
+          <button type="button" class="df-btn df-btn-sm" data-dlg-cancel>${esc(cancelLabel)}</button>
+          <button type="button" class="df-btn df-btn-sm ${destructive ? "df-btn-danger" : "df-btn-primary"}" data-dlg-ok>${esc(confirmLabel)}</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(host);
+    const modal = host.querySelector(".df-dialog-modal");
+    let settled = false;
+    let untrap = () => {};
+
+    const close = (result) => {
+      if (settled) return;
+      settled = true;
+      untrap();
+      host.classList.add("is-closing");
+      const done = () => {
+        host.remove();
+        if (prevFocused && document.contains(prevFocused)) prevFocused.focus();
+      };
+      host.addEventListener("animationend", (e) => {
+        if (e.target === host) done();
+      });
+      setTimeout(done, 150);
+      resolve(result);
+    };
+
+    untrap = bindModalFocusTrap(modal, () => close(false));
+    host.addEventListener("click", (e) => {
+      if (e.target === host) close(false);
+    });
+    host.querySelectorAll("[data-dlg-cancel]").forEach((btn) => {
+      btn.addEventListener("click", () => close(false));
+    });
+    const okBtn = host.querySelector("[data-dlg-ok]");
+    okBtn?.addEventListener("click", () => close(true));
+    okBtn?.focus();
+  });
+}
+
+export function openPromptDialog({
+  title,
+  label = "",
+  placeholder = "",
+  defaultValue = "",
+  confirmLabel = t("common.save"),
+  cancelLabel = t("common.cancel"),
+  required = false,
+}) {
+  return new Promise((resolve) => {
+    const prevFocused = document.activeElement;
+    const host = document.createElement("div");
+    host.className = "df-modal-backdrop";
+    host.innerHTML = `
+      <form class="df-dialog-modal" role="dialog" aria-modal="true" aria-labelledby="df-dlg-title">
+        <div class="df-dialog-head">
+          <h2 class="df-dialog-title" id="df-dlg-title">${esc(title)}</h2>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-dlg-cancel aria-label="${esc(t("common.close"))}">${icon("close")}</button>
+        </div>
+        <div class="df-field" style="margin:0 18px 16px">
+          ${label ? `<label for="df-prompt-input">${esc(label)}</label>` : ""}
+          <input class="df-input" id="df-prompt-input" value="${esc(defaultValue)}" placeholder="${esc(placeholder)}" ${required ? "required" : ""}>
+        </div>
+        <div class="df-dialog-footer">
+          <button type="button" class="df-btn df-btn-sm" data-dlg-cancel>${esc(cancelLabel)}</button>
+          <button type="submit" class="df-btn df-btn-sm df-btn-primary">${esc(confirmLabel)}</button>
+        </div>
+      </form>
+    `;
+    document.body.appendChild(host);
+    const form = host.querySelector("form");
+    const input = host.querySelector("#df-prompt-input");
+    let settled = false;
+    let untrap = () => {};
+
+    const close = (result) => {
+      if (settled) return;
+      settled = true;
+      untrap();
+      host.classList.add("is-closing");
+      const done = () => {
+        host.remove();
+        if (prevFocused && document.contains(prevFocused)) prevFocused.focus();
+      };
+      host.addEventListener("animationend", (e) => {
+        if (e.target === host) done();
+      });
+      setTimeout(done, 150);
+      resolve(result);
+    };
+
+    untrap = bindModalFocusTrap(form, () => close(null));
+    host.addEventListener("click", (e) => {
+      if (e.target === host) close(null);
+    });
+    host.querySelectorAll("[data-dlg-cancel]").forEach((btn) => {
+      btn.addEventListener("click", () => close(null));
+    });
+    form?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = String(input?.value ?? "");
+      if (required && !val.trim()) {
+        input?.focus();
+        return;
+      }
+      close(val);
+    });
+    input?.focus();
+    input?.select();
+  });
+}
+
+/* ==================== Gliding Indicator & Smooth Details ==================== */
+export function positionTabIndicator(tabsBar, animate = true) {
+  if (!tabsBar) return;
+  let indicator = tabsBar.querySelector(".df-tab-indicator");
+  if (!indicator) {
+    indicator = document.createElement("span");
+    indicator.className = "df-tab-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    tabsBar.appendChild(indicator);
+  }
+  const active = tabsBar.querySelector(".df-tab.is-active");
+  if (!active) {
+    indicator.style.opacity = "0";
+    return;
+  }
+  const left = active.offsetLeft + 6;
+  const width = Math.max(0, active.offsetWidth - 12);
+  if (!animate || prefersReducedMotion()) {
+    indicator.style.transition = "none";
+  } else {
+    indicator.style.transition = "";
+  }
+  indicator.style.opacity = "1";
+  indicator.style.transform = `translateX(${left}px) scaleX(${width})`;
+  if (!animate) {
+    void indicator.offsetWidth;
+    indicator.style.transition = "";
+  }
+}
+
+export function bindAnimatedDetails(root) {
+  if (!root) return;
+  root.querySelectorAll("details.df-details").forEach((det) => {
+    if (det.dataset.animBound) return;
+    det.dataset.animBound = "1";
+    const summary = det.querySelector("summary");
+    if (!summary) return;
+    let activeAnim = null;
+    summary.addEventListener("click", (e) => {
+      if (prefersReducedMotion() || typeof det.animate !== "function") return;
+      e.preventDefault();
+      if (activeAnim) {
+        activeAnim.cancel();
+        activeAnim = null;
+      }
+      const startHeight = det.offsetHeight;
+      if (det.open) {
+        const endHeight = summary.offsetHeight + 2;
+        det.style.overflow = "hidden";
+        activeAnim = det.animate([{ height: `${startHeight}px` }, { height: `${endHeight}px` }], {
+          duration: 170,
+          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+        });
+        activeAnim.onfinish = () => {
+          det.open = false;
+          det.style.height = "";
+          det.style.overflow = "";
+          activeAnim = null;
+        };
+      } else {
+        det.open = true;
+        const endHeight = det.offsetHeight;
+        det.style.overflow = "hidden";
+        activeAnim = det.animate([{ height: `${startHeight}px` }, { height: `${endHeight}px` }], {
+          duration: 190,
+          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+        });
+        activeAnim.onfinish = () => {
+          det.style.height = "";
+          det.style.overflow = "";
+          activeAnim = null;
+        };
+      }
+    });
+  });
 }
 
 export function renderEmptyState({ iconName, title, hint = "", actionHtml = "", compact = false }) {
@@ -174,41 +479,45 @@ export function renderSkeletonRows(count = 4) {
 
 const ICONS = {
   overview:
-    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+    '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   remote:
-    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 20h8"/><path d="M12 18v2"/><path d="m9 11 2 2 4-4"/></svg>',
+    '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 20h8"/><path d="M12 18v2"/><path d="m9 11 2 2 4-4"/></svg>',
   trajectories:
-    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
-  sync: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
-  docs: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></svg>',
+    '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
+  sync: '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
+  docs: '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></svg>',
   search:
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
   refresh:
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>',
-  sun: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
-  moon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>',
+  sun: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+  moon: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
   logout:
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
-  menu: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>',
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+  menu: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>',
   close:
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
   chevron:
-    '<svg class="df-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
-  send: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
+    '<svg aria-hidden="true" class="df-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+  send: '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
   camera:
-    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>',
+    '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>',
   trash:
-    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+    '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
   download:
-    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
-  copy: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
-  eye: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>',
+    '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  copy: '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  check:
+    '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  eye: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff:
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>',
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>',
   globe:
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>',
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>',
   alert:
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  keyboard:
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/></svg>',
 };
 
 export function icon(name) {

@@ -1,5 +1,6 @@
-/* DuoFlow Server Console — Linear-inspired Design System (Round 1 Polished) */
+/* DuoFlow Server Console — Linear-inspired Design System (Round 2 Polished) */
 :root {
+  color-scheme: dark;
   --font-sans:
     "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -27,6 +28,7 @@
   --bg-segmented-active: #202430;
   --bg-scrim: rgba(0, 0, 0, 0.58);
   --bg-shot: #07080c;
+  --login-glow: rgba(94, 106, 210, 0.14);
 
   --border: rgba(255, 255, 255, 0.085);
   --border-strong: rgba(255, 255, 255, 0.16);
@@ -59,6 +61,8 @@
   --shadow-md: 0 10px 32px rgba(0, 0, 0, 0.48);
   --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.65);
 
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2382899b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -67,6 +71,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --bg-app: #fbfbfd;
   --bg-sidebar: #f3f4f8;
   --bg-panel: #f9fafc;
@@ -80,6 +85,7 @@
   --bg-segmented-active: #ffffff;
   --bg-scrim: rgba(15, 23, 42, 0.28);
   --bg-shot: #f1f3f8;
+  --login-glow: rgba(79, 91, 213, 0.06);
 
   --border: rgba(15, 23, 42, 0.09);
   --border-strong: rgba(15, 23, 42, 0.17);
@@ -108,9 +114,11 @@
   --blue-text: #1d4ed8;
   --blue-soft: rgba(37, 99, 235, 0.11);
 
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.09);
-  --shadow-lg: 0 20px 52px rgba(15, 23, 42, 0.16);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 6px 20px -4px rgba(15, 23, 42, 0.09);
+  --shadow-lg: 0 1px 2px rgba(15, 23, 42, 0.05), 0 16px 38px -8px rgba(15, 23, 42, 0.12);
+
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23646c7e' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 *,
@@ -140,19 +148,15 @@ body {
   min-height: 100%;
 }
 
-/* Smooth theme cross-fade (applied briefly during toggle only) */
+/* Smooth theme cross-fade (scoped without overriding transform) */
 .is-theme-transitioning,
-.is-theme-transitioning *,
-.is-theme-transitioning *::before,
-.is-theme-transitioning *::after {
-  transition:
-    background-color 160ms var(--ease-in-out),
-    border-color 160ms var(--ease-in-out),
-    color 160ms var(--ease-in-out),
-    box-shadow 160ms var(--ease-in-out) !important;
+.is-theme-transitioning * {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-in-out);
 }
 
-/* Boot screen */
+/* Boot & Inline Spinners */
 .df-boot {
   display: grid;
   place-items: center;
@@ -167,6 +171,16 @@ body {
   border: 2px solid var(--border-strong);
   border-top-color: var(--accent);
   animation: df-spin 0.7s linear infinite;
+}
+
+.df-inline-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  border: 1.8px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  animation: df-spin 0.7s linear infinite;
+  flex-shrink: 0;
 }
 
 @keyframes df-spin {
@@ -241,10 +255,35 @@ body {
   from {
     opacity: 1;
     transform: translateX(0);
+    margin-top: 0;
   }
   to {
     opacity: 0;
     transform: translateX(14px);
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-top: -8px;
+    border-width: 0;
+  }
+}
+
+@keyframes df-toast-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.03);
+  }
+}
+
+@keyframes df-copy-pop {
+  from {
+    transform: scale(0.84);
+  }
+  to {
+    transform: scale(1);
   }
 }
 
@@ -330,6 +369,11 @@ textarea {
   color: inherit;
 }
 
+[data-theme-icon] {
+  display: inline-flex;
+  align-items: center;
+}
+
 .mono {
   font-family: var(--font-mono);
 }
@@ -352,6 +396,25 @@ textarea {
   animation: df-view-enter 160ms var(--ease-out-expo) both;
 }
 
+/* Smooth grid accordion */
+.df-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 190ms var(--ease-out-expo),
+    opacity 150ms ease-out;
+}
+
+.df-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.df-collapse-inner {
+  overflow: hidden;
+}
+
 /* ==================== Login Gate ==================== */
 .df-login-wrap {
   position: relative;
@@ -361,7 +424,7 @@ textarea {
   place-items: center;
   padding: 24px 16px;
   background:
-    radial-gradient(680px 360px at 50% 0%, rgba(94, 106, 210, 0.14), transparent 72%), var(--bg-app);
+    radial-gradient(680px 360px at 50% 0%, var(--login-glow), transparent 72%), var(--bg-app);
 }
 
 .df-login-utils {
@@ -382,6 +445,9 @@ textarea {
   border-radius: var(--radius-lg);
   padding: 28px 26px 24px;
   box-shadow: var(--shadow-lg);
+}
+
+.df-login-card.is-entering {
   animation: df-modal-in 220ms var(--ease-out-expo) both;
 }
 
@@ -416,6 +482,7 @@ textarea {
   font-size: 12px;
   color: var(--text-muted);
   margin: 2px 0 0;
+  text-wrap: balance;
 }
 
 .df-segmented {
@@ -461,10 +528,7 @@ textarea {
   transition: color var(--dur-fast) ease-out;
 }
 
-.df-segmented button:hover {
-  color: var(--text-primary);
-}
-
+.df-segmented button:hover,
 .df-segmented button.is-active {
   color: var(--text-primary);
 }
@@ -530,6 +594,16 @@ textarea {
     background var(--dur-fast) ease-out;
 }
 
+.df-select {
+  appearance: none;
+  padding-right: 30px;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+
 .df-input::placeholder,
 .df-textarea::placeholder {
   color: var(--text-muted);
@@ -588,6 +662,16 @@ textarea {
   animation: df-spin 0.72s var(--ease-in-out) infinite;
 }
 
+.df-btn.is-copied {
+  border-color: rgba(34, 197, 94, 0.36);
+  color: var(--green-text);
+  background: var(--green-soft);
+}
+
+.df-btn.is-copied svg {
+  animation: df-copy-pop 160ms var(--ease-out-expo);
+}
+
 .df-btn-primary {
   background: var(--accent);
   border-color: transparent;
@@ -598,6 +682,18 @@ textarea {
 .df-btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: transparent;
+}
+
+.df-btn-accent-subtle {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.df-btn-accent-subtle:hover:not(:disabled) {
+  background: rgba(94, 106, 210, 0.26);
+  border-color: var(--accent);
+  color: var(--text-primary);
 }
 
 .df-btn-ghost {
@@ -621,6 +717,18 @@ textarea {
 .df-btn-danger:hover:not(:disabled) {
   background: rgba(244, 63, 94, 0.24);
   border-color: rgba(244, 63, 94, 0.42);
+}
+
+.df-btn-ghost-danger {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.df-btn-ghost-danger:hover:not(:disabled) {
+  background: var(--red-soft);
+  border-color: rgba(244, 63, 94, 0.28);
+  color: var(--red-text);
 }
 
 .df-btn-sm {
@@ -648,7 +756,11 @@ textarea {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  animation: df-view-enter 160ms var(--ease-out-expo) both;
+}
+
+.df-alert svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .df-alert-error {
@@ -774,9 +886,26 @@ textarea {
 }
 
 .df-nav {
+  position: relative;
   flex: 1;
   overflow-y: auto;
   padding: 8px 8px 12px;
+}
+
+.df-nav-indicator {
+  position: absolute;
+  left: 11px;
+  top: 0;
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition:
+    transform var(--dur-normal) var(--ease-out-expo),
+    height var(--dur-normal) var(--ease-out-expo),
+    opacity var(--dur-fast) ease-out;
 }
 
 .df-nav-section {
@@ -794,7 +923,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 7px 10px;
+  padding: 7px 10px 7px 13px;
   margin-bottom: 2px;
   border-radius: var(--radius-sm);
   border: 0;
@@ -825,23 +954,14 @@ textarea {
   font-weight: 500;
 }
 
-.df-nav-item.is-active::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 2.5px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent);
-}
-
 .df-nav-item svg {
   width: 15px;
   height: 15px;
   flex-shrink: 0;
   opacity: 0.84;
-  transition: opacity var(--dur-fast) ease-out;
+  transition:
+    opacity var(--dur-fast) ease-out,
+    color var(--dur-fast) ease-out;
 }
 
 .df-nav-item.is-active svg {
@@ -919,7 +1039,7 @@ textarea {
   gap: 6px;
 }
 
-.df-footer-actions .df-btn {
+.df-footer-actions .df-btn:not(.df-btn-icon) {
   flex: 1;
 }
 
@@ -950,6 +1070,7 @@ textarea {
 }
 
 .df-page-title {
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -960,6 +1081,30 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.df-sync-meta {
+  border: 0;
+  background: transparent;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color var(--dur-fast) ease-out,
+    background var(--dur-fast) ease-out;
+}
+
+.df-sync-meta:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.df-sync-meta.is-error {
+  color: var(--amber-text);
+  background: var(--amber-soft);
 }
 
 .df-live-pill {
@@ -973,6 +1118,17 @@ textarea {
   font-size: 11.5px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) ease-out,
+    background var(--dur-fast) ease-out,
+    color var(--dur-fast) ease-out;
+}
+
+.df-live-pill:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
 }
 
 .df-live-dot {
@@ -981,6 +1137,7 @@ textarea {
   border-radius: 999px;
   background: var(--green);
   animation: df-pulse-ring 2.4s var(--ease-in-out) infinite;
+  flex-shrink: 0;
 }
 
 .df-live-dot.is-off {
@@ -1024,7 +1181,7 @@ textarea {
 
 .df-kpi-card {
   justify-content: space-between;
-  min-height: 108px;
+  min-height: 112px;
   cursor: pointer;
   text-align: left;
   transition:
@@ -1050,9 +1207,13 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 15px;
+  padding: 11px 15px;
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
+}
+
+.df-card-header-nowrap {
+  flex-wrap: nowrap;
 }
 
 .df-card-title {
@@ -1062,9 +1223,11 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .df-kpi-label {
+  min-height: 22px;
   font-size: 12px;
   color: var(--text-secondary);
   margin-bottom: 6px;
@@ -1180,8 +1343,10 @@ textarea {
   background: var(--bg-hover);
 }
 
-.df-row.is-selected {
+.df-row.is-selected,
+.df-row.is-clickable.is-selected:hover {
   background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .df-row-main {
@@ -1218,10 +1383,25 @@ textarea {
   justify-content: flex-end;
 }
 
+/* Tab rows wrap cleanly before ever crushing titles */
+.df-tab-row {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 8px;
+}
+
+.df-tab-row .df-row-main {
+  flex: 1 1 280px;
+}
+
+.df-tab-actions {
+  margin-left: auto;
+}
+
 /* ==================== Master-Detail Split ==================== */
 .df-split {
   display: grid;
-  grid-template-columns: 372px minmax(0, 1fr);
+  grid-template-columns: clamp(288px, 28vw, 356px) minmax(0, 1fr);
   height: 100%;
   min-height: 0;
 }
@@ -1231,6 +1411,7 @@ textarea {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   background: var(--bg-panel);
 }
 
@@ -1339,14 +1520,22 @@ textarea {
   background: var(--bg-panel);
 }
 
+.df-list-quiet-empty {
+  padding: 20px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
 .df-scroll-pane {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 
-/* ==================== Sub-tabs ==================== */
+/* ==================== Sub-tabs (Gliding Indicator) ==================== */
 .df-tabs {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1355,6 +1544,11 @@ textarea {
   background: var(--bg-app);
   flex-shrink: 0;
   overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.df-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .df-tab {
@@ -1370,39 +1564,31 @@ textarea {
   transition: color var(--dur-fast) ease-out;
 }
 
-.df-tab:hover {
-  color: var(--text-primary);
-}
-
+.df-tab:hover,
 .df-tab.is-active {
   color: var(--text-primary);
 }
 
-.df-tab::after {
-  content: "";
+.df-tab-indicator {
   position: absolute;
-  left: 6px;
-  right: 6px;
+  left: 0;
   bottom: 0;
+  width: 1px;
   height: 2px;
   border-radius: 2px 2px 0 0;
   background: var(--accent);
-  transform: scaleX(0);
+  transform-origin: 0 50%;
   opacity: 0;
+  pointer-events: none;
   transition:
     transform var(--dur-normal) var(--ease-out-expo),
     opacity var(--dur-fast) ease-out;
 }
 
-.df-tab.is-active::after {
-  transform: scaleX(1);
-  opacity: 1;
-}
-
 /* ==================== Remote Control Workspace ==================== */
 .df-remote-layout {
   display: grid;
-  grid-template-columns: 276px minmax(0, 1fr);
+  grid-template-columns: clamp(236px, 22vw, 276px) minmax(0, 1fr);
   height: 100%;
   min-height: 0;
 }
@@ -1413,6 +1599,7 @@ textarea {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
 }
 
 .df-fleet-item {
@@ -1426,7 +1613,8 @@ textarea {
   background: var(--bg-hover);
 }
 
-.df-fleet-item.is-selected {
+.df-fleet-item.is-selected,
+.df-fleet-item.is-selected:hover {
   background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent);
 }
@@ -1525,9 +1713,27 @@ textarea {
 
 .df-convs-grid {
   display: grid;
-  grid-template-columns: minmax(250px, 330px) minmax(0, 1fr);
+  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
+}
+
+.df-conv-thread {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.df-conv-msg {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
 }
 
 .df-setup-card {
@@ -1581,6 +1787,11 @@ textarea {
   flex-wrap: wrap;
 }
 
+.df-inspector-head-main {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
 .df-inspector-title {
   font-size: 15px;
   font-weight: 600;
@@ -1621,10 +1832,18 @@ textarea {
 }
 
 .df-timeline {
-  padding: 16px 20px 32px;
+  padding: 14px 20px 32px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.df-timeline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .df-msg-card {
@@ -1647,15 +1866,43 @@ textarea {
 
 .df-msg-body {
   padding: 11px 13px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.df-msg-text {
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 12.5px;
   line-height: 1.6;
 }
 
+.df-prompt-box {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.df-tool-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
 .df-pre {
   margin: 0;
-  padding: 12px;
+  padding: 11px 12px;
   background: var(--bg-input);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
@@ -1663,17 +1910,28 @@ textarea {
   font-size: 11.5px;
   line-height: 1.55;
   overflow: auto;
-  max-height: 460px;
+  max-height: 440px;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.df-pre-flush {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  max-height: none;
+}
+
+.df-pre-unbounded {
+  max-height: none;
 }
 
 .df-details {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-panel);
-  margin-top: 6px;
   overflow: hidden;
+  white-space: normal;
 }
 
 .df-details summary {
@@ -1685,6 +1943,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 7px;
+  white-space: normal;
   transition:
     background var(--dur-fast) ease-out,
     color var(--dur-fast) ease-out;
@@ -1711,9 +1970,9 @@ textarea {
 }
 
 .df-details-body {
-  padding: 8px 10px 10px;
+  padding: 9px 10px 10px;
   border-top: 1px solid var(--border);
-  animation: df-view-enter 140ms var(--ease-out-expo) both;
+  white-space: normal;
 }
 
 /* ==================== Empty & Skeleton States ==================== */
@@ -1805,7 +2064,7 @@ textarea {
   height: 8px;
 }
 
-/* ==================== Command Palette Modal ==================== */
+/* ==================== Command Palette & In-App Dialog Modals ==================== */
 .df-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1823,7 +2082,8 @@ textarea {
   animation: df-fade-out 110ms ease-in forwards;
 }
 
-.df-cmd-modal {
+.df-cmd-modal,
+.df-dialog-modal {
   width: 100%;
   max-width: 560px;
   background: var(--bg-surface);
@@ -1834,8 +2094,65 @@ textarea {
   animation: df-modal-in 160ms var(--ease-out-expo) both;
 }
 
-.df-modal-backdrop.is-closing .df-cmd-modal {
+.df-dialog-modal {
+  max-width: 420px;
+}
+
+.df-modal-backdrop.is-closing .df-cmd-modal,
+.df-modal-backdrop.is-closing .df-dialog-modal {
   animation: df-modal-out 110ms ease-in forwards;
+}
+
+.df-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px 10px;
+}
+
+.df-dialog-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.df-dialog-desc {
+  margin: 0 18px 16px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.df-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.df-shortcuts-list {
+  padding: 4px 18px 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+.df-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.df-shortcut-row:last-child {
+  border-bottom: 0;
 }
 
 .df-cmd-input-row {
@@ -1854,11 +2171,14 @@ textarea {
   color: var(--text-primary);
   font-size: 14px;
   outline: none;
-  box-shadow: none !important;
+}
+
+.df-cmd-input:focus-visible {
+  box-shadow: none;
 }
 
 .df-cmd-list {
-  max-height: 360px;
+  max-height: 356px;
   overflow-y: auto;
   padding: 6px;
 }
@@ -1900,8 +2220,8 @@ textarea {
   flex-shrink: 0;
 }
 
-.df-cmd-item.is-active,
-.df-cmd-item:hover {
+/* Single source of truth for active highlight (zero dual hover+active collision!) */
+.df-cmd-item.is-active {
   background: var(--bg-active);
 }
 
@@ -1914,6 +2234,52 @@ textarea {
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
+}
+
+.df-cmd-footer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.df-cmd-footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Chord feedback pill */
+.df-chord-pill {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 1100;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  color: var(--text-secondary);
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition:
+    opacity 120ms ease-out,
+    transform 140ms var(--ease-out-expo);
+}
+
+.df-chord-pill.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 /* ==================== Toasts ==================== */
@@ -1942,11 +2308,16 @@ textarea {
   color: var(--text-primary);
   box-shadow: var(--shadow-md);
   max-width: 360px;
+  overflow: hidden;
   animation: df-toast-in 180ms var(--ease-out-expo) both;
 }
 
+.df-toast.is-pulsing {
+  animation: df-toast-pulse 220ms var(--ease-out-expo);
+}
+
 .df-toast.is-leaving {
-  animation: df-toast-out 160ms ease-in forwards;
+  animation: df-toast-out 180ms ease-in forwards;
 }
 
 .df-toast-dot {
@@ -2004,6 +2375,11 @@ textarea {
   .df-setup-steps {
     grid-template-columns: 1fr;
   }
+  .df-tab-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 960px) {
@@ -2037,6 +2413,9 @@ textarea {
     box-shadow: var(--shadow-lg);
     transform: translateX(-100%);
     visibility: hidden;
+  }
+  /* Only animate slide when user explicitly toggles drawer (zero resize ghost flash!) */
+  .df-sidebar.is-drawer-animating {
     transition:
       transform 220ms var(--ease-out-expo),
       visibility 0s linear 220ms;
@@ -2044,6 +2423,8 @@ textarea {
   .df-sidebar.is-open {
     transform: translateX(0);
     visibility: visible;
+  }
+  .df-sidebar.is-open.is-drawer-animating {
     transition:
       transform 220ms var(--ease-out-expo),
       visibility 0s linear 0s;
@@ -2051,14 +2432,18 @@ textarea {
   .df-split,
   .df-remote-layout,
   .df-convs-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: auto;
+  }
+  .df-split.is-empty-dataset .df-split-left {
+    display: none;
   }
   .df-split-left,
   .df-fleet-rail {
     border-right: 0;
     border-bottom: 1px solid var(--border);
     max-height: 320px;
+    overflow: hidden;
   }
   .df-row {
     flex-wrap: wrap;
@@ -2087,8 +2472,14 @@ textarea {
   .df-cmd-input {
     font-size: 13px;
   }
-  .df-live-pill .df-live-text {
+  .df-live-pill .df-live-word,
+  .df-sync-meta,
+  .df-desktop-hint {
     display: none;
+  }
+  .df-tabs {
+    padding: 0 12px;
+    mask-image: linear-gradient(to right, #000 88%, transparent 100%);
   }
 }
 
@@ -2097,16 +2488,17 @@ textarea {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
   }
   .df-boot-spinner,
+  .df-inline-spinner,
   .df-btn.is-refreshing svg {
-    animation: df-spin 1.6s linear infinite !important;
+    animation: df-spin 1.6s linear infinite;
   }
   .df-live-dot {
-    animation: none !important;
+    animation: none;
   }
 }

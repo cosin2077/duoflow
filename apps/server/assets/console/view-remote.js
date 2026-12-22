@@ -1,11 +1,19 @@
 import { api } from "./api.js";
-import { getLocale, t } from "./i18n.js";
+import { formatTabCount, getLocale, t } from "./i18n.js";
 import {
+  bindAnimatedDetails,
+  copyText,
   esc,
+  flashCopied,
+  formatDuration,
   formatRelativeTime,
   icon,
+  openConfirmDialog,
+  openPromptDialog,
+  positionTabIndicator,
   prettyJson,
   renderEmptyState,
+  renderSkeletonRows,
   showToast,
   statusPillClass,
 } from "./utils.js";
@@ -23,6 +31,9 @@ const state = {
   activeTask: null,
   streamText: "",
   streamEvents: [],
+  streamStatus: "closed", // live | reconnecting | closed
+  streamStartedAt: 0,
+  streamClock: null,
   eventSource: null,
   streamRaf: null,
   tasks: [],
@@ -44,7 +55,6 @@ const state = {
   selectedConvId: null,
   convDetail: null,
   convDetailLoading: false,
-  // DOM references for incremental stream updates
   lastContainer: null,
 };
 
@@ -67,6 +77,10 @@ export function closeRemoteStream() {
     cancelAnimationFrame(state.streamRaf);
     state.streamRaf = null;
   }
+  if (state.streamClock) {
+    clearInterval(state.streamClock);
+    state.streamClock = null;
+  }
   if (state.eventSource) {
     try {
       state.eventSource.close();
@@ -75,6 +89,7 @@ export function closeRemoteStream() {
     }
     state.eventSource = null;
   }
+  state.streamStatus = "closed";
 }
 
 function patchStreamDom() {
@@ -99,6 +114,27 @@ function patchStreamDom() {
   if (statusEl) {
     statusEl.className = `df-pill ${statusPillClass(state.activeTask.status)}`;
     statusEl.textContent = state.activeTask.status;
+  }
+  const connEl = container.querySelector("#rc-stream-conn");
+  if (connEl) {
+    const label =
+      state.streamStatus === "live"
+        ? t("remote.streamLive")
+        : state.streamStatus === "reconnecting"
+          ? t("remote.streamReconnecting")
+          : t("remote.streamClosed");
+    const cls =
+      state.streamStatus === "live"
+        ? "df-pill-green"
+        : state.streamStatus === "reconnecting"
+          ? "df-pill-amber"
+          : "";
+    connEl.className = `df-pill ${cls}`;
+    connEl.textContent = label;
+  }
+  const elapsedEl = container.querySelector("#rc-stream-elapsed");
+  if (elapsedEl && state.streamStartedAt) {
+    elapsedEl.textContent = formatDuration(Date.now() - state.streamStartedAt);
   }
   const eventsEl = container.querySelector("#rc-stream-events");
   if (eventsEl) {
@@ -129,14 +165,26 @@ function attachTaskStream(taskId, onTerminal) {
   closeRemoteStream();
   state.streamText = "";
   state.streamEvents = [];
+  state.streamStatus = "live";
+  state.streamStartedAt = Date.now();
   const es = api.openTaskStream(taskId);
   state.eventSource = es;
+
+  state.streamClock = setInterval(() => {
+    if (state.streamStatus !== "closed") patchStreamDom();
+  }, 1000);
+
+  es.onopen = () => {
+    state.streamStatus = "live";
+    scheduleStreamPatch();
+  };
 
   es.addEventListener("task", (e) => {
     try {
       const data = JSON.parse(e.data);
       if (data.task) {
         state.activeTask = data.task;
+        state.streamStatus = "live";
         if (["completed", "failed", "cancelled"].includes(data.task.status)) {
           closeRemoteStream();
           patchStreamDom();
@@ -154,6 +202,7 @@ function attachTaskStream(taskId, onTerminal) {
     try {
       const data = JSON.parse(e.data);
       const d = data.delta || {};
+      state.streamStatus = "live";
       if (d.kind === "text" && typeof d.text === "string") {
         state.streamText += d.text;
       } else if (d.kind === "tool" || d.kind === "tool_call" || d.kind === "status") {
@@ -177,12 +226,23 @@ function attachTaskStream(taskId, onTerminal) {
   });
 
   es.onerror = () => {
-    // EventSource retries automatically unless task reached terminal state.
+    if (state.eventSource === es && state.streamStatus !== "closed") {
+      state.streamStatus = "reconnecting";
+      scheduleStreamPatch();
+    }
   };
+}
+
+function upsertTask(task) {
+  if (!task?.taskId) return;
+  const idx = state.tasks.findIndex((tItem) => tItem.taskId === task.taskId);
+  if (idx >= 0) state.tasks[idx] = task;
+  else state.tasks.unshift(task);
 }
 
 async function loadTasks(onDone) {
   state.tasksLoading = true;
+  const startedAt = Date.now();
   try {
     const res = await api.listTasks({ limit: 30 });
     state.tasks = res.tasks || [];
@@ -190,40 +250,42 @@ async function loadTasks(onDone) {
   } catch (err) {
     showToast(err.message || "Failed to load tasks", "error");
   } finally {
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < 360) await new Promise((r) => setTimeout(r, 360 - elapsed));
     state.tasksLoading = false;
     onDone?.();
   }
 }
 
-async function loadConversations(clientId, rerender) {
+async function loadConversations(clientId, onDone) {
   if (!clientId) return;
   state.convsLoading = true;
-  rerender();
+  onDone();
   try {
-    const res = await api.listClientConversations(clientId, { limit: 30 });
+    const res = await api.listClientConversations(clientId, 30);
     state.convs = res.conversations || [];
   } catch (err) {
     showToast(err.message || "Failed to query client conversations", "error");
     state.convs = [];
   } finally {
     state.convsLoading = false;
-    rerender();
+    onDone();
   }
 }
 
-async function loadConversationDetail(clientId, convId, rerender) {
+async function loadConversationDetail(clientId, convId, onDone) {
   if (!clientId || !convId) return;
   state.selectedConvId = convId;
   state.convDetailLoading = true;
-  rerender();
+  onDone();
   try {
-    const res = await api.getClientConversation(clientId, convId, { limit: 60 });
+    const res = await api.getClientConversation(clientId, convId);
     state.convDetail = res.conversation || res;
   } catch (err) {
     showToast(err.message || "Failed to load conversation", "error");
   } finally {
     state.convDetailLoading = false;
-    rerender();
+    onDone();
   }
 }
 
@@ -233,16 +295,21 @@ function isEditingInside(container) {
   return ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
 }
 
+function formatConvShort(convId) {
+  if (!convId) return "";
+  const s = String(convId);
+  return s.startsWith("conv_") ? s.slice(0, 14) : `conv:${s.slice(0, 14)}`;
+}
+
 export function renderRemoteView(container, ctx, opts = {}) {
   state.lastContainer = container;
   const clients = ctx.clients || [];
   const locale = getLocale();
-  const rerender = () => renderRemoteView(container, ctx, { isPoll: false });
 
   if (!state.tasksLoaded && !state.tasksLoading) {
     void loadTasks(() => {
       if (state.lastContainer === container && container.isConnected) {
-        patchRecentTasksCard(container, rerender, locale);
+        patchRecentTasksCard(container, ctx, locale);
       }
     });
   }
@@ -255,16 +322,27 @@ export function renderRemoteView(container, ctx, opts = {}) {
     state.selectedClientId = null;
   }
 
-  // On background 6s poll: NEVER blow away active forms, active stream, or user focus!
-  if (opts.isPoll && container.querySelector("#rc-layout-root")) {
+  const selectedClient = clients.find((c) => c.clientId === state.selectedClientId) || null;
+  const hasRoot = Boolean(container.querySelector("#rc-layout-root"));
+
+  // On background 6s poll: update fleet list + Tabs badge/list in place without stealing focus!
+  if (opts.isPoll && hasRoot) {
     const clientPresenceChanged = Boolean(prevClientId) !== Boolean(state.selectedClientId);
     if (!clientPresenceChanged || isEditingInside(container)) {
-      patchFleetRail(container, ctx, locale, rerender);
+      patchFleetRail(container, ctx, locale);
+      if (selectedClient) {
+        const tabsBtn = container.querySelector('[data-subtab="tabs"]');
+        if (tabsBtn) {
+          tabsBtn.textContent = `${t("remote.tabTabs")} (${selectedClient.tabs.length})`;
+          positionTabIndicator(container.querySelector(".df-tabs"), false);
+        }
+        if (state.subTab === "tabs" && !isEditingInside(container)) {
+          renderSubTabBody(container, selectedClient, ctx, false);
+        }
+      }
       return;
     }
   }
-
-  const selectedClient = clients.find((c) => c.clientId === state.selectedClientId) || null;
 
   container.innerHTML = `
     <div class="df-remote-layout" id="rc-layout-root">
@@ -278,57 +356,93 @@ export function renderRemoteView(container, ctx, opts = {}) {
             ${icon("refresh")}
           </button>
         </div>
-        <div class="df-scroll-pane" id="rc-fleet-list">
+        <div class="df-scroll-pane" id="rc-fleet-list" role="listbox" aria-label="${esc(t("remote.clients"))}">
           ${renderFleetListMarkup(clients, locale)}
         </div>
       </div>
 
-      <div class="df-remote-main">
+      <div class="df-remote-main" id="rc-remote-main">
         ${
           selectedClient
             ? `
-          <div class="df-tabs">
-            <button type="button" class="df-tab ${state.subTab === "agent" ? "is-active" : ""}" data-subtab="agent">${esc(t("remote.tabAgent"))}</button>
-            <button type="button" class="df-tab ${state.subTab === "tabs" ? "is-active" : ""}" data-subtab="tabs">${esc(t("remote.tabTabs"))} (${selectedClient.tabs.length})</button>
-            <button type="button" class="df-tab ${state.subTab === "convs" ? "is-active" : ""}" data-subtab="convs">${esc(t("remote.tabConvs"))}</button>
+          <div class="df-tabs" id="rc-tabs-bar" role="tablist">
+            <button type="button" class="df-tab ${state.subTab === "agent" ? "is-active" : ""}" role="tab" aria-selected="${state.subTab === "agent"}" data-subtab="agent">${esc(t("remote.tabAgent"))}</button>
+            <button type="button" class="df-tab ${state.subTab === "tabs" ? "is-active" : ""}" role="tab" aria-selected="${state.subTab === "tabs"}" data-subtab="tabs">${esc(t("remote.tabTabs"))} (${selectedClient.tabs.length})</button>
+            <button type="button" class="df-tab ${state.subTab === "convs" ? "is-active" : ""}" role="tab" aria-selected="${state.subTab === "convs"}" data-subtab="convs">${esc(t("remote.tabConvs"))}</button>
           </div>
-          <div class="df-remote-body df-view-enter" id="rc-remote-body">
-            ${
-              state.subTab === "agent"
-                ? renderAgentSubTab(selectedClient, locale)
-                : state.subTab === "tabs"
-                  ? renderTabsSubTab(selectedClient)
-                  : renderConvsSubTab(selectedClient, locale)
-            }
-          </div>`
+          <div class="df-remote-body" id="rc-remote-body"></div>`
             : renderNoClientPane(locale)
         }
       </div>
     </div>
   `;
 
-  bindFleetEvents(container, ctx, rerender);
-
-  container.querySelectorAll("[data-subtab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = btn.getAttribute("data-subtab");
-      if (state.subTab === next) return;
-      state.subTab = next;
-      rerender();
-      if (next === "convs" && selectedClient && state.convs.length === 0 && !state.convsLoading) {
-        void loadConversations(selectedClient.clientId, rerender);
-      }
-    });
-  });
+  bindFleetEvents(container, ctx);
 
   if (selectedClient) {
-    if (state.subTab === "agent") bindAgentSubTab(container, selectedClient, ctx, rerender);
-    else if (state.subTab === "tabs") bindTabsSubTab(container, selectedClient, ctx, rerender);
-    else bindConvsSubTab(container, selectedClient, rerender);
+    const tabsBar = container.querySelector("#rc-tabs-bar");
+    positionTabIndicator(tabsBar, false);
+
+    tabsBar?.querySelectorAll("[data-subtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.getAttribute("data-subtab");
+        if (state.subTab === next) return;
+        state.subTab = next;
+        tabsBar.querySelectorAll("[data-subtab]").forEach((el) => {
+          const active = el === btn;
+          el.classList.toggle("is-active", active);
+          el.setAttribute("aria-selected", String(active));
+        });
+        positionTabIndicator(tabsBar, true);
+        const curClient = (ctx.clients || []).find((c) => c.clientId === state.selectedClientId);
+        if (!curClient) return;
+        renderSubTabBody(container, curClient, ctx, true);
+        if (next === "convs" && state.convs.length === 0 && !state.convsLoading) {
+          void loadConversations(curClient.clientId, () => {
+            if (state.subTab === "convs" && container.isConnected) {
+              renderSubTabBody(container, curClient, ctx, false);
+            }
+          });
+        }
+      });
+    });
+
+    renderSubTabBody(container, selectedClient, ctx, false);
+  } else {
+    bindRecentTasksCard(container, ctx, locale);
+  }
+}
+
+function renderSubTabBody(container, client, ctx, animate = false) {
+  const bodyEl = container.querySelector("#rc-remote-body");
+  if (!bodyEl) return;
+  const locale = getLocale();
+  const prevScroll = animate ? 0 : bodyEl.scrollTop;
+
+  if (state.subTab === "agent") {
+    bodyEl.innerHTML = renderAgentSubTab(client, locale);
+  } else if (state.subTab === "tabs") {
+    bodyEl.innerHTML = renderTabsSubTab(client);
+  } else {
+    bodyEl.innerHTML = renderConvsSubTab(client, locale);
   }
 
-  // Always bind Recent Tasks card (works both with selectedClient and with 0 online clients!)
-  bindRecentTasksCard(container, rerender, locale);
+  bodyEl.scrollTop = prevScroll;
+
+  if (animate) {
+    bodyEl.classList.remove("df-view-enter");
+    void bodyEl.offsetWidth;
+    bodyEl.classList.add("df-view-enter");
+  }
+
+  if (state.subTab === "agent") {
+    bindAgentSubTab(container, client, ctx);
+    bindRecentTasksCard(container, ctx, locale);
+  } else if (state.subTab === "tabs") {
+    bindTabsSubTab(container, client, ctx);
+  } else {
+    bindConvsSubTab(container, client, ctx);
+  }
 }
 
 function renderFleetListMarkup(clients, locale) {
@@ -342,14 +456,14 @@ function renderFleetListMarkup(clients, locale) {
   return clients
     .map(
       (c) => `
-    <div class="df-fleet-item ${c.clientId === state.selectedClientId ? "is-selected" : ""}" role="button" tabindex="0" data-client-id="${esc(c.clientId)}">
+    <div class="df-fleet-item ${c.clientId === state.selectedClientId ? "is-selected" : ""}" role="option" aria-selected="${c.clientId === state.selectedClientId}" tabindex="0" data-client-id="${esc(c.clientId)}">
       <div class="df-row-title">
         <span class="df-live-dot"></span>
         <span class="truncate">${esc(c.clientName || c.clientId)}</span>
       </div>
       <div class="df-row-meta">
-        <span class="mono truncate" style="max-width:128px">${esc(c.clientId)}</span>
-        <span>${c.tabs.length} tabs</span>
+        <span class="mono truncate" style="max-width:132px" title="${esc(c.clientId)}">${esc(c.clientId)}</span>
+        <span>${esc(formatTabCount(c.tabs.length))}</span>
       </div>
       <div class="df-row-meta">
         <span>${esc(formatRelativeTime(c.updatedAt, locale))}</span>
@@ -359,7 +473,7 @@ function renderFleetListMarkup(clients, locale) {
     .join("");
 }
 
-function patchFleetRail(container, ctx, locale, rerender) {
+function patchFleetRail(container, ctx, locale) {
   const clients = ctx.clients || [];
   const countEl = container.querySelector("#rc-fleet-count");
   if (countEl) {
@@ -367,23 +481,30 @@ function patchFleetRail(container, ctx, locale, rerender) {
     countEl.className = `df-nav-badge ${clients.length > 0 ? "is-live" : ""}`;
   }
   const listEl = container.querySelector("#rc-fleet-list");
-  if (listEl) {
+  if (listEl && !listEl.contains(document.activeElement)) {
     const prevScroll = listEl.scrollTop;
     listEl.innerHTML = renderFleetListMarkup(clients, locale);
     listEl.scrollTop = prevScroll;
-    bindFleetSelection(container, ctx, rerender);
+    bindFleetSelection(container, ctx);
   }
 }
 
-function bindFleetSelection(container, ctx, rerender) {
+function bindFleetSelection(container, ctx) {
   container.querySelectorAll("[data-client-id]").forEach((el) => {
     const activate = () => {
       const nextId = el.getAttribute("data-client-id");
       selectRemoteClient(nextId);
       ctx.onSelectClient?.(nextId);
-      rerender();
+      renderRemoteView(container, ctx, { isPoll: false });
       if (state.subTab === "convs" && nextId) {
-        void loadConversations(nextId, rerender);
+        const curClient = (ctx.clients || []).find((c) => c.clientId === nextId);
+        if (curClient) {
+          void loadConversations(nextId, () => {
+            if (state.subTab === "convs" && container.isConnected) {
+              renderSubTabBody(container, curClient, ctx, false);
+            }
+          });
+        }
       }
     };
     el.addEventListener("click", activate);
@@ -396,17 +517,21 @@ function bindFleetSelection(container, ctx, rerender) {
   });
 }
 
-function bindFleetEvents(container, ctx, rerender) {
+function bindFleetEvents(container, ctx) {
   container.querySelector("#rc-refresh-fleet")?.addEventListener("click", (e) => {
     const btn = e.currentTarget;
     btn.classList.add("is-refreshing");
     btn.disabled = true;
+    const started = Date.now();
     void Promise.resolve(ctx.refreshAll()).finally(() => {
-      btn.classList.remove("is-refreshing");
-      btn.disabled = false;
+      const wait = Math.max(0, 420 - (Date.now() - started));
+      setTimeout(() => {
+        btn.classList.remove("is-refreshing");
+        btn.disabled = false;
+      }, wait);
     });
   });
-  bindFleetSelection(container, ctx, rerender);
+  bindFleetSelection(container, ctx);
 }
 
 function renderNoClientPane(locale) {
@@ -440,11 +565,37 @@ function renderNoClientPane(locale) {
   `;
 }
 
-function renderAgentSubTab(client, locale) {
+function renderComposerTargetSlot(client) {
   const tabs = client.tabs || [];
+  return state.action !== "tab.open_run"
+    ? `<select class="df-select" id="rc-tab" aria-label="${esc(t("remote.targetTab"))}" style="flex:1;min-width:190px">
+        <option value="">${esc(t("remote.anyTab"))}</option>
+        ${tabs
+          .map(
+            (tab) =>
+              `<option value="${esc(tab.tabId)}" ${state.tabId === tab.tabId ? "selected" : ""}>#${esc(tab.tabId)} · ${esc(tab.title || tab.url || "Tab")}</option>`,
+          )
+          .join("")}
+      </select>`
+    : `<input class="df-input" id="rc-open-url" style="flex:1;min-width:220px" placeholder="${esc(t("remote.openUrlPlaceholder"))}" value="${esc(state.openUrl)}">`;
+}
+
+function renderAgentSubTab(client, locale) {
   const activeTask = state.activeTask;
   const activeRunning =
     activeTask && !["completed", "failed", "cancelled"].includes(activeTask.status);
+  const connLabel =
+    state.streamStatus === "live"
+      ? t("remote.streamLive")
+      : state.streamStatus === "reconnecting"
+        ? t("remote.streamReconnecting")
+        : t("remote.streamClosed");
+  const connCls =
+    state.streamStatus === "live"
+      ? "df-pill-green"
+      : state.streamStatus === "reconnecting"
+        ? "df-pill-amber"
+        : "";
 
   return `
     <div class="df-composer-box">
@@ -454,34 +605,21 @@ function renderAgentSubTab(client, locale) {
           <option value="agent.steer" ${state.action === "agent.steer" ? "selected" : ""}>agent.steer</option>
           <option value="tab.open_run" ${state.action === "tab.open_run" ? "selected" : ""}>tab.open_run</option>
         </select>
-        ${
-          state.action !== "tab.open_run"
-            ? `<select class="df-select" id="rc-tab" aria-label="${esc(t("remote.targetTab"))}" style="flex:1;min-width:200px">
-                <option value="">${esc(t("remote.anyTab"))}</option>
-                ${tabs
-                  .map(
-                    (tab) =>
-                      `<option value="${esc(tab.tabId)}" ${state.tabId === tab.tabId ? "selected" : ""}>#${esc(tab.tabId)} · ${esc(tab.title || tab.url || "Tab")}</option>`,
-                  )
-                  .join("")}
-              </select>`
-            : `<input class="df-input" id="rc-open-url" style="flex:1;min-width:240px" placeholder="${esc(t("remote.openUrlPlaceholder"))}" value="${esc(state.openUrl)}">`
-        }
+        <div id="rc-target-slot" style="flex:1;min-width:190px;display:flex">
+          ${renderComposerTargetSlot(client)}
+        </div>
         <select class="df-select" id="rc-conv-mode" aria-label="${esc(t("remote.convMode"))}">
           <option value="last" ${state.convMode === "last" ? "selected" : ""}>${esc(t("remote.convLast"))}</option>
           <option value="new" ${state.convMode === "new" ? "selected" : ""}>${esc(t("remote.convNew"))}</option>
           <option value="id" ${state.convMode === "id" ? "selected" : ""}>${esc(t("remote.convId"))}</option>
         </select>
-        ${
-          state.convMode === "id"
-            ? `<input class="df-input mono" id="rc-conv-id" style="width:210px" placeholder="conversation_..." value="${esc(state.convIdInput)}">`
-            : ""
-        }
+        <input class="df-input mono" id="rc-conv-id" style="width:200px;${state.convMode === "id" ? "" : "display:none"}" placeholder="conversation_..." value="${esc(state.convIdInput)}">
       </div>
       <textarea class="df-textarea" id="rc-prompt" placeholder="${esc(t("remote.promptPlaceholder"))}">${esc(state.prompt)}</textarea>
       <div class="df-composer-footer">
-        <span class="muted" style="font-size:11.5px">
-          Target: <span class="mono">${esc(client.clientName || client.clientId)}</span>
+        <span class="muted" style="font-size:12px;display:inline-flex;align-items:center;gap:6px">
+          <span>Target: <strong style="color:var(--text-secondary);font-weight:500">${esc(client.clientName || client.clientId)}</strong></span>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-copy-cid" aria-label="${esc(t("common.copyId"))}" title="${esc(client.clientId)}">${icon("copy")}</button>
         </span>
         <button type="button" class="df-btn df-btn-primary" id="rc-dispatch" ${state.dispatching ? "disabled" : ""}>
           ${icon("send")}
@@ -496,10 +634,12 @@ function renderAgentSubTab(client, locale) {
             <div class="df-card-header">
               <div class="df-card-title">
                 <span class="df-pill ${statusPillClass(activeTask.status)}" id="rc-stream-status">${esc(activeTask.status)}</span>
+                <span class="df-pill ${connCls}" id="rc-stream-conn">${esc(connLabel)}</span>
                 <span class="mono">${esc(activeTask.taskId)}</span>
-                ${activeTask.resolvedConvId ? `<span class="mono muted">${esc(activeTask.resolvedConvId)}</span>` : ""}
+                <span class="muted mono" id="rc-stream-elapsed" style="font-size:11px">${state.streamStartedAt ? esc(formatDuration(Date.now() - state.streamStartedAt)) : ""}</span>
               </div>
               <div style="display:flex;gap:6px">
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-copy-stream">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
                 <button type="button" class="df-btn df-btn-danger df-btn-sm" id="rc-cancel-active" style="${activeRunning ? "" : "display:none"}">${esc(t("remote.cancelTask"))}</button>
                 <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-close-stream">${esc(t("common.close"))}</button>
               </div>
@@ -549,39 +689,41 @@ function renderRecentTasksCard(locale) {
                     task.finishedAt === null &&
                     !["completed", "failed", "cancelled"].includes(task.status);
                   return `
-                    <div class="df-row is-clickable ${isOpen ? "is-selected" : ""}" role="button" tabindex="0" data-inspect-task="${esc(task.taskId)}">
-                      <div class="df-row-main">
-                        <div class="df-row-title">
-                          <span class="df-pill ${statusPillClass(task.status)}">${esc(task.status)}</span>
-                          <span class="df-pill mono">${esc(task.action)}</span>
-                          <span class="truncate">${esc(task.input?.text || task.taskId)}</span>
+                    <div class="df-task-group">
+                      <div class="df-row is-clickable ${isOpen ? "is-selected" : ""}" role="button" tabindex="0" aria-expanded="${isOpen}" data-inspect-task="${esc(task.taskId)}">
+                        <div class="df-row-main">
+                          <div class="df-row-title">
+                            <span class="df-pill ${statusPillClass(task.status)}">${esc(task.status)}</span>
+                            <span class="df-pill mono">${esc(task.action)}</span>
+                            <span class="truncate">${esc(task.input?.text || task.taskId)}</span>
+                          </div>
+                          <div class="df-row-meta">
+                            <span class="mono">${esc(task.taskId)}</span>
+                            ${task.resolvedClientId ? `<span>${esc(task.resolvedClientId)}</span>` : ""}
+                            <span>${esc(formatRelativeTime(task.createdAt, locale))}</span>
+                          </div>
                         </div>
-                        <div class="df-row-meta">
-                          <span class="mono">${esc(task.taskId)}</span>
-                          ${task.resolvedClientId ? `<span>${esc(task.resolvedClientId)}</span>` : ""}
-                          <span>${esc(formatRelativeTime(task.createdAt, locale))}</span>
+                        <div class="df-row-right">
+                          ${
+                            canCancel
+                              ? `<button type="button" class="df-btn df-btn-danger df-btn-sm" data-cancel-task="${esc(task.taskId)}">${esc(t("remote.cancelTask"))}</button>`
+                              : ""
+                          }
                         </div>
                       </div>
-                      <div class="df-row-right">
-                        ${
-                          canCancel
-                            ? `<button type="button" class="df-btn df-btn-danger df-btn-sm" data-cancel-task="${esc(task.taskId)}">${esc(t("remote.cancelTask"))}</button>`
-                            : ""
-                        }
-                      </div>
-                    </div>
-                    ${
-                      isOpen
-                        ? `<div style="padding:10px 14px;background:var(--bg-panel);border-bottom:1px solid var(--border)">
+                      <div class="df-collapse ${isOpen ? "is-open" : ""}" data-task-detail="${esc(task.taskId)}">
+                        <div class="df-collapse-inner">
+                          <div style="padding:10px 14px;background:var(--bg-panel);border-bottom:1px solid var(--border)">
                             ${task.result ? `<div style="margin-bottom:8px"><strong style="font-size:11.5px;color:var(--green-text)">Result</strong><pre class="df-pre">${esc(task.result)}</pre></div>` : ""}
                             ${task.error ? `<div style="margin-bottom:8px"><strong style="font-size:11.5px;color:var(--red-text)">Error</strong><pre class="df-pre">${esc(task.error)}</pre></div>` : ""}
                             <details class="df-details">
                               <summary>${icon("chevron")}<span>Task Payload JSON</span></summary>
                               <div class="df-details-body"><pre class="df-pre">${esc(prettyJson(task))}</pre></div>
                             </details>
-                          </div>`
-                        : ""
-                    }`;
+                          </div>
+                        </div>
+                      </div>
+                    </div>`;
                 })
                 .join("")}
             </div>`
@@ -590,29 +732,42 @@ function renderRecentTasksCard(locale) {
   `;
 }
 
-function patchRecentTasksCard(container, rerender, locale) {
+function patchRecentTasksCard(container, ctx, locale) {
   const slot = container.querySelector("#rc-tasks-slot");
   if (!slot) return;
   slot.innerHTML = renderRecentTasksCard(locale);
-  bindRecentTasksCard(container, rerender, locale);
+  bindRecentTasksCard(container, ctx, locale);
 }
 
-function bindRecentTasksCard(container, rerender, locale) {
-  container.querySelector("#rc-reload-tasks")?.addEventListener("click", () => {
-    const btn = container.querySelector("#rc-reload-tasks");
+function bindRecentTasksCard(container, ctx, locale) {
+  const slot = container.querySelector("#rc-tasks-slot") || container;
+  bindAnimatedDetails(slot);
+
+  slot.querySelector("#rc-reload-tasks")?.addEventListener("click", () => {
+    const btn = slot.querySelector("#rc-reload-tasks");
     if (btn) {
       btn.classList.add("is-refreshing");
       btn.disabled = true;
     }
-    void loadTasks(() => patchRecentTasksCard(container, rerender, locale));
+    void loadTasks(() => patchRecentTasksCard(container, ctx, locale));
   });
 
-  container.querySelectorAll("[data-inspect-task]").forEach((el) => {
+  slot.querySelectorAll("[data-inspect-task]").forEach((el) => {
     const toggle = (e) => {
       if (e?.target?.closest?.("[data-cancel-task]")) return;
       const id = el.getAttribute("data-inspect-task");
       state.inspectedTaskId = state.inspectedTaskId === id ? null : id;
-      patchRecentTasksCard(container, rerender, locale);
+      // Smooth in-place accordion toggle preserving focus!
+      slot.querySelectorAll("[data-inspect-task]").forEach((row) => {
+        const rid = row.getAttribute("data-inspect-task");
+        const open = rid === state.inspectedTaskId;
+        row.classList.toggle("is-selected", open);
+        row.setAttribute("aria-expanded", String(open));
+      });
+      slot.querySelectorAll("[data-task-detail]").forEach((panel) => {
+        const rid = panel.getAttribute("data-task-detail");
+        panel.classList.toggle("is-open", rid === state.inspectedTaskId);
+      });
     };
     el.addEventListener("click", toggle);
     el.addEventListener("keydown", (e) => {
@@ -623,14 +778,14 @@ function bindRecentTasksCard(container, rerender, locale) {
     });
   });
 
-  container.querySelectorAll("[data-cancel-task]").forEach((btn) => {
+  slot.querySelectorAll("[data-cancel-task]").forEach((btn) => {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
       const id = btn.getAttribute("data-cancel-task");
       try {
         await api.cancelTask(id);
         showToast("Cancel requested", "info");
-        void loadTasks(() => patchRecentTasksCard(container, rerender, locale));
+        void loadTasks(() => patchRecentTasksCard(container, ctx, locale));
       } catch (err) {
         showToast(err.message || "Cancel failed", "error");
       }
@@ -638,25 +793,49 @@ function bindRecentTasksCard(container, rerender, locale) {
   });
 }
 
-function bindAgentSubTab(container, client, ctx, rerender) {
+function bindAgentSubTab(container, client, ctx) {
   const locale = getLocale();
+
+  const bindTargetInput = () => {
+    container.querySelector("#rc-tab")?.addEventListener("change", (e) => {
+      state.tabId = e.target.value;
+    });
+    container.querySelector("#rc-open-url")?.addEventListener("input", (e) => {
+      state.openUrl = e.target.value;
+    });
+  };
+  bindTargetInput();
+
+  // In-place patch on action / convMode change (zero scroll reset, zero focus loss!)
   container.querySelector("#rc-action")?.addEventListener("change", (e) => {
     state.action = e.target.value;
-    rerender();
+    const slot = container.querySelector("#rc-target-slot");
+    if (slot) {
+      slot.innerHTML = renderComposerTargetSlot(client);
+      bindTargetInput();
+    }
   });
-  container.querySelector("#rc-tab")?.addEventListener("change", (e) => {
-    state.tabId = e.target.value;
-  });
-  container.querySelector("#rc-open-url")?.addEventListener("input", (e) => {
-    state.openUrl = e.target.value;
-  });
+
   container.querySelector("#rc-conv-mode")?.addEventListener("change", (e) => {
     state.convMode = e.target.value;
-    rerender();
+    const idInput = container.querySelector("#rc-conv-id");
+    if (idInput) {
+      idInput.style.display = state.convMode === "id" ? "" : "none";
+      if (state.convMode === "id") idInput.focus();
+    }
   });
+
   container.querySelector("#rc-conv-id")?.addEventListener("input", (e) => {
     state.convIdInput = e.target.value;
   });
+
+  container.querySelector("#rc-copy-cid")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    await copyText(client.clientId);
+    flashCopied(btn);
+    showToast(t("common.copied"), "success");
+  });
+
   const promptEl = container.querySelector("#rc-prompt");
   promptEl?.addEventListener("input", (e) => {
     state.prompt = e.target.value;
@@ -675,7 +854,8 @@ function bindAgentSubTab(container, client, ctx, rerender) {
       return;
     }
     state.dispatching = true;
-    rerender();
+    const btn = container.querySelector("#rc-dispatch");
+    if (btn) btn.disabled = true;
     try {
       const payload = {
         action: state.action,
@@ -697,9 +877,9 @@ function bindAgentSubTab(container, client, ctx, rerender) {
       const res = await api.createTask(payload);
       state.activeTask = res.task;
       state.prompt = "";
-      state.tasks.unshift(res.task);
+      upsertTask(res.task);
       attachTaskStream(res.task.taskId, () => {
-        void loadTasks(() => patchRecentTasksCard(container, rerender, locale));
+        void loadTasks(() => patchRecentTasksCard(container, ctx, locale));
         void ctx.refreshAll();
       });
       showToast(`Task ${res.task.taskId} dispatched`, "success");
@@ -707,7 +887,7 @@ function bindAgentSubTab(container, client, ctx, rerender) {
       showToast(err.message || "Dispatch failed", "error");
     } finally {
       state.dispatching = false;
-      rerender();
+      renderSubTabBody(container, client, ctx, false);
     }
   };
 
@@ -718,6 +898,16 @@ function bindAgentSubTab(container, client, ctx, rerender) {
       void dispatch();
     }
   });
+
+  container.querySelector("#rc-copy-stream")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const text = state.streamText || state.activeTask?.result || state.activeTask?.error || "";
+    if (!text) return;
+    await copyText(text);
+    flashCopied(btn);
+    showToast(t("common.copied"), "success");
+  });
+
   container.querySelector("#rc-cancel-active")?.addEventListener("click", async () => {
     if (!state.activeTask) return;
     try {
@@ -729,10 +919,11 @@ function bindAgentSubTab(container, client, ctx, rerender) {
       showToast(err.message || "Cancel failed", "error");
     }
   });
+
   container.querySelector("#rc-close-stream")?.addEventListener("click", () => {
     closeRemoteStream();
     state.activeTask = null;
-    rerender();
+    renderSubTabBody(container, client, ctx, false);
   });
 }
 
@@ -755,7 +946,7 @@ function renderTabsSubTab(client) {
               ${tabs
                 .map(
                   (tab) => `
-                <div class="df-row">
+                <div class="df-row df-tab-row">
                   <div class="df-row-main">
                     <div class="df-row-title">
                       <span class="df-pill mono">#${esc(tab.tabId)}</span>
@@ -764,27 +955,27 @@ function renderTabsSubTab(client) {
                     </div>
                     <div class="df-row-meta">
                       <span class="mono truncate" style="max-width:440px">${esc(tab.url)}</span>
-                      ${tab.activeConvId ? `<span class="mono">conv:${esc(tab.activeConvId.slice(0, 14))}</span>` : ""}
+                      ${tab.activeConvId ? `<span class="mono">${esc(formatConvShort(tab.activeConvId))}</span>` : ""}
                     </div>
                   </div>
-                  <div class="df-row-right">
-                    <button type="button" class="df-btn df-btn-sm" data-fp-shot="${esc(tab.tabId)}" ${state.fastPathBusy ? "disabled" : ""}>${icon("camera")} ${esc(t("remote.screenshot"))}</button>
+                  <div class="df-row-right df-tab-actions">
+                    <button type="button" class="df-btn df-btn-sm" data-fp-shot="${esc(tab.tabId)}" ${state.fastPathBusy ? "disabled" : ""}>${icon("camera")}<span>${esc(t("remote.screenshot"))}</span></button>
                     <button type="button" class="df-btn df-btn-sm" data-fp-content="${esc(tab.tabId)}" ${state.fastPathBusy ? "disabled" : ""}>${esc(t("remote.readContent"))}</button>
                     <button type="button" class="df-btn df-btn-sm" data-fp-nav="${esc(tab.tabId)}">${esc(t("remote.navigate"))}</button>
                     <button type="button" class="df-btn df-btn-sm" data-fp-eval="${esc(tab.tabId)}">${esc(t("remote.eval"))}</button>
-                    <button type="button" class="df-btn df-btn-sm df-btn-primary" data-fp-agent="${esc(tab.tabId)}">${esc(t("remote.useForAgent"))}</button>
-                    <button type="button" class="df-btn df-btn-sm df-btn-danger" data-fp-close="${esc(tab.tabId)}">${esc(t("remote.closeTab"))}</button>
+                    <button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" data-fp-agent="${esc(tab.tabId)}">${esc(t("remote.useForAgent"))}</button>
+                    <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm df-btn-icon" data-fp-close="${esc(tab.tabId)}" aria-label="${esc(t("remote.closeTab"))}" title="${esc(t("remote.closeTab"))}">${icon("close")}</button>
                   </div>
                 </div>
-                ${
-                  state.evalTabId === tab.tabId
-                    ? `<div style="padding:10px 14px;background:var(--bg-panel);border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center">
-                        <input class="df-input mono" id="fp-eval-expr" value="${esc(state.evalExpr)}" placeholder="JavaScript expression (Enter to run)">
-                        <button type="button" class="df-btn df-btn-primary df-btn-sm" id="fp-eval-run" ${state.fastPathBusy ? "disabled" : ""}>Run</button>
-                        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="fp-eval-cancel">${esc(t("common.close"))}</button>
-                      </div>`
-                    : ""
-                }`,
+                <div class="df-collapse ${state.evalTabId === tab.tabId ? "is-open" : ""}" data-eval-drawer="${esc(tab.tabId)}">
+                  <div class="df-collapse-inner">
+                    <div style="padding:10px 14px;background:var(--bg-panel);border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center">
+                      <input class="df-input mono" data-eval-input="${esc(tab.tabId)}" value="${esc(state.evalExpr)}" placeholder="JavaScript expression (Enter to run)">
+                      <button type="button" class="df-btn df-btn-primary df-btn-sm" data-eval-run="${esc(tab.tabId)}" ${state.fastPathBusy ? "disabled" : ""}>Run</button>
+                      <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-eval-cancel="${esc(tab.tabId)}">${esc(t("common.close"))}</button>
+                    </div>
+                  </div>
+                </div>`,
                 )
                 .join("")}
             </div>`
@@ -797,7 +988,7 @@ function renderTabsSubTab(client) {
             <div class="df-card-header">
               <div class="df-card-title">${icon("camera")} <span>${esc(state.screenshotMeta)}</span></div>
               <div style="display:flex;gap:6px">
-                <a class="df-btn df-btn-sm" href="${esc(state.screenshotDataUrl)}" download="duoflow-screenshot.jpg">${icon("download")} Download</a>
+                <a class="df-btn df-btn-sm" href="${esc(state.screenshotDataUrl)}" download="duoflow-screenshot.jpg">${icon("download")}<span>Download</span></a>
                 <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="fp-clear-shot">${esc(t("common.close"))}</button>
               </div>
             </div>
@@ -811,7 +1002,10 @@ function renderTabsSubTab(client) {
         ? `<div class="df-card df-card-tight">
             <div class="df-card-header">
               <div class="df-card-title">${esc(state.fastPathOutputTitle)}</div>
-              <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="fp-clear-out">${esc(t("common.close"))}</button>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="fp-copy-out">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="fp-clear-out">${esc(t("common.close"))}</button>
+              </div>
             </div>
             <div style="padding:12px"><pre class="df-pre">${esc(state.fastPathOutputText)}</pre></div>
           </div>`
@@ -820,8 +1014,10 @@ function renderTabsSubTab(client) {
   `;
 }
 
-function bindTabsSubTab(container, client, ctx, rerender) {
+function bindTabsSubTab(container, client, ctx) {
   const { refreshAll } = ctx;
+  const rerenderBody = () => renderSubTabBody(container, client, ctx, false);
+
   const openUrlEl = container.querySelector("#fp-open-url");
   openUrlEl?.addEventListener("input", (e) => {
     state.openTabUrl = e.target.value;
@@ -831,9 +1027,9 @@ function bindTabsSubTab(container, client, ctx, rerender) {
     const url = state.openTabUrl.trim();
     if (!url) return;
     state.fastPathBusy = true;
-    rerender();
+    rerenderBody();
     try {
-      await api.openTab(client.clientId, url);
+      await api.openTab(client.clientId, { url });
       state.openTabUrl = "";
       showToast("Tab opened", "success");
       setTimeout(() => void refreshAll(), 600);
@@ -841,7 +1037,7 @@ function bindTabsSubTab(container, client, ctx, rerender) {
       showToast(err.message || "Open tab failed", "error");
     } finally {
       state.fastPathBusy = false;
-      rerender();
+      rerenderBody();
     }
   };
 
@@ -857,7 +1053,7 @@ function bindTabsSubTab(container, client, ctx, rerender) {
     btn.addEventListener("click", async () => {
       const tabId = btn.getAttribute("data-fp-shot");
       state.fastPathBusy = true;
-      rerender();
+      rerenderBody();
       try {
         const res = await api.screenshotTab(client.clientId, tabId);
         state.screenshotDataUrl = res.dataUrl || res.image || null;
@@ -866,7 +1062,7 @@ function bindTabsSubTab(container, client, ctx, rerender) {
         showToast(err.message || "Screenshot failed", "error");
       } finally {
         state.fastPathBusy = false;
-        rerender();
+        rerenderBody();
       }
     });
   });
@@ -875,7 +1071,7 @@ function bindTabsSubTab(container, client, ctx, rerender) {
     btn.addEventListener("click", async () => {
       const tabId = btn.getAttribute("data-fp-content");
       state.fastPathBusy = true;
-      rerender();
+      rerenderBody();
       try {
         const res = await api.readTabContent(client.clientId, tabId);
         state.fastPathOutputTitle = `DOM Content · Tab #${tabId}`;
@@ -889,7 +1085,7 @@ function bindTabsSubTab(container, client, ctx, rerender) {
         showToast(err.message || "Read content failed", "error");
       } finally {
         state.fastPathBusy = false;
-        rerender();
+        rerenderBody();
       }
     });
   });
@@ -897,10 +1093,17 @@ function bindTabsSubTab(container, client, ctx, rerender) {
   container.querySelectorAll("[data-fp-nav]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const tabId = btn.getAttribute("data-fp-nav");
-      const url = window.prompt("Navigate tab to URL:", "https://");
+      const url = await openPromptDialog({
+        title: `${t("remote.navigatePromptTitle")} (#${tabId})`,
+        label: t("remote.navigatePromptLabel"),
+        placeholder: "https://example.com",
+        defaultValue: "https://",
+        confirmLabel: t("remote.navigate"),
+        required: true,
+      });
       if (!url?.trim()) return;
       state.fastPathBusy = true;
-      rerender();
+      rerenderBody();
       try {
         await api.navigateTab(client.clientId, tabId, url.trim());
         showToast(`Navigating tab #${tabId}`, "success");
@@ -909,51 +1112,63 @@ function bindTabsSubTab(container, client, ctx, rerender) {
         showToast(err.message || "Navigate failed", "error");
       } finally {
         state.fastPathBusy = false;
-        rerender();
+        rerenderBody();
       }
     });
   });
 
+  // Smooth in-place Eval drawer toggle (no full-view re-render!)
   container.querySelectorAll("[data-fp-eval]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tabId = btn.getAttribute("data-fp-eval");
       state.evalTabId = state.evalTabId === tabId ? null : tabId;
-      rerender();
-      container.querySelector("#fp-eval-expr")?.focus();
+      container.querySelectorAll("[data-eval-drawer]").forEach((drawer) => {
+        const open = drawer.getAttribute("data-eval-drawer") === state.evalTabId;
+        drawer.classList.toggle("is-open", open);
+        if (open) {
+          drawer.querySelector("input")?.focus();
+        }
+      });
     });
   });
 
-  const evalInput = container.querySelector("#fp-eval-expr");
-  evalInput?.addEventListener("input", (e) => {
-    state.evalExpr = e.target.value;
-  });
-  container.querySelector("#fp-eval-cancel")?.addEventListener("click", () => {
-    state.evalTabId = null;
-    rerender();
-  });
-
-  const doEval = async () => {
-    if (!state.evalTabId || !state.evalExpr.trim()) return;
+  const doEval = async (tabId) => {
+    if (!tabId || !state.evalExpr.trim()) return;
     state.fastPathBusy = true;
-    rerender();
+    rerenderBody();
     try {
-      const res = await api.evalTab(client.clientId, state.evalTabId, state.evalExpr);
-      state.fastPathOutputTitle = `Eval Result · Tab #${state.evalTabId}`;
+      const res = await api.evalTab(client.clientId, tabId, state.evalExpr);
+      state.fastPathOutputTitle = `Eval Result · Tab #${tabId}`;
       state.fastPathOutputText = prettyJson(res.result ?? res);
     } catch (err) {
       showToast(err.message || "Eval failed", "error");
     } finally {
       state.fastPathBusy = false;
-      rerender();
+      rerenderBody();
     }
   };
 
-  container.querySelector("#fp-eval-run")?.addEventListener("click", () => void doEval());
-  evalInput?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      void doEval();
-    }
+  container.querySelectorAll("[data-eval-input]").forEach((input) => {
+    input.addEventListener("input", (e) => {
+      state.evalExpr = e.target.value;
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void doEval(input.getAttribute("data-eval-input"));
+      }
+    });
+  });
+  container.querySelectorAll("[data-eval-run]").forEach((btn) => {
+    btn.addEventListener("click", () => void doEval(btn.getAttribute("data-eval-run")));
+  });
+  container.querySelectorAll("[data-eval-cancel]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.evalTabId = null;
+      container.querySelectorAll("[data-eval-drawer]").forEach((d) => {
+        d.classList.remove("is-open");
+      });
+    });
   });
 
   container.querySelectorAll("[data-fp-agent]").forEach((btn) => {
@@ -961,7 +1176,14 @@ function bindTabsSubTab(container, client, ctx, rerender) {
       state.tabId = btn.getAttribute("data-fp-agent");
       state.action = "agent.run";
       state.subTab = "agent";
-      rerender();
+      const tabsBar = container.querySelector("#rc-tabs-bar");
+      tabsBar?.querySelectorAll("[data-subtab]").forEach((el) => {
+        const active = el.getAttribute("data-subtab") === "agent";
+        el.classList.toggle("is-active", active);
+        el.setAttribute("aria-selected", String(active));
+      });
+      positionTabIndicator(tabsBar, true);
+      renderSubTabBody(container, client, ctx, true);
       container.querySelector("#rc-prompt")?.focus();
     });
   });
@@ -969,7 +1191,13 @@ function bindTabsSubTab(container, client, ctx, rerender) {
   container.querySelectorAll("[data-fp-close]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const tabId = btn.getAttribute("data-fp-close");
-      if (!window.confirm(`Close tab #${tabId}?`)) return;
+      const ok = await openConfirmDialog({
+        title: `${t("remote.closeTab")} (#${tabId})`,
+        description: t("remote.closeTabConfirm"),
+        confirmLabel: t("remote.closeTab"),
+        destructive: true,
+      });
+      if (!ok) return;
       try {
         await api.closeTab(client.clientId, tabId);
         showToast(`Closed tab #${tabId}`, "info");
@@ -982,11 +1210,17 @@ function bindTabsSubTab(container, client, ctx, rerender) {
 
   container.querySelector("#fp-clear-shot")?.addEventListener("click", () => {
     state.screenshotDataUrl = null;
-    rerender();
+    rerenderBody();
+  });
+  container.querySelector("#fp-copy-out")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    await copyText(state.fastPathOutputText || "");
+    flashCopied(btn);
+    showToast(t("common.copied"), "success");
   });
   container.querySelector("#fp-clear-out")?.addEventListener("click", () => {
     state.fastPathOutputText = "";
-    rerender();
+    rerenderBody();
   });
 }
 
@@ -998,26 +1232,26 @@ function renderConvsSubTab(_client, locale) {
   return `
     <div class="df-convs-grid">
       <div class="df-card df-card-tight">
-        <div class="df-card-header">
-          <div class="df-card-title">
-            <span>${esc(t("remote.tabConvs"))}</span>
+        <div class="df-card-header df-card-header-nowrap">
+          <div class="df-card-title truncate">
+            <span class="truncate">${esc(t("remote.tabConvs"))}</span>
             <span class="df-nav-badge">${convs.length}</span>
           </div>
-          <div style="display:flex;gap:6px">
-            <button type="button" class="df-btn df-btn-sm df-btn-primary" id="cv-new">+ ${esc(t("remote.convCreate"))}</button>
+          <div style="display:flex;gap:5px;flex-shrink:0">
+            <button type="button" class="df-btn df-btn-sm df-btn-primary" id="cv-new" aria-label="${esc(t("remote.convCreateTitle"))}">+ ${esc(t("remote.convCreate"))}</button>
             <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon ${state.convsLoading ? "is-refreshing" : ""}" id="cv-refresh" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}" ${state.convsLoading ? "disabled" : ""}>${icon("refresh")}</button>
           </div>
         </div>
         ${
           state.convsLoading
-            ? `<div class="df-empty is-compact"><div class="df-boot-spinner"></div></div>`
+            ? renderSkeletonRows(4)
             : convs.length === 0
               ? renderEmptyState({ title: t("remote.convEmpty"), compact: true })
-              : `<div class="df-list">
+              : `<div class="df-list" role="listbox" aria-label="${esc(t("remote.tabConvs"))}">
                   ${convs
                     .map(
                       (cv) => `
-                    <div class="df-row is-clickable ${cv.id === state.selectedConvId ? "is-selected" : ""}" role="button" tabindex="0" data-cv-id="${esc(cv.id)}">
+                    <div class="df-row is-clickable ${cv.id === state.selectedConvId ? "is-selected" : ""}" role="option" aria-selected="${cv.id === state.selectedConvId}" tabindex="0" data-cv-id="${esc(cv.id)}">
                       <div class="df-row-main">
                         <div class="df-row-title truncate">${esc(cv.title || cv.id)}</div>
                         <div class="df-row-meta">
@@ -1035,31 +1269,29 @@ function renderConvsSubTab(_client, locale) {
       <div class="df-card df-card-tight">
         ${
           !state.selectedConvId
-            ? renderEmptyState({ title: "Select a conversation to view messages", compact: true })
+            ? renderEmptyState({ title: t("remote.convSelectPrompt"), compact: true })
             : state.convDetailLoading
-              ? `<div class="df-empty is-compact"><div class="df-boot-spinner"></div></div>`
+              ? renderSkeletonRows(4)
               : `
-                <div class="df-card-header">
-                  <div class="df-card-title truncate">${esc(detail?.title || state.selectedConvId)}</div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <div class="df-card-header df-card-header-nowrap">
+                  <div class="df-card-title truncate" style="flex:1;min-width:0">${esc(detail?.title || state.selectedConvId)}</div>
+                  <div style="display:flex;gap:5px;flex-shrink:0">
                     <button type="button" class="df-btn df-btn-sm" id="cv-focus">${esc(t("remote.convSelect"))}</button>
                     <button type="button" class="df-btn df-btn-sm" id="cv-rename">${esc(t("remote.convRename"))}</button>
-                    <button type="button" class="df-btn df-btn-sm df-btn-primary" id="cv-dispatch">${esc(t("remote.useForAgent"))}</button>
-                    <button type="button" class="df-btn df-btn-danger df-btn-sm df-btn-icon" id="cv-delete" aria-label="${esc(t("common.delete"))}" title="${esc(t("common.delete"))}">${icon("trash")}</button>
+                    <button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" id="cv-dispatch">${esc(t("remote.useForAgent"))}</button>
+                    <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm df-btn-icon" id="cv-delete" aria-label="${esc(t("common.delete"))}" title="${esc(t("common.delete"))}">${icon("trash")}</button>
                   </div>
                 </div>
-                <div class="df-timeline">
+                <div class="df-conv-thread">
                   ${
                     messages.length === 0
                       ? renderEmptyState({ title: t("common.noData"), compact: true })
                       : messages
                           .map(
                             (m) => `
-                        <div class="df-msg-card">
-                          <div class="df-msg-head">
-                            <span class="df-pill ${m.role === "user" ? "df-pill-accent" : "df-pill-green"}">${esc(m.role || "msg")}</span>
-                          </div>
-                          <div class="df-msg-body">${esc(typeof m.content === "string" ? m.content : prettyJson(m.content))}</div>
+                        <div class="df-conv-msg">
+                          <span class="df-pill ${m.role === "user" ? "df-pill-accent" : "df-pill-green"}">${esc(m.role || "msg")}</span>
+                          <div class="df-msg-text">${esc((typeof m.content === "string" ? m.content : prettyJson(m.content)).trim())}</div>
                         </div>`,
                           )
                           .join("")
@@ -1071,18 +1303,28 @@ function renderConvsSubTab(_client, locale) {
   `;
 }
 
-function bindConvsSubTab(container, client, rerender) {
+function bindConvsSubTab(container, client, ctx) {
+  const rerenderBody = () => renderSubTabBody(container, client, ctx, false);
+
   container
     .querySelector("#cv-refresh")
-    ?.addEventListener("click", () => void loadConversations(client.clientId, rerender));
+    ?.addEventListener("click", () => void loadConversations(client.clientId, rerenderBody));
 
   container.querySelector("#cv-new")?.addEventListener("click", async () => {
-    const title = window.prompt("New conversation title (optional):", "");
+    const title = await openPromptDialog({
+      title: t("remote.convCreateTitle"),
+      label: t("remote.convTitleLabel"),
+      placeholder: "e.g. Sprint triage",
+      confirmLabel: t("remote.convCreate"),
+    });
     if (title === null) return;
     try {
-      await api.createClientConversation(client.clientId, title.trim() || undefined);
+      await api.createClientConversation(
+        client.clientId,
+        title.trim() ? { title: title.trim() } : {},
+      );
       showToast("Conversation created", "success");
-      await loadConversations(client.clientId, rerender);
+      await loadConversations(client.clientId, rerenderBody);
     } catch (err) {
       showToast(err.message || "Create failed", "error");
     }
@@ -1091,7 +1333,7 @@ function bindConvsSubTab(container, client, rerender) {
   container.querySelectorAll("[data-cv-id]").forEach((row) => {
     const activate = () => {
       const id = row.getAttribute("data-cv-id");
-      if (id) void loadConversationDetail(client.clientId, id, rerender);
+      if (id) void loadConversationDetail(client.clientId, id, rerenderBody);
     };
     row.addEventListener("click", activate);
     row.addEventListener("keydown", (e) => {
@@ -1114,13 +1356,19 @@ function bindConvsSubTab(container, client, rerender) {
 
   container.querySelector("#cv-rename")?.addEventListener("click", async () => {
     if (!state.selectedConvId) return;
-    const nextTitle = window.prompt("New title:", state.convDetail?.title || "");
+    const nextTitle = await openPromptDialog({
+      title: t("remote.convRenameTitle"),
+      label: t("remote.convTitleLabel"),
+      defaultValue: state.convDetail?.title || "",
+      confirmLabel: t("common.save"),
+      required: true,
+    });
     if (!nextTitle?.trim()) return;
     try {
       await api.renameClientConversation(client.clientId, state.selectedConvId, nextTitle.trim());
       showToast("Renamed", "success");
-      await loadConversations(client.clientId, rerender);
-      await loadConversationDetail(client.clientId, state.selectedConvId, rerender);
+      await loadConversations(client.clientId, rerenderBody);
+      await loadConversationDetail(client.clientId, state.selectedConvId, rerenderBody);
     } catch (err) {
       showToast(err.message || "Rename failed", "error");
     }
@@ -1131,18 +1379,32 @@ function bindConvsSubTab(container, client, rerender) {
     state.convMode = "id";
     state.convIdInput = state.selectedConvId;
     state.subTab = "agent";
-    rerender();
+    const tabsBar = container.querySelector("#rc-tabs-bar");
+    tabsBar?.querySelectorAll("[data-subtab]").forEach((el) => {
+      const active = el.getAttribute("data-subtab") === "agent";
+      el.classList.toggle("is-active", active);
+      el.setAttribute("aria-selected", String(active));
+    });
+    positionTabIndicator(tabsBar, true);
+    renderSubTabBody(container, client, ctx, true);
     container.querySelector("#rc-prompt")?.focus();
   });
 
   container.querySelector("#cv-delete")?.addEventListener("click", async () => {
-    if (!state.selectedConvId || !window.confirm(t("common.confirmDelete"))) return;
+    if (!state.selectedConvId) return;
+    const ok = await openConfirmDialog({
+      title: t("common.confirmDelete"),
+      description: `${t("common.delete")} (${state.convDetail?.title || state.selectedConvId})?`,
+      confirmLabel: t("common.delete"),
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await api.deleteClientConversation(client.clientId, state.selectedConvId);
       state.selectedConvId = null;
       state.convDetail = null;
       showToast("Deleted", "info");
-      await loadConversations(client.clientId, rerender);
+      await loadConversations(client.clientId, rerenderBody);
     } catch (err) {
       showToast(err.message || "Delete failed", "error");
     }

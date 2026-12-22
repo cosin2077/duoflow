@@ -6,6 +6,7 @@ import {
   formatRelativeTime,
   formatTime,
   icon,
+  openConfirmDialog,
   renderEmptyState,
   renderSkeletonRows,
   showToast,
@@ -20,12 +21,14 @@ const state = {
 };
 
 export async function loadSyncData(onDone) {
+  if (state.loading) return;
   state.loading = true;
   state.error = "";
+  const startedAt = Date.now();
   try {
     const [cfgResult, archResult] = await Promise.allSettled([
       api.getConfigSyncMeta(),
-      api.listArchives(30),
+      api.listArchiveSnapshots(30),
     ]);
     const errors = [];
     if (cfgResult.status === "fulfilled") {
@@ -41,10 +44,14 @@ export async function loadSyncData(onDone) {
       errors.push(archResult.reason?.message || "Archive list failed");
     }
     state.error = errors.join(" · ");
-    state.loaded = true;
   } catch (err) {
     state.error = err.message || t("sync.loadError");
   } finally {
+    const elapsed = Date.now() - startedAt;
+    if (state.loaded && elapsed < 360) {
+      await new Promise((r) => setTimeout(r, 360 - elapsed));
+    }
+    state.loaded = true;
     state.loading = false;
     onDone?.();
   }
@@ -52,7 +59,10 @@ export async function loadSyncData(onDone) {
 
 export function renderSyncView(container, ctx, opts = {}) {
   const locale = getLocale();
-  const rerender = () => renderSyncView(container, ctx, { isPoll: false });
+  const rerender = () => {
+    if (!container.isConnected) return;
+    renderSyncView(container, ctx, { isPoll: false });
+  };
 
   if (!state.loaded && !state.loading) {
     container.innerHTML = `<div class="df-page">${renderSkeletonRows(4)}</div>`;
@@ -60,7 +70,6 @@ export function renderSyncView(container, ctx, opts = {}) {
     return;
   }
 
-  // Avoid wiping view during background poll if already rendered cleanly
   if (opts.isPoll && state.loaded && !state.loading) {
     return;
   }
@@ -73,8 +82,8 @@ export function renderSyncView(container, ctx, opts = {}) {
     <div class="df-page">
       ${
         state.error
-          ? `<div class="df-alert df-alert-error" style="justify-content:space-between;align-items:center">
-              <div style="display:flex;align-items:center;gap:8px">
+          ? `<div class="df-alert df-alert-error" role="alert" style="justify-content:space-between;align-items:center">
+              <div style="display:flex;align-items:flex-start;gap:8px">
                 ${icon("alert")}
                 <span>${esc(t("sync.loadError"))}: ${esc(state.error)}</span>
               </div>
@@ -143,7 +152,7 @@ export function renderSyncView(container, ctx, opts = {}) {
                               </div>
                             </div>
                             <div class="df-row-right">
-                              <button type="button" class="df-btn df-btn-danger df-btn-sm df-btn-icon" data-del-cs="${esc(h.id)}" aria-label="${esc(t("common.delete"))}" title="${esc(t("common.delete"))}">
+                              <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm df-btn-icon" data-del-cs="${esc(h.id)}" aria-label="${esc(t("common.delete"))}" title="${esc(t("common.delete"))}">
                                 ${icon("trash")}
                               </button>
                             </div>
@@ -182,7 +191,7 @@ export function renderSyncView(container, ctx, opts = {}) {
                     <div class="df-row">
                       <div class="df-row-main">
                         <div class="df-row-title">
-                          <span class="mono" style="font-size:12px">${esc(s.id)}</span>
+                          <span class="mono truncate" style="font-size:12px">${esc(s.id)}</span>
                           <span class="df-pill">${esc(s.device?.name || s.device?.id || "device")}</span>
                         </div>
                         <div class="df-row-meta">
@@ -193,7 +202,7 @@ export function renderSyncView(container, ctx, opts = {}) {
                         </div>
                       </div>
                       <div class="df-row-right">
-                        <button type="button" class="df-btn df-btn-danger df-btn-sm df-btn-icon" data-del-arch="${esc(s.id)}" aria-label="${esc(t("common.delete"))}" title="${esc(t("common.delete"))}">
+                        <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm df-btn-icon" data-del-arch="${esc(s.id)}" aria-label="${esc(t("common.delete"))}" title="${esc(t("common.delete"))}">
                           ${icon("trash")}
                         </button>
                       </div>
@@ -207,18 +216,30 @@ export function renderSyncView(container, ctx, opts = {}) {
     </div>
   `;
 
-  container.querySelector("#sy-reload")?.addEventListener("click", () => {
+  const triggerReload = () => {
+    const btn = container.querySelector("#sy-reload");
+    if (btn) {
+      btn.classList.add("is-refreshing");
+      btn.disabled = true;
+    }
     void loadSyncData(rerender);
-  });
-  container.querySelector("#sy-retry")?.addEventListener("click", () => {
-    void loadSyncData(rerender);
-  });
+  };
+
+  container.querySelector("#sy-reload")?.addEventListener("click", triggerReload);
+  container.querySelector("#sy-retry")?.addEventListener("click", triggerReload);
+
   container.querySelectorAll("[data-del-cs]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-del-cs");
-      if (!window.confirm(`${t("common.confirmDelete")} (${id})`)) return;
+      const ok = await openConfirmDialog({
+        title: t("common.confirmDelete"),
+        description: `${t("sync.deleteConfigConfirm")} (${id})`,
+        confirmLabel: t("common.delete"),
+        destructive: true,
+      });
+      if (!ok) return;
       try {
-        await api.deleteConfigSyncHistory(id);
+        await api.deleteConfigSyncVersion(id);
         showToast("Deleted snapshot version", "success");
         await loadSyncData(rerender);
       } catch (err) {
@@ -226,12 +247,19 @@ export function renderSyncView(container, ctx, opts = {}) {
       }
     });
   });
+
   container.querySelectorAll("[data-del-arch]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-del-arch");
-      if (!window.confirm(`${t("common.confirmDelete")} (${id})`)) return;
+      const ok = await openConfirmDialog({
+        title: t("common.confirmDelete"),
+        description: `${t("sync.deleteArchiveConfirm")} (${id})`,
+        confirmLabel: t("common.delete"),
+        destructive: true,
+      });
+      if (!ok) return;
       try {
-        await api.deleteArchive(id);
+        await api.deleteArchiveSnapshot(id);
         showToast("Deleted archive snapshot", "success");
         await loadSyncData(rerender);
       } catch (err) {

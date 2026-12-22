@@ -91,10 +91,10 @@ export const api = {
     }),
 
   // Fast Path Tabs
-  openTab: (clientId, body) =>
+  openTab: (clientId, bodyOrUrl) =>
     apiRequest(`/remote-control/clients/${encodeURIComponent(clientId)}/tabs`, {
       method: "POST",
-      body,
+      body: typeof bodyOrUrl === "string" ? { url: bodyOrUrl } : bodyOrUrl,
     }),
   closeTab: (clientId, tabId, force = false) =>
     apiRequest(
@@ -123,19 +123,31 @@ export const api = {
     ),
 
   // Client Conversations
-  listClientConversations: (clientId, limit = 50) =>
-    apiRequest(
-      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations?limit=${limit}`,
-    ),
+  listClientConversations: (clientId, limitOrOpts = 50) => {
+    const lim =
+      typeof limitOrOpts === "object" && limitOrOpts !== null
+        ? Number(limitOrOpts.limit || 50)
+        : Number(limitOrOpts || 50);
+    return apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations?limit=${encodeURIComponent(String(lim))}`,
+    );
+  },
   getClientConversation: (clientId, convId) =>
     apiRequest(
       `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}?includeToolCalls=true`,
     ),
-  createClientConversation: (clientId, body = {}) =>
-    apiRequest(`/remote-control/clients/${encodeURIComponent(clientId)}/conversations`, {
+  createClientConversation: (clientId, bodyOrTitle = {}) => {
+    const body =
+      typeof bodyOrTitle === "string"
+        ? bodyOrTitle.trim()
+          ? { title: bodyOrTitle.trim() }
+          : {}
+        : bodyOrTitle || {};
+    return apiRequest(`/remote-control/clients/${encodeURIComponent(clientId)}/conversations`, {
       method: "POST",
       body,
-    }),
+    });
+  },
   selectClientConversation: (clientId, convId, tabId) =>
     apiRequest(
       `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}/select`,

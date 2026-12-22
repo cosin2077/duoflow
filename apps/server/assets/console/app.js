@@ -1,6 +1,14 @@
 import { api, DOCS_URL, setCsrfToken, setUnauthorizedHandler } from "./api.js";
 import { getLocale, setLocale, t } from "./i18n.js";
-import { esc, IS_MAC, icon, showToast } from "./utils.js";
+import {
+  bindModalFocusTrap,
+  esc,
+  formatRelativeTime,
+  IS_MAC,
+  icon,
+  prefersReducedMotion,
+  showToast,
+} from "./utils.js";
 import { renderOverviewView } from "./view-overview.js";
 import {
   closeRemoteStream,
@@ -12,6 +20,7 @@ import { loadSyncData, renderSyncView } from "./view-sync.js";
 import {
   focusTrajectorySearch,
   getSelectedTrajectoryId,
+  getTrajectoryFilters,
   renderTrajectoriesView,
   selectTrajectoryId,
   setTrajectoryFilters,
@@ -35,22 +44,29 @@ const store = {
   cmdOpen: false,
   cmdQuery: "",
   cmdIndex: 0,
+  shortcutsOpen: false,
   overview: null,
   clients: [],
   trajectories: [],
   refreshing: false,
   lastDataSignature: "",
+  lastSyncedAt: 0,
+  pollError: "",
 };
 
 let pollTimer = null;
+let syncLabelTimer = null;
 let shellMounted = false;
 let loginMounted = false;
 let lastFocusedBeforeCmd = null;
+let cmdSessionId = 0;
+let untrapCmd = null;
 let themeTransitionTimer = null;
+let chordTimer = null;
 
 function applyTheme(theme, animate = false) {
   store.theme = theme === "light" ? "light" : "dark";
-  if (animate) {
+  if (animate && !prefersReducedMotion()) {
     document.documentElement.classList.add("is-theme-transitioning");
     clearTimeout(themeTransitionTimer);
     themeTransitionTimer = setTimeout(() => {
@@ -76,21 +92,38 @@ function syncThemeButtons() {
 applyTheme(store.theme, false);
 document.documentElement.lang = getLocale();
 
-/* ==================== URL Hash Routing ==================== */
+/* ==================== URL Hash Routing & Filter Sync ==================== */
 function parseHashRoute() {
   const raw = (window.location.hash || "").replace(/^#\/?/, "");
-  if (!raw) return { view: "overview" };
-  const [pathPart] = raw.split("?");
+  if (!raw) return { view: "overview", recognized: true };
+  const [pathPart, queryPart = ""] = raw.split("?");
   const parts = pathPart.split("/").filter(Boolean);
   const first = parts[0];
+  const params = new URLSearchParams(queryPart);
+
+  if (first === "overview") return { view: "overview", recognized: true };
   if (first === "remote") {
-    return { view: "remote", clientId: parts[1] ? decodeURIComponent(parts[1]) : null };
+    return {
+      view: "remote",
+      recognized: true,
+      clientId: parts[1] ? decodeURIComponent(parts[1]) : null,
+    };
   }
   if (first === "trajectories") {
-    return { view: "trajectories", trajectoryId: parts[1] ? decodeURIComponent(parts[1]) : null };
+    return {
+      view: "trajectories",
+      recognized: true,
+      trajectoryId: parts[1] ? decodeURIComponent(parts[1]) : null,
+      filters: {
+        search: params.get("q") || "",
+        outcome: params.get("outcome") || "all",
+        issuesOnly: params.get("issues") === "1",
+        signal: params.get("signal") || "",
+      },
+    };
   }
-  if (first === "sync") return { view: "sync" };
-  return { view: "overview" };
+  if (first === "sync") return { view: "sync", recognized: true };
+  return { view: "overview", recognized: false };
 }
 
 function syncHashFromState(replace = false) {
@@ -100,7 +133,15 @@ function syncHashFromState(replace = false) {
     nextHash = cid ? `#/remote/${encodeURIComponent(cid)}` : "#/remote";
   } else if (store.view === "trajectories") {
     const tid = getSelectedTrajectoryId();
-    nextHash = tid ? `#/trajectories/${encodeURIComponent(tid)}` : "#/trajectories";
+    const base = tid ? `#/trajectories/${encodeURIComponent(tid)}` : "#/trajectories";
+    const f = getTrajectoryFilters();
+    const qs = new URLSearchParams();
+    if (f.search.trim()) qs.set("q", f.search.trim());
+    if (f.outcome && f.outcome !== "all") qs.set("outcome", f.outcome);
+    if (f.issuesOnly) qs.set("issues", "1");
+    if (f.signal) qs.set("signal", f.signal);
+    const qstr = qs.toString();
+    nextHash = qstr ? `${base}?${qstr}` : base;
   } else if (store.view === "sync") {
     nextHash = "#/sync";
   }
@@ -116,8 +157,12 @@ window.addEventListener("hashchange", () => {
   if (!store.auth?.authenticated) return;
   const route = parseHashRoute();
   if (route.clientId) selectRemoteClient(route.clientId);
-  if (route.trajectoryId !== undefined) selectTrajectoryId(route.trajectoryId);
+  if (route.view === "trajectories") {
+    selectTrajectoryId(route.trajectoryId || null);
+    if (route.filters) setTrajectoryFilters(route.filters);
+  }
   navigate(route.view, { fromHash: true });
+  if (!route.recognized) syncHashFromState(true);
 });
 
 /* ==================== Polling & Data ==================== */
@@ -125,6 +170,10 @@ function stopPolling() {
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
+  }
+  if (syncLabelTimer) {
+    clearInterval(syncLabelTimer);
+    syncLabelTimer = null;
   }
 }
 
@@ -135,6 +184,11 @@ function startPolling() {
       void refreshLiveData(false);
     }
   }, 6000);
+  syncLabelTimer = setInterval(() => {
+    if (shellMounted && store.lastSyncedAt && !store.pollError) {
+      patchSyncFreshness();
+    }
+  }, 5000);
 }
 
 function setRefreshingState(active) {
@@ -164,6 +218,7 @@ function computeDataSignature(overview, clients, trajectories) {
 
 async function refreshLiveData(manual = true) {
   if (!store.auth?.authenticated) return;
+  const startedAt = Date.now();
   if (manual) setRefreshingState(true);
   try {
     const [overview, clientsRes, trajRes] = await Promise.all([
@@ -180,21 +235,36 @@ async function refreshLiveData(manual = true) {
     store.clients = clients;
     store.trajectories = trajectories;
     store.lastDataSignature = nextSig;
+    store.lastSyncedAt = Date.now();
+    store.pollError = "";
 
     if (!shellMounted) {
       mountShell();
     } else {
       patchShellBadges();
+      patchSyncFreshness();
       if (manual || changed) {
         renderCurrentView({ isPoll: !manual, animate: false });
       }
     }
   } catch (err) {
-    if (err.status !== 401 && manual) {
-      showToast(err.message || "Refresh failed", "error");
+    if (err.status !== 401) {
+      store.pollError = err.message || t("common.syncPaused");
+      if (!shellMounted) {
+        // Never deadlock on boot spinner (e.g. 429/500): mount shell with retryable error indicator
+        mountShell();
+      }
+      patchSyncFreshness();
+      if (manual) showToast(err.message || "Refresh failed", "error");
     }
   } finally {
-    if (manual) setRefreshingState(false);
+    if (manual) {
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 480) {
+        await new Promise((r) => setTimeout(r, 480 - elapsed));
+      }
+      setRefreshingState(false);
+    }
   }
 }
 
@@ -211,7 +281,9 @@ async function reloadTrajectories() {
       store.clients,
       store.trajectories,
     );
+    store.lastSyncedAt = Date.now();
     patchShellBadges();
+    patchSyncFreshness();
     renderCurrentView({ isPoll: false, animate: false });
   } catch (err) {
     showToast(err.message || "Reload failed", "error");
@@ -219,11 +291,32 @@ async function reloadTrajectories() {
 }
 
 function setNavOpen(open) {
-  store.navOpen = Boolean(open);
+  const next = Boolean(open);
+  if (store.navOpen === next) return;
+  store.navOpen = next;
   const sidebar = document.getElementById("df-sidebar");
   const backdrop = document.getElementById("df-nav-backdrop");
-  sidebar?.classList.toggle("is-open", store.navOpen);
-  backdrop?.classList.toggle("is-open", store.navOpen);
+  const menuBtn = document.getElementById("df-menu-btn");
+  const mainEl = document.getElementById("df-main");
+
+  if (sidebar) {
+    sidebar.classList.add("is-drawer-animating");
+    sidebar.classList.toggle("is-open", next);
+    const cleanup = () => sidebar.classList.remove("is-drawer-animating");
+    sidebar.addEventListener("transitionend", cleanup, { once: true });
+    setTimeout(cleanup, 260);
+  }
+  backdrop?.classList.toggle("is-open", next);
+  menuBtn?.setAttribute("aria-expanded", String(next));
+  if (mainEl) mainEl.inert = next;
+
+  if (next) {
+    requestAnimationFrame(() => {
+      document.getElementById("df-drawer-close")?.focus();
+    });
+  } else if (menuBtn && window.innerWidth <= 960) {
+    menuBtn.focus();
+  }
 }
 
 function navigate(nextView, opts = {}) {
@@ -237,23 +330,24 @@ function navigate(nextView, opts = {}) {
   if (opts.clientId) selectRemoteClient(opts.clientId);
   if (opts.trajectoryId) selectTrajectoryId(opts.trajectoryId);
   if (opts.issuesOnly) setTrajectoryFilters({ issuesOnly: true, outcome: "all" });
+  if (opts.resetIssues) setTrajectoryFilters({ issuesOnly: false });
 
   if (!opts.fromHash) syncHashFromState(false);
   if (!shellMounted) {
     mountShell();
     return;
   }
-  patchShellNavState();
+  patchShellNavState(viewChanged);
   renderCurrentView({ isPoll: false, animate: viewChanged });
 }
 
-/* ==================== Login Gate (Persistent Card) ==================== */
+/* ==================== Login Gate (Persistent Card + Smooth Height) ==================== */
 function renderLogin(focusTarget = null) {
   shellMounted = false;
   if (!loginMounted || !appEl.querySelector("#df-login-card")) {
     mountLoginShell();
   }
-  updateLoginCardState(focusTarget);
+  updateLoginFields(focusTarget, false);
 }
 
 function mountLoginShell() {
@@ -276,7 +370,7 @@ function mountLoginShell() {
         </button>
       </div>
 
-      <form class="df-login-card" id="df-login-card" novalidate>
+      <form class="df-login-card is-entering" id="df-login-card" novalidate>
         <div class="df-login-head">
           ${logoHref ? `<img class="df-login-logo" src="${esc(logoHref)}" alt="DuoFlow">` : ""}
           <div>
@@ -295,8 +389,10 @@ function mountLoginShell() {
             : ""
         }
 
-        <div id="df-login-error-slot"></div>
-        <div id="df-login-fields"></div>
+        <div class="df-collapse" id="df-login-error-wrap">
+          <div class="df-collapse-inner" id="df-login-error-slot"></div>
+        </div>
+        <div class="df-login-fields-wrap" id="df-login-fields"></div>
 
         <button type="submit" class="df-btn df-btn-primary df-btn-block" id="df-login-submit" style="margin-top:6px">
           ${esc(t("login.submit"))}
@@ -307,6 +403,15 @@ function mountLoginShell() {
       </form>
     </div>
   `;
+
+  const cardEl = appEl.querySelector("#df-login-card");
+  cardEl?.addEventListener(
+    "animationend",
+    () => {
+      cardEl.classList.remove("is-entering");
+    },
+    { once: true },
+  );
 
   appEl.querySelector("#df-login-theme")?.addEventListener("click", () => {
     applyTheme(store.theme === "dark" ? "light" : "dark", true);
@@ -325,11 +430,11 @@ function mountLoginShell() {
       store.loginMode = nextMode;
       store.loginError = "";
       store.loginReveal = false;
-      updateLoginCardState("auto");
+      updateLoginFields("auto", true);
     });
   });
 
-  appEl.querySelector("#df-login-card")?.addEventListener("submit", async (e) => {
+  cardEl?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     let payload;
@@ -363,7 +468,11 @@ function mountLoginShell() {
       const initialRoute = parseHashRoute();
       store.view = initialRoute.view;
       if (initialRoute.clientId) selectRemoteClient(initialRoute.clientId);
-      if (initialRoute.trajectoryId) selectTrajectoryId(initialRoute.trajectoryId);
+      if (initialRoute.view === "trajectories") {
+        selectTrajectoryId(initialRoute.trajectoryId || null);
+        if (initialRoute.filters) setTrajectoryFilters(initialRoute.filters);
+      }
+      syncHashFromState(true);
       startPolling();
       await refreshLiveData(false);
     } catch (err) {
@@ -378,12 +487,30 @@ function mountLoginShell() {
 
 function triggerLoginError(message, focusField) {
   store.loginError = message;
-  updateLoginCardState(focusField);
+  // Preserve typed password & eye-reveal state — do NOT wipe inputs!
+  updateLoginSubmitState();
   const card = appEl.querySelector("#df-login-card");
   if (card) {
-    card.classList.remove("is-shaking");
+    card.classList.remove("is-entering", "is-shaking");
     void card.offsetWidth;
     card.classList.add("is-shaking");
+    card.addEventListener(
+      "animationend",
+      () => {
+        card.classList.remove("is-shaking");
+      },
+      { once: true },
+    );
+  }
+  const target =
+    focusField === "username"
+      ? appEl.querySelector("#df-login-user")
+      : focusField === "token"
+        ? appEl.querySelector("#df-login-token")
+        : appEl.querySelector("#df-login-pass");
+  if (target) {
+    target.focus();
+    target.select();
   }
 }
 
@@ -391,17 +518,23 @@ function updateLoginSubmitState() {
   const submitBtn = appEl.querySelector("#df-login-submit");
   if (submitBtn) {
     submitBtn.disabled = store.loginBusy;
-    submitBtn.textContent = store.loginBusy ? t("login.signingIn") : t("login.submit");
+    submitBtn.innerHTML = store.loginBusy
+      ? `<span class="df-inline-spinner" aria-hidden="true"></span><span>${esc(t("login.signingIn"))}</span>`
+      : esc(t("login.submit"));
   }
+  const errWrap = appEl.querySelector("#df-login-error-wrap");
   const errSlot = appEl.querySelector("#df-login-error-slot");
-  if (errSlot) {
-    errSlot.innerHTML = store.loginError
-      ? `<div class="df-alert df-alert-error" role="alert">${icon("alert")}<span>${esc(store.loginError)}</span></div>`
-      : "";
+  if (errSlot && errWrap) {
+    if (store.loginError) {
+      errSlot.innerHTML = `<div class="df-alert df-alert-error" role="alert">${icon("alert")}<span>${esc(store.loginError)}</span></div>`;
+      errWrap.classList.add("is-open");
+    } else {
+      errWrap.classList.remove("is-open");
+    }
   }
 }
 
-function updateLoginCardState(focusTarget = null) {
+function updateLoginFields(focusTarget = null, animateHeight = false) {
   const seg = appEl.querySelector("#df-login-segmented");
   if (seg) {
     seg.setAttribute("data-mode", store.loginMode);
@@ -414,6 +547,8 @@ function updateLoginCardState(focusTarget = null) {
 
   const fieldsEl = appEl.querySelector("#df-login-fields");
   if (!fieldsEl) return;
+
+  const prevHeight = animateHeight && !prefersReducedMotion() ? fieldsEl.offsetHeight : 0;
   const secretType = store.loginReveal ? "text" : "password";
   const revealLabel = store.loginReveal ? t("login.hideSecret") : t("login.showSecret");
 
@@ -443,6 +578,21 @@ function updateLoginCardState(focusTarget = null) {
             </button>
           </div>
         </div>`;
+
+  if (prevHeight > 0 && typeof fieldsEl.animate === "function") {
+    const nextHeight = fieldsEl.offsetHeight;
+    fieldsEl.style.overflow = "hidden";
+    const anim = fieldsEl.animate(
+      [
+        { height: `${prevHeight}px`, opacity: 0.6 },
+        { height: `${nextHeight}px`, opacity: 1 },
+      ],
+      { duration: 180, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
+    );
+    anim.onfinish = () => {
+      fieldsEl.style.overflow = "";
+    };
+  }
 
   fieldsEl.querySelector("#df-login-user")?.addEventListener("input", (e) => {
     store.loginUsername = e.target.value;
@@ -488,6 +638,27 @@ function viewTitle(view) {
   return t("nav.overview");
 }
 
+function positionNavIndicator(animate = true) {
+  const nav = document.getElementById("df-nav");
+  const indicator = document.getElementById("df-nav-indicator");
+  const active = nav?.querySelector(".df-nav-item.is-active");
+  if (!nav || !indicator || !active) return;
+  const top = active.offsetTop + 6;
+  const height = Math.max(12, active.offsetHeight - 12);
+  if (!animate || prefersReducedMotion()) {
+    indicator.style.transition = "none";
+  } else {
+    indicator.style.transition = "";
+  }
+  indicator.style.opacity = "1";
+  indicator.style.height = `${height}px`;
+  indicator.style.transform = `translateY(${top}px)`;
+  if (!animate) {
+    void indicator.offsetWidth;
+    indicator.style.transition = "";
+  }
+}
+
 function mountShell() {
   loginMounted = false;
   shellMounted = true;
@@ -511,26 +682,27 @@ function mountShell() {
         <button type="button" class="df-cmd-trigger" id="df-open-cmd">
           ${icon("search")}
           <span class="truncate">${esc(t("nav.search"))}</span>
-          <span class="df-kbd">${esc(CMD_SHORTCUT_LABEL)}</span>
+          <span class="df-kbd df-desktop-hint">${esc(CMD_SHORTCUT_LABEL)}</span>
         </button>
 
-        <nav class="df-nav">
+        <nav class="df-nav" id="df-nav">
+          <span class="df-nav-indicator" id="df-nav-indicator" aria-hidden="true"></span>
           <div class="df-nav-section">${esc(t("nav.workspace"))}</div>
-          <button type="button" class="df-nav-item ${store.view === "overview" ? "is-active" : ""}" data-nav="overview">
+          <button type="button" class="df-nav-item ${store.view === "overview" ? "is-active" : ""}" ${store.view === "overview" ? 'aria-current="page"' : ""} data-nav="overview">
             ${icon("overview")}
             <span>${esc(t("nav.overview"))}</span>
           </button>
-          <button type="button" class="df-nav-item ${store.view === "remote" ? "is-active" : ""}" data-nav="remote">
+          <button type="button" class="df-nav-item ${store.view === "remote" ? "is-active" : ""}" ${store.view === "remote" ? 'aria-current="page"' : ""} data-nav="remote">
             ${icon("remote")}
             <span>${esc(t("nav.remote"))}</span>
             <span class="df-nav-badge" id="df-badge-remote">0</span>
           </button>
-          <button type="button" class="df-nav-item ${store.view === "trajectories" ? "is-active" : ""}" data-nav="trajectories">
+          <button type="button" class="df-nav-item ${store.view === "trajectories" ? "is-active" : ""}" ${store.view === "trajectories" ? 'aria-current="page"' : ""} data-nav="trajectories">
             ${icon("trajectories")}
             <span>${esc(t("nav.trajectories"))}</span>
             <span class="df-nav-badge" id="df-badge-traj">0</span>
           </button>
-          <button type="button" class="df-nav-item ${store.view === "sync" ? "is-active" : ""}" data-nav="sync">
+          <button type="button" class="df-nav-item ${store.view === "sync" ? "is-active" : ""}" ${store.view === "sync" ? 'aria-current="page"' : ""} data-nav="sync">
             ${icon("sync")}
             <span>${esc(t("nav.sync"))}</span>
           </button>
@@ -564,21 +736,26 @@ function mountShell() {
             <button type="button" class="df-btn df-btn-sm" id="df-toggle-lang" aria-label="${esc(t("nav.toggleLang"))}" title="${esc(t("nav.toggleLang"))}">
               ${getLocale() === "zh-CN" ? "EN" : "中文"}
             </button>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-desktop-hint" id="df-open-shortcuts" aria-label="${esc(t("nav.shortcuts"))}" title="${esc(t("nav.shortcuts"))} (?)">
+              ${icon("keyboard")}
+            </button>
           </div>
         </div>
       </aside>
 
-      <div class="df-main">
+      <div class="df-main" id="df-main">
         <header class="df-topbar">
-          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-menu-btn" id="df-menu-btn" aria-label="${esc(t("nav.openMenu"))}" title="${esc(t("nav.openMenu"))}">
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-menu-btn" id="df-menu-btn" aria-label="${esc(t("nav.openMenu"))}" aria-controls="df-sidebar" aria-expanded="false" title="${esc(t("nav.openMenu"))}">
             ${icon("menu")}
           </button>
-          <span class="df-page-title" id="df-page-title">${esc(viewTitle(store.view))}</span>
+          <h1 class="df-page-title" id="df-page-title">${esc(viewTitle(store.view))}</h1>
           <div class="df-topbar-right">
-            <span class="df-live-pill">
+            <button type="button" class="df-sync-meta" id="df-sync-meta" title="${esc(t("common.refresh"))}" style="display:none"></button>
+            <button type="button" class="df-live-pill" id="df-live-pill" aria-label="0 ${esc(t("common.online"))}" title="${esc(t("nav.remote"))}">
               <span class="df-live-dot is-off" id="df-live-dot"></span>
-              <span class="df-live-text" id="df-live-text">0 ${esc(t("common.online"))}</span>
-            </span>
+              <span id="df-live-count">0</span>
+              <span class="df-live-word">${esc(t("common.online"))}</span>
+            </button>
             <button type="button" class="df-btn df-btn-sm" id="df-refresh-btn">
               ${icon("refresh")}
               <span>${esc(t("common.refresh"))}</span>
@@ -589,11 +766,14 @@ function mountShell() {
       </div>
 
       <div id="df-modal-root"></div>
+      <div class="df-chord-pill" id="df-chord-pill" aria-hidden="true"></div>
     </div>
   `;
 
   bindShellEvents();
   patchShellBadges();
+  patchSyncFreshness();
+  positionNavIndicator(false);
   renderCurrentView({ isPoll: false, animate: true });
 }
 
@@ -608,9 +788,16 @@ function bindShellEvents() {
     btn.addEventListener("click", () => navigate(btn.getAttribute("data-nav")));
   });
 
+  appEl.querySelector("#df-live-pill")?.addEventListener("click", () => navigate("remote"));
+  appEl.querySelector("#df-sync-meta")?.addEventListener("click", () => void refreshLiveData(true));
+
   appEl.querySelector("#df-open-cmd")?.addEventListener("click", () => {
     setNavOpen(false);
     openCommandPalette();
+  });
+
+  appEl.querySelector("#df-open-shortcuts")?.addEventListener("click", () => {
+    openShortcutsModal();
   });
 
   appEl.querySelector("#df-refresh-btn")?.addEventListener("click", () => {
@@ -641,18 +828,24 @@ function bindShellEvents() {
     store.clients = [];
     store.trajectories = [];
     store.lastDataSignature = "";
+    store.lastSyncedAt = 0;
+    store.pollError = "";
     shellMounted = false;
     loginMounted = false;
     renderLogin("auto");
   });
 }
 
-function patchShellNavState() {
+function patchShellNavState(animate = true) {
   appEl.querySelectorAll("[data-nav]").forEach((btn) => {
-    btn.classList.toggle("is-active", btn.getAttribute("data-nav") === store.view);
+    const active = btn.getAttribute("data-nav") === store.view;
+    btn.classList.toggle("is-active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
   });
   const titleEl = document.getElementById("df-page-title");
   if (titleEl) titleEl.textContent = viewTitle(store.view);
+  positionNavIndicator(animate);
 }
 
 function patchShellBadges() {
@@ -672,10 +865,32 @@ function patchShellBadges() {
   if (liveDot) {
     liveDot.classList.toggle("is-off", onlineCount === 0);
   }
-  const liveText = document.getElementById("df-live-text");
-  if (liveText) {
-    liveText.textContent = `${onlineCount} ${t("common.online")}`;
+  const liveCount = document.getElementById("df-live-count");
+  if (liveCount) {
+    liveCount.textContent = String(onlineCount);
   }
+  const livePill = document.getElementById("df-live-pill");
+  if (livePill) {
+    livePill.setAttribute("aria-label", `${onlineCount} ${t("common.online")}`);
+  }
+}
+
+function patchSyncFreshness() {
+  const el = document.getElementById("df-sync-meta");
+  if (!el) return;
+  if (store.pollError) {
+    el.style.display = "inline-flex";
+    el.className = "df-sync-meta is-error";
+    el.textContent = `${t("common.syncPaused")} · ${t("common.retry")}`;
+    return;
+  }
+  if (store.lastSyncedAt) {
+    el.style.display = "inline-flex";
+    el.className = "df-sync-meta";
+    el.textContent = `${t("common.synced")} ${formatRelativeTime(store.lastSyncedAt, getLocale())}`;
+    return;
+  }
+  el.style.display = "none";
 }
 
 function renderCurrentView({ isPoll = false, animate = false } = {}) {
@@ -691,12 +906,20 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
     reloadTrajectories,
     onSelectClient: () => syncHashFromState(true),
     onSelectTrajectory: () => syncHashFromState(true),
+    onFilterChange: () => syncHashFromState(true),
   };
 
   if (animate) {
     content.classList.remove("df-view-enter");
     void content.offsetWidth;
     content.classList.add("df-view-enter");
+    content.addEventListener(
+      "animationend",
+      () => {
+        content.classList.remove("df-view-enter");
+      },
+      { once: true },
+    );
   }
 
   if (store.view === "overview") renderOverviewView(content, ctx, { isPoll });
@@ -757,11 +980,18 @@ function buildCommandItems() {
       group: t("cmd.groupActions"),
       iconName: "globe",
       label: getLocale() === "zh-CN" ? "Switch Language to English" : "切换语言为简体中文",
-      sub: "i18n",
+      sub: "Language",
       run: () => {
         setLocale(getLocale() === "zh-CN" ? "en" : "zh-CN");
         mountShell();
       },
+    },
+    {
+      group: t("cmd.groupActions"),
+      iconName: "keyboard",
+      label: t("nav.shortcuts"),
+      keys: ["?"],
+      run: () => openShortcutsModal(),
     },
   ];
   for (const c of store.clients) {
@@ -769,7 +999,7 @@ function buildCommandItems() {
       group: t("cmd.groupClients"),
       iconName: "remote",
       label: c.clientName || c.clientId,
-      sub: `${c.tabs?.length || 0} tabs`,
+      sub: `${c.tabs?.length || 0} ${c.tabs?.length === 1 ? "tab" : "tabs"}`,
       run: () => navigate("remote", { clientId: c.clientId }),
     });
   }
@@ -802,6 +1032,8 @@ function getFilteredCommandItems() {
 
 function openCommandPalette() {
   if (store.cmdOpen) return;
+  closeShortcutsModal(false);
+  cmdSessionId += 1;
   lastFocusedBeforeCmd = document.activeElement;
   store.cmdOpen = true;
   store.cmdQuery = "";
@@ -814,19 +1046,28 @@ function openCommandPalette() {
       <div class="df-cmd-modal" role="dialog" aria-modal="true" aria-label="Command palette">
         <div class="df-cmd-input-row">
           ${icon("search")}
-          <input class="df-cmd-input" id="df-cmd-input" placeholder="${esc(t("cmd.placeholder"))}" value="">
+          <input class="df-cmd-input" id="df-cmd-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="df-cmd-list" aria-activedescendant="df-cmd-opt-0" placeholder="${esc(t("cmd.placeholder"))}" value="">
           <span class="df-kbd">ESC</span>
         </div>
         <div class="df-cmd-list" id="df-cmd-list" role="listbox"></div>
+        <div class="df-cmd-footer">
+          <span><kbd class="df-kbd">↑</kbd><kbd class="df-kbd">↓</kbd> ${esc(t("cmd.footerNav"))}</span>
+          <span><kbd class="df-kbd">↵</kbd> ${esc(t("cmd.footerSelect"))}</span>
+          <span><kbd class="df-kbd">ESC</kbd> ${esc(t("cmd.footerClose"))}</span>
+        </div>
       </div>
     </div>
   `;
 
   const backdrop = modalRoot.querySelector("#df-cmd-backdrop");
+  const modal = modalRoot.querySelector(".df-cmd-modal");
   const input = modalRoot.querySelector("#df-cmd-input");
 
+  untrapCmd?.();
+  untrapCmd = bindModalFocusTrap(modal, () => closeCommandPalette(true));
+
   backdrop?.addEventListener("click", (e) => {
-    if (e.target === backdrop) closeCommandPalette();
+    if (e.target === backdrop) closeCommandPalette(true);
   });
 
   let composing = false;
@@ -852,13 +1093,13 @@ function openCommandPalette() {
       e.preventDefault();
       if (filtered.length > 0) {
         store.cmdIndex = (store.cmdIndex + 1) % filtered.length;
-        syncCommandActiveItem();
+        syncCommandActiveItem(true);
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (filtered.length > 0) {
         store.cmdIndex = (store.cmdIndex - 1 + filtered.length) % filtered.length;
-        syncCommandActiveItem();
+        syncCommandActiveItem(true);
       }
     } else if (e.key === "Enter") {
       e.preventDefault();
@@ -876,19 +1117,29 @@ function openCommandPalette() {
 
 function closeCommandPalette(restoreFocus = true) {
   if (!store.cmdOpen) return;
+  const closingSession = cmdSessionId;
   store.cmdOpen = false;
+  untrapCmd?.();
+  untrapCmd = null;
   const modalRoot = document.getElementById("df-modal-root");
   const backdrop = modalRoot?.querySelector("#df-cmd-backdrop");
+  const targetFocus = lastFocusedBeforeCmd;
+  lastFocusedBeforeCmd = null;
+
+  let finished = false;
   const finish = () => {
-    if (modalRoot && !store.cmdOpen) modalRoot.innerHTML = "";
-    if (restoreFocus && lastFocusedBeforeCmd && document.contains(lastFocusedBeforeCmd)) {
-      lastFocusedBeforeCmd.focus();
+    if (finished || closingSession !== cmdSessionId) return;
+    finished = true;
+    if (modalRoot && !store.cmdOpen && !store.shortcutsOpen) modalRoot.innerHTML = "";
+    if (restoreFocus && targetFocus && document.contains(targetFocus)) {
+      targetFocus.focus();
     }
-    lastFocusedBeforeCmd = null;
   };
   if (backdrop) {
     backdrop.classList.add("is-closing");
-    backdrop.addEventListener("animationend", finish, { once: true });
+    backdrop.addEventListener("animationend", (e) => {
+      if (e.target === backdrop) finish();
+    });
     setTimeout(finish, 140);
   } else {
     finish();
@@ -903,6 +1154,7 @@ function renderCommandList() {
 
   if (filtered.length === 0) {
     listEl.innerHTML = `<div class="df-empty is-compact">${esc(t("cmd.empty"))}</div>`;
+    document.getElementById("df-cmd-input")?.removeAttribute("aria-activedescendant");
     return;
   }
 
@@ -917,7 +1169,7 @@ function renderCommandList() {
       ? `<span class="df-cmd-keys">${it.keys.map((k) => `<kbd class="df-kbd">${esc(k)}</kbd>`).join("")}</span>`
       : `<span class="muted mono" style="font-size:11px">${esc(it.sub || "")}</span>`;
     html += `
-      <button type="button" class="df-cmd-item ${idx === store.cmdIndex ? "is-active" : ""}" role="option" aria-selected="${idx === store.cmdIndex}" data-cmd-idx="${idx}">
+      <button type="button" id="df-cmd-opt-${idx}" class="df-cmd-item ${idx === store.cmdIndex ? "is-active" : ""}" role="option" aria-selected="${idx === store.cmdIndex}" data-cmd-idx="${idx}">
         <span class="df-cmd-item-left truncate">
           ${icon(it.iconName)}
           <span class="truncate">${esc(it.label)}</span>
@@ -928,6 +1180,8 @@ function renderCommandList() {
   });
   listEl.innerHTML = html;
 
+  let lastPointerX = -1;
+  let lastPointerY = -1;
   listEl.querySelectorAll("[data-cmd-idx]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const idx = Number(btn.getAttribute("data-cmd-idx"));
@@ -937,7 +1191,11 @@ function renderCommandList() {
         target.run();
       }
     });
-    btn.addEventListener("mouseenter", () => {
+    // Use real pointer movement so keyboard scrollIntoView never fights mouse hover!
+    btn.addEventListener("pointermove", (e) => {
+      if (e.clientX === lastPointerX && e.clientY === lastPointerY) return;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
       const idx = Number(btn.getAttribute("data-cmd-idx"));
       if (idx !== store.cmdIndex) {
         store.cmdIndex = idx;
@@ -945,6 +1203,8 @@ function renderCommandList() {
       }
     });
   });
+
+  syncCommandActiveItem(false);
 }
 
 function syncCommandActiveItem(scroll = true) {
@@ -957,12 +1217,115 @@ function syncCommandActiveItem(scroll = true) {
     btn.setAttribute("aria-selected", String(isActive));
     if (isActive) activeEl = btn;
   });
+  const input = document.getElementById("df-cmd-input");
+  if (input && activeEl) {
+    input.setAttribute("aria-activedescendant", activeEl.id);
+  }
   if (scroll && activeEl) {
     activeEl.scrollIntoView({ block: "nearest" });
   }
 }
 
-/* ==================== Global Keyboard Shortcuts ==================== */
+/* ==================== Keyboard Shortcuts Modal (?) ==================== */
+let untrapShortcuts = null;
+let lastFocusedBeforeShortcuts = null;
+
+function openShortcutsModal() {
+  if (store.shortcutsOpen) return;
+  closeCommandPalette(false);
+  store.shortcutsOpen = true;
+  lastFocusedBeforeShortcuts = document.activeElement;
+  const modalRoot = document.getElementById("df-modal-root");
+  if (!modalRoot) return;
+
+  const rows = [
+    [t("shortcuts.palette"), [CMD_SHORTCUT_LABEL]],
+    [t("shortcuts.goOverview"), ["G", "O"]],
+    [t("shortcuts.goRemote"), ["G", "R"]],
+    [t("shortcuts.goTraj"), ["G", "T"]],
+    [t("shortcuts.goSync"), ["G", "S"]],
+    [t("shortcuts.refresh"), ["R"]],
+    [t("shortcuts.search"), ["/"]],
+    [t("shortcuts.jk"), ["J", "K"]],
+    [t("shortcuts.help"), ["?"]],
+  ];
+
+  modalRoot.innerHTML = `
+    <div class="df-modal-backdrop" id="df-shortcuts-backdrop">
+      <div class="df-dialog-modal" role="dialog" aria-modal="true" aria-labelledby="df-sc-title" style="max-width:440px">
+        <div class="df-dialog-head">
+          <h2 class="df-dialog-title" id="df-sc-title">${esc(t("shortcuts.title"))}</h2>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="df-sc-close" aria-label="${esc(t("common.close"))}">${icon("close")}</button>
+        </div>
+        <div class="df-shortcuts-list">
+          ${rows
+            .map(
+              ([label, keys]) => `
+            <div class="df-shortcut-row">
+              <span>${esc(label)}</span>
+              <span class="df-cmd-keys">${keys.map((k) => `<kbd class="df-kbd">${esc(k)}</kbd>`).join("")}</span>
+            </div>`,
+            )
+            .join("")}
+        </div>
+      </div>
+    </div>
+  `;
+
+  const backdrop = modalRoot.querySelector("#df-shortcuts-backdrop");
+  const modal = modalRoot.querySelector(".df-dialog-modal");
+  untrapShortcuts?.();
+  untrapShortcuts = bindModalFocusTrap(modal, () => closeShortcutsModal(true));
+  backdrop?.addEventListener("click", (e) => {
+    if (e.target === backdrop) closeShortcutsModal(true);
+  });
+  modalRoot
+    .querySelector("#df-sc-close")
+    ?.addEventListener("click", () => closeShortcutsModal(true));
+  modalRoot.querySelector("#df-sc-close")?.focus();
+}
+
+function closeShortcutsModal(restoreFocus = true) {
+  if (!store.shortcutsOpen) return;
+  store.shortcutsOpen = false;
+  untrapShortcuts?.();
+  untrapShortcuts = null;
+  const modalRoot = document.getElementById("df-modal-root");
+  const backdrop = modalRoot?.querySelector("#df-shortcuts-backdrop");
+  const targetFocus = lastFocusedBeforeShortcuts;
+  lastFocusedBeforeShortcuts = null;
+  const finish = () => {
+    if (modalRoot && !store.shortcutsOpen && !store.cmdOpen) modalRoot.innerHTML = "";
+    if (restoreFocus && targetFocus && document.contains(targetFocus)) targetFocus.focus();
+  };
+  if (backdrop) {
+    backdrop.classList.add("is-closing");
+    backdrop.addEventListener("animationend", (e) => {
+      if (e.target === backdrop) finish();
+    });
+    setTimeout(finish, 140);
+  } else {
+    finish();
+  }
+}
+
+/* ==================== Chord Feedback Pill & Global Shortcuts ==================== */
+function showChordHint() {
+  const pill = document.getElementById("df-chord-pill");
+  if (!pill) return;
+  pill.innerHTML = `<span>${esc(t("shortcuts.chordPrompt"))}</span> <kbd class="df-kbd">O</kbd> <kbd class="df-kbd">R</kbd> <kbd class="df-kbd">T</kbd> <kbd class="df-kbd">S</kbd>`;
+  pill.classList.add("is-visible");
+  clearTimeout(chordTimer);
+  chordTimer = setTimeout(() => {
+    pill.classList.remove("is-visible");
+  }, 900);
+}
+
+function hideChordHint() {
+  clearTimeout(chordTimer);
+  document.getElementById("df-chord-pill")?.classList.remove("is-visible");
+}
+
 let lastGAt = 0;
 window.addEventListener("keydown", (e) => {
   if (!store.auth?.authenticated) return;
@@ -978,6 +1341,11 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (e.key === "Escape") {
+    if (store.shortcutsOpen) {
+      e.preventDefault();
+      closeShortcutsModal(true);
+      return;
+    }
     if (store.cmdOpen) {
       e.preventDefault();
       closeCommandPalette(true);
@@ -990,15 +1358,29 @@ window.addEventListener("keydown", (e) => {
     }
   }
 
-  // Never hijack modifier combos (Ctrl+G, Cmd+R, Alt+...) or typing inside inputs
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = document.activeElement?.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || store.cmdOpen) return;
+  if (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    store.cmdOpen ||
+    store.shortcutsOpen
+  ) {
+    return;
+  }
+
+  if (e.key === "?") {
+    e.preventDefault();
+    openShortcutsModal();
+    return;
+  }
 
   const key = e.key.toLowerCase();
   const now = Date.now();
   if (now - lastGAt < 900) {
     lastGAt = 0;
+    hideChordHint();
     if (key === "o") {
       e.preventDefault();
       navigate("overview");
@@ -1023,6 +1405,7 @@ window.addEventListener("keydown", (e) => {
 
   if (key === "g") {
     lastGAt = now;
+    showChordHint();
     return;
   }
 
@@ -1068,7 +1451,10 @@ async function boot() {
       const initialRoute = parseHashRoute();
       store.view = initialRoute.view;
       if (initialRoute.clientId) selectRemoteClient(initialRoute.clientId);
-      if (initialRoute.trajectoryId) selectTrajectoryId(initialRoute.trajectoryId);
+      if (initialRoute.view === "trajectories") {
+        selectTrajectoryId(initialRoute.trajectoryId || null);
+        if (initialRoute.filters) setTrajectoryFilters(initialRoute.filters);
+      }
       syncHashFromState(true);
       startPolling();
       await refreshLiveData(false);
@@ -1076,7 +1462,8 @@ async function boot() {
       renderLogin("auto");
     }
   } catch (err) {
-    appEl.innerHTML = `<div class="df-login-wrap"><div class="df-login-card"><div class="df-alert df-alert-error">${icon("alert")}<span>${esc(err.message || "Failed to connect to DuoFlow Server")}</span></div></div></div>`;
+    appEl.innerHTML = `<div class="df-login-wrap"><div class="df-login-card"><div class="df-alert df-alert-error" role="alert">${icon("alert")}<span>${esc(err.message || "Failed to connect to DuoFlow Server")}</span></div><button type="button" class="df-btn df-btn-primary df-btn-block" id="df-boot-retry">${esc(t("common.retry"))}</button></div></div>`;
+    appEl.querySelector("#df-boot-retry")?.addEventListener("click", () => void boot());
   }
 }
 
