@@ -217,7 +217,16 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
       if (!workspaceStats.isDirectory() || workspaceStats.isSymbolicLink())
         return rejectHard("Server Workspace 目录类型无效", "VPS_WORKSPACE_INVALID");
       const realWorkspace = fs.realpathSync(workspace);
-      const cwd = path.resolve(workspace, requested?.trim() || ".");
+      const trimmed = requested?.trim() || ".";
+      let normalizedRequest = trimmed;
+      if (trimmed === "/workspace" || trimmed === "~") {
+        normalizedRequest = ".";
+      } else if (trimmed.startsWith("/workspace/")) {
+        normalizedRequest = trimmed.slice("/workspace/".length) || ".";
+      } else if (trimmed.startsWith("~/")) {
+        normalizedRequest = trimmed.slice(2) || ".";
+      }
+      const cwd = path.resolve(workspace, normalizedRequest);
       if (!isPathWithin(workspace, cwd))
         return rejectHard("cwd 必须位于 Server Workspace 内", "VPS_CWD_OUTSIDE");
       const cwdStats = fs.lstatSync(cwd);

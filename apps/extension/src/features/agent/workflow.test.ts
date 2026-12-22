@@ -870,6 +870,54 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("allows call_tool to invoke an already directly-exposed tool without prior search_tools", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const facade = ToolDefinitionSchema.parse({ ...pageSnapshot, name: "call_tool" });
+    const execute = vi.fn(async () => ({
+      ok: true as const,
+      observation: '{"entries":[]}',
+      outputTrust: "trusted-status" as const,
+    }));
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            {
+              type: "tool-call",
+              id: "proxy-direct",
+              name: "call_tool",
+              arguments: { name: "page_snapshot", arguments: { viewportOnly: true } },
+            },
+            { type: "finish", reason: "tool_calls", toolCallsPresent: true },
+          ],
+          [
+            { type: "text", delta: "完成" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [facade, pageSnapshot],
+      resolveDiscoveredTool: async () => {
+        throw domainError("PERMISSION_DENIED", "not discovered");
+      },
+      dispatchTool: execute,
+    });
+    const started = await workflow.start({
+      prompt: "通过 call_tool 调用已暴露工具",
+      target: target(),
+    });
+    await workflow.waitForIdle(started.run.id);
+    expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("completed");
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]?.[0]).toMatchObject({
+      name: "page_snapshot",
+      arguments: { viewportOnly: true },
+    });
+  });
+
   it.each([false, true])(
     "returns failed input to the model before approval or injection (discovered=%s)",
     async (discovered) => {

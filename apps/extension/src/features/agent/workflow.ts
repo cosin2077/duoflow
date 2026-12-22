@@ -3484,6 +3484,7 @@ export class AgentWorkflow {
             void startTitle();
           }
         };
+        let directToolNames = new Set(preparedContext.tools.map((tool) => tool.name));
         result = await runAgent({
           runId: initial.run.id,
           sessionId: initial.conversation.id,
@@ -3535,6 +3536,20 @@ export class AgentWorkflow {
                 parentRunId: initial.run.id,
               });
             } catch {
+              const targetName =
+                typeof call.arguments.name === "string" ? call.arguments.name.trim() : "";
+              const targetArgs = call.arguments.arguments;
+              if (
+                targetName &&
+                targetName !== "call_tool" &&
+                targetName !== "search_tools" &&
+                directToolNames.has(targetName) &&
+                targetArgs !== null &&
+                typeof targetArgs === "object" &&
+                !Array.isArray(targetArgs)
+              ) {
+                return { name: targetName, arguments: targetArgs as Record<string, unknown> };
+              }
               // Unresolved calls hit the rejecting facade; no target action is executed.
               return call;
             }
@@ -3586,6 +3601,7 @@ export class AgentWorkflow {
               nextLiveHandoffAvailability.exposed ? [REQUEST_LIVE_HANDOFF_TOOL_DEFINITION] : [],
               nextLiveHandoffAvailability.exposed ? [LIVE_HANDOFF_SYSTEM_PROMPT_NOTE] : [],
             );
+            directToolNames = new Set(nextContext.tools.map((tool) => tool.name));
             return {
               messages: nextContext.messages,
               tools: nextContext.tools,

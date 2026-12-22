@@ -211,7 +211,15 @@ async function loadDetail(id, force = false) {
   state.inFlight.add(id);
   try {
     const res = await api.getTrajectory(id);
-    if (!res?.trajectory || typeof res.trajectory !== "object") {
+    const doc =
+      res && typeof res === "object" && !Array.isArray(res)
+        ? res.trajectory && typeof res.trajectory === "object" && !Array.isArray(res.trajectory)
+          ? res.trajectory
+          : res.format === "duoflow-trajectory-report" || Array.isArray(res.runs)
+            ? res
+            : null
+        : null;
+    if (!doc) {
       state.errorCache.set(id, {
         i18nKey: "traj.invalidData",
         message: "",
@@ -220,7 +228,7 @@ async function loadDetail(id, force = false) {
       });
       return;
     }
-    state.detailCache.set(id, res.trajectory);
+    state.detailCache.set(id, doc);
     state.errorCache.delete(id);
   } catch (err) {
     const isNotFound = err.status === 400 || err.status === 404;
@@ -779,13 +787,22 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
   const peakInput = diag.peakInputTokens ?? indexItem?.peakInputTokens ?? 0;
   const modelCalls = diag.modelCalls ?? indexItem?.modelCalls ?? 0;
   const toolCalls = diag.toolCalls ?? indexItem?.toolCalls ?? 0;
-  const toolFailures = diag.toolFailureCount ?? indexItem?.toolFailureCount ?? 0;
+  const toolFailures =
+    diag.toolFailureCount ?? indexItem?.toolFailures ?? indexItem?.toolFailureCount ?? 0;
   const durationMs =
-    diag.totalDurationMs ?? runs.reduce((s, r) => s + Number(r.durationMs || 0), 0);
+    diag.totalDurationMs ??
+    indexItem?.durationMs ??
+    runs.reduce((s, r) => s + Number(r.durationMs || 0), 0);
+  const rawCacheHitVal = diag.avgCacheHitRatio ?? diag.cacheHitRate;
   const rawCacheHit =
-    diag.cacheHitRate !== undefined && diag.cacheHitRate !== null ? Number(diag.cacheHitRate) : NaN;
+    rawCacheHitVal !== undefined && rawCacheHitVal !== null ? Number(rawCacheHitVal) : NaN;
   const cacheRate = Number.isFinite(rawCacheHit) ? `${Math.round(rawCacheHit * 100)}%` : "—";
-  const outcome = doc.taskOutcome || indexItem?.outcome || "unknown";
+  const lastRunOutcome = runs.length > 0 ? runs[runs.length - 1]?.outcome : undefined;
+  const outcome =
+    indexItem?.outcome ||
+    (doc.taskOutcome && doc.taskOutcome !== "not_evaluated" ? doc.taskOutcome : lastRunOutcome) ||
+    doc.taskOutcome ||
+    "unknown";
   const signals =
     Array.isArray(diag.signals) && diag.signals.length > 0
       ? diag.signals
@@ -1131,10 +1148,55 @@ function renderTruncatablePre(
   `;
 }
 
+function isToolCallError(tc) {
+  const status = String(tc?.status || "").toLowerCase();
+  const resultObj = tc?.result && typeof tc.result === "object" ? tc.result : null;
+  return (
+    tc?.ok === false ||
+    status === "failed" ||
+    status === "error" ||
+    status === "uncertain" ||
+    resultObj?.ok === false ||
+    Boolean(tc?.error) ||
+    (Array.isArray(tc?.errors) && tc.errors.length > 0)
+  );
+}
+
+function getToolCallErrorValue(tc) {
+  if (tc?.error) return tc.error;
+  if (Array.isArray(tc?.errors) && tc.errors.length > 0) {
+    return tc.errors.length === 1 ? tc.errors[0] : tc.errors;
+  }
+  if (tc?.result && typeof tc.result === "object" && tc.result.ok === false && tc.result.error) {
+    return tc.result.error;
+  }
+  return null;
+}
+
+function isModelCallError(c) {
+  const status = String(c?.status || "").toLowerCase();
+  return (
+    status === "error" || status === "failed" || (Array.isArray(c?.errors) && c.errors.length > 0)
+  );
+}
+
+function resolveUsageTokens(usage) {
+  if (!usage || typeof usage !== "object") return null;
+  const total = usage.totalTokens ?? usage.total_tokens;
+  if (typeof total === "number" && Number.isFinite(total)) return total;
+  const input = Number(usage.inputTokens ?? usage.prompt_tokens ?? 0);
+  const output = Number(usage.outputTokens ?? usage.completion_tokens ?? 0);
+  const sum = input + output;
+  return sum > 0 ? sum : null;
+}
+
 function renderTimelineTab(doc, renderedId) {
-  const messages = Array.isArray(doc.conversation?.messages)
-    ? doc.conversation.messages.filter((m) => m && typeof m === "object")
-    : [];
+  const rawMessages = Array.isArray(doc.messages)
+    ? doc.messages
+    : Array.isArray(doc.conversation?.messages)
+      ? doc.conversation.messages
+      : [];
+  const messages = rawMessages.filter((m) => m && typeof m === "object");
   const runs = Array.isArray(doc.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
   const docKey = renderedId || "doc";
 
@@ -1188,18 +1250,26 @@ function renderTimelineTab(doc, renderedId) {
           ? t("traj.emptyAssistantToolTurn")
           : t("traj.emptyContent");
       const msgCopyKey = contentText ? registerCopyText(contentText) : "";
+      const msgTime = m.createdAt ?? m.timestamp;
       contentParts.push(`
         <div class="df-msg-card">
           <div class="df-msg-head">
             <span class="df-pill ${pillCls}">${esc(role)}</span>
             <span class="muted mono">#${i + 1}</span>
+            ${m.runOutcome ? `<span class="df-pill ${statusPillClass(m.runOutcome)}">${esc(formatOutcomeLabel(m.runOutcome))}</span>` : ""}
             <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
-              ${m.timestamp ? `<span class="muted">${esc(formatTime(m.timestamp))}</span>` : ""}
+              ${msgTime ? `<span class="muted">${esc(formatTime(msgTime))}</span>` : ""}
               ${msgCopyKey ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(msgCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
             </div>
           </div>
           <div class="df-msg-body">
             <div class="df-msg-text ${!contentText ? "muted" : ""}">${esc(contentText || emptyLabel)}</div>
+            ${
+              m.traceError
+                ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:6px"><span>${esc(t("traj.errorLabel"))}</span></div>
+                   ${renderTruncatablePre(typeof m.traceError === "string" ? m.traceError : prettyJson(m.traceError), `${docKey}:msg:${i}:err`)}`
+                : ""
+            }
             ${
               m.reasoning
                 ? `<details class="df-details" data-detail-key="${esc(reasonKey)}" ${state.openDetails.has(reasonKey) ? "open" : ""}>
@@ -1222,15 +1292,25 @@ function renderTimelineTab(doc, renderedId) {
           .map((tc, origIdx) => ({ tc, origIdx }))
           .filter((entry) => entry.tc && typeof entry.tc === "object")
       : [];
-    const calls = Array.isArray(run.calls)
+    const allCalls = Array.isArray(run.calls)
       ? run.calls.filter((c) => c && typeof c === "object")
       : [];
+    const runErrors = Array.isArray(run.errors) ? run.errors : [];
     const tools =
       state.timelineFilter === "errors"
-        ? allTools.filter(({ tc }) => tc.ok === false || Boolean(tc.error))
+        ? allTools.filter(({ tc }) => isToolCallError(tc))
         : allTools;
-    const isRunFailed = String(run.outcome || "").toLowerCase() === "failed";
-    if (state.timelineFilter === "errors" && tools.length === 0 && !isRunFailed) {
+    const calls =
+      state.timelineFilter === "errors" ? allCalls.filter((c) => isModelCallError(c)) : allCalls;
+    const isRunErr =
+      ["failed", "aborted"].includes(String(run.outcome || "").toLowerCase()) ||
+      runErrors.length > 0;
+    if (
+      state.timelineFilter === "errors" &&
+      tools.length === 0 &&
+      calls.length === 0 &&
+      !isRunErr
+    ) {
       continue;
     }
 
@@ -1246,7 +1326,7 @@ function renderTimelineTab(doc, renderedId) {
           <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
           <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
           <span class="muted" style="margin-left:auto">
-            ${calls.length} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+            ${allCalls.length} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
           </span>
         </div>
         <div class="df-msg-body">
@@ -1259,29 +1339,42 @@ function renderTimelineTab(doc, renderedId) {
               : ""
           }
           ${
-            state.timelineFilter !== "errors" && calls.length > 0
+            runErrors.length > 0
+              ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))} (${runErrors.length})</span></div>
+                 ${renderTruncatablePre(prettyJson(runErrors), `${docKey}:run:${rIdx}:errors`)}`
+              : ""
+          }
+          ${
+            calls.length > 0
               ? calls
                   .map((c, cIdx) => {
-                    const callKey = `${docKey}:run:${rIdx}:call:${cIdx}`;
+                    const callKey = `${docKey}:run:${rIdx}:call:${c.ordinal ?? cIdx}`;
                     const usage = c.response?.usage || c.usage || {};
-                    const tok =
-                      usage.total_tokens ??
-                      (Number(usage.prompt_tokens || 0) + Number(usage.completion_tokens || 0) ||
-                        null);
+                    const tok = resolveUsageTokens(usage);
+                    const callErr = isModelCallError(c);
                     const callJson = prettyJson({
                       status: c.status,
-                      finishReason: c.response?.finishReason,
-                      usage,
+                      finishReason: c.response?.finishReason || undefined,
+                      usage: Object.keys(usage).length > 0 ? usage : undefined,
+                      toolCalls:
+                        Array.isArray(c.response?.toolCalls) && c.response.toolCalls.length > 0
+                          ? c.response.toolCalls.map((tc) => tc.name || tc.function?.name || tc)
+                          : undefined,
                       textPreview:
-                        typeof c.response?.text === "string"
+                        typeof c.response?.text === "string" && c.response.text
                           ? c.response.text.slice(0, 800)
                           : undefined,
+                      reasoningPreview:
+                        typeof c.response?.reasoning === "string" && c.response.reasoning
+                          ? c.response.reasoning.slice(0, 800)
+                          : undefined,
+                      errors: Array.isArray(c.errors) && c.errors.length > 0 ? c.errors : undefined,
                     });
                     return `
                       <details class="df-details" data-detail-key="${esc(callKey)}" ${state.openDetails.has(callKey) ? "open" : ""}>
                         <summary>
                           ${icon("chevron")}
-                          <span class="df-pill df-pill-blue">LLM #${esc(c.ordinal ?? cIdx + 1)}</span>
+                          <span class="df-pill ${callErr ? "df-pill-red" : "df-pill-blue"}">LLM #${esc(c.ordinal ?? cIdx + 1)}</span>
                           <span class="mono truncate">${esc(c.model || "model")}</span>
                           <span class="muted" style="margin-left:auto;flex-shrink:0">
                             ${tok ? `${formatNumber(tok)} ${esc(t("overview.tokUnit"))} · ` : ""}${esc(formatDuration(c.durationMs))}
@@ -1298,19 +1391,24 @@ function renderTimelineTab(doc, renderedId) {
           }
           ${
             tools.length === 0
-              ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
+              ? state.timelineFilter === "errors"
+                ? ""
+                : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
               : tools
                   .map(({ tc, origIdx }) => {
                     const toolKey = `${docKey}:run:${rIdx}:tool:${origIdx}`;
-                    const isErr = tc.ok === false || Boolean(tc.error);
-                    const argsStr = prettyJson(tc.args ?? tc.input ?? {});
+                    const isErr = isToolCallError(tc);
+                    const argsVal = tc.arguments ?? tc.args ?? tc.input ?? {};
+                    const argsStr = prettyJson(argsVal);
                     const resultVal = tc.result ?? tc.output;
-                    const resultStr = resultVal !== undefined ? prettyJson(resultVal) : "";
-                    const errStr = tc.error ? prettyJson(tc.error) : "";
+                    const resultStr =
+                      resultVal !== undefined && resultVal !== null ? prettyJson(resultVal) : "";
+                    const errVal = getToolCallErrorValue(tc);
+                    const errStr = errVal ? prettyJson(errVal) : "";
                     const fullCopy = prettyJson({
-                      args: tc.args ?? tc.input,
+                      args: argsVal,
                       result: resultVal,
-                      error: tc.error,
+                      error: errVal || undefined,
                     });
                     const argsCopyKey = registerCopyText(argsStr);
                     const fullCopyKey = registerCopyText(fullCopy);
@@ -1398,7 +1496,7 @@ function renderDefsTab(doc, renderedId) {
   }
   const docKey = renderedId || "doc";
   const promptEntries = Object.entries(defs.systemPrompts || {});
-  const toolSetEntries = Object.entries(defs.toolSets || {});
+  const toolSetEntries = Object.entries(defs.toolDefinitions || defs.toolSets || {});
 
   return `
     <div class="df-timeline">

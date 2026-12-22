@@ -295,6 +295,38 @@ function safeTitle(messages: readonly CanonicalMessage[], secrets: readonly stri
     : "未命名任务";
 }
 
+const SAFE_ENVELOPE_ID_RE = /^[a-zA-Z0-9._:-]{1,160}$/u;
+const SAFE_ENVELOPE_MODEL_RE = /^[a-zA-Z0-9._:@/-]{1,160}$/u;
+const SAFE_ENVELOPE_STATUS_RE =
+  /^(?:pending|dispatched|running|completed|failed|error|interrupted|uncertain|aborted)$/u;
+const SAFE_ENVELOPE_FINISH_RE = /^[a-zA-Z0-9_-]{1,64}$/u;
+
+function extractSafeEventEnvelope(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const record = input as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const copyString = (key: string, pattern: RegExp) => {
+    const val = record[key];
+    if (typeof val === "string" && pattern.test(val)) out[key] = val;
+  };
+  const copyNumber = (key: string) => {
+    const val = record[key];
+    if (typeof val === "number" && Number.isFinite(val)) out[key] = val;
+  };
+  copyString("requestId", SAFE_ENVELOPE_ID_RE);
+  copyString("logicalRequestId", SAFE_ENVELOPE_ID_RE);
+  copyString("callId", SAFE_ENVELOPE_ID_RE);
+  copyString("name", SAFE_ENVELOPE_ID_RE);
+  copyString("model", SAFE_ENVELOPE_MODEL_RE);
+  copyString("status", SAFE_ENVELOPE_STATUS_RE);
+  copyString("finishReason", SAFE_ENVELOPE_FINISH_RE);
+  copyNumber("attempt");
+  copyNumber("startedAt");
+  copyNumber("endedAt");
+  copyNumber("durationMs");
+  return out;
+}
+
 function encodeValue(input: unknown, secrets: readonly string[], inline = false): EncodedValue {
   const payloads = new Map<string, string>();
   const payloadKeys = new Map<string, string>();
@@ -437,7 +469,7 @@ function encodeValue(input: unknown, secrets: readonly string[], inline = false)
   discoverSecrets(input);
   if (secretDiscoveryIncomplete) {
     return {
-      data: { $missing: true, reason: "redaction_scan_limit" },
+      data: { ...extractSafeEventEnvelope(input), $missing: true, reason: "redaction_scan_limit" },
       payloads,
       missing: true,
       redacted: false,
@@ -1030,7 +1062,11 @@ export class TrajectoryRecorder {
       const encoded = JSON.stringify(dataWithRefs);
       if (utf8Size(encoded) > MAX_EVENT_BYTES) {
         if (utf8Size(encoded) > MAX_INPUT_STRING_BYTES) {
-          dataWithRefs = { $missing: true, reason: "event_data_limit" };
+          dataWithRefs = {
+            ...extractSafeEventEnvelope(safe.data),
+            $missing: true,
+            reason: "event_data_limit",
+          };
           safe.missing = true;
         } else {
           const chunks = splitUtf8(encoded, MAX_PAYLOAD_BYTES);
