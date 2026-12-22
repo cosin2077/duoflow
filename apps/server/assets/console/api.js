@@ -214,14 +214,35 @@ export const api = {
   // Trajectories
   listTrajectories: (params = {}) => {
     const qs = new URLSearchParams();
-    qs.set("limit", String(params.limit || 200));
+    qs.set("limit", String(params.limit || 500));
     if (params.outcome) qs.set("outcome", params.outcome);
     if (params.hasIssues) qs.set("hasIssues", "true");
+    if (params.model) qs.set("model", params.model);
+    if (params.origin) qs.set("origin", params.origin);
+    if (params.extensionVersion) qs.set("extensionVersion", params.extensionVersion);
+    if (params.signal) qs.set("signal", params.signal);
+    if (params.triageStatus) qs.set("triageStatus", params.triageStatus);
     return apiRequest(`/trajectories?${qs}`);
   },
   getTrajectory: (id) => apiRequest(`/trajectories/${encodeURIComponent(id)}`),
   deleteTrajectory: (id) =>
     apiRequest(`/trajectories/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  updateTrajectoryAnnotation: (id, body) =>
+    apiRequest(`/trajectories/${encodeURIComponent(id)}/annotation`, {
+      method: "PUT",
+      body,
+    }),
+  trajectoryAnalytics: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.days !== undefined && params.days !== null) qs.set("days", String(params.days));
+    if (params.model) qs.set("model", params.model);
+    if (params.origin) qs.set("origin", params.origin);
+    if (params.extensionVersion) qs.set("extensionVersion", params.extensionVersion);
+    if (params.outcome) qs.set("outcome", params.outcome);
+    if (params.hasIssues) qs.set("hasIssues", "true");
+    const suffix = qs.toString() ? `?${qs}` : "";
+    return apiRequest(`/console/trajectories/analytics${suffix}`);
+  },
 
   // Config Sync & Archives
   getConfigSyncMeta: () => apiRequest("/config-sync?metaOnly=1"),

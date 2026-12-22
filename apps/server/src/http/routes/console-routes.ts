@@ -8,6 +8,7 @@ import { AppError, isNodeError } from "../../shared/errors.js";
 import { ArchiveRepository } from "../../storage/archive-repository.js";
 import { SERVER_VERSION } from "../../version.js";
 import type { RouteContext } from "../route-context.js";
+import { computeTrajectoryAnalytics, loadHydratedTrajectoryItems } from "./trajectory-routes.js";
 
 const CONSOLE_ASSETS_DIR = new URL("../../../assets/console/", import.meta.url);
 const CONSOLE_CSP = [
@@ -30,8 +31,19 @@ const STATIC_ASSET_TYPES: Readonly<Record<string, string>> = {
   "view-overview.js": "application/javascript; charset=utf-8",
   "view-remote.js": "application/javascript; charset=utf-8",
   "view-trajectories.js": "application/javascript; charset=utf-8",
+  "traj-diagnostics.js": "application/javascript; charset=utf-8",
+  "traj-analytics.js": "application/javascript; charset=utf-8",
   "view-sync.js": "application/javascript; charset=utf-8",
 };
+
+const TrajectoryAnalyticsQuerySchema = z.object({
+  days: z.coerce.number().int().min(0).max(365).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
+  origin: z.string().trim().min(1).max(300).optional(),
+  extensionVersion: z.string().trim().min(1).max(40).optional(),
+  outcome: z.string().trim().min(1).max(120).optional(),
+  hasIssues: z.enum(["true", "false"]).optional(),
+});
 
 const ConsoleLoginBodySchema = z.discriminatedUnion("mode", [
   z
@@ -271,13 +283,15 @@ export async function registerConsoleRoutes(
       tenant.storagePolicy.availableBytes(),
     ]);
 
-    // Trajectories summary from tenant index
-    const trajIndex = (await readJsonSafe(
-      path.join(tenant.paths.base, "trajectories", ".index.json"),
-    )) as { items?: Array<{ receivedAt?: number; hasIssues?: boolean; outcome?: string }> } | null;
-    const trajItems = Array.isArray(trajIndex?.items) ? trajIndex.items : [];
+    // Trajectories summary from hydrated tenant index
+    const trajItems = await loadHydratedTrajectoryItems(tenant.paths.base).catch(() => []);
     const trajIssues = trajItems.filter(
       (item) => item.hasIssues === true || item.outcome === "failed" || item.outcome === "aborted",
+    ).length;
+    const trajUntriagedIssues = trajItems.filter(
+      (item) =>
+        (item.hasIssues === true || item.outcome === "failed" || item.outcome === "aborted") &&
+        (item.triageStatus ?? "untriaged") === "untriaged",
     ).length;
 
     // Config Sync summary
@@ -373,6 +387,7 @@ export async function registerConsoleRoutes(
       trajectories: {
         total: trajItems.length,
         issueCount: trajIssues,
+        untriagedIssues: trajUntriagedIssues,
         latestReceivedAt: trajItems[0]?.receivedAt ?? null,
       },
       configSync: {
@@ -387,4 +402,31 @@ export async function registerConsoleRoutes(
       },
     };
   });
+
+  // Aggregated trajectory analytics for Console Trends, Tool Failures & Version/Model benchmarks.
+  api.get(
+    `${apiMount}/console/trajectories/analytics`,
+    {
+      schema: {
+        hide: true,
+        querystring: TrajectoryAnalyticsQuerySchema,
+      },
+    },
+    async (request) => {
+      const tenant = context.getTenant(request);
+      const items = await loadHydratedTrajectoryItems(tenant.paths.base);
+      return computeTrajectoryAnalytics(items, {
+        ...(request.query.days !== undefined ? { days: request.query.days } : {}),
+        ...(request.query.model ? { model: request.query.model } : {}),
+        ...(request.query.origin ? { origin: request.query.origin } : {}),
+        ...(request.query.extensionVersion
+          ? { extensionVersion: request.query.extensionVersion }
+          : {}),
+        ...(request.query.outcome ? { outcome: request.query.outcome } : {}),
+        ...(request.query.hasIssues !== undefined
+          ? { hasIssues: request.query.hasIssues === "true" }
+          : {}),
+      });
+    },
+  );
 }

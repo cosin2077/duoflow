@@ -452,3 +452,211 @@ test("trajectory routes overwrite by conversationId, preserve deduplicated conte
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("trajectory annotations, enriched v2 index, analytics aggregation, and new console assets", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-traj-analytics-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(
+    authFile,
+    "alice|pass-a|token-alice-1234567890\nbob|pass-b|token-bob-1234567890\n",
+    "utf8",
+  );
+  const config = loadConfig(["--root", root, "--auth-file", authFile]);
+  const app = await buildApp({ config, logger: false });
+  const aliceHeaders = { authorization: "Bearer token-alice-1234567890" };
+  const bobHeaders = { authorization: "Bearer token-bob-1234567890" };
+
+  try {
+    // Verify new static console modules are served with JS MIME type
+    for (const asset of ["traj-diagnostics.js", "traj-analytics.js"]) {
+      const res = await app.inject({ method: "GET", url: `/duoflow/console/assets/${asset}` });
+      assert.equal(res.statusCode, 200);
+      assert.match(String(res.headers["content-type"]), /^application\/javascript/);
+    }
+
+    // Upload trajectory A (healthy, gpt-4o, v0.99.55)
+    const upA = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: aliceHeaders,
+      payload: sampleTrajectory({
+        diagnostics: {
+          runCount: 1,
+          modelCalls: 2,
+          toolCalls: 2,
+          totalInputTokens: 4000,
+          totalOutputTokens: 600,
+          totalTokens: 4600,
+          totalCacheReadTokens: 2800,
+          peakInputTokens: 2400,
+          avgCacheHitRatio: 0.7,
+          totalDurationMs: 2500,
+          totalModelWorkMs: 1800,
+          toolFailureCount: 0,
+          repeatedToolCallCount: 0,
+          signals: [],
+          hasIssues: false,
+        },
+        meta: {
+          uploadMode: "conversation-overwrite",
+          conversationId: "conv_an_a",
+          runId: "run_a",
+          traceId: "trace_a",
+          title: "Healthy Trace",
+          origin: "https://docs.example.com",
+          extensionVersion: "0.99.55",
+          provider: { model: "gpt-4o", kind: "openai-compatible" },
+        },
+      }),
+    });
+    assert.equal(upA.statusCode, 200);
+    assert.ok(upA.json().id);
+
+    // Upload trajectory B (failed tool, claude-3-7, v0.99.56)
+    const upB = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: aliceHeaders,
+      payload: sampleTrajectory({
+        taskOutcome: "failed",
+        runs: [
+          {
+            ...sampleTrajectory().runs[0],
+            runId: "run_b",
+            outcome: "failed",
+            durationMs: 9200,
+            tools: [
+              {
+                callId: "c_ok",
+                name: "read_page",
+                status: "completed",
+                arguments: {},
+                result: { ok: true },
+                durationMs: 220,
+                errors: [],
+              },
+              {
+                callId: "c_fail",
+                name: "click_element",
+                status: "failed",
+                arguments: { selector: "#buy" },
+                result: { ok: false, error: "Element not found" },
+                durationMs: 410,
+                errors: ["Element not found"],
+              },
+            ],
+          },
+        ],
+        diagnostics: {
+          runCount: 1,
+          modelCalls: 4,
+          toolCalls: 2,
+          totalInputTokens: 18000,
+          totalOutputTokens: 1500,
+          totalTokens: 19500,
+          totalCacheReadTokens: 2000,
+          peakInputTokens: 12000,
+          avgCacheHitRatio: 0.11,
+          totalDurationMs: 9200,
+          totalModelWorkMs: 6500,
+          toolFailureCount: 1,
+          repeatedToolCallCount: 2,
+          compactionCount: 1,
+          signals: ["tool_failures", "repeated_tool_calls", "low_cache_hit"],
+          hasIssues: true,
+        },
+        meta: {
+          uploadMode: "conversation-overwrite",
+          conversationId: "conv_an_b",
+          runId: "run_b",
+          traceId: "trace_b",
+          title: "Failing Click Trace",
+          origin: "https://shop.example.com",
+          extensionVersion: "0.99.56",
+          provider: { model: "claude-3-7", kind: "anthropic" },
+        },
+      }),
+    });
+    assert.equal(upB.statusCode, 200);
+    const idB = upB.json().id;
+
+    // Annotate trajectory B
+    const annRes = await app.inject({
+      method: "PUT",
+      url: `/duoflow/api/trajectories/${idB}/annotation`,
+      headers: aliceHeaders,
+      payload: {
+        triageStatus: "identified",
+        tags: ["tool_bug", "site_compat", "tool_bug"],
+        note: "Button inside shadow DOM needs deep selector",
+      },
+    });
+    assert.equal(annRes.statusCode, 200);
+    assert.equal(annRes.json().annotation.triageStatus, "identified");
+    assert.deepEqual(annRes.json().annotation.tags, ["tool_bug", "site_compat"]);
+    assert.equal(annRes.json().annotation.updatedBy, "alice");
+
+    // Bob cannot annotate Alice's trajectory
+    const bobAnn = await app.inject({
+      method: "PUT",
+      url: `/duoflow/api/trajectories/${idB}/annotation`,
+      headers: bobHeaders,
+      payload: { triageStatus: "resolved" },
+    });
+    assert.equal(bobAnn.statusCode, 404);
+
+    // Filter trajectories by triageStatus, model, signal
+    const byTriage = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories?triageStatus=identified&model=claude-3-7&signal=tool_failures",
+      headers: aliceHeaders,
+    });
+    assert.equal(byTriage.statusCode, 200);
+    assert.equal(byTriage.json().total, 1);
+    assert.equal(byTriage.json().items[0].id, idB);
+    assert.equal(byTriage.json().items[0].triageStatus, "identified");
+    assert.equal(byTriage.json().items[0].toolStats.length, 2);
+
+    // Fetch analytics endpoint
+    const anRes = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/console/trajectories/analytics",
+      headers: aliceHeaders,
+    });
+    assert.equal(anRes.statusCode, 200);
+    const an = anRes.json();
+    assert.equal(an.ok, true);
+    assert.equal(an.summary.total, 2);
+    assert.equal(an.summary.completedCount, 1);
+    assert.equal(an.summary.failedCount, 1);
+    assert.equal(an.summary.untriagedIssues, 0);
+    assert.equal(an.summary.totalRepeatedToolCalls, 2);
+    assert.equal(an.summary.totalCompactions, 1);
+    assert.equal(an.triageBreakdown.identified, 1);
+    assert.equal(an.triageBreakdown.untriaged, 1);
+    assert.equal(an.toolBreakdown[0].name, "click_element");
+    assert.equal(an.toolBreakdown[0].failures, 1);
+    assert.equal(an.modelBreakdown.length, 2);
+    assert.equal(an.versionBreakdown.length, 2);
+    assert.equal(an.originBreakdown.length, 2);
+    assert.ok(an.trend.length >= 1);
+
+    // Deleting trajectory B also removes its annotation cleanly
+    const delB = await app.inject({
+      method: "DELETE",
+      url: `/duoflow/api/trajectories/${idB}`,
+      headers: aliceHeaders,
+    });
+    assert.equal(delB.statusCode, 200);
+    const anAfterDel = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/console/trajectories/analytics",
+      headers: aliceHeaders,
+    });
+    assert.equal(anAfterDel.json().summary.total, 1);
+    assert.equal(anAfterDel.json().triageBreakdown.identified, 0);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -1,5 +1,27 @@
 import { api } from "./api.js";
-import { formatOutcomeLabel, getLocale, t } from "./i18n.js";
+import { formatOutcomeLabel, formatSignalLabel, formatTriageStatus, getLocale, t } from "./i18n.js";
+import {
+  renderAnalyticsDashboard,
+  renderCompareView,
+  renderDiffLinesHtml,
+} from "./traj-analytics.js";
+import {
+  buildContextTrendData,
+  buildEvalFixtureExport,
+  buildRunCausalSteps,
+  buildToolLookup,
+  buildTrajectoryInsights,
+  buildWaterfallData,
+  computeLineDiff,
+  extractSystemPromptEntry,
+  extractToolSetEntry,
+  getToolCallErrorValue,
+  isGhostModelCall,
+  isModelCallError,
+  isToolCallError,
+  normalizeUsage,
+  TRIAGE_TAG_PRESETS,
+} from "./traj-diagnostics.js";
 import {
   bindAnimatedDetails,
   bindRovingListbox,
@@ -8,6 +30,7 @@ import {
   captureError,
   downloadJson,
   esc,
+  formatBytes,
   formatCapturedError,
   formatDuration,
   formatNumber,
@@ -16,8 +39,10 @@ import {
   icon,
   openConfirmDialog,
   positionTabIndicator,
+  prefersReducedMotion,
   prettyJson,
   renderEmptyState,
+  renderErrorBanner,
   renderSkeletonRows,
   safeCopy,
   setButtonBusy,
@@ -30,24 +55,47 @@ const state = {
   outcome: "all",
   issuesOnly: false,
   signal: "",
+  model: "",
+  origin: "",
+  version: "",
+  triageStatus: "",
+  sortBy: "newest", // newest | duration | tokens | failures | cacheAsc
+  filtersExpanded: false,
+  // Right-pane mode: "analytics" | "inspector" | "compare"
+  rightMode: "analytics",
+  analyticsDays: 0,
+  analyticsData: null,
+  analyticsLoading: false,
+  analyticsError: null,
+  analyticsReqSeq: 0,
+  // Compare mode
+  compareIds: [],
+  // Inspector state
   selectedId: null,
   lastRenderedDocId: null,
-  detailTab: "timeline", // timeline | defs | raw
-  timelineFilter: "all", // all | runs | errors
+  detailTab: "timeline", // timeline | diag | defs | triage | raw
+  timelineFilter: "all", // all | conv | runs | errors
+  rawSearch: "",
   loadingId: null,
-  inFlight: new Set(),
+  skeletonTimer: null,
+  mobilePane: "list", // list | detail
   detailCache: new Map(),
-  errorCache: new Map(), // id -> { message, isNotFound }
+  errorCache: new Map(),
+  inFlight: new Set(),
   openDetails: new Set(),
   expandedLargeBlocks: new Set(),
   largeTextRegistry: new Map(),
   copyTextRegistry: new Map(),
   copySeq: 0,
-  skeletonTimer: null,
-  mobilePane: "list", // list | detail (<=960px two-step view)
   lastContainer: null,
   lastCtx: null,
 };
+
+function registerCopyText(text) {
+  const key = `cp-${++state.copySeq}`;
+  state.copyTextRegistry.set(key, String(text ?? ""));
+  return key;
+}
 
 export function resetTrajectoriesState() {
   clearTimeout(state.skeletonTimer);
@@ -56,35 +104,34 @@ export function resetTrajectoriesState() {
   state.outcome = "all";
   state.issuesOnly = false;
   state.signal = "";
+  state.model = "";
+  state.origin = "";
+  state.version = "";
+  state.triageStatus = "";
+  state.sortBy = "newest";
+  state.filtersExpanded = false;
+  state.rightMode = "analytics";
+  state.analyticsDays = 0;
+  state.analyticsData = null;
+  state.analyticsLoading = false;
+  state.analyticsError = null;
+  state.analyticsReqSeq += 1;
+  state.compareIds = [];
   state.selectedId = null;
   state.lastRenderedDocId = null;
   state.detailTab = "timeline";
   state.timelineFilter = "all";
+  state.rawSearch = "";
   state.loadingId = null;
-  state.inFlight.clear();
+  state.mobilePane = "list";
   state.detailCache.clear();
   state.errorCache.clear();
+  state.inFlight.clear();
   state.openDetails.clear();
   state.expandedLargeBlocks.clear();
   state.largeTextRegistry.clear();
   state.copyTextRegistry.clear();
   state.copySeq = 0;
-  state.mobilePane = "list";
-}
-
-function registerCopyText(text) {
-  const key = `cp_${++state.copySeq}`;
-  state.copyTextRegistry.set(key, String(text ?? ""));
-  return key;
-}
-
-function rerenderActiveInspector() {
-  const liveContainer = state.lastContainer;
-  const liveCtx = state.lastCtx;
-  if (!liveContainer?.isConnected || liveContainer.dataset.view !== "trajectories" || !liveCtx) {
-    return;
-  }
-  renderInspectorOnly(liveContainer, liveCtx);
 }
 
 export function selectTrajectoryId(id) {
@@ -92,17 +139,21 @@ export function selectTrajectoryId(id) {
   if (state.selectedId !== next) {
     state.selectedId = next;
     state.timelineFilter = "all";
+    state.rawSearch = "";
+    state.openDetails.clear();
+    state.expandedLargeBlocks.clear();
   }
-  state.mobilePane = next ? "detail" : "list";
+  if (next) {
+    state.rightMode = "inspector";
+    state.mobilePane = "detail";
+  } else {
+    state.rightMode = "analytics";
+    state.mobilePane = "list";
+  }
 }
 
-export function setTrajectoryFilters({ issuesOnly, outcome, search, signal } = {}) {
-  if (typeof issuesOnly === "boolean") state.issuesOnly = issuesOnly;
-  if (typeof outcome === "string") {
-    state.outcome = ["all", "completed", "failed", "aborted"].includes(outcome) ? outcome : "all";
-  }
-  if (typeof search === "string") state.search = search;
-  if (typeof signal === "string") state.signal = signal;
+export function getSelectedTrajectoryId() {
+  return state.selectedId;
 }
 
 export function getTrajectoryFilters() {
@@ -114,55 +165,90 @@ export function getTrajectoryFilters() {
   };
 }
 
-export function getSelectedTrajectoryId() {
-  return state.selectedId;
+export function setTrajectoryFilters(partial) {
+  if (!partial) return;
+  if ("search" in partial) state.search = partial.search || "";
+  if ("outcome" in partial) state.outcome = partial.outcome || "all";
+  if ("issuesOnly" in partial) state.issuesOnly = Boolean(partial.issuesOnly);
+  if ("signal" in partial) state.signal = partial.signal || "";
+  if ("model" in partial) state.model = partial.model || "";
+  if ("origin" in partial) state.origin = partial.origin || "";
+  if ("version" in partial) state.version = partial.version || "";
+  if ("triageStatus" in partial) state.triageStatus = partial.triageStatus || "";
 }
 
 export function focusTrajectorySearch() {
-  if (state.mobilePane === "detail") {
-    state.mobilePane = "list";
-    syncMobilePaneClass(state.lastContainer);
+  const el = document.getElementById("tr-search");
+  if (el) {
+    el.focus();
+    el.select();
   }
-  const input = document.getElementById("tr-search");
-  if (input) {
-    input.focus();
-    input.select();
-    return true;
-  }
-  return false;
 }
 
 function syncMobilePaneClass(container) {
   const splitRoot = container?.querySelector("#tr-split-root");
   if (!splitRoot) return;
-  const showDetail = Boolean(state.selectedId && state.mobilePane === "detail");
+  const showDetail =
+    state.mobilePane === "detail" &&
+    (state.rightMode === "analytics" || state.rightMode === "compare" || Boolean(state.selectedId));
   splitRoot.classList.toggle("is-mobile-detail", showDetail);
+}
+
+function rerenderActiveInspector() {
+  const container = state.lastContainer;
+  const ctx = state.lastCtx;
+  if (!container?.isConnected || container.dataset.view !== "trajectories" || !ctx) return;
+  renderRightPane(container, ctx);
+}
+
+async function loadAnalytics(force = false) {
+  if (state.analyticsLoading && !force) return;
+  const reqId = ++state.analyticsReqSeq;
+  state.analyticsLoading = true;
+  state.analyticsError = null;
+  try {
+    const res = await api.trajectoryAnalytics({ days: state.analyticsDays });
+    if (reqId !== state.analyticsReqSeq) return;
+    state.analyticsData = res;
+  } catch (err) {
+    if (reqId !== state.analyticsReqSeq) return;
+    state.analyticsError = captureError(err, "error.loadFailed");
+  } finally {
+    if (reqId === state.analyticsReqSeq) {
+      state.analyticsLoading = false;
+      if (state.rightMode === "analytics") rerenderActiveInspector();
+    }
+  }
 }
 
 export function stepTrajectorySelection(delta) {
   const container = state.lastContainer;
   const ctx = state.lastCtx;
-  if (!container || !ctx) return false;
-  const items = filterItems(ctx.trajectories || []);
-  if (items.length === 0) return false;
-  const curIdx = items.findIndex((it) => it.id === state.selectedId);
+  if (!container?.isConnected || !ctx) return false;
+  const filtered = sortItems(filterItems(ctx.trajectories || []));
+  if (filtered.length === 0) return false;
+  const idx = filtered.findIndex((it) => it.id === state.selectedId);
   const nextIdx =
-    curIdx < 0
+    idx < 0
       ? delta > 0
         ? 0
-        : items.length - 1
-      : (curIdx + delta + items.length) % items.length;
-  const target = items[nextIdx];
-  if (!target) return false;
-  if (target.id === state.selectedId) return true;
+        : filtered.length - 1
+      : Math.max(0, Math.min(filtered.length - 1, idx + delta));
+  const target = filtered[nextIdx];
+  if (!target || target.id === state.selectedId) return false;
+
+  const listEl = container.querySelector("#tr-list-scroll");
+  const focusInList = Boolean(listEl?.contains(document.activeElement));
+
   state.selectedId = target.id;
+  state.rightMode = "inspector";
   state.timelineFilter = "all";
+  state.rawSearch = "";
   state.mobilePane = "detail";
   syncMobilePaneClass(container);
   ctx.onSelectTrajectory?.(target.id);
-  const listEl = container.querySelector("#tr-list-scroll");
+
   if (listEl) {
-    const focusInList = listEl.contains(document.activeElement);
     listEl.querySelectorAll("[data-traj-id]").forEach((el) => {
       const active = el.getAttribute("data-traj-id") === target.id;
       el.classList.toggle("is-selected", active);
@@ -183,12 +269,12 @@ function selectAndLoadDetail(id, container, ctx) {
   state.skeletonTimer = null;
   if (!id) {
     state.loadingId = null;
-    renderInspectorOnly(container, ctx);
+    renderRightPane(container, ctx);
     return;
   }
   if (state.detailCache.has(id) || state.errorCache.has(id)) {
     state.loadingId = null;
-    renderInspectorOnly(container, ctx);
+    renderRightPane(container, ctx);
     return;
   }
   void loadDetail(id);
@@ -203,9 +289,10 @@ async function loadDetail(id, force = false) {
   if (force) state.errorCache.delete(id);
   state.loadingId = id;
   clearTimeout(state.skeletonTimer);
-  // Delay skeleton 120ms so fast cached/LAN fetches never flash shimmer
   state.skeletonTimer = setTimeout(() => {
-    if (state.loadingId === id && state.selectedId === id) rerenderActiveInspector();
+    if (state.loadingId === id && (state.selectedId === id || state.compareIds.includes(id))) {
+      rerenderActiveInspector();
+    }
   }, 120);
   if (!force && state.inFlight.has(id)) return;
   state.inFlight.add(id);
@@ -252,7 +339,9 @@ async function loadDetail(id, force = false) {
       state.skeletonTimer = null;
       state.loadingId = null;
     }
-    if (state.selectedId === id) rerenderActiveInspector();
+    if (state.selectedId === id || state.compareIds.includes(id)) {
+      rerenderActiveInspector();
+    }
   }
 }
 
@@ -261,14 +350,19 @@ function filterItems(items) {
   return (items || []).filter((item) => {
     if (!item || typeof item !== "object") return false;
     const outcome = String(item.outcome || "").toLowerCase();
-    if (state.outcome !== "all" && outcome !== state.outcome) {
-      return false;
-    }
+    if (state.outcome !== "all" && outcome !== state.outcome) return false;
     if (state.issuesOnly && !item.hasIssues && outcome !== "failed" && outcome !== "aborted") {
       return false;
     }
     if (state.signal && !(Array.isArray(item.signals) && item.signals.includes(state.signal))) {
       return false;
+    }
+    if (state.model && item.model !== state.model) return false;
+    if (state.origin && item.origin !== state.origin) return false;
+    if (state.version && item.extensionVersion !== state.version) return false;
+    if (state.triageStatus) {
+      const currentTriage = item.triageStatus || "untriaged";
+      if (currentTriage !== state.triageStatus) return false;
     }
     if (!q) return true;
     const haystack = [
@@ -276,9 +370,13 @@ function filterItems(items) {
       item.title,
       item.origin,
       item.model,
+      item.extensionVersion,
+      item.clientName,
       item.conversationId,
       item.runId,
+      item.triageNote,
       ...(Array.isArray(item.signals) ? item.signals : []),
+      ...(Array.isArray(item.triageTags) ? item.triageTags : []),
     ]
       .filter(Boolean)
       .join(" ")
@@ -287,11 +385,105 @@ function filterItems(items) {
   });
 }
 
+function sortItems(items) {
+  const list = [...items];
+  if (state.sortBy === "duration") {
+    list.sort((a, b) => Number(b.durationMs || 0) - Number(a.durationMs || 0));
+  } else if (state.sortBy === "tokens") {
+    list.sort((a, b) => Number(b.totalTokens || 0) - Number(a.totalTokens || 0));
+  } else if (state.sortBy === "failures") {
+    list.sort(
+      (a, b) =>
+        Number(b.toolFailures || 0) - Number(a.toolFailures || 0) ||
+        Number(b.receivedAt || 0) - Number(a.receivedAt || 0),
+    );
+  } else if (state.sortBy === "cacheAsc") {
+    list.sort((a, b) => {
+      const ca = typeof a.avgCacheHitRatio === "number" ? a.avgCacheHitRatio : 2;
+      const cb = typeof b.avgCacheHitRatio === "number" ? b.avgCacheHitRatio : 2;
+      return ca - cb;
+    });
+  } else {
+    list.sort((a, b) => Number(b.receivedAt || 0) - Number(a.receivedAt || 0));
+  }
+  return list;
+}
+
+function collectFacets(items) {
+  const signals = new Set();
+  const models = new Set();
+  const origins = new Set();
+  const versions = new Set();
+  for (const item of items || []) {
+    if (!item || typeof item !== "object") continue;
+    for (const s of Array.isArray(item.signals) ? item.signals : []) signals.add(s);
+    if (item.model) models.add(item.model);
+    if (item.origin) origins.add(item.origin);
+    if (item.extensionVersion) versions.add(item.extensionVersion);
+  }
+  return {
+    signals: [...signals].sort(),
+    models: [...models].sort(),
+    origins: [...origins].sort(),
+    versions: [...versions].sort((a, b) => b.localeCompare(a, undefined, { numeric: true })),
+  };
+}
+
+function buildSelectOptions(values, selected, allLabel, formatter = null) {
+  const opts = [...values];
+  if (selected && !opts.includes(selected)) opts.unshift(selected);
+  return `<option value="">${esc(allLabel)} (${values.length})</option>${opts
+    .map(
+      (v) =>
+        `<option value="${esc(v)}" ${selected === v ? "selected" : ""}>${esc(formatter ? formatter(v) : v)}</option>`,
+    )
+    .join("")}`;
+}
+
+function syncFacetSelects(container, items) {
+  const f = collectFacets(items);
+  const patch = (selId, values, current, label, formatter) => {
+    const el = container.querySelector(selId);
+    if (!el || document.activeElement === el) return;
+    el.innerHTML = buildSelectOptions(values, current, label, formatter);
+  };
+  patch("#tr-signal-select", f.signals, state.signal, t("traj.allSignals"), formatSignalLabel);
+  patch("#tr-model-select", f.models, state.model, t("traj.allModels"));
+  patch("#tr-origin-select", f.origins, state.origin, t("traj.allOrigins"));
+  patch("#tr-version-select", f.versions, state.version, t("traj.allVersions"));
+}
+
+function syncInspectorSignalPills(container) {
+  container?.querySelectorAll("[data-filter-signal]").forEach((btn) => {
+    const active = btn.getAttribute("data-filter-signal") === state.signal && Boolean(state.signal);
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function hasAnyActiveFilter() {
+  return Boolean(
+    state.search.trim() ||
+      state.outcome !== "all" ||
+      state.issuesOnly ||
+      state.signal ||
+      state.model ||
+      state.origin ||
+      state.version ||
+      state.triageStatus,
+  );
+}
+
 export function renderTrajectoriesView(container, ctx, opts = {}) {
   state.lastContainer = container;
   state.lastCtx = ctx;
-
   const allItems = ctx.trajectories || [];
+
+  // Default to analytics overview when no trajectory is selected and not comparing
+  if (state.rightMode === "inspector" && !state.selectedId) {
+    state.rightMode = "analytics";
+  }
+
   const splitRoot = container.querySelector("#tr-split-root");
   const hasMounted = Boolean(splitRoot);
   if (opts.isPoll && hasMounted) {
@@ -299,7 +491,7 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
     const isEmpty = allItems.length === 0;
     splitRoot.classList.toggle("is-empty-dataset", isEmpty);
     syncMobilePaneClass(container);
-    syncSignalSelect(container, allItems);
+    syncFacetSelects(container, allItems);
     const listEl = container.querySelector("#tr-list-scroll");
     const focusedRowId = listEl?.contains(document.activeElement)
       ? document.activeElement?.getAttribute?.("data-traj-id") || null
@@ -310,23 +502,49 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
         .querySelector(`[data-traj-id="${CSS.escape(focusedRowId)}"]`)
         ?.focus({ preventScroll: true });
     }
-    if (wasEmpty !== isEmpty || !state.selectedId) {
-      renderInspectorOnly(container, ctx);
+    if (state.rightMode === "analytics") {
+      void loadAnalytics(true);
+    } else if (wasEmpty !== isEmpty || !state.selectedId) {
+      renderRightPane(container, ctx);
     }
     return;
   }
 
-  const allSignals = collectSignals(allItems);
+  const facets = collectFacets(allItems);
+  const extraFilterCount = [
+    state.signal,
+    state.model,
+    state.origin,
+    state.version,
+    state.triageStatus,
+  ].filter(Boolean).length;
 
   container.innerHTML = `
-    <div class="df-split ${allItems.length === 0 ? "is-empty-dataset" : ""} ${state.selectedId && state.mobilePane === "detail" ? "is-mobile-detail" : ""}" id="tr-split-root">
+    <div class="df-split ${allItems.length === 0 ? "is-empty-dataset" : ""} ${state.mobilePane === "detail" && (state.selectedId || state.rightMode !== "inspector") ? "is-mobile-detail" : ""}" id="tr-split-root">
       <div class="df-split-left">
         <div class="df-filter-bar">
+          <div class="df-traj-mode-row">
+            <button type="button" class="df-btn df-btn-sm ${state.rightMode === "analytics" ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="tr-open-analytics" aria-pressed="${state.rightMode === "analytics"}">
+              ${icon("overview")}<span>${esc(t("traj.analyticsBtn"))}</span>
+            </button>
+            <button type="button" class="df-btn df-btn-sm ${state.rightMode === "compare" ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="tr-toggle-compare" aria-pressed="${state.rightMode === "compare"}">
+              <span>${esc(t("traj.compareBtn"))}${state.compareIds.length > 0 ? ` (${state.compareIds.length}/2)` : ""}</span>
+            </button>
+            <select class="df-select df-sort-select" id="tr-sort-select" aria-label="Sort trajectories">
+              <option value="newest" ${state.sortBy === "newest" ? "selected" : ""}>${esc(t("traj.sortNewest"))}</option>
+              <option value="duration" ${state.sortBy === "duration" ? "selected" : ""}>${esc(t("traj.sortDuration"))}</option>
+              <option value="tokens" ${state.sortBy === "tokens" ? "selected" : ""}>${esc(t("traj.sortTokens"))}</option>
+              <option value="failures" ${state.sortBy === "failures" ? "selected" : ""}>${esc(t("traj.sortFailures"))}</option>
+              <option value="cacheAsc" ${state.sortBy === "cacheAsc" ? "selected" : ""}>${esc(t("traj.sortCacheAsc"))}</option>
+            </select>
+          </div>
+
           <div class="df-search-wrap">
             <span class="df-search-icon">${icon("search")}</span>
             <input class="df-input" id="tr-search" placeholder="${esc(t("traj.searchPlaceholder"))}" value="${esc(state.search)}" aria-label="${esc(t("traj.searchPlaceholder"))}">
             <button type="button" class="df-search-clear" id="tr-search-clear" aria-label="${esc(t("common.close"))}" style="${state.search ? "" : "display:none"}">${icon("close")}</button>
           </div>
+
           <div class="df-filter-chips" id="tr-filter-chips">
             ${["all", "completed", "failed", "aborted"]
               .map(
@@ -339,10 +557,34 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
             <button type="button" class="df-filter-chip ${state.issuesOnly ? "is-active" : ""}" aria-pressed="${state.issuesOnly}" id="tr-issues-toggle">
               ${esc(t("traj.issuesOnly"))}
             </button>
+            <button type="button" class="df-filter-chip ${state.filtersExpanded || extraFilterCount > 0 ? "is-active" : ""}" aria-expanded="${state.filtersExpanded || extraFilterCount > 0}" id="tr-more-filters-btn">
+              ${esc(t("traj.moreFilters"))}${extraFilterCount > 0 ? ` (${extraFilterCount})` : ""}
+            </button>
           </div>
-          <select class="df-select" id="tr-signal-select" aria-label="${esc(t("traj.allSignals"))}" style="${allSignals.length > 0 || state.signal ? "" : "display:none"}">
-            ${buildSignalOptions(allSignals)}
-          </select>
+
+          <div class="df-more-filters" id="tr-more-filters-box" style="${state.filtersExpanded || extraFilterCount > 0 ? "" : "display:none"}">
+            <select class="df-select" id="tr-signal-select" aria-label="${esc(t("traj.allSignals"))}">
+              ${buildSelectOptions(facets.signals, state.signal, t("traj.allSignals"), formatSignalLabel)}
+            </select>
+            <select class="df-select" id="tr-triage-select" aria-label="${esc(t("traj.allTriage"))}">
+              <option value="">${esc(t("traj.allTriage"))}</option>
+              ${["untriaged", "investigating", "identified", "resolved", "ignored"]
+                .map(
+                  (st) =>
+                    `<option value="${st}" ${state.triageStatus === st ? "selected" : ""}>${esc(formatTriageStatus(st))}</option>`,
+                )
+                .join("")}
+            </select>
+            <select class="df-select" id="tr-model-select" aria-label="${esc(t("traj.allModels"))}">
+              ${buildSelectOptions(facets.models, state.model, t("traj.allModels"))}
+            </select>
+            <select class="df-select" id="tr-version-select" aria-label="${esc(t("traj.allVersions"))}">
+              ${buildSelectOptions(facets.versions, state.version, t("traj.allVersions"))}
+            </select>
+            <select class="df-select" id="tr-origin-select" aria-label="${esc(t("traj.allOrigins"))}">
+              ${buildSelectOptions(facets.origins, state.origin, t("traj.allOrigins"))}
+            </select>
+          </div>
         </div>
         <div class="df-list-status" id="tr-list-status"></div>
         <div class="df-scroll-pane" id="tr-list-scroll" role="listbox" aria-label="${esc(t("nav.trajectories"))}"></div>
@@ -354,9 +596,13 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
 
   bindFilterChrome(container, ctx);
   renderListOnly(container, ctx);
-  renderInspectorOnly(container, ctx);
+  renderRightPane(container, ctx);
 
+  if (state.rightMode === "analytics" && allItems.length > 0 && !state.analyticsData) {
+    void loadAnalytics(true);
+  }
   if (
+    state.rightMode === "inspector" &&
     state.selectedId &&
     !state.detailCache.has(state.selectedId) &&
     !state.errorCache.has(state.selectedId)
@@ -365,46 +611,87 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
   }
 }
 
-function collectSignals(items) {
-  const set = new Set();
-  for (const item of items) {
-    for (const sig of Array.isArray(item?.signals) ? item.signals : []) set.add(sig);
+function updateModeButtons(container) {
+  const anBtn = container.querySelector("#tr-open-analytics");
+  const cmpBtn = container.querySelector("#tr-toggle-compare");
+  if (anBtn) {
+    const active = state.rightMode === "analytics";
+    anBtn.classList.toggle("df-btn-accent-subtle", active);
+    anBtn.classList.toggle("df-btn-ghost", !active);
+    anBtn.setAttribute("aria-pressed", String(active));
   }
-  return [...set].sort();
-}
-
-function buildSignalOptions(signals) {
-  const opts = [...signals];
-  if (state.signal && !opts.includes(state.signal)) {
-    opts.unshift(state.signal);
+  if (cmpBtn) {
+    const active = state.rightMode === "compare";
+    cmpBtn.classList.toggle("df-btn-accent-subtle", active);
+    cmpBtn.classList.toggle("df-btn-ghost", !active);
+    cmpBtn.setAttribute("aria-pressed", String(active));
+    cmpBtn.innerHTML = `<span>${esc(t("traj.compareBtn"))}${state.compareIds.length > 0 ? ` (${state.compareIds.length}/2)` : ""}</span>`;
   }
-  return `<option value="">${esc(t("traj.allSignals"))} (${signals.length})</option>${opts
-    .map(
-      (s) => `<option value="${esc(s)}" ${state.signal === s ? "selected" : ""}>${esc(s)}</option>`,
-    )
-    .join("")}`;
 }
 
-function syncSignalSelect(container, items) {
-  const sel = container.querySelector("#tr-signal-select");
-  if (!sel || document.activeElement === sel) return;
-  const signals = collectSignals(items);
-  sel.style.display = signals.length > 0 || state.signal ? "" : "none";
-  sel.innerHTML = buildSignalOptions(signals);
-}
-
-function syncInspectorSignalPills(container) {
-  container?.querySelectorAll("[data-filter-signal]").forEach((btn) => {
-    const active = btn.getAttribute("data-filter-signal") === state.signal && Boolean(state.signal);
-    btn.classList.toggle("is-active", active);
-    btn.setAttribute("aria-pressed", String(active));
-  });
+function syncMoreFiltersBadge(container) {
+  const extraCount = [
+    state.signal,
+    state.model,
+    state.origin,
+    state.version,
+    state.triageStatus,
+  ].filter(Boolean).length;
+  const btn = container.querySelector("#tr-more-filters-btn");
+  const box = container.querySelector("#tr-more-filters-box");
+  if (btn) {
+    const open = state.filtersExpanded || extraCount > 0;
+    btn.classList.toggle("is-active", open);
+    btn.setAttribute("aria-expanded", String(open));
+    btn.textContent = `${t("traj.moreFilters")}${extraCount > 0 ? ` (${extraCount})` : ""}`;
+  }
+  if (box) {
+    box.style.display = state.filtersExpanded || extraCount > 0 ? "" : "none";
+  }
 }
 
 function bindFilterChrome(container, ctx) {
   const searchEl = container.querySelector("#tr-search");
   const clearEl = container.querySelector("#tr-search-clear");
   const getCtx = () => state.lastCtx || ctx;
+
+  container.querySelector("#tr-open-analytics")?.addEventListener("click", () => {
+    const activeCtx = getCtx();
+    state.rightMode = "analytics";
+    state.mobilePane = "detail";
+    syncMobilePaneClass(container);
+    updateModeButtons(container);
+    renderRightPane(container, activeCtx);
+    void loadAnalytics(true);
+  });
+
+  container.querySelector("#tr-toggle-compare")?.addEventListener("click", () => {
+    const activeCtx = getCtx();
+    if (state.rightMode === "compare") {
+      state.rightMode = state.selectedId ? "inspector" : "analytics";
+      state.compareIds = [];
+    } else {
+      state.rightMode = "compare";
+      if (state.selectedId && !state.compareIds.includes(state.selectedId)) {
+        state.compareIds = [state.selectedId];
+      }
+      state.mobilePane = "detail";
+    }
+    syncMobilePaneClass(container);
+    updateModeButtons(container);
+    renderListOnly(container, activeCtx);
+    renderRightPane(container, activeCtx);
+  });
+
+  container.querySelector("#tr-sort-select")?.addEventListener("change", (e) => {
+    state.sortBy = e.target.value || "newest";
+    renderListOnly(container, getCtx());
+  });
+
+  container.querySelector("#tr-more-filters-btn")?.addEventListener("click", () => {
+    state.filtersExpanded = !state.filtersExpanded;
+    syncMoreFiltersBadge(container);
+  });
 
   const applySearch = (val) => {
     const activeCtx = getCtx();
@@ -469,13 +756,21 @@ function bindFilterChrome(container, ctx) {
     renderListOnly(container, activeCtx);
   });
 
-  container.querySelector("#tr-signal-select")?.addEventListener("change", (e) => {
-    const activeCtx = getCtx();
-    state.signal = e.target.value;
-    syncInspectorSignalPills(container);
-    activeCtx.onFilterChange?.();
-    renderListOnly(container, activeCtx);
-  });
+  const bindSelectFilter = (selId, key, extraFn = null) => {
+    container.querySelector(selId)?.addEventListener("change", (e) => {
+      const activeCtx = getCtx();
+      state[key] = e.target.value;
+      extraFn?.();
+      syncMoreFiltersBadge(container);
+      activeCtx.onFilterChange?.();
+      renderListOnly(container, activeCtx);
+    });
+  };
+  bindSelectFilter("#tr-signal-select", "signal", () => syncInspectorSignalPills(container));
+  bindSelectFilter("#tr-triage-select", "triageStatus");
+  bindSelectFilter("#tr-model-select", "model");
+  bindSelectFilter("#tr-version-select", "version");
+  bindSelectFilter("#tr-origin-select", "origin");
 }
 
 function resetFilters(container, ctx) {
@@ -484,6 +779,10 @@ function resetFilters(container, ctx) {
   state.outcome = "all";
   state.issuesOnly = false;
   state.signal = "";
+  state.model = "";
+  state.origin = "";
+  state.version = "";
+  state.triageStatus = "";
   const searchEl = container.querySelector("#tr-search");
   const clearEl = container.querySelector("#tr-search-clear");
   if (searchEl) searchEl.value = "";
@@ -496,12 +795,45 @@ function resetFilters(container, ctx) {
   const issuesBtn = container.querySelector("#tr-issues-toggle");
   issuesBtn?.classList.remove("is-active");
   issuesBtn?.setAttribute("aria-pressed", "false");
-  syncSignalSelect(container, activeCtx.trajectories || []);
-  const sel = container.querySelector("#tr-signal-select");
-  if (sel) sel.value = "";
+  syncFacetSelects(container, activeCtx.trajectories || []);
+  for (const id of [
+    "#tr-signal-select",
+    "#tr-triage-select",
+    "#tr-model-select",
+    "#tr-version-select",
+    "#tr-origin-select",
+  ]) {
+    const el = container.querySelector(id);
+    if (el) el.value = "";
+  }
+  syncMoreFiltersBadge(container);
   syncInspectorSignalPills(container);
   activeCtx.onFilterChange?.();
   renderListOnly(container, activeCtx);
+}
+
+function applyDrillDownFilter(container, ctx, partial) {
+  const activeCtx = state.lastCtx || ctx;
+  setTrajectoryFilters(partial);
+  state.filtersExpanded = true;
+  syncFacetSelects(container, activeCtx.trajectories || []);
+  const setVal = (sel, v) => {
+    const el = container.querySelector(sel);
+    if (el) el.value = v || "";
+  };
+  if ("signal" in partial) setVal("#tr-signal-select", partial.signal);
+  if ("model" in partial) setVal("#tr-model-select", partial.model);
+  if ("origin" in partial) setVal("#tr-origin-select", partial.origin);
+  if ("version" in partial) setVal("#tr-version-select", partial.version);
+  if ("triageStatus" in partial) setVal("#tr-triage-select", partial.triageStatus);
+  syncMoreFiltersBadge(container);
+  syncInspectorSignalPills(container);
+  activeCtx.onFilterChange?.();
+  renderListOnly(container, activeCtx);
+  if (window.innerWidth <= 960) {
+    state.mobilePane = "list";
+    syncMobilePaneClass(container);
+  }
 }
 
 function renderListOnly(container, ctx) {
@@ -512,13 +844,11 @@ function renderListOnly(container, ctx) {
   const locale = getLocale();
   const allItems = ctx.trajectories || [];
   const totalServer = ctx.overview?.trajectories?.total ?? allItems.length;
-  const filtered = filterItems(allItems);
-  const hasActiveFilter = Boolean(
-    state.search.trim() || state.outcome !== "all" || state.issuesOnly || state.signal,
-  );
+  const filtered = sortItems(filterItems(allItems));
+  const activeFilter = hasAnyActiveFilter();
   const selectedHiddenByFilter = Boolean(
     state.selectedId &&
-      hasActiveFilter &&
+      activeFilter &&
       allItems.some((it) => it.id === state.selectedId) &&
       !filtered.some((it) => it.id === state.selectedId),
   );
@@ -527,7 +857,7 @@ function renderListOnly(container, ctx) {
     statusEl.innerHTML = `
       <span>${filtered.length} / ${totalServer}</span>
       ${
-        hasActiveFilter
+        activeFilter
           ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-reset-inline" style="padding:1px 6px;font-size:11px">${esc(t("common.resetFilters"))}</button>`
           : `<span class="mono df-desktop-hint" style="font-size:10.5px">j / k</span>`
       }
@@ -564,6 +894,8 @@ function renderListOnly(container, ctx) {
       </div>`
     : "";
 
+  const inCompare = state.rightMode === "compare";
+
   listEl.innerHTML =
     bannerHtml +
     filtered
@@ -571,16 +903,23 @@ function renderListOnly(container, ctx) {
         const signals = Array.isArray(item.signals) ? item.signals : [];
         const visibleSignals = signals.slice(0, 2);
         const overflowCount = Math.max(0, signals.length - visibleSignals.length);
+        const cmpIdx = state.compareIds.indexOf(item.id);
+        const isSelected = inCompare ? cmpIdx >= 0 : item.id === state.selectedId;
+        const triage =
+          item.triageStatus && item.triageStatus !== "untriaged" ? item.triageStatus : "";
         return `
-    <div class="df-row is-clickable ${item.id === state.selectedId ? "is-selected" : ""}" role="option" aria-selected="${item.id === state.selectedId}" tabindex="-1" data-traj-id="${esc(item.id)}">
+    <div class="df-row is-clickable ${isSelected ? "is-selected" : ""}" role="option" aria-selected="${isSelected}" tabindex="-1" data-traj-id="${esc(item.id)}">
       <div class="df-row-main">
         <div class="df-row-title">
+          ${inCompare ? `<span class="df-pill ${cmpIdx === 0 ? "df-pill-blue" : cmpIdx === 1 ? "df-pill-accent" : ""}">${cmpIdx === 0 ? "A" : cmpIdx === 1 ? "B" : "○"}</span>` : ""}
           <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
+          ${triage ? `<span class="df-pill df-triage-pill-${esc(triage)}">${esc(formatTriageStatus(triage))}</span>` : ""}
           <span class="truncate" title="${esc(item.title || item.id)}">${esc(item.title || item.id)}</span>
         </div>
         <div class="df-row-meta">
-          <span class="truncate" style="max-width:180px" title="${esc(item.origin || "")}">${esc(item.origin || "—")}</span>
-          ${item.model ? `<span class="mono truncate" style="max-width:150px" title="${esc(item.model)}">${esc(item.model)}</span>` : ""}
+          <span class="truncate" style="max-width:150px" title="${esc(item.origin || "")}">${esc(item.origin || "—")}</span>
+          ${item.model ? `<span class="mono truncate" style="max-width:130px" title="${esc(item.model)}">${esc(item.model)}</span>` : ""}
+          ${item.durationMs ? `<span class="mono">${esc(formatDuration(item.durationMs))}</span>` : ""}
           ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
           <span>${esc(formatRelativeTime(item.receivedAt, locale))}</span>
         </div>
@@ -588,7 +927,10 @@ function renderListOnly(container, ctx) {
           signals.length > 0
             ? `<div class="df-signal-row" title="${esc(signals.join(", "))}">
                 ${visibleSignals
-                  .map((s) => `<span class="df-pill df-pill-amber df-pill-capped">${esc(s)}</span>`)
+                  .map(
+                    (s) =>
+                      `<span class="df-pill df-pill-amber df-pill-capped">${esc(formatSignalLabel(s))}</span>`,
+                  )
                   .join("")}
                 ${overflowCount > 0 ? `<span class="df-pill df-pill-amber">+${overflowCount}</span>` : ""}
               </div>`
@@ -608,21 +950,50 @@ function renderListOnly(container, ctx) {
 
   listEl.querySelectorAll("[data-traj-id]").forEach((row) => {
     const activate = () => {
+      const activeCtx = state.lastCtx || ctx;
       const id = row.getAttribute("data-traj-id");
       if (!id) return;
+
+      if (state.rightMode === "compare") {
+        const idx = state.compareIds.indexOf(id);
+        if (idx >= 0) {
+          state.compareIds.splice(idx, 1);
+        } else if (state.compareIds.length < 2) {
+          state.compareIds.push(id);
+        } else {
+          state.compareIds = [state.compareIds[0], id];
+        }
+        updateModeButtons(container);
+        renderListOnly(container, activeCtx);
+        for (const cid of state.compareIds) {
+          if (!state.detailCache.has(cid) && !state.errorCache.has(cid)) {
+            void loadDetail(cid);
+          }
+        }
+        state.mobilePane = "detail";
+        syncMobilePaneClass(container);
+        renderRightPane(container, activeCtx);
+        return;
+      }
+
       const changed = state.selectedId !== id;
       state.selectedId = id;
-      if (changed) state.timelineFilter = "all";
+      state.rightMode = "inspector";
+      if (changed) {
+        state.timelineFilter = "all";
+        state.rawSearch = "";
+      }
       state.mobilePane = "detail";
       syncMobilePaneClass(container);
-      ctx.onSelectTrajectory?.(id);
+      updateModeButtons(container);
+      activeCtx.onSelectTrajectory?.(id);
       listEl.querySelectorAll("[data-traj-id]").forEach((el) => {
         const active = el === row;
         el.classList.toggle("is-selected", active);
         el.setAttribute("aria-selected", String(active));
         el.tabIndex = active ? 0 : -1;
       });
-      selectAndLoadDetail(id, container, ctx);
+      selectAndLoadDetail(id, container, activeCtx);
     };
     row.addEventListener("click", activate);
     row.addEventListener("keydown", (e) => {
@@ -636,16 +1007,16 @@ function renderListOnly(container, ctx) {
 
 function renderInspectorSkeleton() {
   return `
-    <div class="df-inspector-head">
-      <div class="df-inspector-head-main" style="display:flex;flex-direction:column;gap:8px">
-        <div class="df-skeleton-line is-wide" style="height:16px"></div>
-        <div class="df-skeleton-line is-short" style="height:10px"></div>
+    <div style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+      <div class="df-skeleton" style="width:52%;height:20px"></div>
+      <div class="df-skeleton" style="width:36%;height:13px"></div>
+      <div class="df-inspector-stats" style="margin:0 -20px;padding:12px 20px">
+        ${Array.from({ length: 7 })
+          .map(() => `<div class="df-skeleton" style="height:44px;border-radius:6px"></div>`)
+          .join("")}
       </div>
+      ${renderSkeletonRows(5)}
     </div>
-    <div class="df-inspector-stats">
-      ${Array.from({ length: 7 }, () => '<div class="df-mini-stat"><div class="df-skeleton-line is-short" style="margin-bottom:6px"></div><div class="df-skeleton-line is-wide"></div></div>').join("")}
-    </div>
-    ${renderSkeletonRows(3)}
   `;
 }
 
@@ -661,15 +1032,11 @@ function renderMobileBackBar(title) {
   `;
 }
 
-function renderInspectorOnly(container, ctx) {
+function renderRightPane(container, ctx) {
   const pane = container.querySelector("#tr-inspector-pane");
   if (!pane) return;
 
   const allItems = ctx.trajectories || [];
-  const selectedId = state.selectedId;
-  const selectedItem = allItems.find((i) => i.id === selectedId) || null;
-  const selectedDoc = selectedId ? state.detailCache.get(selectedId) : null;
-  const cachedErr = selectedId ? state.errorCache.get(selectedId) : null;
 
   const bindBackBtn = () => {
     pane.querySelector("#tr-mobile-back")?.addEventListener("click", () => {
@@ -682,7 +1049,7 @@ function renderInspectorOnly(container, ctx) {
         syncMobilePaneClass(container);
         activeCtx.onSelectTrajectory?.(null);
         renderListOnly(container, activeCtx);
-        renderInspectorOnly(container, activeCtx);
+        renderRightPane(container, activeCtx);
         const searchEl = container.querySelector("#tr-search");
         if (searchEl && searchEl.offsetParent !== null) searchEl.focus();
         else document.getElementById("df-main")?.focus();
@@ -698,19 +1065,99 @@ function renderInspectorOnly(container, ctx) {
     });
   };
 
-  if (!selectedId) {
+  // Mode 1: Compare Mode
+  if (state.rightMode === "compare") {
     state.lastRenderedDocId = null;
+    if (state.compareIds.length < 2) {
+      pane.innerHTML =
+        renderMobileBackBar(t("traj.compareTitle")) +
+        renderEmptyState({
+          iconName: "trajectories",
+          title:
+            state.compareIds.length === 1 ? t("traj.comparePickHint") : t("traj.compareNeedTwo"),
+          actionHtml: `<button type="button" class="df-btn df-btn-sm" id="tr-compare-exit">${esc(t("traj.compareExit"))}</button>`,
+        });
+      bindBackBtn();
+      pane.querySelector("#tr-compare-exit")?.addEventListener("click", () => {
+        state.rightMode = state.selectedId ? "inspector" : "analytics";
+        state.compareIds = [];
+        updateModeButtons(container);
+        renderListOnly(container, state.lastCtx || ctx);
+        renderRightPane(container, state.lastCtx || ctx);
+      });
+      return;
+    }
+
+    const [idA, idB] = state.compareIds;
+    const docA = state.detailCache.get(idA);
+    const docB = state.detailCache.get(idB);
+    if (!docA || !docB) {
+      pane.innerHTML = renderMobileBackBar(t("traj.compareTitle")) + renderInspectorSkeleton();
+      bindBackBtn();
+      if (!docA && !state.inFlight.has(idA)) void loadDetail(idA);
+      if (!docB && !state.inFlight.has(idB)) void loadDetail(idB);
+      return;
+    }
+
+    const itemA = allItems.find((i) => i.id === idA) || { id: idA };
+    const itemB = allItems.find((i) => i.id === idB) || { id: idB };
     pane.innerHTML =
-      allItems.length === 0
-        ? renderEmptyState({
-            iconName: "trajectories",
-            title: t("traj.emptyTitle"),
-            hint: t("traj.emptyHint"),
-          })
-        : renderEmptyState({
-            iconName: "trajectories",
-            title: t("traj.selectPrompt"),
-          });
+      renderMobileBackBar(t("traj.compareTitle")) + renderCompareView(docA, itemA, docB, itemB);
+    bindBackBtn();
+    pane.querySelector("#tr-compare-exit")?.addEventListener("click", () => {
+      state.rightMode = state.selectedId ? "inspector" : "analytics";
+      state.compareIds = [];
+      updateModeButtons(container);
+      renderListOnly(container, state.lastCtx || ctx);
+      renderRightPane(container, state.lastCtx || ctx);
+    });
+    return;
+  }
+
+  // Mode 2: Analytics Overview Dashboard
+  if (state.rightMode === "analytics") {
+    state.lastRenderedDocId = null;
+    if (allItems.length === 0) {
+      pane.innerHTML = renderEmptyState({
+        iconName: "trajectories",
+        title: t("traj.emptyTitle"),
+        hint: t("traj.emptyHint"),
+      });
+      return;
+    }
+    if (state.analyticsLoading && !state.analyticsData) {
+      pane.innerHTML = renderMobileBackBar(t("traj.analyticsTitle")) + renderInspectorSkeleton();
+      bindBackBtn();
+      return;
+    }
+    if (state.analyticsError && !state.analyticsData) {
+      pane.innerHTML =
+        renderMobileBackBar(t("traj.analyticsTitle")) +
+        `<div style="padding:18px 20px">${renderErrorBanner({
+          message: formatCapturedError(state.analyticsError),
+          retryId: "tr-an-retry",
+        })}</div>`;
+      bindBackBtn();
+      pane.querySelector("#tr-an-retry")?.addEventListener("click", () => void loadAnalytics(true));
+      return;
+    }
+    pane.innerHTML =
+      renderMobileBackBar(t("traj.analyticsTitle")) +
+      renderAnalyticsDashboard(state.analyticsData, { days: state.analyticsDays });
+    bindBackBtn();
+    bindAnalyticsEvents(pane, container, ctx);
+    return;
+  }
+
+  // Mode 3: Single Trajectory Inspector
+  const selectedId = state.selectedId;
+  const selectedItem = allItems.find((i) => i.id === selectedId) || null;
+  const selectedDoc = selectedId ? state.detailCache.get(selectedId) : null;
+  const cachedErr = selectedId ? state.errorCache.get(selectedId) : null;
+
+  if (!selectedId) {
+    state.rightMode = "analytics";
+    renderRightPane(container, ctx);
     return;
   }
 
@@ -740,11 +1187,13 @@ function renderInspectorOnly(container, ctx) {
     pane.querySelector("#tr-err-clear")?.addEventListener("click", () => {
       const activeCtx = state.lastCtx || ctx;
       state.selectedId = null;
+      state.rightMode = "analytics";
       state.mobilePane = "list";
       syncMobilePaneClass(container);
+      updateModeButtons(container);
       activeCtx.onSelectTrajectory?.(null);
       renderListOnly(container, activeCtx);
-      renderInspectorOnly(container, activeCtx);
+      renderRightPane(container, activeCtx);
     });
     pane.querySelector("#tr-err-retry")?.addEventListener("click", () => {
       void loadDetail(selectedId, true);
@@ -773,7 +1222,53 @@ function renderInspectorOnly(container, ctx) {
   bindTablistKeys(tabsBar);
   positionTabIndicator(tabsBar, false);
   bindBackBtn();
-  bindInspectorEvents(pane, ctx, selectedDoc, selectedId);
+  bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, selectedId);
+}
+
+function bindAnalyticsEvents(pane, container, ctx) {
+  pane.querySelectorAll("[data-an-days]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextDays = Number(btn.getAttribute("data-an-days") || 0);
+      if (state.analyticsDays === nextDays) return;
+      state.analyticsDays = nextDays;
+      void loadAnalytics(true);
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-signal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        signal: btn.getAttribute("data-an-drill-signal") || "",
+      });
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-triage]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        triageStatus: btn.getAttribute("data-an-drill-triage") || "",
+      });
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-model]").forEach((row) => {
+    row.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        model: row.getAttribute("data-an-drill-model") || "",
+      });
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-version]").forEach((row) => {
+    row.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        version: row.getAttribute("data-an-drill-version") || "",
+      });
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-origin]").forEach((row) => {
+    row.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        origin: row.getAttribute("data-an-drill-origin") || "",
+      });
+    });
+  });
 }
 
 function renderDetailMarkup(doc, indexItem, renderedId) {
@@ -784,19 +1279,38 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
     diag.totalTokens ??
     indexItem?.totalTokens ??
     runs.reduce((s, r) => s + Number(r.metrics?.totalTokens || 0), 0);
+  const inputTokens = diag.totalInputTokens ?? indexItem?.totalInputTokens ?? 0;
+  const outputTokens = diag.totalOutputTokens ?? indexItem?.totalOutputTokens ?? 0;
   const peakInput = diag.peakInputTokens ?? indexItem?.peakInputTokens ?? 0;
-  const modelCalls = diag.modelCalls ?? indexItem?.modelCalls ?? 0;
+  const ctxWindow = Number(meta.provider?.contextWindow || 0);
+  const peakPct = ctxWindow > 0 && peakInput > 0 ? Math.round((peakInput / ctxWindow) * 100) : null;
+  const rawModelCalls = diag.modelCalls ?? indexItem?.modelCalls ?? 0;
+  const ghostModelCalls = runs.reduce(
+    (s, r) => s + (Array.isArray(r.calls) ? r.calls.filter(isGhostModelCall).length : 0),
+    0,
+  );
+  const realModelCalls = runs.reduce(
+    (s, r) => s + (Array.isArray(r.calls) ? r.calls.filter((c) => !isGhostModelCall(c)).length : 0),
+    0,
+  );
+  const modelCalls = ghostModelCalls > 0 ? realModelCalls : rawModelCalls;
+  const modelErrors = diag.modelErrorCount ?? indexItem?.modelErrors ?? 0;
   const toolCalls = diag.toolCalls ?? indexItem?.toolCalls ?? 0;
   const toolFailures =
     diag.toolFailureCount ?? indexItem?.toolFailures ?? indexItem?.toolFailureCount ?? 0;
+  const repeats = diag.repeatedToolCallCount ?? indexItem?.repeatedToolCalls ?? 0;
   const durationMs =
     diag.totalDurationMs ??
     indexItem?.durationMs ??
     runs.reduce((s, r) => s + Number(r.durationMs || 0), 0);
-  const rawCacheHitVal = diag.avgCacheHitRatio ?? diag.cacheHitRate;
+  const modelWorkMs = diag.totalModelWorkMs ?? indexItem?.totalModelWorkMs ?? 0;
+  const rawCacheHitVal = diag.avgCacheHitRatio ?? diag.cacheHitRate ?? indexItem?.avgCacheHitRatio;
   const rawCacheHit =
     rawCacheHitVal !== undefined && rawCacheHitVal !== null ? Number(rawCacheHitVal) : NaN;
   const cacheRate = Number.isFinite(rawCacheHit) ? `${Math.round(rawCacheHit * 100)}%` : "—";
+  const compactions = diag.compactionCount ?? indexItem?.compactionCount ?? 0;
+  const autoSteer = diag.autoSteeringCount ?? indexItem?.autoSteeringCount ?? 0;
+  const subAgents = Array.isArray(doc.subAgentRuns) ? doc.subAgentRuns.length : 0;
   const lastRunOutcome = runs.length > 0 ? runs[runs.length - 1]?.outcome : undefined;
   const outcome =
     indexItem?.outcome ||
@@ -810,6 +1324,10 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
         ? indexItem.signals
         : [];
   const titleText = meta.title || indexItem?.title || renderedId;
+  const triageStatus = indexItem?.triageStatus || "untriaged";
+  const extVer = meta.extensionVersion || indexItem?.extensionVersion || "";
+  const clientName = meta.clientName || indexItem?.clientName || "";
+  const insights = buildTrajectoryInsights(doc, indexItem);
 
   return `
     ${renderMobileBackBar(titleText)}
@@ -818,9 +1336,12 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
         <h2 class="df-inspector-title" title="${esc(titleText)}">${esc(titleText)}</h2>
         <div class="df-row-meta">
           <span class="df-pill ${statusPillClass(outcome)}">${esc(formatOutcomeLabel(outcome))}</span>
+          <button type="button" class="df-pill df-pill-action df-triage-pill-${esc(triageStatus)}" id="tr-jump-triage">${esc(formatTriageStatus(triageStatus))}</button>
           <span class="mono">${esc(renderedId)}</span>
           ${meta.origin ? `<span>${esc(meta.origin)}</span>` : ""}
           ${meta.provider?.model ? `<span class="mono">${esc(meta.provider.model)}</span>` : ""}
+          ${extVer ? `<span class="mono">v${esc(extVer)}</span>` : ""}
+          ${clientName ? `<span>${esc(clientName)}</span>` : ""}
           ${indexItem?.receivedAt ? `<span>${esc(formatTime(indexItem.receivedAt))}</span>` : ""}
         </div>
         ${
@@ -829,7 +1350,7 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
                 ${signals
                   .map((s) => {
                     const active = state.signal === s;
-                    return `<button type="button" class="df-pill df-pill-amber df-pill-action ${active ? "is-active" : ""}" aria-pressed="${active}" data-filter-signal="${esc(s)}">${esc(s)}</button>`;
+                    return `<button type="button" class="df-pill df-pill-amber df-pill-action ${active ? "is-active" : ""}" aria-pressed="${active}" data-filter-signal="${esc(s)}" title="${esc(s)}">${esc(formatSignalLabel(s))}</button>`;
                   })
                   .join("")}
               </div>`
@@ -838,62 +1359,154 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
       </div>
       <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap">
         <button type="button" class="df-btn df-btn-sm" id="tr-copy-id">${icon("copy")}<span>${esc(t("common.copyId"))}</span></button>
+        <button type="button" class="df-btn df-btn-sm" id="tr-start-compare"><span>${esc(t("traj.compareBtn"))}</span></button>
         <button type="button" class="df-btn df-btn-sm" id="tr-export">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
         <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm" id="tr-delete">${icon("trash")}<span>${esc(t("common.delete"))}</span></button>
       </div>
     </div>
 
+    ${
+      insights.length > 0
+        ? `<div class="df-insights-panel">
+            <div class="df-insights-head">
+              ${icon("alert")}
+              <span>${esc(t("traj.insightsTitle"))} (${insights.length})</span>
+            </div>
+            <div class="df-insights-list">
+              ${insights
+                .map(
+                  (ins, idx) => `
+                <div class="df-insight-item is-${esc(ins.severity)}">
+                  <div class="df-insight-text">
+                    <strong>${esc(ins.title)}</strong>
+                    <span class="muted">${esc(ins.detail)}</span>
+                  </div>
+                  ${
+                    ins.action
+                      ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-insight-idx="${idx}">${esc(ins.action.label)}</button>`
+                      : ""
+                  }
+                </div>`,
+                )
+                .join("")}
+            </div>
+          </div>`
+        : ""
+    }
+
     <div class="df-inspector-stats">
-      <div class="df-mini-stat">
+      <div class="df-mini-stat" title="${esc(`Input: ${formatNumber(inputTokens)} / Output: ${formatNumber(outputTokens)}`)}">
         <div class="df-mini-stat-label">${esc(t("traj.totalTokens"))}</div>
         <div class="df-mini-stat-val">${formatNumber(totalTokens)}</div>
+        ${inputTokens > 0 ? `<div class="df-mini-stat-sub">In ${formatNumber(inputTokens)} · Out ${formatNumber(outputTokens)}</div>` : ""}
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.peakInput"))}</div>
-        <div class="df-mini-stat-val">${formatNumber(peakInput)}</div>
+        <div class="df-mini-stat-val" style="${peakPct !== null && peakPct >= 85 ? "color:var(--red-text)" : ""}">${formatNumber(peakInput)}</div>
+        ${peakPct !== null ? `<div class="df-mini-stat-sub">${peakPct}% / ${formatNumber(ctxWindow)}</div>` : ""}
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.cacheHit"))}</div>
         <div class="df-mini-stat-val">${esc(cacheRate)}</div>
+        ${diag.totalCacheReadTokens ? `<div class="df-mini-stat-sub">${formatNumber(diag.totalCacheReadTokens)} read</div>` : ""}
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.modelCalls"))}</div>
         <div class="df-mini-stat-val">${formatNumber(modelCalls)}</div>
+        ${modelErrors > 0 ? `<div class="df-mini-stat-sub" style="color:var(--red-text)">${modelErrors} err</div>` : ""}
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.toolCalls"))}</div>
         <div class="df-mini-stat-val">${formatNumber(toolCalls)}</div>
+        ${repeats > 0 ? `<div class="df-mini-stat-sub" style="color:var(--amber-text)">${repeats} dup</div>` : ""}
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.toolFailures"))}</div>
         <div class="df-mini-stat-val" style="${toolFailures > 0 ? "color:var(--red-text)" : ""}">${formatNumber(toolFailures)}</div>
+        ${compactions > 0 || autoSteer > 0 || subAgents > 0 ? `<div class="df-mini-stat-sub">${[compactions ? `C:${compactions}` : "", autoSteer ? `S:${autoSteer}` : "", subAgents ? `Sub:${subAgents}` : ""].filter(Boolean).join(" · ")}</div>` : ""}
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.duration"))}</div>
         <div class="df-mini-stat-val">${esc(formatDuration(durationMs))}</div>
+        ${modelWorkMs > 0 ? `<div class="df-mini-stat-sub">LLM ${esc(formatDuration(modelWorkMs))}</div>` : ""}
       </div>
     </div>
 
     <div class="df-tabs df-tabs-sticky" role="tablist">
       <button type="button" class="df-tab ${state.detailTab === "timeline" ? "is-active" : ""}" role="tab" id="tr-tab-timeline" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "timeline"}" data-dtab="timeline">${esc(t("traj.tabTimeline"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "diag" ? "is-active" : ""}" role="tab" id="tr-tab-diag" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "diag"}" data-dtab="diag">${esc(t("traj.tabDiag"))}</button>
       <button type="button" class="df-tab ${state.detailTab === "defs" ? "is-active" : ""}" role="tab" id="tr-tab-defs" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "defs"}" data-dtab="defs">${esc(t("traj.tabDefs"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "triage" ? "is-active" : ""}" role="tab" id="tr-tab-triage" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "triage"}" data-dtab="triage">${esc(t("traj.tabTriage"))}</button>
       <button type="button" class="df-tab ${state.detailTab === "raw" ? "is-active" : ""}" role="tab" id="tr-tab-raw" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "raw"}" data-dtab="raw">${esc(t("traj.tabRaw"))}</button>
     </div>
 
     <div id="tr-detail-body" role="tabpanel" aria-labelledby="tr-tab-${esc(state.detailTab)}" class="df-view-enter">
-      ${renderDetailTabBody(doc, renderedId)}
+      ${renderDetailTabBody(doc, indexItem, renderedId)}
     </div>
   `;
 }
 
-function renderDetailTabBody(doc, renderedId) {
+function renderDetailTabBody(doc, indexItem, renderedId) {
   if (state.detailTab === "timeline") return renderTimelineTab(doc, renderedId);
+  if (state.detailTab === "diag") return renderDiagnosticsTab(doc, renderedId);
   if (state.detailTab === "defs") return renderDefsTab(doc, renderedId);
+  if (state.detailTab === "triage") return renderTriageTab(doc, indexItem, renderedId);
   return renderRawTab(doc, renderedId);
 }
 
-function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
+function switchDetailTab(pane, selectedDoc, selectedItem, renderedId, nextTab, opts = {}) {
   const tabsBar = pane.querySelector(".df-tabs");
+  state.detailTab = nextTab;
+  pane.querySelectorAll("[data-dtab]").forEach((el) => {
+    const active = el.getAttribute("data-dtab") === nextTab;
+    el.classList.toggle("is-active", active);
+    el.setAttribute("aria-selected", String(active));
+    el.tabIndex = active ? 0 : -1;
+  });
+  const bodyEl = pane.querySelector("#tr-detail-body");
+  if (bodyEl) bodyEl.setAttribute("aria-labelledby", `tr-tab-${nextTab}`);
+  positionTabIndicator(tabsBar, true);
+  swapDetailBody(pane, selectedDoc, selectedItem, renderedId, opts);
+}
+
+function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
+  const insights = buildTrajectoryInsights(selectedDoc, selectedItem);
+
+  pane.querySelectorAll("[data-insight-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.getAttribute("data-insight-idx"));
+      const ins = insights[idx];
+      if (!ins?.action) return;
+      if (ins.action.type === "defs-diff") {
+        switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "defs");
+        pane.querySelector("#tr-prompt-diff-card")?.scrollIntoView({
+          block: "start",
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+        });
+      } else if (ins.action.type === "tab-diag") {
+        switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "diag");
+      } else if (ins.action.type === "jump-anchor" && ins.action.anchor) {
+        if (state.detailTab !== "timeline") {
+          switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "timeline");
+        }
+        revealAnchorElement(pane, `[data-step-anchor="${CSS.escape(ins.action.anchor)}"]`);
+      }
+    });
+  });
+
+  pane.querySelector("#tr-jump-triage")?.addEventListener("click", () => {
+    switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "triage");
+  });
+
+  pane.querySelector("#tr-start-compare")?.addEventListener("click", () => {
+    const container = state.lastContainer;
+    if (!container) return;
+    state.rightMode = "compare";
+    state.compareIds = [renderedId];
+    updateModeButtons(container);
+    renderListOnly(container, state.lastCtx || ctx);
+    renderRightPane(container, state.lastCtx || ctx);
+  });
 
   pane.querySelectorAll("[data-filter-signal]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -902,9 +1515,10 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
       state.signal = state.signal === sig ? "" : sig;
       const container = state.lastContainer;
       if (container) {
-        syncSignalSelect(container, activeCtx.trajectories || []);
+        syncFacetSelects(container, activeCtx.trajectories || []);
         const sel = container.querySelector("#tr-signal-select");
         if (sel) sel.value = state.signal;
+        syncMoreFiltersBadge(container);
         syncInspectorSignalPills(container);
         activeCtx.onFilterChange?.();
         renderListOnly(container, activeCtx);
@@ -916,17 +1530,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
     btn.addEventListener("click", () => {
       const nextTab = btn.getAttribute("data-dtab");
       if (state.detailTab === nextTab) return;
-      state.detailTab = nextTab;
-      pane.querySelectorAll("[data-dtab]").forEach((el) => {
-        const active = el === btn;
-        el.classList.toggle("is-active", active);
-        el.setAttribute("aria-selected", String(active));
-        el.tabIndex = active ? 0 : -1;
-      });
-      const bodyEl = pane.querySelector("#tr-detail-body");
-      if (bodyEl) bodyEl.setAttribute("aria-labelledby", `tr-tab-${nextTab}`);
-      positionTabIndicator(tabsBar, true);
-      swapDetailBody(pane, selectedDoc, renderedId);
+      switchDetailTab(pane, selectedDoc, selectedItem, renderedId, nextTab);
     });
   });
 
@@ -950,7 +1554,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
     });
     if (!ok) return;
     const preCtx = state.lastCtx || ctx;
-    const preFiltered = filterItems(preCtx.trajectories || []);
+    const preFiltered = sortItems(filterItems(preCtx.trajectories || []));
     const prevIdx = Math.max(
       0,
       preFiltered.findIndex((item) => item.id === targetId),
@@ -961,8 +1565,11 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
       const liveCtx = state.lastCtx || ctx;
       state.detailCache.delete(targetId);
       state.errorCache.delete(targetId);
+      state.compareIds = state.compareIds.filter((cid) => cid !== targetId);
+      state.analyticsData = null;
       if (state.selectedId === targetId) {
         state.selectedId = null;
+        state.rightMode = "analytics";
         state.lastRenderedDocId = null;
         state.mobilePane = "list";
         syncMobilePaneClass(state.lastContainer);
@@ -975,9 +1582,10 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
         if (splitRoot) {
           splitRoot.classList.toggle("is-empty-dataset", remaining.length === 0);
         }
-        syncSignalSelect(state.lastContainer, remaining);
+        syncFacetSelects(state.lastContainer, remaining);
+        updateModeButtons(state.lastContainer);
         renderListOnly(state.lastContainer, liveCtx);
-        renderInspectorOnly(state.lastContainer, liveCtx);
+        renderRightPane(state.lastContainer, liveCtx);
         const rows = Array.from(state.lastContainer.querySelectorAll("[data-traj-id]"));
         const targetRow = rows.length > 0 ? rows[Math.min(prevIdx, rows.length - 1)] : null;
         const resetBtn = state.lastContainer.querySelector("#tr-reset-empty");
@@ -1001,32 +1609,34 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
     }
   });
 
-  bindTabBodyEvents(pane, selectedDoc, renderedId);
+  bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId);
 }
 
-function swapDetailBody(pane, selectedDoc, renderedId, opts = {}) {
+function swapDetailBody(pane, selectedDoc, selectedItem, renderedId, opts = {}) {
   const bodyEl = pane.querySelector("#tr-detail-body");
   if (!bodyEl) return;
   state.largeTextRegistry.clear();
   state.copyTextRegistry.clear();
   bodyEl.classList.remove("df-view-enter");
-  bodyEl.innerHTML = renderDetailTabBody(selectedDoc, renderedId);
+  bodyEl.innerHTML = renderDetailTabBody(selectedDoc, selectedItem, renderedId);
   void bodyEl.offsetWidth;
   bodyEl.classList.add("df-view-enter");
-  bindTabBodyEvents(pane, selectedDoc, renderedId);
-  const tabsBar = pane.querySelector(".df-tabs-sticky");
-  const backBar = pane.querySelector(".df-mobile-back-bar");
-  const stickyOffset =
-    backBar && getComputedStyle(backBar).display !== "none" ? backBar.offsetHeight : 0;
-  if (tabsBar && pane.scrollTop > tabsBar.offsetTop - stickyOffset) {
-    pane.scrollTop = Math.max(0, tabsBar.offsetTop - stickyOffset);
+  bindTabBodyEvents(pane, state.lastCtx, selectedDoc, selectedItem, renderedId);
+  if (!opts.skipScrollClamp) {
+    const tabsBar = pane.querySelector(".df-tabs-sticky");
+    const backBar = pane.querySelector(".df-mobile-back-bar");
+    const stickyOffset =
+      backBar && getComputedStyle(backBar).display !== "none" ? backBar.offsetHeight : 0;
+    if (tabsBar && pane.scrollTop > tabsBar.offsetTop - stickyOffset) {
+      pane.scrollTop = Math.max(0, tabsBar.offsetTop - stickyOffset);
+    }
   }
   if (opts.restoreFocusSel) {
     pane.querySelector(opts.restoreFocusSel)?.focus({ preventScroll: true });
   }
 }
 
-function bindTabBodyEvents(pane, selectedDoc, renderedId) {
+function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
   bindAnimatedDetails(pane);
 
   pane.querySelectorAll("details[data-detail-key]").forEach((det) => {
@@ -1044,7 +1654,7 @@ function bindTabBodyEvents(pane, selectedDoc, renderedId) {
       const next = btn.getAttribute("data-tl-filter");
       if (state.timelineFilter === next) return;
       state.timelineFilter = next;
-      swapDetailBody(pane, selectedDoc, renderedId, {
+      swapDetailBody(pane, selectedDoc, selectedItem, renderedId, {
         restoreFocusSel: `[data-tl-filter="${CSS.escape(next)}"]`,
       });
     });
@@ -1052,7 +1662,7 @@ function bindTabBodyEvents(pane, selectedDoc, renderedId) {
 
   pane.querySelector("#tr-tl-reset")?.addEventListener("click", () => {
     state.timelineFilter = "all";
-    swapDetailBody(pane, selectedDoc, renderedId, {
+    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, {
       restoreFocusSel: '[data-tl-filter="all"]',
     });
   });
@@ -1070,6 +1680,36 @@ function bindTabBodyEvents(pane, selectedDoc, renderedId) {
       }
     });
     syncExpandAllLabel(pane);
+  });
+
+  // Jump from LLM Call prompt/tools hash directly to Context Definitions tab
+  pane.querySelectorAll("[data-jump-def]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const targetKey = btn.getAttribute("data-jump-def") || "";
+      switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "defs");
+      const det = pane.querySelector(`[data-def-anchor="${CSS.escape(targetKey)}"]`);
+      if (det) {
+        if (det.tagName === "DETAILS") det.open = true;
+        det.scrollIntoView({
+          block: "center",
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+        });
+        det.classList.add("is-flash-highlight");
+        setTimeout(() => det.classList.remove("is-flash-highlight"), 1400);
+      }
+    });
+  });
+
+  // Jump from Waterfall / Context Trend row to Timeline step
+  pane.querySelectorAll("[data-jump-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const anchor = btn.getAttribute("data-jump-step") || "";
+      if (!anchor) return;
+      state.timelineFilter = "all";
+      switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "timeline");
+      revealAnchorElement(pane, `[data-step-anchor="${CSS.escape(anchor)}"]`);
+    });
   });
 
   pane.querySelectorAll("[data-copy-key]").forEach((btn) => {
@@ -1097,9 +1737,22 @@ function bindTabBodyEvents(pane, selectedDoc, renderedId) {
         wrap.replaceChildren(pre);
         pre.focus({ preventScroll: true });
       } else {
-        swapDetailBody(pane, selectedDoc, renderedId);
+        swapDetailBody(pane, selectedDoc, selectedItem, renderedId);
       }
     });
+  });
+
+  // Raw JSON search filter
+  const rawSearchEl = pane.querySelector("#tr-raw-search");
+  rawSearchEl?.addEventListener("input", (e) => {
+    state.rawSearch = e.target.value;
+    const pos = e.target.selectionStart;
+    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, { skipScrollClamp: true });
+    const nextInput = pane.querySelector("#tr-raw-search");
+    if (nextInput) {
+      nextInput.focus({ preventScroll: true });
+      if (typeof pos === "number") nextInput.setSelectionRange(pos, pos);
+    }
   });
 
   pane.querySelector("#tr-copy-raw")?.addEventListener("click", async (e) => {
@@ -1110,7 +1763,143 @@ function bindTabBodyEvents(pane, selectedDoc, renderedId) {
     downloadJson(`${renderedId}.json`, selectedDoc);
   });
 
+  // Triage & Eval tab events
+  bindTriageTabEvents(pane, ctx, selectedDoc, selectedItem, renderedId);
+
   syncExpandAllLabel(pane);
+}
+
+function bindTriageTabEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
+  const form = pane.querySelector("#tr-triage-form");
+  if (!form) return;
+
+  const selectedTags = new Set(
+    Array.isArray(selectedItem?.triageTags) ? selectedItem.triageTags : [],
+  );
+
+  const syncTagChips = () => {
+    form.querySelectorAll("[data-triage-tag]").forEach((btn) => {
+      const tag = btn.getAttribute("data-triage-tag");
+      const active = selectedTags.has(tag);
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  };
+
+  form.querySelectorAll("[data-triage-tag]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tag = btn.getAttribute("data-triage-tag");
+      if (!tag) return;
+      if (selectedTags.has(tag)) selectedTags.delete(tag);
+      else if (selectedTags.size < 12) selectedTags.add(tag);
+      syncTagChips();
+    });
+  });
+
+  const customTagInput = form.querySelector("#tr-triage-custom-tag");
+  customTagInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const val = customTagInput.value.trim().slice(0, 40);
+      if (!val) return;
+      if (selectedTags.size < 12) selectedTags.add(val);
+      customTagInput.value = "";
+      const row = form.querySelector("#tr-triage-tags-row");
+      if (row && !row.querySelector(`[data-triage-tag="${CSS.escape(val)}"]`)) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "df-filter-chip is-active";
+        chip.setAttribute("aria-pressed", "true");
+        chip.setAttribute("data-triage-tag", val);
+        chip.textContent = val;
+        chip.addEventListener("click", () => {
+          if (selectedTags.has(val)) selectedTags.delete(val);
+          else selectedTags.add(val);
+          syncTagChips();
+        });
+        row.appendChild(chip);
+      } else {
+        syncTagChips();
+      }
+    }
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const saveBtn = form.querySelector("#tr-triage-save");
+    if (!saveBtn || saveBtn.disabled) return;
+    const statusVal = form.querySelector("#tr-triage-status")?.value || "untriaged";
+    const noteVal = form.querySelector("#tr-triage-note")?.value || "";
+    setButtonBusy(saveBtn, true);
+    try {
+      const res = await api.updateTrajectoryAnnotation(renderedId, {
+        triageStatus: statusVal,
+        tags: [...selectedTags],
+        note: noteVal,
+      });
+      const liveCtx = state.lastCtx || ctx;
+      if (res?.annotation) {
+        liveCtx?.updateTrajectoryAnnotationLocally?.(renderedId, res.annotation);
+        state.analyticsData = null;
+        if (
+          state.lastContainer?.isConnected &&
+          state.lastContainer.dataset.view === "trajectories"
+        ) {
+          renderListOnly(state.lastContainer, liveCtx);
+          const headPill = pane.querySelector("#tr-jump-triage");
+          if (headPill) {
+            headPill.className = `df-pill df-pill-action df-triage-pill-${res.annotation.triageStatus}`;
+            headPill.textContent = formatTriageStatus(res.annotation.triageStatus);
+          }
+          const updatedEl = form.querySelector("#tr-triage-updated");
+          if (updatedEl) {
+            updatedEl.textContent = `${t("traj.triageUpdatedAt")}: ${formatTime(res.annotation.updatedAt)}`;
+          }
+        }
+      }
+      showToast(t("traj.triageSaved"), "success");
+    } catch (err) {
+      if (err?.status !== 401) {
+        showToast(err.message || t("traj.triageSaveFailed"), "error");
+      }
+    } finally {
+      if (saveBtn.isConnected) setButtonBusy(saveBtn, false);
+    }
+  });
+
+  pane.querySelector("#tr-export-eval")?.addEventListener("click", () => {
+    const liveItem =
+      (state.lastCtx?.trajectories || []).find((it) => it.id === renderedId) || selectedItem;
+    const payload = buildEvalFixtureExport(selectedDoc, liveItem);
+    downloadJson(`${renderedId}-eval-case.json`, payload);
+    showToast(t("traj.evalExportSuccess"), "success");
+  });
+}
+
+function revealAnchorElement(pane, selector) {
+  const target = pane.querySelector(selector);
+  if (!target) return;
+  let ancestor = target.parentElement;
+  while (ancestor && ancestor !== pane) {
+    if (ancestor.tagName === "DETAILS") {
+      ancestor.open = true;
+      const key = ancestor.getAttribute("data-detail-key");
+      if (key) state.openDetails.add(key);
+    }
+    ancestor = ancestor.parentElement;
+  }
+  if (target.tagName === "DETAILS") {
+    target.open = true;
+    const key = target.getAttribute("data-detail-key");
+    if (key) state.openDetails.add(key);
+  }
+  syncExpandAllLabel(pane);
+  target.scrollIntoView({
+    block: "center",
+    behavior: prefersReducedMotion() ? "auto" : "smooth",
+  });
+  target.classList.add("is-flash-highlight");
+  setTimeout(() => target.classList.remove("is-flash-highlight"), 1400);
 }
 
 function syncExpandAllLabel(pane) {
@@ -1148,46 +1937,386 @@ function renderTruncatablePre(
   `;
 }
 
-function isToolCallError(tc) {
-  const status = String(tc?.status || "").toLowerCase();
-  const resultObj = tc?.result && typeof tc.result === "object" ? tc.result : null;
-  return (
-    tc?.ok === false ||
-    status === "failed" ||
-    status === "error" ||
-    status === "uncertain" ||
-    resultObj?.ok === false ||
-    Boolean(tc?.error) ||
-    (Array.isArray(tc?.errors) && tc.errors.length > 0)
-  );
+function renderLlmCallDetails(c, rIdx, cIdx, docKey) {
+  const callKey = `${docKey}:run:${rIdx}:call:${c.ordinal ?? cIdx}`;
+  const anchor = `step-run-${rIdx}-llm-${c.ordinal ?? cIdx}`;
+  const usage = normalizeUsage(c.response?.usage || c.usage);
+  const callErr = isModelCallError(c);
+  const truncated = Boolean(c.response?.truncated || c.response?.finishReason === "length");
+  const cs = c.contextStats && typeof c.contextStats === "object" ? c.contextStats : null;
+  const respText = typeof c.response?.text === "string" ? c.response.text.trim() : "";
+  const respReason = typeof c.response?.reasoning === "string" ? c.response.reasoning.trim() : "";
+  const toolCalls = Array.isArray(c.response?.toolCalls) ? c.response.toolCalls : [];
+  const reqParams =
+    c.requestParams &&
+    typeof c.requestParams === "object" &&
+    Object.keys(c.requestParams).length > 0
+      ? c.requestParams
+      : null;
+
+  const cacheHitPct =
+    typeof cs?.cacheHitRatio === "number" && Number.isFinite(cs.cacheHitRatio)
+      ? Math.round(cs.cacheHitRatio * 100)
+      : usage.inputTokens > 0 && usage.cacheReadTokens > 0
+        ? Math.round((usage.cacheReadTokens / usage.inputTokens) * 100)
+        : null;
+
+  const totalChars = Number(cs?.totalRequestChars || 0);
+  const csBar =
+    totalChars > 0
+      ? (() => {
+          const pSys = Math.round(((cs.systemChars || 0) / totalChars) * 100);
+          const pTools = Math.round(((cs.toolsChars || 0) / totalChars) * 100);
+          const pObs = Math.round(((cs.toolObservationChars || 0) / totalChars) * 100);
+          const pHist = Math.max(0, 100 - pSys - pTools - pObs);
+          return `
+            <div class="df-ctx-bar-wrap">
+              <div class="df-ctx-stacked-bar" title="${esc(`System ${pSys}% · Tools ${pTools}% · Observation ${pObs}% · History ${pHist}%`)}">
+                <span class="is-sys" style="width:${pSys}%"></span>
+                <span class="is-tools" style="width:${pTools}%"></span>
+                <span class="is-obs" style="width:${pObs}%"></span>
+                <span class="is-hist" style="width:${pHist}%"></span>
+              </div>
+              <div class="df-row-meta" style="margin-top:4px;font-size:11px">
+                <span>Sys ${formatNumber(cs.systemChars || 0)}</span>
+                <span>Tools ${formatNumber(cs.toolsChars || 0)}</span>
+                <span>Obs ${formatNumber(cs.toolObservationChars || 0)}</span>
+                <span>Hist ${formatNumber(cs.historyChars || 0)}</span>
+                ${cs.imageCount ? `<span>Img ${cs.imageCount}</span>` : ""}
+                <span>Msgs ${cs.messageCount ?? "—"}</span>
+              </div>
+            </div>`;
+        })()
+      : "";
+
+  return `
+    <details class="df-details df-step-card is-llm" data-detail-key="${esc(callKey)}" data-step-anchor="${esc(anchor)}" ${state.openDetails.has(callKey) ? "open" : ""}>
+      <summary>
+        ${icon("chevron")}
+        <span class="df-pill ${callErr ? "df-pill-red" : "df-pill-blue"}">LLM #${esc(c.ordinal ?? cIdx + 1)}</span>
+        <span class="mono truncate">${esc(c.model || "model")}</span>
+        ${c.attempt && c.attempt > 1 ? `<span class="df-pill df-pill-amber">${esc(t("traj.attemptBadge"))} #${esc(c.attempt)}</span>` : ""}
+        ${truncated ? `<span class="df-pill df-pill-red">${esc(t("traj.truncatedBadge"))}</span>` : ""}
+        ${cacheHitPct !== null ? `<span class="df-pill ${cacheHitPct < 25 ? "df-pill-amber" : "df-pill-green"} mono">cache ${cacheHitPct}%</span>` : ""}
+        <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+          ${usage.hasData ? `${formatNumber(usage.totalTokens)} ${esc(t("overview.tokUnit"))} · ` : ""}${esc(formatDuration(c.durationMs))}
+        </span>
+      </summary>
+      <div class="df-details-body" style="display:flex;flex-direction:column;gap:8px">
+        <div class="df-row-meta" style="font-size:11.5px">
+          <span>status: <strong class="mono">${esc(c.status || "—")}</strong></span>
+          ${c.response?.finishReason ? `<span>finish: <strong class="mono">${esc(c.response.finishReason)}</strong></span>` : ""}
+          ${usage.hasData ? `<span class="mono">in:${formatNumber(usage.inputTokens)} out:${formatNumber(usage.outputTokens)}${usage.cacheReadTokens ? ` cache:${formatNumber(usage.cacheReadTokens)}` : ""}${usage.reasoningTokens ? ` reason:${formatNumber(usage.reasoningTokens)}` : ""}</span>` : ""}
+          ${c.providerEndpoint ? `<span class="mono truncate" style="max-width:240px" title="${esc(c.providerEndpoint)}">${esc(c.providerEndpoint)}</span>` : ""}
+          ${c.systemPromptHash ? `<button type="button" class="df-pill df-pill-action mono" data-jump-def="prompt:${esc(c.systemPromptHash)}">${esc(t("traj.promptHash"))}: ${esc(String(c.systemPromptHash).slice(0, 8))}</button>` : ""}
+          ${c.toolDefinitionsHash ? `<button type="button" class="df-pill df-pill-action mono" data-jump-def="tools:${esc(c.toolDefinitionsHash)}">${esc(t("traj.toolsHash"))}: ${esc(String(c.toolDefinitionsHash).slice(0, 8))}</button>` : ""}
+        </div>
+
+        ${csBar}
+
+        ${
+          Array.isArray(c.errors) && c.errors.length > 0
+            ? `<div>
+                <div class="df-tool-section-head" style="color:var(--red-text)"><span>${esc(t("traj.errorLabel"))}</span></div>
+                ${renderTruncatablePre(prettyJson(c.errors), `${callKey}:err`)}
+              </div>`
+            : ""
+        }
+
+        ${
+          respReason
+            ? `<details class="df-details" data-detail-key="${esc(`${callKey}:reason`)}" ${state.openDetails.has(`${callKey}:reason`) ? "open" : ""}>
+                <summary>${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(respReason.length)} ${esc(t("traj.charsUnit"))})</span></summary>
+                <div class="df-details-body">${renderTruncatablePre(respReason, `${callKey}:reason:pre`)}</div>
+              </details>`
+            : ""
+        }
+
+        ${
+          respText
+            ? `<div>
+                <div class="df-tool-section-head">
+                  <span>${esc(t("traj.responseText"))} (${formatNumber(respText.length)} ${esc(t("traj.charsUnit"))})</span>
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(registerCopyText(respText))}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                </div>
+                ${renderTruncatablePre(respText, `${callKey}:text`)}
+              </div>`
+            : ""
+        }
+
+        ${
+          toolCalls.length > 0
+            ? `<div>
+                <div class="df-tool-section-head"><span>Tool Calls (${toolCalls.length})</span></div>
+                <div class="df-signal-row" style="margin-top:0">
+                  ${toolCalls
+                    .map(
+                      (tc) =>
+                        `<span class="df-pill df-pill-accent mono">${esc(tc?.name || tc?.function?.name || String(tc))}</span>`,
+                    )
+                    .join("")}
+                </div>
+              </div>`
+            : ""
+        }
+
+        ${
+          reqParams
+            ? `<details class="df-details" data-detail-key="${esc(`${callKey}:params`)}" ${state.openDetails.has(`${callKey}:params`) ? "open" : ""}>
+                <summary>${icon("chevron")}<span>${esc(t("traj.requestParams"))}</span></summary>
+                <div class="df-details-body"><pre class="df-pre">${esc(prettyJson(reqParams))}</pre></div>
+              </details>`
+            : ""
+        }
+
+        ${
+          c.request
+            ? `<details class="df-details" data-detail-key="${esc(`${callKey}:req`)}" ${state.openDetails.has(`${callKey}:req`) ? "open" : ""}>
+                <summary>${icon("chevron")}<span>${esc(t("traj.requestMessages"))}</span></summary>
+                <div class="df-details-body">${renderTruncatablePre(prettyJson(c.request), `${callKey}:req:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}</div>
+              </details>`
+            : ""
+        }
+      </div>
+    </details>
+  `;
 }
 
-function getToolCallErrorValue(tc) {
-  if (tc?.error) return tc.error;
-  if (Array.isArray(tc?.errors) && tc.errors.length > 0) {
-    return tc.errors.length === 1 ? tc.errors[0] : tc.errors;
+function renderToolCallDetails(tc, rIdx, origIdx, docKey, subAgents = []) {
+  const toolKey = `${docKey}:run:${rIdx}:tool:${origIdx}`;
+  const anchor = `step-run-${rIdx}-tool-${origIdx}`;
+  const isErr = isToolCallError(tc);
+  const argsVal = tc.arguments ?? tc.args ?? tc.input ?? {};
+  const argsStr = prettyJson(argsVal);
+  const resultVal = tc.result ?? tc.output;
+  const resultStr = resultVal !== undefined && resultVal !== null ? prettyJson(resultVal) : "";
+  const errVal = getToolCallErrorValue(tc);
+  const errStr = errVal ? prettyJson(errVal) : "";
+  const fullCopy = prettyJson({
+    args: argsVal,
+    result: resultVal,
+    error: errVal || undefined,
+  });
+  const argsCopyKey = registerCopyText(argsStr);
+  const fullCopyKey = registerCopyText(fullCopy);
+  const errCopyKey = errStr ? registerCopyText(errStr) : "";
+  const resCopyKey = resultStr ? registerCopyText(resultStr) : "";
+
+  return `
+    <details class="df-details df-step-card is-tool ${isErr ? "is-err" : ""}" data-detail-key="${esc(toolKey)}" data-step-anchor="${esc(anchor)}" ${state.openDetails.has(toolKey) ? "open" : ""}>
+      <summary>
+        ${icon("chevron")}
+        <span class="df-pill ${isErr ? "df-pill-red" : "df-pill-green"}">${isErr ? "ERR" : "OK"}</span>
+        <span class="mono truncate">${esc(tc.name || tc.toolName || "tool")}</span>
+        ${tc.callId ? `<span class="muted mono df-desktop-hint" style="font-size:10.5px">${esc(String(tc.callId).slice(0, 12))}</span>` : ""}
+        ${subAgents.length > 0 ? `<span class="df-pill df-pill-accent">${esc(t("traj.subAgents"))} ×${subAgents.length}</span>` : ""}
+        <span class="muted mono" style="margin-left:auto;flex-shrink:0">${esc(formatDuration(tc.durationMs))}</span>
+      </summary>
+      <div class="df-details-body">
+        <div class="df-tool-section-head">
+          <span>${esc(t("traj.argsLabel"))}</span>
+          <div style="display:flex;gap:4px">
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(argsCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(fullCopyKey)}" style="padding:2px 7px;font-size:11px">${esc(t("traj.copyAll"))}</button>
+          </div>
+        </div>
+        ${renderTruncatablePre(argsStr, `${toolKey}:args`)}
+        ${
+          errStr
+            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:8px">
+                <span>${esc(t("traj.errorLabel"))}</span>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(errCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+              </div>
+              ${renderTruncatablePre(errStr, `${toolKey}:err`)}`
+            : ""
+        }
+        ${
+          resultStr
+            ? `<div class="df-tool-section-head" style="margin-top:8px">
+                <span>${esc(t("traj.resultLabel"))}</span>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(resCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+              </div>
+              ${renderTruncatablePre(resultStr, `${toolKey}:res`)}`
+            : ""
+        }
+        ${
+          subAgents.length > 0
+            ? `<div class="df-subagent-nested">
+                ${subAgents.map((sub, si) => renderSubAgentCard(sub, `${toolKey}:sub:${si}`)).join("")}
+              </div>`
+            : ""
+        }
+      </div>
+    </details>
+  `;
+}
+
+function renderSubAgentCard(sub, key) {
+  const usage = normalizeUsage(sub?.usage);
+  return `
+    <div class="df-subagent-card">
+      <div class="df-row-title">
+        <span class="df-pill df-pill-accent">${esc(t("traj.subAgents"))}</span>
+        <span class="df-pill ${statusPillClass(sub?.status)}">${esc(sub?.status || "unknown")}</span>
+        <span class="truncate" style="font-size:12px">${esc(sub?.task || sub?.id || "")}</span>
+        ${usage.hasData ? `<span class="muted mono" style="margin-left:auto;font-size:11px">${formatNumber(usage.totalTokens)} tok</span>` : ""}
+      </div>
+      ${sub?.stopReason ? `<div class="df-row-meta" style="margin-top:4px"><span>stopReason: ${esc(sub.stopReason)}</span><span>msgs: ${formatNumber(sub.messageCount || 0)}</span></div>` : ""}
+      ${sub?.summary ? `<div style="margin-top:6px">${renderTruncatablePre(String(sub.summary), `${key}:sum`, 1200)}</div>` : ""}
+    </div>
+  `;
+}
+
+function renderMessageCard(m, i, docKey, toolLookup) {
+  const role = m.role || "message";
+  const pillCls =
+    role === "user" ? "df-pill-accent" : role === "assistant" ? "df-pill-green" : "df-pill-blue";
+  const contentText = (
+    typeof m.content === "string" ? m.content : m.content ? prettyJson(m.content) : ""
+  ).trim();
+  const reasonKey = `${docKey}:msg:${i}:reason`;
+  const msgToolCalls =
+    role === "assistant" && Array.isArray(m.toolCalls)
+      ? m.toolCalls.filter((tc) => tc && typeof tc === "object")
+      : [];
+  const toolCallId =
+    role === "tool"
+      ? String(m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "")
+      : "";
+  const toolLookupInfo = toolCallId && toolLookup ? toolLookup.get(toolCallId) : null;
+  const resolvedToolName =
+    role === "tool" ? String(m.toolResult?.name || m.name || toolLookupInfo?.name || "") : "";
+  const isToolErr = role === "tool" && Boolean(m.toolResult?.isError || m.traceError);
+  const emptyLabel =
+    role === "assistant" && !contentText
+      ? t("traj.emptyAssistantToolTurn")
+      : t("traj.emptyContent");
+  const msgCopyKey = contentText ? registerCopyText(contentText) : "";
+  const msgTime = m.createdAt ?? m.timestamp;
+  const usage = normalizeUsage(m.usage);
+  const unexec = Array.isArray(m.unexecutedToolCalls) ? m.unexecutedToolCalls : [];
+  const looksLikeJson =
+    role === "tool" &&
+    contentText.length > 0 &&
+    ((contentText.startsWith("{") && contentText.endsWith("}")) ||
+      (contentText.startsWith("[") && contentText.endsWith("]")));
+  let formattedToolContent = contentText;
+  if (looksLikeJson) {
+    try {
+      formattedToolContent = JSON.stringify(JSON.parse(contentText), null, 2);
+    } catch {
+      formattedToolContent = contentText;
+    }
   }
-  if (tc?.result && typeof tc.result === "object" && tc.result.ok === false && tc.result.error) {
-    return tc.result.error;
-  }
-  return null;
-}
 
-function isModelCallError(c) {
-  const status = String(c?.status || "").toLowerCase();
-  return (
-    status === "error" || status === "failed" || (Array.isArray(c?.errors) && c.errors.length > 0)
-  );
-}
-
-function resolveUsageTokens(usage) {
-  if (!usage || typeof usage !== "object") return null;
-  const total = usage.totalTokens ?? usage.total_tokens;
-  if (typeof total === "number" && Number.isFinite(total)) return total;
-  const input = Number(usage.inputTokens ?? usage.prompt_tokens ?? 0);
-  const output = Number(usage.outputTokens ?? usage.completion_tokens ?? 0);
-  const sum = input + output;
-  return sum > 0 ? sum : null;
+  return `
+    <div class="df-msg-card">
+      <div class="df-msg-head">
+        <span class="df-pill ${pillCls}">${esc(role)}</span>
+        <span class="muted mono">#${i + 1}</span>
+        ${
+          role === "tool" && resolvedToolName
+            ? `<span class="df-pill ${isToolErr ? "df-pill-red" : "df-pill-green"}">${isToolErr ? "ERR" : "OK"}</span>
+               <span class="df-pill mono">${esc(resolvedToolName)}</span>`
+            : ""
+        }
+        ${toolCallId ? `<span class="muted mono df-desktop-hint" style="font-size:10.5px">${esc(toolCallId.slice(0, 12))}</span>` : ""}
+        ${m.kind ? `<span class="df-pill">${esc(m.kind)}</span>` : ""}
+        ${m.runOutcome ? `<span class="df-pill ${statusPillClass(m.runOutcome)}">${esc(formatOutcomeLabel(m.runOutcome))}</span>` : ""}
+        ${m.incompleteReason ? `<span class="df-pill df-pill-amber">${esc(m.incompleteReason)}</span>` : ""}
+        <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+          ${usage.hasData ? `<span class="muted mono" style="font-size:11px">${formatNumber(usage.totalTokens)} tok</span>` : ""}
+          ${msgTime ? `<span class="muted">${esc(formatTime(msgTime))}</span>` : ""}
+          ${msgCopyKey ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(msgCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
+        </div>
+      </div>
+      <div class="df-msg-body">
+        ${
+          m.contextSummary
+            ? `<div class="df-compaction-banner">
+                <strong>${esc(t("traj.compactionEvent"))}</strong>
+                ${renderTruncatablePre(typeof m.contextSummary === "string" ? m.contextSummary : prettyJson(m.contextSummary), `${docKey}:msg:${i}:compact`, 1600)}
+              </div>`
+            : ""
+        }
+        ${
+          role === "tool" && (looksLikeJson || contentText.length > 280)
+            ? renderTruncatablePre(formattedToolContent, `${docKey}:msg:${i}:toolres`, 2400)
+            : contentText || msgToolCalls.length === 0
+              ? `<div class="df-msg-text ${!contentText ? "muted" : ""}">${esc(contentText || emptyLabel)}</div>`
+              : ""
+        }
+        ${
+          msgToolCalls.length > 0
+            ? `<div class="df-msg-toolcalls">
+                ${msgToolCalls
+                  .map((tc, tcIdx) => {
+                    const tcId = String(tc.id || tc.callId || "");
+                    const tcLookup = tcId && toolLookup ? toolLookup.get(tcId) : null;
+                    const tcName = String(tc.name || tc.function?.name || tcLookup?.name || "tool");
+                    const tcArgs =
+                      tc.arguments ?? tc.function?.arguments ?? tcLookup?.arguments ?? {};
+                    const tcArgsStr = typeof tcArgs === "string" ? tcArgs : prettyJson(tcArgs);
+                    const tcKey = `${docKey}:msg:${i}:tc:${tcIdx}`;
+                    const tcCopyKey = registerCopyText(tcArgsStr);
+                    const inlinePreview = tcArgsStr.replace(/\s+/g, " ").trim();
+                    const shortPreview =
+                      inlinePreview.length > 0 && inlinePreview !== "{}"
+                        ? inlinePreview.length > 72
+                          ? `${inlinePreview.slice(0, 72)}…`
+                          : inlinePreview
+                        : "";
+                    return `
+                      <details class="df-details df-msg-toolcall-item" data-detail-key="${esc(tcKey)}" ${state.openDetails.has(tcKey) ? "open" : ""}>
+                        <summary>
+                          ${icon("chevron")}
+                          <span class="df-pill df-pill-accent">${esc(t("traj.toolCallsInMsg"))}</span>
+                          <span class="mono" style="font-weight:600">${esc(tcName)}</span>
+                          ${shortPreview ? `<span class="muted mono truncate df-desktop-hint" style="font-size:11px;min-width:0">${esc(shortPreview)}</span>` : ""}
+                          ${tcId ? `<span class="muted mono df-desktop-hint" style="margin-left:auto;flex-shrink:0;font-size:10.5px">${esc(tcId.slice(0, 12))}</span>` : ""}
+                        </summary>
+                        <div class="df-details-body">
+                          <div class="df-tool-section-head">
+                            <span>${esc(t("traj.argsLabel"))}</span>
+                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(tcCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                          </div>
+                          ${renderTruncatablePre(tcArgsStr, `${tcKey}:args`, 2400)}
+                        </div>
+                      </details>`;
+                  })
+                  .join("")}
+              </div>`
+            : ""
+        }
+        ${
+          m.userInput
+            ? `<div class="df-tool-section-head" style="margin-top:4px"><span>${esc(t("traj.userInputEvent"))}</span></div>
+               ${renderTruncatablePre(prettyJson(m.userInput), `${docKey}:msg:${i}:uinput`, 1200)}`
+            : ""
+        }
+        ${
+          unexec.length > 0
+            ? `<div class="df-tool-section-head" style="color:var(--amber-text);margin-top:4px"><span>${esc(t("traj.unexecutedTools"))} (${unexec.length})</span></div>
+               ${renderTruncatablePre(prettyJson(unexec), `${docKey}:msg:${i}:unexec`, 1600)}`
+            : ""
+        }
+        ${
+          m.traceError
+            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:6px"><span>${esc(t("traj.errorLabel"))}</span></div>
+               ${renderTruncatablePre(typeof m.traceError === "string" ? m.traceError : prettyJson(m.traceError), `${docKey}:msg:${i}:err`)}`
+            : ""
+        }
+        ${
+          m.reasoning
+            ? `<details class="df-details" data-detail-key="${esc(reasonKey)}" ${state.openDetails.has(reasonKey) ? "open" : ""}>
+                <summary>${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(String(m.reasoning).length)} ${esc(t("traj.charsUnit"))})</span></summary>
+                <div class="df-details-body">${renderTruncatablePre(String(m.reasoning).trim(), `${reasonKey}:pre`)}</div>
+              </details>`
+            : ""
+        }
+      </div>
+    </div>
+  `;
 }
 
 function renderTimelineTab(doc, renderedId) {
@@ -1198,6 +2327,13 @@ function renderTimelineTab(doc, renderedId) {
       : [];
   const messages = rawMessages.filter((m) => m && typeof m === "object");
   const runs = Array.isArray(doc.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
+  const subAgentRuns = Array.isArray(doc.subAgentRuns) ? doc.subAgentRuns : [];
+  const runRecordsById = new Map(
+    (Array.isArray(doc.runRecords) ? doc.runRecords : [])
+      .filter((rr) => rr?.id)
+      .map((rr) => [rr.id, rr]),
+  );
+  const toolLookup = buildToolLookup(doc);
   const docKey = renderedId || "doc";
 
   const toolbarHtml =
@@ -1207,6 +2343,7 @@ function renderTimelineTab(doc, renderedId) {
         <div class="df-filter-chips">
           ${[
             ["all", t("traj.filterAll")],
+            ["conv", t("traj.filterConv")],
             ["runs", t("traj.filterRuns")],
             ["errors", t("traj.filterErrors")],
           ]
@@ -1226,246 +2363,211 @@ function renderTimelineTab(doc, renderedId) {
 
   const contentParts = [];
 
-  if (state.timelineFilter === "all" && messages.length > 0) {
-    if (runs.length > 0) {
-      contentParts.push(
-        `<div class="df-timeline-section-label"><span>${esc(t("traj.conversationSection"))}</span><span class="df-nav-badge">${messages.length}</span></div>`,
-      );
-    }
+  if (state.timelineFilter === "conv") {
     for (let i = 0; i < messages.length; i += 1) {
-      const m = messages[i];
-      const role = m.role || "message";
-      const pillCls =
-        role === "user"
-          ? "df-pill-accent"
-          : role === "assistant"
-            ? "df-pill-green"
-            : "df-pill-blue";
-      const contentText = (
-        typeof m.content === "string" ? m.content : m.content ? prettyJson(m.content) : ""
-      ).trim();
-      const reasonKey = `${docKey}:msg:${i}:reason`;
-      const emptyLabel =
-        role === "assistant" && !contentText
-          ? t("traj.emptyAssistantToolTurn")
-          : t("traj.emptyContent");
-      const msgCopyKey = contentText ? registerCopyText(contentText) : "";
-      const msgTime = m.createdAt ?? m.timestamp;
-      contentParts.push(`
-        <div class="df-msg-card">
-          <div class="df-msg-head">
-            <span class="df-pill ${pillCls}">${esc(role)}</span>
-            <span class="muted mono">#${i + 1}</span>
-            ${m.runOutcome ? `<span class="df-pill ${statusPillClass(m.runOutcome)}">${esc(formatOutcomeLabel(m.runOutcome))}</span>` : ""}
-            <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
-              ${msgTime ? `<span class="muted">${esc(formatTime(msgTime))}</span>` : ""}
-              ${msgCopyKey ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(msgCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
+      contentParts.push(renderMessageCard(messages[i], i, docKey, toolLookup));
+    }
+  } else {
+    // Build run cards with causally interleaved LLM + Tool + SubAgent steps
+    const runCards = [];
+    for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
+      const run = runs[rIdx];
+      const runRec = runRecordsById.get(run.runId);
+      const ghostCount = (Array.isArray(run.calls) ? run.calls : []).filter(
+        isGhostModelCall,
+      ).length;
+      const causalSteps = buildRunCausalSteps(run, subAgentRuns);
+      const allCallsCount = causalSteps.filter((s) => s.kind === "llm").length;
+      const allToolsCount = causalSteps.filter((s) => s.kind === "tool").length;
+      const runErrors = Array.isArray(run.errors) ? run.errors : [];
+      const visibleSteps =
+        state.timelineFilter === "errors" ? causalSteps.filter((s) => s.isError) : causalSteps;
+      const isRunErr =
+        ["failed", "aborted"].includes(String(run.outcome || "").toLowerCase()) ||
+        runErrors.length > 0 ||
+        Boolean(runRec?.taskError);
+      if (state.timelineFilter === "errors" && visibleSteps.length === 0 && !isRunErr) {
+        continue;
+      }
+
+      const runId = run.runId || `run-${rIdx + 1}`;
+      const promptCopyKey = run.input?.prompt ? registerCopyText(String(run.input.prompt)) : "";
+      const errToolCount = visibleSteps.filter((s) => s.kind === "tool").length;
+      const toolsMeta =
+        state.timelineFilter === "errors"
+          ? `${errToolCount} ${esc(t("traj.errOfTools"))} ${allToolsCount} ${esc(t("traj.toolsShort"))}`
+          : `${allToolsCount} ${esc(t("traj.toolsShort"))}`;
+
+      const stepsHtml =
+        visibleSteps.length === 0
+          ? state.timelineFilter === "errors"
+            ? ""
+            : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
+          : visibleSteps
+              .map((step) => {
+                if (step.kind === "llm") {
+                  return renderLlmCallDetails(step.call, rIdx, step.idx, docKey);
+                }
+                if (step.kind === "tool") {
+                  return renderToolCallDetails(step.tool, rIdx, step.idx, docKey, step.subAgents);
+                }
+                return renderSubAgentCard(step.sub, `${docKey}:run:${rIdx}:sub:${step.idx}`);
+              })
+              .join("");
+
+      const runInnerBody = (showPrompt) => `
+        ${
+          showPrompt && run.input?.prompt
+            ? `<div class="df-prompt-box">
+                <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
+              </div>`
+            : ""
+        }
+        ${
+          runRec?.compactionRequestedReason
+            ? `<div class="df-compaction-banner"><strong>${esc(t("traj.compactionEvent"))}</strong>: ${esc(runRec.compactionRequestedMode || "")} (${esc(runRec.compactionRequestedReason)})</div>`
+            : ""
+        }
+        ${
+          runErrors.length > 0 || runRec?.taskError
+            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))}</span></div>
+               ${renderTruncatablePre(prettyJson(runErrors.length > 0 ? runErrors : runRec.taskError), `${docKey}:run:${rIdx}:errors`)}`
+            : ""
+        }
+        ${stepsHtml}
+      `;
+
+      const drawerKey = `${docKey}:run-drawer:${rIdx}`;
+      runCards.push({
+        run,
+        startedAt: typeof run.startedAt === "number" ? run.startedAt : Number.MAX_SAFE_INTEGER,
+        html: `
+          <div class="df-msg-card">
+            <div class="df-msg-head">
+              <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
+              <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
+              ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
+              ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
+              ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
+              ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
+              <span class="muted" style="margin-left:auto">
+                ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+              </span>
             </div>
-          </div>
-          <div class="df-msg-body">
-            <div class="df-msg-text ${!contentText ? "muted" : ""}">${esc(contentText || emptyLabel)}</div>
-            ${
-              m.traceError
-                ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:6px"><span>${esc(t("traj.errorLabel"))}</span></div>
-                   ${renderTruncatablePre(typeof m.traceError === "string" ? m.traceError : prettyJson(m.traceError), `${docKey}:msg:${i}:err`)}`
-                : ""
-            }
-            ${
-              m.reasoning
-                ? `<details class="df-details" data-detail-key="${esc(reasonKey)}" ${state.openDetails.has(reasonKey) ? "open" : ""}>
-                    <summary>${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(String(m.reasoning).length)} ${esc(t("traj.charsUnit"))})</span></summary>
-                    <div class="df-details-body">${renderTruncatablePre(String(m.reasoning).trim(), `${reasonKey}:pre`)}</div>
-                  </details>`
-                : ""
-            }
-          </div>
-        </div>
-      `);
-    }
-  }
-
-  const runParts = [];
-  for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
-    const run = runs[rIdx];
-    const allTools = Array.isArray(run.tools)
-      ? run.tools
-          .map((tc, origIdx) => ({ tc, origIdx }))
-          .filter((entry) => entry.tc && typeof entry.tc === "object")
-      : [];
-    const allCalls = Array.isArray(run.calls)
-      ? run.calls.filter((c) => c && typeof c === "object")
-      : [];
-    const runErrors = Array.isArray(run.errors) ? run.errors : [];
-    const tools =
-      state.timelineFilter === "errors"
-        ? allTools.filter(({ tc }) => isToolCallError(tc))
-        : allTools;
-    const calls =
-      state.timelineFilter === "errors" ? allCalls.filter((c) => isModelCallError(c)) : allCalls;
-    const isRunErr =
-      ["failed", "aborted"].includes(String(run.outcome || "").toLowerCase()) ||
-      runErrors.length > 0;
-    if (
-      state.timelineFilter === "errors" &&
-      tools.length === 0 &&
-      calls.length === 0 &&
-      !isRunErr
-    ) {
-      continue;
+            <div class="df-msg-body">
+              ${runInnerBody(true)}
+            </div>
+          </div>`,
+        renderDrawer(defaultOpen, hasTurnPrompt) {
+          const isOpen = state.openDetails.has(drawerKey) || defaultOpen;
+          return `
+            <details class="df-details df-run-trace-drawer" data-detail-key="${esc(drawerKey)}" ${isOpen ? "open" : ""}>
+              <summary>
+                ${icon("chevron")}
+                <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
+                <span class="mono" style="font-weight:600">${esc(t("traj.runTraceDrawer"))} · ${esc(runId)}</span>
+                ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
+                ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
+                ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
+                ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
+                <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+                  ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+                </span>
+              </summary>
+              <div class="df-details-body" style="display:flex;flex-direction:column;gap:8px">
+                ${runInnerBody(!hasTurnPrompt)}
+              </div>
+            </details>`;
+        },
+      });
     }
 
-    const runId = run.runId || `run-${rIdx + 1}`;
-    const promptCopyKey = run.input?.prompt ? registerCopyText(String(run.input.prompt)) : "";
-    const toolsMeta =
-      state.timelineFilter === "errors"
-        ? `${tools.length} ${esc(t("traj.errOfTools"))} ${allTools.length} ${esc(t("traj.toolsShort"))}`
-        : `${allTools.length} ${esc(t("traj.toolsShort"))}`;
-    runParts.push(`
-      <div class="df-msg-card">
-        <div class="df-msg-head">
-          <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
-          <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
-          <span class="muted" style="margin-left:auto">
-            ${allCalls.length} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
-          </span>
-        </div>
-        <div class="df-msg-body">
-          ${
-            run.input?.prompt
-              ? `<div class="df-prompt-box">
-                  <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
-                  <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
-                </div>`
-              : ""
-          }
-          ${
-            runErrors.length > 0
-              ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))} (${runErrors.length})</span></div>
-                 ${renderTruncatablePre(prettyJson(runErrors), `${docKey}:run:${rIdx}:errors`)}`
-              : ""
-          }
-          ${
-            calls.length > 0
-              ? calls
-                  .map((c, cIdx) => {
-                    const callKey = `${docKey}:run:${rIdx}:call:${c.ordinal ?? cIdx}`;
-                    const usage = c.response?.usage || c.usage || {};
-                    const tok = resolveUsageTokens(usage);
-                    const callErr = isModelCallError(c);
-                    const callJson = prettyJson({
-                      status: c.status,
-                      finishReason: c.response?.finishReason || undefined,
-                      usage: Object.keys(usage).length > 0 ? usage : undefined,
-                      toolCalls:
-                        Array.isArray(c.response?.toolCalls) && c.response.toolCalls.length > 0
-                          ? c.response.toolCalls.map((tc) => tc.name || tc.function?.name || tc)
-                          : undefined,
-                      textPreview:
-                        typeof c.response?.text === "string" && c.response.text
-                          ? c.response.text.slice(0, 800)
-                          : undefined,
-                      reasoningPreview:
-                        typeof c.response?.reasoning === "string" && c.response.reasoning
-                          ? c.response.reasoning.slice(0, 800)
-                          : undefined,
-                      errors: Array.isArray(c.errors) && c.errors.length > 0 ? c.errors : undefined,
-                    });
-                    return `
-                      <details class="df-details" data-detail-key="${esc(callKey)}" ${state.openDetails.has(callKey) ? "open" : ""}>
-                        <summary>
-                          ${icon("chevron")}
-                          <span class="df-pill ${callErr ? "df-pill-red" : "df-pill-blue"}">LLM #${esc(c.ordinal ?? cIdx + 1)}</span>
-                          <span class="mono truncate">${esc(c.model || "model")}</span>
-                          <span class="muted" style="margin-left:auto;flex-shrink:0">
-                            ${tok ? `${formatNumber(tok)} ${esc(t("overview.tokUnit"))} · ` : ""}${esc(formatDuration(c.durationMs))}
-                          </span>
-                        </summary>
-                        <div class="df-details-body">
-                          ${renderTruncatablePre(callJson, `${callKey}:pre`)}
-                        </div>
-                      </details>
-                    `;
-                  })
-                  .join("")
-              : ""
-          }
-          ${
-            tools.length === 0
-              ? state.timelineFilter === "errors"
-                ? ""
-                : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
-              : tools
-                  .map(({ tc, origIdx }) => {
-                    const toolKey = `${docKey}:run:${rIdx}:tool:${origIdx}`;
-                    const isErr = isToolCallError(tc);
-                    const argsVal = tc.arguments ?? tc.args ?? tc.input ?? {};
-                    const argsStr = prettyJson(argsVal);
-                    const resultVal = tc.result ?? tc.output;
-                    const resultStr =
-                      resultVal !== undefined && resultVal !== null ? prettyJson(resultVal) : "";
-                    const errVal = getToolCallErrorValue(tc);
-                    const errStr = errVal ? prettyJson(errVal) : "";
-                    const fullCopy = prettyJson({
-                      args: argsVal,
-                      result: resultVal,
-                      error: errVal || undefined,
-                    });
-                    const argsCopyKey = registerCopyText(argsStr);
-                    const fullCopyKey = registerCopyText(fullCopy);
-                    const errCopyKey = errStr ? registerCopyText(errStr) : "";
-                    const resCopyKey = resultStr ? registerCopyText(resultStr) : "";
-                    return `
-                    <details class="df-details" data-detail-key="${esc(toolKey)}" ${state.openDetails.has(toolKey) ? "open" : ""}>
-                      <summary>
-                        ${icon("chevron")}
-                        <span class="df-pill ${isErr ? "df-pill-red" : "df-pill-green"}">${isErr ? "ERR" : "OK"}</span>
-                        <span class="mono truncate">${esc(tc.name || tc.toolName || "tool")}</span>
-                        <span class="muted" style="margin-left:auto;flex-shrink:0">${esc(formatDuration(tc.durationMs))}</span>
-                      </summary>
-                      <div class="df-details-body">
-                        <div class="df-tool-section-head">
-                          <span>${esc(t("traj.argsLabel"))}</span>
-                          <div style="display:flex;gap:4px">
-                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(argsCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
-                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(fullCopyKey)}" style="padding:2px 7px;font-size:11px">${esc(t("traj.copyAll"))}</button>
-                          </div>
-                        </div>
-                        ${renderTruncatablePre(argsStr, `${toolKey}:args`)}
-                        ${
-                          errStr
-                            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:8px">
-                                <span>${esc(t("traj.errorLabel"))}</span>
-                                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(errCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
-                              </div>
-                              ${renderTruncatablePre(errStr, `${toolKey}:err`)}`
-                            : ""
-                        }
-                        ${
-                          resultStr
-                            ? `<div class="df-tool-section-head" style="margin-top:8px">
-                                <span>${esc(t("traj.resultLabel"))}</span>
-                                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(resCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
-                              </div>
-                              ${renderTruncatablePre(resultStr, `${toolKey}:res`)}`
-                            : ""
-                        }
-                      </div>
-                    </details>`;
-                  })
-                  .join("")
-          }
-        </div>
-      </div>
-    `);
-  }
-
-  if (runParts.length > 0) {
     if (state.timelineFilter === "all" && messages.length > 0) {
-      contentParts.push(
-        `<div class="df-timeline-section-label"><span>${esc(t("traj.runsSection"))}</span><span class="df-nav-badge">${runParts.length}</span></div>`,
-      );
+      // Group messages into user-anchored turns and attach each run as a clearly
+      // scoped collapsible trace drawer at the end of its owning turn (never
+      // spliced mid-conversation as a pseudo nested workflow).
+      const turns = [];
+      let currentTurn = null;
+      for (let i = 0; i < messages.length; i += 1) {
+        const m = messages[i];
+        if (m.role === "user" || !currentTurn) {
+          const rawTs = m.createdAt ?? m.timestamp;
+          currentTurn = {
+            userPrompt: m.role === "user" && typeof m.content === "string" ? m.content.trim() : "",
+            startedAt: typeof rawTs === "number" && Number.isFinite(rawTs) ? rawTs : null,
+            items: [],
+            runs: [],
+          };
+          turns.push(currentTurn);
+        }
+        currentTurn.items.push({ m, i });
+      }
+
+      for (const rc of runCards) {
+        const runPrompt =
+          typeof rc.run.input?.prompt === "string" ? rc.run.input.prompt.trim() : "";
+        let targetTurn = null;
+        if (runPrompt) {
+          const promptMatches = turns.filter((tr) => tr.userPrompt && tr.userPrompt === runPrompt);
+          if (promptMatches.length === 1) {
+            targetTurn = promptMatches[0];
+          } else if (promptMatches.length > 1 && rc.startedAt !== Number.MAX_SAFE_INTEGER) {
+            let bestDiff = Number.POSITIVE_INFINITY;
+            for (const tr of promptMatches) {
+              if (tr.startedAt === null) continue;
+              const diff = Math.abs(rc.startedAt - tr.startedAt);
+              if (diff < bestDiff) {
+                bestDiff = diff;
+                targetTurn = tr;
+              }
+            }
+            if (!targetTurn) targetTurn = promptMatches[promptMatches.length - 1];
+          } else if (promptMatches.length > 1) {
+            targetTurn = promptMatches[promptMatches.length - 1];
+          }
+        }
+        if (!targetTurn && rc.startedAt !== Number.MAX_SAFE_INTEGER) {
+          for (let tIdx = turns.length - 1; tIdx >= 0; tIdx -= 1) {
+            const tr = turns[tIdx];
+            if (tr.startedAt !== null && tr.startedAt <= rc.startedAt + 2000) {
+              targetTurn = tr;
+              break;
+            }
+          }
+        }
+        if (!targetTurn && turns.length > 0) {
+          targetTurn = turns[turns.length - 1];
+        }
+        if (targetTurn) {
+          targetTurn.runs.push(rc);
+        }
+      }
+
+      const autoOpenDrawer = turns.length <= 2 && runCards.length <= 2;
+      for (const tr of turns) {
+        for (const { m, i } of tr.items) {
+          contentParts.push(renderMessageCard(m, i, docKey, toolLookup));
+        }
+        for (const rc of tr.runs) {
+          contentParts.push(rc.renderDrawer(autoOpenDrawer, Boolean(tr.userPrompt)));
+        }
+      }
+    } else {
+      if (state.timelineFilter === "errors") {
+        // Also surface messages with traceError / incompleteReason / unexecutedToolCalls
+        messages.forEach((m, i) => {
+          if (
+            m.traceError ||
+            m.incompleteReason ||
+            (Array.isArray(m.unexecutedToolCalls) && m.unexecutedToolCalls.length > 0)
+          ) {
+            contentParts.push(renderMessageCard(m, i, docKey, toolLookup));
+          }
+        });
+      }
+      contentParts.push(...runCards.map((rc) => rc.html));
     }
-    contentParts.push(...runParts);
   }
 
   if (contentParts.length === 0) {
@@ -1485,18 +2587,296 @@ function renderTimelineTab(doc, renderedId) {
   return `<div class="df-timeline">${toolbarHtml}${contentParts.join("")}</div>`;
 }
 
+function renderDiagnosticsTab(doc, renderedId) {
+  const waterfallRuns = buildWaterfallData(doc);
+  const ctxTrend = buildContextTrendData(doc);
+  const meta = doc.meta || {};
+  const subAgentRuns = Array.isArray(doc.subAgentRuns) ? doc.subAgentRuns : [];
+  const artifacts = Array.isArray(doc.artifacts) ? doc.artifacts : [];
+  const runRecords = Array.isArray(doc.runRecords) ? doc.runRecords : [];
+  const settingsEntries = Object.entries(meta.settingsSummary || {});
+  const providerEntries = Object.entries(meta.provider || {});
+  const docKey = renderedId || "doc";
+
+  return `
+    <div class="df-timeline">
+      <div class="df-card df-card-tight">
+        <div class="df-card-header">
+          <div class="df-card-title">${esc(t("traj.waterfallTitle"))}</div>
+          <span class="df-nav-badge">${waterfallRuns.length}</span>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:14px">
+          ${
+            waterfallRuns.length === 0
+              ? `<div class="muted" style="font-size:12px">${esc(t("traj.waterfallNoTiming"))}</div>`
+              : waterfallRuns
+                  .map(
+                    (wf) => `
+                <div class="df-wf-run">
+                  <div class="df-row-meta" style="margin-bottom:6px">
+                    <span class="df-pill ${statusPillClass(wf.outcome)}">${esc(formatOutcomeLabel(wf.outcome))}</span>
+                    <strong class="mono">${esc(t("traj.runLabel"))} #${wf.runIndex + 1} · ${esc(wf.runId)}</strong>
+                    <span class="muted mono" style="margin-left:auto">Total ${esc(formatDuration(wf.totalSpanMs))} · LLM ${esc(formatDuration(wf.llmTotalMs))} · Tool ${esc(formatDuration(wf.toolTotalMs))}</span>
+                  </div>
+                  <div class="df-wf-rows">
+                    ${wf.spans
+                      .map(
+                        (sp) => `
+                      <button type="button" class="df-wf-row" data-jump-step="${esc(sp.stepAnchor)}">
+                        <span class="df-wf-label mono truncate" title="${esc(sp.label)}">${esc(sp.label)}</span>
+                        <span class="df-wf-track">
+                          <span class="df-wf-bar is-${esc(sp.kind)} ${sp.isError ? "is-err" : ""}" style="left:${sp.leftPct.toFixed(2)}%;width:${sp.widthPct.toFixed(2)}%"></span>
+                        </span>
+                        <span class="df-wf-dur mono">${esc(formatDuration(sp.dur))}</span>
+                      </button>`,
+                      )
+                      .join("")}
+                  </div>
+                </div>`,
+                  )
+                  .join("")
+          }
+        </div>
+      </div>
+
+      ${
+        ctxTrend.steps.length > 0
+          ? `<div class="df-card df-card-tight">
+              <div class="df-card-header">
+                <div class="df-card-title">${esc(t("traj.contextTrendTitle"))}</div>
+                <span class="df-nav-badge">${ctxTrend.steps.length}</span>
+              </div>
+              <div class="df-table-wrap">
+                <table class="df-table">
+                  <thead>
+                    <tr>
+                      <th>Step</th>
+                      <th>Input / Cache</th>
+                      <th class="num">Out / Reason</th>
+                      <th class="num">Cache %</th>
+                      <th class="num">Chars</th>
+                      <th class="num">Prompt Hash</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${ctxTrend.steps
+                      .map((st) => {
+                        const inPct = Math.max(
+                          4,
+                          Math.round((st.usage.inputTokens / ctxTrend.maxInput) * 100),
+                        );
+                        const cachePctOfIn =
+                          st.usage.inputTokens > 0
+                            ? Math.min(
+                                100,
+                                Math.round((st.usage.cacheReadTokens / st.usage.inputTokens) * 100),
+                              )
+                            : 0;
+                        return `
+                      <tr class="is-clickable" data-jump-step="${esc(st.stepAnchor)}">
+                        <td class="mono">#${st.seq}${st.truncated ? ' <span class="df-pill df-pill-red">trunc</span>' : ""}</td>
+                        <td style="min-width:170px">
+                          <div class="df-bar-track" style="height:8px">
+                            <span class="df-bar-fill is-blue" style="width:${inPct}%">
+                              ${cachePctOfIn > 0 ? `<span class="df-bar-fill-inner" style="width:${cachePctOfIn}%"></span>` : ""}
+                            </span>
+                          </div>
+                          <div class="muted mono" style="font-size:10.5px;margin-top:2px">${formatNumber(st.usage.inputTokens)}${st.usage.cacheReadTokens ? ` (${formatNumber(st.usage.cacheReadTokens)} cached)` : ""}</div>
+                        </td>
+                        <td class="num mono">${formatNumber(st.usage.outputTokens)}${st.usage.reasoningTokens ? ` / ${formatNumber(st.usage.reasoningTokens)}` : ""}</td>
+                        <td class="num mono" style="${st.cacheHitRatio !== null && st.cacheHitRatio < 0.25 ? "color:var(--amber-text)" : ""}">${st.cacheHitRatio !== null ? `${Math.round(st.cacheHitRatio * 100)}%` : "—"}</td>
+                        <td class="num mono">${st.contextStats?.totalRequestChars ? formatNumber(st.contextStats.totalRequestChars) : "—"}</td>
+                        <td class="num mono">${st.systemPromptHash ? esc(String(st.systemPromptHash).slice(0, 8)) : "—"}</td>
+                      </tr>`;
+                      })
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        ctxTrend.heavyMessages.length > 0
+          ? `<div class="df-card df-card-tight">
+              <div class="df-card-header">
+                <div class="df-card-title">${esc(t("traj.heavyMessagesTitle"))}</div>
+                <span class="df-nav-badge">${ctxTrend.heavyMessages.length}</span>
+              </div>
+              <div class="df-table-wrap">
+                <table class="df-table">
+                  <thead>
+                    <tr>
+                      <th>Msg #</th>
+                      <th>Role</th>
+                      <th>Tool</th>
+                      <th class="num">Chars</th>
+                      <th class="num">Step</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${ctxTrend.heavyMessages
+                      .map(
+                        (hm) => `
+                      <tr class="is-clickable" data-jump-step="${esc(hm.stepAnchor)}">
+                        <td class="mono">#${hm.index}</td>
+                        <td><span class="df-pill">${esc(hm.role)}</span></td>
+                        <td class="mono">${esc(hm.toolName || "—")}</td>
+                        <td class="num mono" style="${hm.chars >= 12000 ? "color:var(--amber-text);font-weight:600" : ""}">${formatNumber(hm.chars)}</td>
+                        <td class="num mono">LLM #${hm.stepSeq}</td>
+                      </tr>`,
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        subAgentRuns.length > 0
+          ? `<div class="df-card df-card-tight">
+              <div class="df-card-header">
+                <div class="df-card-title">${esc(t("traj.subAgentRunsTitle"))}</div>
+                <span class="df-nav-badge">${subAgentRuns.length}</span>
+              </div>
+              <div style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+                ${subAgentRuns.map((sub, i) => renderSubAgentCard(sub, `${docKey}:diag:sub:${i}`)).join("")}
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        artifacts.length > 0
+          ? `<div class="df-card df-card-tight">
+              <div class="df-card-header">
+                <div class="df-card-title">${esc(t("traj.artifactsTitle"))}</div>
+                <span class="df-nav-badge">${artifacts.length}</span>
+              </div>
+              <div class="df-table-wrap">
+                <table class="df-table">
+                  <thead>
+                    <tr>
+                      <th>Name / ID</th>
+                      <th>Kind</th>
+                      <th>MIME</th>
+                      <th class="num">Size</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${artifacts
+                      .map(
+                        (a) => `
+                      <tr>
+                        <td class="mono">${esc(a.name || a.id || "—")}</td>
+                        <td><span class="df-pill">${esc(a.kind || "—")}</span></td>
+                        <td class="mono muted">${esc(a.mimeType || "—")}</td>
+                        <td class="num mono">${esc(formatBytes(a.size))}</td>
+                      </tr>`,
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          : ""
+      }
+
+      <div class="df-card df-card-tight">
+        <div class="df-card-header">
+          <div class="df-card-title">${esc(t("traj.envSettingsTitle"))}</div>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+          ${
+            meta.payloadStats && meta.payloadStats.truncatedFields > 0
+              ? `<div class="df-alert df-alert-error is-compact">
+                  ${icon("alert")}
+                  <span>${esc(t("traj.payloadTruncatedWarn"))}: ${formatNumber(meta.payloadStats.truncatedFields || 0)} · ${esc(t("traj.omittedDataUris"))}: ${formatNumber(meta.payloadStats.omittedDataUris || 0)} · ${esc(formatBytes(meta.payloadStats.serializedBytes))}</span>
+                </div>`
+              : meta.payloadStats && meta.payloadStats.omittedDataUris > 0
+                ? `<div class="df-alert df-alert-info is-compact">
+                    ${icon("alert")}
+                    <span>${esc(t("traj.omittedDataUrisInfo"))} (${formatNumber(meta.payloadStats.omittedDataUris || 0)}) · ${esc(formatBytes(meta.payloadStats.serializedBytes))}</span>
+                  </div>`
+                : ""
+          }
+          <div class="df-kv-grid">
+            ${meta.extensionVersion ? `<div class="df-kv-item"><span class="muted">extensionVersion</span><span class="mono">v${esc(meta.extensionVersion)}</span></div>` : ""}
+            ${meta.clientName ? `<div class="df-kv-item"><span class="muted">clientName</span><span>${esc(meta.clientName)}</span></div>` : ""}
+            ${meta.siteUrl ? `<div class="df-kv-item"><span class="muted">siteUrl</span><span class="mono truncate" title="${esc(meta.siteUrl)}">${esc(meta.siteUrl)}</span></div>` : ""}
+            ${meta.environment?.timezone ? `<div class="df-kv-item"><span class="muted">timezone</span><span class="mono">${esc(meta.environment.timezone)}</span></div>` : ""}
+            ${meta.environment?.language ? `<div class="df-kv-item"><span class="muted">language</span><span class="mono">${esc(meta.environment.language)}</span></div>` : ""}
+            ${providerEntries.map(([k, v]) => `<div class="df-kv-item"><span class="muted">provider.${esc(k)}</span><span class="mono truncate" title="${esc(String(v))}">${esc(String(v))}</span></div>`).join("")}
+          </div>
+          ${
+            settingsEntries.length > 0
+              ? `<details class="df-details" data-detail-key="${esc(`${docKey}:diag:settings`)}" ${state.openDetails.has(`${docKey}:diag:settings`) ? "open" : ""}>
+                  <summary>${icon("chevron")}<span>settingsSummary (${settingsEntries.length})</span></summary>
+                  <div class="df-details-body">
+                    <div class="df-kv-grid">
+                      ${settingsEntries.map(([k, v]) => `<div class="df-kv-item"><span class="muted">${esc(k)}</span><span class="mono">${esc(String(v))}</span></div>`).join("")}
+                    </div>
+                  </div>
+                </details>`
+              : ""
+          }
+          ${
+            runRecords.length > 0
+              ? `<details class="df-details" data-detail-key="${esc(`${docKey}:diag:runrecs`)}" ${state.openDetails.has(`${docKey}:diag:runrecs`) ? "open" : ""}>
+                  <summary>${icon("chevron")}<span>${esc(t("traj.runRecordsTitle"))} (${runRecords.length})</span></summary>
+                  <div class="df-details-body">${renderTruncatablePre(prettyJson(runRecords), `${docKey}:diag:runrecs:pre`, 4000, "df-pre", t("traj.showFullRawJson"))}</div>
+                </details>`
+              : ""
+          }
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderDefsTab(doc, renderedId) {
   const defs = doc.contextDefinitions;
-  if (!defs || typeof defs !== "object") {
+  const promptEntries =
+    defs && typeof defs === "object"
+      ? Object.entries(defs.systemPrompts || {}).map(([key, val]) =>
+          extractSystemPromptEntry(key, val),
+        )
+      : [];
+  const toolSetEntries =
+    defs && typeof defs === "object"
+      ? Object.entries(defs.toolDefinitions || defs.toolSets || {}).map(([key, val]) =>
+          extractToolSetEntry(key, val),
+        )
+      : [];
+  if (promptEntries.length === 0 && toolSetEntries.length === 0) {
+    const anyIncomplete = (Array.isArray(doc.runs) ? doc.runs : []).some(
+      (r) => r?.recordingComplete === false,
+    );
+    const isV2 = Number(doc.meta?.schemaVersion || 0) >= 2;
+    const reqRecordingDisabled =
+      doc.meta?.settingsSummary?.llmRequestRecordingEnabled === false ||
+      doc.meta?.settingsSummary?.trajectoryRecordingMode === "lite";
+    const emptyTitle = reqRecordingDisabled
+      ? t("traj.defsMissingDisabled")
+      : anyIncomplete || isV2
+        ? t("traj.defsMissingIncomplete")
+        : t("traj.legacyDefsEmpty");
     return renderEmptyState({
       iconName: "docs",
-      title: t("traj.legacyDefsEmpty"),
+      title: emptyTitle,
       compact: true,
     });
   }
   const docKey = renderedId || "doc";
-  const promptEntries = Object.entries(defs.systemPrompts || {});
-  const toolSetEntries = Object.entries(defs.toolDefinitions || defs.toolSets || {});
+
+  // Compute inline System Prompt diff if multiple prompts exist
+  const promptDiff =
+    promptEntries.length >= 2
+      ? computeLineDiff(promptEntries[0].text, promptEntries[promptEntries.length - 1].text)
+      : null;
 
   return `
     <div class="df-timeline">
@@ -1507,6 +2887,23 @@ function renderDefsTab(doc, renderedId) {
             </div>`
           : ""
       }
+
+      ${
+        promptDiff && !promptDiff.identical
+          ? `<div class="df-msg-card" id="tr-prompt-diff-card">
+              <div class="df-msg-head">
+                <span class="df-pill df-pill-amber">DIFF</span>
+                <strong>${esc(t("traj.promptDiffTitle"))}</strong>
+                <span class="muted mono" style="margin-left:auto">${esc(promptEntries[0].hash.slice(0, 8))} → ${esc(promptEntries[promptEntries.length - 1].hash.slice(0, 8))}</span>
+              </div>
+              <div class="df-msg-body">
+                <div class="muted" style="font-size:12px">${esc(t("traj.promptDiffHint"))}</div>
+                ${renderDiffLinesHtml(promptDiff)}
+              </div>
+            </div>`
+          : ""
+      }
+
       <div class="df-msg-card">
         <div class="df-msg-head">
           <strong>${esc(t("traj.systemPrompts"))}</strong>
@@ -1517,18 +2914,21 @@ function renderDefsTab(doc, renderedId) {
             promptEntries.length === 0
               ? `<div class="muted" style="font-size:12px">${esc(t("common.noData"))}</div>`
               : promptEntries
-                  .map(([key, val], idx) => {
-                    const text = typeof val === "string" ? val : prettyJson(val);
+                  .map((entry, idx) => {
                     const detKey = `${docKey}:defs:prompt:${idx}`;
+                    const copyKey = registerCopyText(entry.text);
                     return `
-                      <details class="df-details" data-detail-key="${esc(detKey)}" ${state.openDetails.has(detKey) ? "open" : ""}>
+                      <details class="df-details" data-detail-key="${esc(detKey)}" data-def-anchor="prompt:${esc(entry.hash)}" ${state.openDetails.has(detKey) ? "open" : ""}>
                         <summary>
                           ${icon("chevron")}
-                          <span class="mono truncate">${esc(key)}</span>
-                          <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(text.length)} ${esc(t("traj.charsUnit"))}</span>
+                          <span class="mono truncate">${esc(entry.hash)}</span>
+                          <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(entry.chars)} ${esc(t("traj.charsUnit"))}</span>
                         </summary>
                         <div class="df-details-body">
-                          ${renderTruncatablePre(text, `${detKey}:pre`, 6000)}
+                          <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
+                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                          </div>
+                          ${renderTruncatablePre(entry.text, `${detKey}:pre`, 6000)}
                         </div>
                       </details>`;
                   })
@@ -1536,6 +2936,7 @@ function renderDefsTab(doc, renderedId) {
           }
         </div>
       </div>
+
       <div class="df-msg-card">
         <div class="df-msg-head">
           <strong>${esc(t("traj.toolSets"))}</strong>
@@ -1546,18 +2947,24 @@ function renderDefsTab(doc, renderedId) {
             toolSetEntries.length === 0
               ? `<div class="muted" style="font-size:12px">${esc(t("common.noData"))}</div>`
               : toolSetEntries
-                  .map(([key, val], idx) => {
-                    const text = prettyJson(val);
-                    const count = Array.isArray(val) ? val.length : null;
+                  .map((entry, idx) => {
+                    const text = prettyJson(entry.tools);
                     const detKey = `${docKey}:defs:toolset:${idx}`;
                     return `
-                      <details class="df-details" data-detail-key="${esc(detKey)}" ${state.openDetails.has(detKey) ? "open" : ""}>
+                      <details class="df-details" data-detail-key="${esc(detKey)}" data-def-anchor="tools:${esc(entry.hash)}" ${state.openDetails.has(detKey) ? "open" : ""}>
                         <summary>
                           ${icon("chevron")}
-                          <span class="mono truncate">${esc(key)}</span>
-                          <span class="muted" style="margin-left:auto;flex-shrink:0">${count !== null ? `${count} ${esc(t("traj.toolsCountUnit"))} · ` : ""}${formatNumber(text.length)} ${esc(t("traj.charsUnit"))}</span>
+                          <span class="mono truncate">${esc(entry.hash)}</span>
+                          <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(entry.count)} ${esc(t("traj.toolsCountUnit"))} · ${formatNumber(entry.chars)} ${esc(t("traj.charsUnit"))}</span>
                         </summary>
                         <div class="df-details-body">
+                          ${
+                            entry.names.length > 0
+                              ? `<div class="df-signal-row" style="margin:0 0 8px">
+                                  ${entry.names.map((n) => `<span class="df-pill mono">${esc(n)}</span>`).join("")}
+                                </div>`
+                              : ""
+                          }
                           ${renderTruncatablePre(text, `${detKey}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
                         </div>
                       </details>`;
@@ -1570,16 +2977,116 @@ function renderDefsTab(doc, renderedId) {
   `;
 }
 
+function renderTriageTab(_doc, indexItem) {
+  const status = indexItem?.triageStatus || "untriaged";
+  const existingTags = Array.isArray(indexItem?.triageTags) ? indexItem.triageTags : [];
+  const allTags = [...new Set([...TRIAGE_TAG_PRESETS, ...existingTags])];
+  const note = indexItem?.triageNote || "";
+
+  return `
+    <div class="df-timeline">
+      <form class="df-card df-card-tight" id="tr-triage-form">
+        <div class="df-card-header">
+          <div class="df-card-title">${esc(t("traj.triageTitle"))}</div>
+          <span class="muted" id="tr-triage-updated" style="font-size:11.5px">${indexItem?.triageUpdatedAt ? `${esc(t("traj.triageUpdatedAt"))}: ${esc(formatTime(indexItem.triageUpdatedAt))}` : ""}</span>
+        </div>
+        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:12px">
+          <div>
+            <label class="df-field-label" for="tr-triage-status">${esc(t("traj.triageStatusLabel"))}</label>
+            <select class="df-select" id="tr-triage-status" style="max-width:260px">
+              ${["untriaged", "investigating", "identified", "resolved", "ignored"]
+                .map(
+                  (st) =>
+                    `<option value="${st}" ${status === st ? "selected" : ""}>${esc(formatTriageStatus(st))}</option>`,
+                )
+                .join("")}
+            </select>
+          </div>
+          <div>
+            <div class="df-field-label">${esc(t("traj.triageTagsLabel"))}</div>
+            <div class="df-filter-chips" id="tr-triage-tags-row" style="margin-bottom:8px">
+              ${allTags
+                .map((tag) => {
+                  const active = existingTags.includes(tag);
+                  return `<button type="button" class="df-filter-chip ${active ? "is-active" : ""}" aria-pressed="${active}" data-triage-tag="${esc(tag)}">${esc(tag)}</button>`;
+                })
+                .join("")}
+            </div>
+            <input class="df-input" id="tr-triage-custom-tag" style="max-width:280px" placeholder="${esc(t("traj.triageCustomTag"))}" aria-label="${esc(t("traj.triageCustomTag"))}">
+          </div>
+          <div>
+            <label class="df-field-label" for="tr-triage-note">${esc(t("traj.triageNoteLabel"))}</label>
+            <textarea class="df-textarea" id="tr-triage-note" rows="5" placeholder="${esc(t("traj.triageNotePlaceholder"))}">${esc(note)}</textarea>
+          </div>
+          <div style="display:flex;justify-content:flex-end">
+            <button type="submit" class="df-btn df-btn-primary" id="tr-triage-save">${esc(t("traj.triageSave"))}</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="df-card df-card-tight">
+        <div class="df-card-header">
+          <div class="df-card-title">${esc(t("traj.evalExportTitle"))}</div>
+        </div>
+        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+          <p class="muted" style="margin:0;font-size:12.5px;line-height:1.55">${esc(t("traj.evalExportDesc"))}</p>
+          <div>
+            <button type="button" class="df-btn df-btn-accent-subtle" id="tr-export-eval">
+              ${icon("download")}<span>${esc(t("traj.evalExportBtn"))}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderRawTab(doc, renderedId) {
   const fullJson = prettyJson(doc);
   const rawKey = `${renderedId || "doc"}:raw:json`;
+  const query = state.rawSearch.trim().toLowerCase();
+
+  let bodyHtml = "";
+  let matchInfo = "";
+  if (query) {
+    const lines = fullJson.split("\n");
+    const matched = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].toLowerCase().includes(query)) {
+        matched.push(`${String(i + 1).padStart(5, " ")} │ ${lines[i]}`);
+        if (matched.length >= 400) break;
+      }
+    }
+    matchInfo =
+      matched.length > 0
+        ? `${matched.length}${matched.length >= 400 ? "+" : ""} ${t("traj.rawMatches")}`
+        : t("traj.rawNoMatches");
+    bodyHtml =
+      matched.length > 0
+        ? `<pre class="df-pre df-pre-unbounded">${esc(matched.join("\n"))}</pre>`
+        : renderEmptyState({ iconName: "search", title: t("traj.rawNoMatches"), compact: true });
+  } else {
+    bodyHtml = renderTruncatablePre(
+      fullJson,
+      rawKey,
+      20000,
+      "df-pre df-pre-unbounded",
+      t("traj.showFullRawJson"),
+    );
+  }
+
   return `
     <div class="df-timeline">
-      <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="df-search-wrap" style="flex:1 1 220px">
+          <span class="df-search-icon">${icon("search")}</span>
+          <input class="df-input" id="tr-raw-search" value="${esc(state.rawSearch)}" placeholder="${esc(t("traj.rawSearchPlaceholder"))}" aria-label="${esc(t("traj.rawSearchPlaceholder"))}">
+        </div>
+        ${matchInfo ? `<span class="muted mono" style="font-size:11.5px">${esc(matchInfo)}</span>` : ""}
         <button type="button" class="df-btn df-btn-sm" id="tr-copy-raw">${icon("copy")}<span>${esc(t("common.copy"))} JSON</span></button>
         <button type="button" class="df-btn df-btn-sm" id="tr-download-raw">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
       </div>
-      ${renderTruncatablePre(fullJson, rawKey, 20000, "df-pre df-pre-unbounded", t("traj.showFullRawJson"))}
+      ${bodyHtml}
     </div>
   `;
 }
