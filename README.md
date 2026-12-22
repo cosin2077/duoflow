@@ -84,14 +84,14 @@ pnpm --filter @duoflow/extension build
 
 ---
 
-## 公开基准评测（Benchmarks · `v0.99.20`）
+## 公开基准评测（Benchmarks · `v0.99.51`）
 
-DuoFlow 以零站点特化规则、严禁绕过人机验证的原生 MV3 扩展形态，在当前两大主流通用浏览器 Agent 基准上持续进行跨版本验证（`seed=42` 固定分层抽样，详情与可复现数据见 [公开基准评测报告](docs/evals/reports/public-benchmarks-0.99.20.md)）：
+DuoFlow 以零站点特化规则、严禁绕过人机验证的原生 MV3 扩展形态，在当前两大主流通用浏览器 Agent 基准上持续进行跨版本验证（`seed=42` 固定分层抽样，详情与可复现数据见 [公开基准评测报告](docs/evals/reports/public-benchmarks-0.99.51.md)）：
 
-| 基准 | 评测形态与样本 | DuoFlow `v0.99.20` | 关键表现 |
+| 基准 | 评测形态与样本 | DuoFlow `v0.99.51` | 关键表现 |
 | --- | --- | --- | --- |
-| **WebArena-Verified** (`v1.2.3`) | 本地自托管确定性沙盒 · Hard 分层 30 题（0 WAF） | **63.3%**（19/30） | 较早期基线（46.7%）**+16.6 pp**；Token 降 **22.7%**（均 532k / 29.4 轮）；Reddit 75.0%、Navigate 66.7%、Mutate 58.8% |
-| **Online-Mind2Web** | 实时公网 136 站点 · 分层 100 题（官方 WebJudge） | **62.0%** 全量（62/100）<br/>**77.5%** 可达（62/80） | **0 超时 / 0 崩溃**；Easy 可达 **91.7%**、Medium 可达 **81.1%**；同 100 题领先公开基线 Claude 3.7 CUA（59.0%）与 Operator（55.0%） |
+| **WebArena-Verified** (`v1.2.3`) | 本地自托管确定性沙盒 · Hard 分层 30 题（0 WAF） | **70.0%**（21/30） | 较基线 `v0.98.9`（46.7%）**+23.3 pp**、较 `v0.99.20` **+6.7 pp**；均耗降至 **227.3s（-24.7%）**、**0 超时 / 0 崩溃**；Retrieve 80.0%、Mutate 64.7% |
+| **Online-Mind2Web** | 实时公网 136 站点 · 分层 100 题（官方 WebJudge） | **61.0%** 全量（61/100）<br/>**75.3%** 可达（61/81） | **100/100 优雅收敛（0 超时 / 0 崩溃）**；Easy 可达 **92.3%**、Medium 可达 **78.4%**；同 100 题领先公开基线 Claude 3.7 CUA（59.0%）与 Operator（55.0%） |
 
 ---
 
@@ -150,6 +150,6 @@ pnpm website:dev    # 启动官网本地开发预览
 
 ## 文档与贡献
 
-- [文档索引](docs/README.md) · [上手与满血配置指南](docs/getting-started.md) · [使用场景（Use Cases）](docs/usecases.md) · [公开基准评测](docs/evals/reports/public-benchmarks-0.99.20.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [隐私政策](PRIVACY.md) · [UI/UX 规范](docs/design/README.md) · [更新日志](CHANGELOG.md)
+- [文档索引](docs/README.md) · [上手与满血配置指南](docs/getting-started.md) · [使用场景（Use Cases）](docs/usecases.md) · [公开基准评测](docs/evals/reports/public-benchmarks-0.99.51.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [隐私政策](PRIVACY.md) · [UI/UX 规范](docs/design/README.md) · [更新日志](CHANGELOG.md)
 - 欢迎通过 [GitHub Issues](https://github.com/cosin2077/duoflow/issues) 反馈问题或提交 PR，贡献前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请参阅 [SECURITY.md](SECURITY.md)。
 - License: [MIT](LICENSE) · [第三方开源许可声明](THIRD_PARTY_NOTICES.md)
