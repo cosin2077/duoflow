@@ -3573,6 +3573,34 @@ textarea {
   border-radius: var(--radius-sm);
 }
 
+.df-msg-toolcalls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.df-msg-toolcall-item {
+  border-color: var(--accent-border);
+  background: var(--bg-panel);
+}
+
+.df-run-trace-drawer {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: var(--bg-panel);
+  margin-top: -2px;
+}
+
+.df-run-trace-drawer[open] {
+  border-style: solid;
+}
+
+.df-run-trace-drawer > summary {
+  padding: 9px 12px;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 1180px) {
   .df-analytics-kpi-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

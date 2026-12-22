@@ -51,6 +51,80 @@ export function isModelCallError(c) {
   );
 }
 
+/**
+ * Legacy pre-v0.99.68 recordings could emit orphaned empty placeholder calls
+ * when model.http_request hit redaction_scan_limit without preserving requestId/model.
+ */
+export function isGhostModelCall(c) {
+  if (!c || typeof c !== "object") return true;
+  return (
+    !c.model &&
+    c.status === "pending" &&
+    !c.response &&
+    !c.request &&
+    !c.contextStats &&
+    !c.systemPromptHash &&
+    !c.toolDefinitionsHash &&
+    (!Array.isArray(c.errors) || c.errors.length === 0)
+  );
+}
+
+/**
+ * Build a callId -> tool metadata lookup across messages, toolCallRecords, and runs.
+ */
+export function buildToolLookup(doc) {
+  const map = new Map();
+  const put = (id, info) => {
+    if (!id || typeof id !== "string") return;
+    const prev = map.get(id) || {};
+    map.set(id, {
+      name: info.name || prev.name || "",
+      arguments: info.arguments !== undefined ? info.arguments : prev.arguments,
+      status: info.status || prev.status || "",
+      durationMs: info.durationMs ?? prev.durationMs ?? null,
+    });
+  };
+  for (const tc of Array.isArray(doc?.toolCallRecords) ? doc.toolCallRecords : []) {
+    if (tc && typeof tc === "object") {
+      put(tc.id, { name: tc.name, arguments: tc.arguments, status: tc.status });
+    }
+  }
+  for (const run of Array.isArray(doc?.runs) ? doc.runs : []) {
+    for (const tc of Array.isArray(run?.tools) ? run.tools : []) {
+      if (tc && typeof tc === "object") {
+        put(tc.callId, {
+          name: tc.name || tc.toolName,
+          arguments: tc.arguments,
+          status: tc.status,
+          durationMs: tc.durationMs,
+        });
+      }
+    }
+  }
+  const msgs = Array.isArray(doc?.messages)
+    ? doc.messages
+    : Array.isArray(doc?.conversation?.messages)
+      ? doc.conversation.messages
+      : [];
+  for (const m of msgs) {
+    if (!m || typeof m !== "object") continue;
+    for (const tc of Array.isArray(m.toolCalls) ? m.toolCalls : []) {
+      if (tc && typeof tc === "object") {
+        put(tc.id || tc.callId, {
+          name: tc.name || tc.function?.name,
+          arguments: tc.arguments ?? tc.function?.arguments,
+        });
+      }
+    }
+    if (m.toolResult && typeof m.toolResult === "object") {
+      put(m.toolResult.toolCallId || m.toolResult.callId, {
+        name: m.toolResult.name || m.toolResult.toolName,
+      });
+    }
+  }
+  return map;
+}
+
 export function normalizeUsage(usage) {
   if (!usage || typeof usage !== "object") {
     return {
@@ -269,7 +343,7 @@ export function computeLineDiff(textA, textB, maxContextLines = 3) {
  */
 export function buildRunCausalSteps(run, subAgentRuns = []) {
   const calls = Array.isArray(run?.calls)
-    ? run.calls.filter((c) => c && typeof c === "object")
+    ? run.calls.filter((c) => c && typeof c === "object" && !isGhostModelCall(c))
     : [];
   const tools = Array.isArray(run?.tools)
     ? run.tools.filter((tc) => tc && typeof tc === "object")
@@ -356,7 +430,7 @@ export function buildWaterfallData(doc) {
 
     for (let i = 0; i < calls.length; i += 1) {
       const c = calls[i];
-      if (!c || typeof c !== "object") continue;
+      if (!c || typeof c !== "object" || isGhostModelCall(c)) continue;
       const start = typeof c.startedAt === "number" ? c.startedAt : null;
       const dur =
         typeof c.durationMs === "number" && c.durationMs >= 0
@@ -465,7 +539,7 @@ export function buildContextTrendData(doc) {
     const calls = Array.isArray(runs[rIdx].calls) ? runs[rIdx].calls : [];
     for (let cIdx = 0; cIdx < calls.length; cIdx += 1) {
       const c = calls[cIdx];
-      if (!c || typeof c !== "object") continue;
+      if (!c || typeof c !== "object" || isGhostModelCall(c)) continue;
       seq += 1;
       const usage = normalizeUsage(c.response?.usage);
       const cs = c.contextStats && typeof c.contextStats === "object" ? c.contextStats : null;
@@ -721,8 +795,12 @@ export function buildTrajectoryInsights(doc, indexItem) {
           ? "Recording incomplete for one or more runs"
           : `Upload size budget trimmed ${truncatedFields} large field(s)`,
       detail: zh
-        ? "大体积工具观测值在上传服务端时做了头尾保留截断，不影响核心诊断指标。"
-        : "Oversized tool observations were head/tail-trimmed during upload to stay within the 8 MB cap.",
+        ? truncatedFields > 0
+          ? "大体积工具观测值在上传服务端时做了头尾保留截断（24 MB 预算内），不影响核心诊断指标。"
+          : "部分底层 LLM 请求在录制时触发隐私扫描上限或未捕获请求体，可能导致 System Prompt / 工具定义缺失（扩展升级至 v0.99.69+ 后已支持字段级降级保留）。"
+        : truncatedFields > 0
+          ? "Oversized tool observations were head/tail-trimmed during upload to stay within the 24 MB cap."
+          : "One or more raw LLM HTTP requests hit the recorder redaction scan limit or lacked captured request bodies, which can omit System Prompts / tool definitions (fixed with per-field fallback in extension v0.99.69+).",
       action: null,
     });
   }

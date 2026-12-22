@@ -315,6 +315,14 @@ const DICT = {
     "traj.envSettingsTitle": "运行环境、Provider 与设置快照",
     "traj.payloadTruncatedWarn": "上传体积超限：已截断字段",
     "traj.omittedDataUris": "已省略 Data URI",
+    "traj.omittedDataUrisInfo": "已自动脱敏省略内联 Data URI（未发生体积截断）",
+    "traj.toolCallsInMsg": "发起工具调用",
+    "traj.runTraceDrawer": "底层执行追踪",
+    "traj.ghostCallsFolded": "已折叠旧版空占位调用",
+    "traj.defsMissingIncomplete":
+      "未提取到 System Prompt 与工具定义：该轨迹的 model.http_request 在录制时触发隐私扫描上限或未捕获请求体（升级扩展至 v0.99.69+ 后已支持字段级降级保留）。",
+    "traj.defsMissingDisabled":
+      "未提取到 System Prompt 与工具定义：该轨迹录制时未捕获完整 LLM HTTP 请求体（请在扩展设置中开启完整轨迹或 LLM 请求录制）。",
     "traj.runRecordsTitle": "执行记录元信息 (runRecords)",
     "traj.subAgentRunsTitle": "子 Agent 执行记录",
     "traj.artifactsTitle": "会话附件与产物",
@@ -742,6 +750,14 @@ const DICT = {
     "traj.envSettingsTitle": "Environment, Provider & Settings Snapshot",
     "traj.payloadTruncatedWarn": "Payload budget cap hit: truncated fields",
     "traj.omittedDataUris": "Omitted Data URIs",
+    "traj.omittedDataUrisInfo": "Sanitized inline Data URI(s) omitted (no size truncation)",
+    "traj.toolCallsInMsg": "Tool Calls",
+    "traj.runTraceDrawer": "Execution Trace",
+    "traj.ghostCallsFolded": "folded empty legacy placeholder call(s)",
+    "traj.defsMissingIncomplete":
+      "System Prompt & Tool Definitions unavailable: model.http_request hit the privacy scan limit or was incomplete during recording (extension v0.99.69+ preserves them via per-field fallback).",
+    "traj.defsMissingDisabled":
+      "System Prompt & Tool Definitions unavailable: full LLM HTTP request bodies were not captured for this trajectory.",
     "traj.runRecordsTitle": "Run Metadata (runRecords)",
     "traj.subAgentRunsTitle": "Sub-Agent Runs",
     "traj.artifactsTitle": "Session Artifacts",

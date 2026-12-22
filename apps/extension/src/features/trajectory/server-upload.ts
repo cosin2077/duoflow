@@ -28,9 +28,9 @@ import {
   type TrajectorySnapshot,
 } from "./recorder";
 
-export const TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS = 20_000;
+export const TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS = 45_000;
 export const MAX_INLINE_DATA_URI_CHARS = 1024;
-export const SAFE_TRAJECTORY_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const SAFE_TRAJECTORY_UPLOAD_BYTES = 24 * 1024 * 1024;
 
 const DATA_URI_PATTERN =
   /data:([a-zA-Z0-9.+_-]+\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=\s]{256,})/gu;

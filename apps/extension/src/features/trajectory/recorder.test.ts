@@ -1299,4 +1299,100 @@ describe("actual request snapshots", () => {
     });
     await recorder.dispose();
   });
+
+  it("preserves systemPrompts and toolDefinitions in model.http_request when one message hits redaction_scan_limit", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const active = run("http-partial-fallback");
+    const context = recorder.startRun({
+      run: active,
+      messages: messages(active.conversationId),
+    });
+    if (!context) throw Error("missing context");
+
+    recorder.record(active.id, "model.start", {
+      logicalRequestId: "logical-http-1",
+      model: "aigate::dsv4",
+      startedAt: 1000,
+    });
+    recorder.record(active.id, "model.http_request", {
+      requestId: "req-http-1",
+      logicalRequestId: "logical-http-1",
+      attempt: 1,
+      model: "aigate::dsv4",
+      url: "https://api.example.com/v1/chat/completions",
+      method: "POST",
+      startedAt: 1005,
+      body: {
+        model: "aigate::dsv4",
+        temperature: 0.2,
+        messages: [
+          { role: "system", content: "You are DuoFlow system prompt." },
+          { role: "user", content: "Check my page." },
+          {
+            role: "assistant",
+            content: "",
+            tool_calls: [
+              {
+                id: "tc_dyn",
+                type: "function",
+                function: {
+                  name: "run_js",
+                  arguments: JSON.stringify({
+                    code: "const o={}; for (const k of ['x']) o[k] = secretDynVal;",
+                  }),
+                },
+              },
+            ],
+          },
+        ],
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "run_js",
+              description: "Execute JS",
+              parameters: { type: "object", properties: {} },
+            },
+          },
+          {
+            type: "function",
+            function: {
+              name: "switch_tab",
+              description: "Switch browser tab",
+              parameters: { type: "object", properties: {} },
+            },
+          },
+        ],
+      },
+    });
+    recorder.record(active.id, "model.response", {
+      requestId: "req-http-1",
+      logicalRequestId: "logical-http-1",
+      model: "aigate::dsv4",
+      text: "Done.",
+      finishReason: "stop",
+      usage: { inputTokens: 1200, outputTokens: 50, totalTokens: 1250 },
+    });
+    recorder.endRun(active.id, { status: "completed" });
+    await recorder.flush();
+
+    const snapshot = await recorder.snapshot(context.traceRecordId);
+    const serialized = JSON.stringify(snapshot);
+    // Unscanned dynamic code must still fail closed and never leak.
+    expect(serialized).not.toContain("secretDynVal");
+
+    const report = buildTrajectoryReport(snapshot);
+    expect(report.runs).toHaveLength(1);
+    expect(report.runs[0]?.calls).toHaveLength(1);
+    const sysPrompts = Object.values(report.contextDefinitions?.systemPrompts ?? {});
+    const toolDefs = Object.values(report.contextDefinitions?.toolDefinitions ?? {});
+    expect(sysPrompts).toHaveLength(1);
+    expect(sysPrompts[0]?.text).toBe("You are DuoFlow system prompt.");
+    expect(toolDefs).toHaveLength(1);
+    expect(toolDefs[0]?.names).toEqual(["run_js", "switch_tab"]);
+    expect(report.runs[0]?.calls[0]?.systemPromptHash).toBe(sysPrompts[0]?.hash);
+    expect(report.runs[0]?.calls[0]?.toolDefinitionsHash).toBe(toolDefs[0]?.hash);
+    await recorder.dispose();
+  });
 });

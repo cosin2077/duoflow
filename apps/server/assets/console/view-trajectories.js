@@ -9,12 +9,14 @@ import {
   buildContextTrendData,
   buildEvalFixtureExport,
   buildRunCausalSteps,
+  buildToolLookup,
   buildTrajectoryInsights,
   buildWaterfallData,
   computeLineDiff,
   extractSystemPromptEntry,
   extractToolSetEntry,
   getToolCallErrorValue,
+  isGhostModelCall,
   isModelCallError,
   isToolCallError,
   normalizeUsage,
@@ -1282,7 +1284,16 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
   const peakInput = diag.peakInputTokens ?? indexItem?.peakInputTokens ?? 0;
   const ctxWindow = Number(meta.provider?.contextWindow || 0);
   const peakPct = ctxWindow > 0 && peakInput > 0 ? Math.round((peakInput / ctxWindow) * 100) : null;
-  const modelCalls = diag.modelCalls ?? indexItem?.modelCalls ?? 0;
+  const rawModelCalls = diag.modelCalls ?? indexItem?.modelCalls ?? 0;
+  const ghostModelCalls = runs.reduce(
+    (s, r) => s + (Array.isArray(r.calls) ? r.calls.filter(isGhostModelCall).length : 0),
+    0,
+  );
+  const realModelCalls = runs.reduce(
+    (s, r) => s + (Array.isArray(r.calls) ? r.calls.filter((c) => !isGhostModelCall(c)).length : 0),
+    0,
+  );
+  const modelCalls = ghostModelCalls > 0 ? realModelCalls : rawModelCalls;
   const modelErrors = diag.modelErrorCount ?? indexItem?.modelErrors ?? 0;
   const toolCalls = diag.toolCalls ?? indexItem?.toolCalls ?? 0;
   const toolFailures =
@@ -1478,16 +1489,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
         if (state.detailTab !== "timeline") {
           switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "timeline");
         }
-        const target = pane.querySelector(`[data-step-anchor="${CSS.escape(ins.action.anchor)}"]`);
-        if (target) {
-          if (target.tagName === "DETAILS") target.open = true;
-          target.scrollIntoView({
-            block: "center",
-            behavior: prefersReducedMotion() ? "auto" : "smooth",
-          });
-          target.classList.add("is-flash-highlight");
-          setTimeout(() => target.classList.remove("is-flash-highlight"), 1400);
-        }
+        revealAnchorElement(pane, `[data-step-anchor="${CSS.escape(ins.action.anchor)}"]`);
       }
     });
   });
@@ -1706,16 +1708,7 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
       if (!anchor) return;
       state.timelineFilter = "all";
       switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "timeline");
-      const target = pane.querySelector(`[data-step-anchor="${CSS.escape(anchor)}"]`);
-      if (target) {
-        if (target.tagName === "DETAILS") target.open = true;
-        target.scrollIntoView({
-          block: "center",
-          behavior: prefersReducedMotion() ? "auto" : "smooth",
-        });
-        target.classList.add("is-flash-highlight");
-        setTimeout(() => target.classList.remove("is-flash-highlight"), 1400);
-      }
+      revealAnchorElement(pane, `[data-step-anchor="${CSS.escape(anchor)}"]`);
     });
   });
 
@@ -1881,6 +1874,32 @@ function bindTriageTabEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
     downloadJson(`${renderedId}-eval-case.json`, payload);
     showToast(t("traj.evalExportSuccess"), "success");
   });
+}
+
+function revealAnchorElement(pane, selector) {
+  const target = pane.querySelector(selector);
+  if (!target) return;
+  let ancestor = target.parentElement;
+  while (ancestor && ancestor !== pane) {
+    if (ancestor.tagName === "DETAILS") {
+      ancestor.open = true;
+      const key = ancestor.getAttribute("data-detail-key");
+      if (key) state.openDetails.add(key);
+    }
+    ancestor = ancestor.parentElement;
+  }
+  if (target.tagName === "DETAILS") {
+    target.open = true;
+    const key = target.getAttribute("data-detail-key");
+    if (key) state.openDetails.add(key);
+  }
+  syncExpandAllLabel(pane);
+  target.scrollIntoView({
+    block: "center",
+    behavior: prefersReducedMotion() ? "auto" : "smooth",
+  });
+  target.classList.add("is-flash-highlight");
+  setTimeout(() => target.classList.remove("is-flash-highlight"), 1400);
 }
 
 function syncExpandAllLabel(pane) {
@@ -2148,7 +2167,7 @@ function renderSubAgentCard(sub, key) {
   `;
 }
 
-function renderMessageCard(m, i, docKey) {
+function renderMessageCard(m, i, docKey, toolLookup) {
   const role = m.role || "message";
   const pillCls =
     role === "user" ? "df-pill-accent" : role === "assistant" ? "df-pill-green" : "df-pill-blue";
@@ -2156,6 +2175,18 @@ function renderMessageCard(m, i, docKey) {
     typeof m.content === "string" ? m.content : m.content ? prettyJson(m.content) : ""
   ).trim();
   const reasonKey = `${docKey}:msg:${i}:reason`;
+  const msgToolCalls =
+    role === "assistant" && Array.isArray(m.toolCalls)
+      ? m.toolCalls.filter((tc) => tc && typeof tc === "object")
+      : [];
+  const toolCallId =
+    role === "tool"
+      ? String(m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "")
+      : "";
+  const toolLookupInfo = toolCallId && toolLookup ? toolLookup.get(toolCallId) : null;
+  const resolvedToolName =
+    role === "tool" ? String(m.toolResult?.name || m.name || toolLookupInfo?.name || "") : "";
+  const isToolErr = role === "tool" && Boolean(m.toolResult?.isError || m.traceError);
   const emptyLabel =
     role === "assistant" && !contentText
       ? t("traj.emptyAssistantToolTurn")
@@ -2164,12 +2195,32 @@ function renderMessageCard(m, i, docKey) {
   const msgTime = m.createdAt ?? m.timestamp;
   const usage = normalizeUsage(m.usage);
   const unexec = Array.isArray(m.unexecutedToolCalls) ? m.unexecutedToolCalls : [];
+  const looksLikeJson =
+    role === "tool" &&
+    contentText.length > 0 &&
+    ((contentText.startsWith("{") && contentText.endsWith("}")) ||
+      (contentText.startsWith("[") && contentText.endsWith("]")));
+  let formattedToolContent = contentText;
+  if (looksLikeJson) {
+    try {
+      formattedToolContent = JSON.stringify(JSON.parse(contentText), null, 2);
+    } catch {
+      formattedToolContent = contentText;
+    }
+  }
 
   return `
     <div class="df-msg-card">
       <div class="df-msg-head">
         <span class="df-pill ${pillCls}">${esc(role)}</span>
         <span class="muted mono">#${i + 1}</span>
+        ${
+          role === "tool" && resolvedToolName
+            ? `<span class="df-pill ${isToolErr ? "df-pill-red" : "df-pill-green"}">${isToolErr ? "ERR" : "OK"}</span>
+               <span class="df-pill mono">${esc(resolvedToolName)}</span>`
+            : ""
+        }
+        ${toolCallId ? `<span class="muted mono df-desktop-hint" style="font-size:10.5px">${esc(toolCallId.slice(0, 12))}</span>` : ""}
         ${m.kind ? `<span class="df-pill">${esc(m.kind)}</span>` : ""}
         ${m.runOutcome ? `<span class="df-pill ${statusPillClass(m.runOutcome)}">${esc(formatOutcomeLabel(m.runOutcome))}</span>` : ""}
         ${m.incompleteReason ? `<span class="df-pill df-pill-amber">${esc(m.incompleteReason)}</span>` : ""}
@@ -2188,7 +2239,55 @@ function renderMessageCard(m, i, docKey) {
               </div>`
             : ""
         }
-        <div class="df-msg-text ${!contentText ? "muted" : ""}">${esc(contentText || emptyLabel)}</div>
+        ${
+          role === "tool" && (looksLikeJson || contentText.length > 280)
+            ? renderTruncatablePre(formattedToolContent, `${docKey}:msg:${i}:toolres`, 2400)
+            : contentText || msgToolCalls.length === 0
+              ? `<div class="df-msg-text ${!contentText ? "muted" : ""}">${esc(contentText || emptyLabel)}</div>`
+              : ""
+        }
+        ${
+          msgToolCalls.length > 0
+            ? `<div class="df-msg-toolcalls">
+                ${msgToolCalls
+                  .map((tc, tcIdx) => {
+                    const tcId = String(tc.id || tc.callId || "");
+                    const tcLookup = tcId && toolLookup ? toolLookup.get(tcId) : null;
+                    const tcName = String(tc.name || tc.function?.name || tcLookup?.name || "tool");
+                    const tcArgs =
+                      tc.arguments ?? tc.function?.arguments ?? tcLookup?.arguments ?? {};
+                    const tcArgsStr = typeof tcArgs === "string" ? tcArgs : prettyJson(tcArgs);
+                    const tcKey = `${docKey}:msg:${i}:tc:${tcIdx}`;
+                    const tcCopyKey = registerCopyText(tcArgsStr);
+                    const inlinePreview = tcArgsStr.replace(/\s+/g, " ").trim();
+                    const shortPreview =
+                      inlinePreview.length > 0 && inlinePreview !== "{}"
+                        ? inlinePreview.length > 72
+                          ? `${inlinePreview.slice(0, 72)}…`
+                          : inlinePreview
+                        : "";
+                    return `
+                      <details class="df-details df-msg-toolcall-item" data-detail-key="${esc(tcKey)}" ${state.openDetails.has(tcKey) ? "open" : ""}>
+                        <summary>
+                          ${icon("chevron")}
+                          <span class="df-pill df-pill-accent">${esc(t("traj.toolCallsInMsg"))}</span>
+                          <span class="mono" style="font-weight:600">${esc(tcName)}</span>
+                          ${shortPreview ? `<span class="muted mono truncate df-desktop-hint" style="font-size:11px;min-width:0">${esc(shortPreview)}</span>` : ""}
+                          ${tcId ? `<span class="muted mono df-desktop-hint" style="margin-left:auto;flex-shrink:0;font-size:10.5px">${esc(tcId.slice(0, 12))}</span>` : ""}
+                        </summary>
+                        <div class="df-details-body">
+                          <div class="df-tool-section-head">
+                            <span>${esc(t("traj.argsLabel"))}</span>
+                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(tcCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                          </div>
+                          ${renderTruncatablePre(tcArgsStr, `${tcKey}:args`, 2400)}
+                        </div>
+                      </details>`;
+                  })
+                  .join("")}
+              </div>`
+            : ""
+        }
         ${
           m.userInput
             ? `<div class="df-tool-section-head" style="margin-top:4px"><span>${esc(t("traj.userInputEvent"))}</span></div>
@@ -2234,6 +2333,7 @@ function renderTimelineTab(doc, renderedId) {
       .filter((rr) => rr?.id)
       .map((rr) => [rr.id, rr]),
   );
+  const toolLookup = buildToolLookup(doc);
   const docKey = renderedId || "doc";
 
   const toolbarHtml =
@@ -2265,7 +2365,7 @@ function renderTimelineTab(doc, renderedId) {
 
   if (state.timelineFilter === "conv") {
     for (let i = 0; i < messages.length; i += 1) {
-      contentParts.push(renderMessageCard(messages[i], i, docKey));
+      contentParts.push(renderMessageCard(messages[i], i, docKey, toolLookup));
     }
   } else {
     // Build run cards with causally interleaved LLM + Tool + SubAgent steps
@@ -2273,6 +2373,9 @@ function renderTimelineTab(doc, renderedId) {
     for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
       const run = runs[rIdx];
       const runRec = runRecordsById.get(run.runId);
+      const ghostCount = (Array.isArray(run.calls) ? run.calls : []).filter(
+        isGhostModelCall,
+      ).length;
       const causalSteps = buildRunCausalSteps(run, subAgentRuns);
       const allCallsCount = causalSteps.filter((s) => s.kind === "llm").length;
       const allToolsCount = causalSteps.filter((s) => s.kind === "tool").length;
@@ -2295,7 +2398,49 @@ function renderTimelineTab(doc, renderedId) {
           ? `${errToolCount} ${esc(t("traj.errOfTools"))} ${allToolsCount} ${esc(t("traj.toolsShort"))}`
           : `${allToolsCount} ${esc(t("traj.toolsShort"))}`;
 
+      const stepsHtml =
+        visibleSteps.length === 0
+          ? state.timelineFilter === "errors"
+            ? ""
+            : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
+          : visibleSteps
+              .map((step) => {
+                if (step.kind === "llm") {
+                  return renderLlmCallDetails(step.call, rIdx, step.idx, docKey);
+                }
+                if (step.kind === "tool") {
+                  return renderToolCallDetails(step.tool, rIdx, step.idx, docKey, step.subAgents);
+                }
+                return renderSubAgentCard(step.sub, `${docKey}:run:${rIdx}:sub:${step.idx}`);
+              })
+              .join("");
+
+      const runInnerBody = (showPrompt) => `
+        ${
+          showPrompt && run.input?.prompt
+            ? `<div class="df-prompt-box">
+                <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
+              </div>`
+            : ""
+        }
+        ${
+          runRec?.compactionRequestedReason
+            ? `<div class="df-compaction-banner"><strong>${esc(t("traj.compactionEvent"))}</strong>: ${esc(runRec.compactionRequestedMode || "")} (${esc(runRec.compactionRequestedReason)})</div>`
+            : ""
+        }
+        ${
+          runErrors.length > 0 || runRec?.taskError
+            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))}</span></div>
+               ${renderTruncatablePre(prettyJson(runErrors.length > 0 ? runErrors : runRec.taskError), `${docKey}:run:${rIdx}:errors`)}`
+            : ""
+        }
+        ${stepsHtml}
+      `;
+
+      const drawerKey = `${docKey}:run-drawer:${rIdx}`;
       runCards.push({
+        run,
         startedAt: typeof run.startedAt === "number" ? run.startedAt : Number.MAX_SAFE_INTEGER,
         html: `
           <div class="df-msg-card">
@@ -2305,95 +2450,107 @@ function renderTimelineTab(doc, renderedId) {
               ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
               ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
               ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
+              ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
               <span class="muted" style="margin-left:auto">
                 ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
               </span>
             </div>
             <div class="df-msg-body">
-              ${
-                run.input?.prompt
-                  ? `<div class="df-prompt-box">
-                      <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
-                      <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
-                    </div>`
-                  : ""
-              }
-              ${
-                runRec?.compactionRequestedReason
-                  ? `<div class="df-compaction-banner"><strong>${esc(t("traj.compactionEvent"))}</strong>: ${esc(runRec.compactionRequestedMode || "")} (${esc(runRec.compactionRequestedReason)})</div>`
-                  : ""
-              }
-              ${
-                runErrors.length > 0 || runRec?.taskError
-                  ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))}</span></div>
-                     ${renderTruncatablePre(prettyJson(runErrors.length > 0 ? runErrors : runRec.taskError), `${docKey}:run:${rIdx}:errors`)}`
-                  : ""
-              }
-              ${
-                visibleSteps.length === 0
-                  ? state.timelineFilter === "errors"
-                    ? ""
-                    : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
-                  : visibleSteps
-                      .map((step) => {
-                        if (step.kind === "llm") {
-                          return renderLlmCallDetails(step.call, rIdx, step.idx, docKey);
-                        }
-                        if (step.kind === "tool") {
-                          return renderToolCallDetails(
-                            step.tool,
-                            rIdx,
-                            step.idx,
-                            docKey,
-                            step.subAgents,
-                          );
-                        }
-                        return renderSubAgentCard(
-                          step.sub,
-                          `${docKey}:run:${rIdx}:sub:${step.idx}`,
-                        );
-                      })
-                      .join("")
-              }
+              ${runInnerBody(true)}
             </div>
           </div>`,
+        renderDrawer(defaultOpen, hasTurnPrompt) {
+          const isOpen = state.openDetails.has(drawerKey) || defaultOpen;
+          return `
+            <details class="df-details df-run-trace-drawer" data-detail-key="${esc(drawerKey)}" ${isOpen ? "open" : ""}>
+              <summary>
+                ${icon("chevron")}
+                <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
+                <span class="mono" style="font-weight:600">${esc(t("traj.runTraceDrawer"))} · ${esc(runId)}</span>
+                ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
+                ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
+                ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
+                ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
+                <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+                  ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+                </span>
+              </summary>
+              <div class="df-details-body" style="display:flex;flex-direction:column;gap:8px">
+                ${runInnerBody(!hasTurnPrompt)}
+              </div>
+            </details>`;
+        },
       });
     }
 
     if (state.timelineFilter === "all" && messages.length > 0) {
-      // Interleave messages & runs chronologically when timestamps exist
-      const hasMsgTs = messages.some((m) => typeof (m.createdAt ?? m.timestamp) === "number");
-      const hasRunTs = runCards.some((rc) => rc.startedAt !== Number.MAX_SAFE_INTEGER);
-      if (hasMsgTs && hasRunTs) {
-        const merged = [
-          ...messages.map((m, i) => ({
-            ts: Number(m.createdAt ?? m.timestamp ?? 0),
-            tie: m.role === "user" ? 0 : 2,
-            order: i,
-            html: renderMessageCard(m, i, docKey),
-          })),
-          ...runCards.map((rc, i) => ({
-            ts: rc.startedAt,
-            tie: 1,
-            order: i,
-            html: rc.html,
-          })),
-        ].sort((a, b) => a.ts - b.ts || a.tie - b.tie || a.order - b.order);
-        contentParts.push(...merged.map((x) => x.html));
-      } else {
-        if (runCards.length > 0) {
-          contentParts.push(
-            `<div class="df-timeline-section-label"><span>${esc(t("traj.conversationSection"))}</span><span class="df-nav-badge">${messages.length}</span></div>`,
-          );
+      // Group messages into user-anchored turns and attach each run as a clearly
+      // scoped collapsible trace drawer at the end of its owning turn (never
+      // spliced mid-conversation as a pseudo nested workflow).
+      const turns = [];
+      let currentTurn = null;
+      for (let i = 0; i < messages.length; i += 1) {
+        const m = messages[i];
+        if (m.role === "user" || !currentTurn) {
+          const rawTs = m.createdAt ?? m.timestamp;
+          currentTurn = {
+            userPrompt: m.role === "user" && typeof m.content === "string" ? m.content.trim() : "",
+            startedAt: typeof rawTs === "number" && Number.isFinite(rawTs) ? rawTs : null,
+            items: [],
+            runs: [],
+          };
+          turns.push(currentTurn);
         }
-        messages.forEach((m, i) => {
-          contentParts.push(renderMessageCard(m, i, docKey));
-        });
-        if (runCards.length > 0) {
-          contentParts.push(
-            `<div class="df-timeline-section-label"><span>${esc(t("traj.runsSection"))}</span><span class="df-nav-badge">${runCards.length}</span></div>`,
-          );
-          contentParts.push(...runCards.map((rc) => rc.html));
+        currentTurn.items.push({ m, i });
+      }
+
+      for (const rc of runCards) {
+        const runPrompt =
+          typeof rc.run.input?.prompt === "string" ? rc.run.input.prompt.trim() : "";
+        let targetTurn = null;
+        if (runPrompt) {
+          const promptMatches = turns.filter((tr) => tr.userPrompt && tr.userPrompt === runPrompt);
+          if (promptMatches.length === 1) {
+            targetTurn = promptMatches[0];
+          } else if (promptMatches.length > 1 && rc.startedAt !== Number.MAX_SAFE_INTEGER) {
+            let bestDiff = Number.POSITIVE_INFINITY;
+            for (const tr of promptMatches) {
+              if (tr.startedAt === null) continue;
+              const diff = Math.abs(rc.startedAt - tr.startedAt);
+              if (diff < bestDiff) {
+                bestDiff = diff;
+                targetTurn = tr;
+              }
+            }
+            if (!targetTurn) targetTurn = promptMatches[promptMatches.length - 1];
+          } else if (promptMatches.length > 1) {
+            targetTurn = promptMatches[promptMatches.length - 1];
+          }
+        }
+        if (!targetTurn && rc.startedAt !== Number.MAX_SAFE_INTEGER) {
+          for (let tIdx = turns.length - 1; tIdx >= 0; tIdx -= 1) {
+            const tr = turns[tIdx];
+            if (tr.startedAt !== null && tr.startedAt <= rc.startedAt + 2000) {
+              targetTurn = tr;
+              break;
+            }
+          }
+        }
+        if (!targetTurn && turns.length > 0) {
+          targetTurn = turns[turns.length - 1];
+        }
+        if (targetTurn) {
+          targetTurn.runs.push(rc);
+        }
+      }
+
+      const autoOpenDrawer = turns.length <= 2 && runCards.length <= 2;
+      for (const tr of turns) {
+        for (const { m, i } of tr.items) {
+          contentParts.push(renderMessageCard(m, i, docKey, toolLookup));
+        }
+        for (const rc of tr.runs) {
+          contentParts.push(rc.renderDrawer(autoOpenDrawer, Boolean(tr.userPrompt)));
         }
       }
     } else {
@@ -2405,7 +2562,7 @@ function renderTimelineTab(doc, renderedId) {
             m.incompleteReason ||
             (Array.isArray(m.unexecutedToolCalls) && m.unexecutedToolCalls.length > 0)
           ) {
-            contentParts.push(renderMessageCard(m, i, docKey));
+            contentParts.push(renderMessageCard(m, i, docKey, toolLookup));
           }
         });
       }
@@ -2634,13 +2791,17 @@ function renderDiagnosticsTab(doc, renderedId) {
         </div>
         <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
           ${
-            meta.payloadStats &&
-            (meta.payloadStats.truncatedFields > 0 || meta.payloadStats.omittedDataUris > 0)
+            meta.payloadStats && meta.payloadStats.truncatedFields > 0
               ? `<div class="df-alert df-alert-error is-compact">
                   ${icon("alert")}
                   <span>${esc(t("traj.payloadTruncatedWarn"))}: ${formatNumber(meta.payloadStats.truncatedFields || 0)} · ${esc(t("traj.omittedDataUris"))}: ${formatNumber(meta.payloadStats.omittedDataUris || 0)} · ${esc(formatBytes(meta.payloadStats.serializedBytes))}</span>
                 </div>`
-              : ""
+              : meta.payloadStats && meta.payloadStats.omittedDataUris > 0
+                ? `<div class="df-alert df-alert-info is-compact">
+                    ${icon("alert")}
+                    <span>${esc(t("traj.omittedDataUrisInfo"))} (${formatNumber(meta.payloadStats.omittedDataUris || 0)}) · ${esc(formatBytes(meta.payloadStats.serializedBytes))}</span>
+                  </div>`
+                : ""
           }
           <div class="df-kv-grid">
             ${meta.extensionVersion ? `<div class="df-kv-item"><span class="muted">extensionVersion</span><span class="mono">v${esc(meta.extensionVersion)}</span></div>` : ""}
@@ -2678,20 +2839,38 @@ function renderDiagnosticsTab(doc, renderedId) {
 
 function renderDefsTab(doc, renderedId) {
   const defs = doc.contextDefinitions;
-  if (!defs || typeof defs !== "object") {
+  const promptEntries =
+    defs && typeof defs === "object"
+      ? Object.entries(defs.systemPrompts || {}).map(([key, val]) =>
+          extractSystemPromptEntry(key, val),
+        )
+      : [];
+  const toolSetEntries =
+    defs && typeof defs === "object"
+      ? Object.entries(defs.toolDefinitions || defs.toolSets || {}).map(([key, val]) =>
+          extractToolSetEntry(key, val),
+        )
+      : [];
+  if (promptEntries.length === 0 && toolSetEntries.length === 0) {
+    const anyIncomplete = (Array.isArray(doc.runs) ? doc.runs : []).some(
+      (r) => r?.recordingComplete === false,
+    );
+    const isV2 = Number(doc.meta?.schemaVersion || 0) >= 2;
+    const reqRecordingDisabled =
+      doc.meta?.settingsSummary?.llmRequestRecordingEnabled === false ||
+      doc.meta?.settingsSummary?.trajectoryRecordingMode === "lite";
+    const emptyTitle = reqRecordingDisabled
+      ? t("traj.defsMissingDisabled")
+      : anyIncomplete || isV2
+        ? t("traj.defsMissingIncomplete")
+        : t("traj.legacyDefsEmpty");
     return renderEmptyState({
       iconName: "docs",
-      title: t("traj.legacyDefsEmpty"),
+      title: emptyTitle,
       compact: true,
     });
   }
   const docKey = renderedId || "doc";
-  const promptEntries = Object.entries(defs.systemPrompts || {}).map(([key, val]) =>
-    extractSystemPromptEntry(key, val),
-  );
-  const toolSetEntries = Object.entries(defs.toolDefinitions || defs.toolSets || {}).map(
-    ([key, val]) => extractToolSetEntry(key, val),
-  );
 
   // Compute inline System Prompt diff if multiple prompts exist
   const promptDiff =

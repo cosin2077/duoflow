@@ -7,7 +7,7 @@ import { z } from "zod";
 import { AppError, isNodeError } from "../../shared/errors.js";
 import type { RouteContext } from "../route-context.js";
 
-export const MAX_TRAJECTORY_BODY_BYTES = 12 * 1024 * 1024;
+export const MAX_TRAJECTORY_BODY_BYTES = 32 * 1024 * 1024;
 export const MAX_TRAJECTORY_FILES = 500;
 const TRAJECTORIES_DIRNAME = "trajectories";
 const TRAJECTORIES_INDEX_FILENAME = ".index.json";
