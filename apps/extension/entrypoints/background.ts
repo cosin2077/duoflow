@@ -228,6 +228,7 @@ import {
   registerTranslationStream,
   TRANSLATION_STREAM_PORT,
 } from "../src/features/research/translation-stream";
+import { taskRelations } from "../src/features/runs/relations";
 import { AgentTaskExecutor } from "../src/features/runtime/agent-task-executor";
 import {
   BACKGROUND_TAB_TASK_SWEEP_ALARM,
@@ -4294,6 +4295,9 @@ export default defineBackground(() => {
                   `ui:${crypto.randomUUID()}`,
                 );
               },
+            )
+            .register("runtime.task.relations", z.object({}).strict(), async () =>
+              taskRelations(database),
             )
             .register("runtime.task.list", z.object({}).strict(), async () => runtimeTasks.list())
             .register("runtime.plugin.list", z.object({}).strict(), async () =>

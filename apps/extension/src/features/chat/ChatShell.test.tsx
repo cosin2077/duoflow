@@ -56,7 +56,7 @@ it("labels background approval and stops the selected task by id", async () => {
       onStopBackgroundTabTask={stop}
     />,
   );
-  expect(await screen.findByText("A2A · 待审批 · example.test")).toBeVisible();
+  expect(await screen.findByText("A2A · 待审批")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "停止 example.test" }));
   expect(stop).toHaveBeenCalledWith("remote:a2a_1");
 });

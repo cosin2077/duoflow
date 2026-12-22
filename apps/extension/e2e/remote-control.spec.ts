@@ -365,12 +365,29 @@ test("A2A dispatches a single guarded background tab and returns its artifact", 
     const row = panel.locator(".wa-bg-tab-task-row").filter({ hasText: "A2A" });
     await expect(row).toContainText("后台运行中");
     await expect(row.getByRole("button", { name: "查看" })).toBeVisible();
-    for (const colorScheme of ["light", "dark"] as const) {
-      await panel.emulateMedia({ colorScheme });
-      await expect
-        .poll(() => row.evaluate((element) => element.scrollWidth <= element.clientWidth))
-        .toBe(true);
-      await panel.screenshot({ path: test.info().outputPath(`a2a-${colorScheme}.png`) });
+    for (const width of [320, 400, 760]) {
+      await panel.setViewportSize({ width, height: 680 });
+      for (const colorScheme of ["light", "dark"] as const) {
+        await panel.emulateMedia({ colorScheme });
+        const bounds = await row.evaluate((element) => {
+          const slot = element.closest(".wa-chat-composer-slot");
+          if (!slot) throw new Error("Missing composer slot");
+          return [
+            element,
+            slot.querySelector(".wa-r9-page-context"),
+            slot.querySelector(".wa-composer-card"),
+          ].map((node) => {
+            if (!node) throw new Error("Missing composer surface");
+            const { left, right } = node.getBoundingClientRect();
+            return [left, right, node.scrollWidth <= node.clientWidth];
+          });
+        });
+        console.log("background geometry", width, colorScheme, JSON.stringify(bounds));
+        await panel.screenshot({ path: test.info().outputPath(`a2a-${width}-${colorScheme}.png`) });
+        expect(bounds[0]).toEqual(bounds[1]);
+        expect(bounds[0]).toEqual(bounds[2]);
+        expect(bounds[0]?.[2]).toBe(true);
+      }
     }
     await row.getByRole("button", { name: /停止/ }).click();
     await expect(row).toHaveCount(0);

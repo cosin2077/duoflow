@@ -1440,16 +1440,18 @@ export function ChatShell({
             {backgroundTabTasks.map((task) => (
               <div className="wa-bg-tab-task-row" key={task.id}>
                 <span className="wa-bg-tab-task-dot" aria-hidden="true" />
-                <span className="wa-bg-tab-task-label" title={task.url}>
-                  {task.channel === "a2a"
-                    ? "A2A · "
-                    : task.channel === "remote"
-                      ? t("chat.background.remote")
-                      : ""}
-                  {t(
-                    `chat.background.${task.state ?? (task.status === "preparing" ? "preparing" : "working")}`,
-                  )}{" "}
-                  · {task.host}
+                <span className="wa-bg-tab-task-copy" title={task.host}>
+                  <span className="wa-bg-tab-task-label">
+                    {task.channel === "a2a"
+                      ? "A2A · "
+                      : task.channel === "remote"
+                        ? t("chat.background.remote")
+                        : ""}
+                    {t(
+                      `chat.background.${task.state ?? (task.status === "preparing" ? "preparing" : "working")}`,
+                    )}
+                  </span>
+                  <span className="wa-bg-tab-task-host">{task.host}</span>
                 </span>
                 {task.tabId !== undefined && onFocusBackgroundTabTask ? (
                   <button

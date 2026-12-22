@@ -9,6 +9,7 @@ import { ExternalLink, MoreHorizontal, PanelLeft, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
+import { selectCanonicalRunsByConversation } from "../agent/canonical-run";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { displayConversationTitle } from "../chat/display-title";
@@ -19,6 +20,7 @@ import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { PersistentTaskList } from "./PersistentTaskList";
 import { RunList, runStatusLabel } from "./RunList";
+import type { TaskRelations } from "./relations";
 import { type BrowserRunSource, chromeBrowserRunSource, mergeRunSnapshot } from "./source";
 
 function runHost(run: AgentRun): string {
@@ -62,11 +64,7 @@ export function visibleTaskRuns(
   titles: ReadonlyMap<string, string>,
   selectedId?: string,
 ): AgentRun[] {
-  const latest = new Map<string, AgentRun>();
-  for (const run of runs) {
-    const current = latest.get(run.conversationId);
-    if (!current || run.updatedAt >= current.updatedAt) latest.set(run.conversationId, run);
-  }
+  const latest = selectCanonicalRunsByConversation(runs);
   return [...latest.values()]
     .filter((run) => run.status !== "created" || titles.has(run.id) || run.id === selectedId)
     .sort((a, b) => {
@@ -159,6 +157,41 @@ export function RunsView({
     };
   }, [runtimeTaskSource]);
   const [runs, setRuns] = useState(initialRuns);
+  const [relations, setRelations] = useState<TaskRelations>({ children: [], research: [] });
+  const [relationError, setRelationError] = useState(false);
+  useEffect(() => {
+    const source =
+      runSource ??
+      (initialRuns.length === 0 && typeof chrome !== "undefined"
+        ? chromeBrowserRunSource
+        : undefined);
+    if (!source?.relations) return;
+    let active = true;
+    let busy = false;
+    const refresh = async () => {
+      if (busy || !source.relations) return;
+      busy = true;
+      try {
+        const data = await source.relations();
+        if (active) {
+          setRelations(data);
+          setRelationError(false);
+        }
+      } catch {
+        if (active) setRelationError(true);
+      } finally {
+        busy = false;
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [runSource, initialRuns.length]);
   const [selectedId, setSelectedId] = useState(initialRuns[0]?.id);
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
@@ -167,7 +200,7 @@ export function RunsView({
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());
   const [siteFilter, setSiteFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "uncertain" | "running" | "persistent" | "paused" | "done" | ""
+    "uncertain" | "running" | "persistent" | "paused" | "done" | "attention" | "research" | ""
   >("");
   const [detailOpen, setDetailOpen] = useState(false);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
@@ -229,8 +262,9 @@ export function RunsView({
   }, [initialRuns.length, runSource]);
 
   const allVisibleRuns = useMemo(
-    () => visibleTaskRuns(runs, titles, selectedId),
-    [runs, titles, selectedId],
+    () =>
+      visibleTaskRuns([...runs, ...relations.children.map((item) => item.run)], titles, selectedId),
+    [runs, relations, titles, selectedId],
   );
 
   // Round 2: one list across all sites, with a site filter (trusted extension page only).
@@ -247,6 +281,9 @@ export function RunsView({
 
   const counts = useMemo(
     () => ({
+      attention: runsMatchingSite.filter(
+        (run) => run.status === "paused" || run.status === "uncertain",
+      ).length,
       uncertain: runsMatchingSite.filter((run) => run.status === "uncertain").length,
       running: runsMatchingSite.filter((run) => RUNNING_STATUSES.includes(run.status)).length,
       paused: runsMatchingSite.filter((run) => run.status === "paused").length,
@@ -259,7 +296,11 @@ export function RunsView({
   );
 
   const visibleRuns = useMemo(() => {
-    if (statusFilter === "persistent") return [];
+    if (statusFilter === "attention")
+      return runsMatchingSite.filter(
+        (run) => run.status === "paused" || run.status === "uncertain",
+      );
+    if (statusFilter === "persistent" || statusFilter === "research") return [];
     if (!statusFilter) return runsMatchingSite;
     if (statusFilter === "uncertain") {
       return runsMatchingSite.filter((run) => run.status === "uncertain");
@@ -365,6 +406,8 @@ export function RunsView({
       setPendingApproval(undefined);
       return;
     }
+    setPendingApproval(undefined);
+    setApprovalError(undefined);
     void activeSelectedStatus;
     void activeSelectedActivityPhase;
     let active = true;
@@ -465,7 +508,8 @@ export function RunsView({
   );
 
   const resolveApproval = (decision: "approve" | "reject", scope?: ApprovalScope) => {
-    if (!selected || !conversationSource?.resolveApproval) return;
+    if (!selected || !conversationSource?.resolveApproval || pendingApproval?.runId !== selected.id)
+      return;
     const runId = selected.id,
       callId = pendingApproval?.id;
     setApprovalError(undefined);
@@ -515,26 +559,85 @@ export function RunsView({
           [
             ["", L("全部", "All")],
             ["running", L("运行中", "Running")],
+            ["attention", L("待处理", "Review")],
+            ["research", L("子代理", "Subagents")],
             ["persistent", L("持久", "Scheduled")],
             ["done", L("已结束", "Completed")],
           ] as const
         ).map(([value, label]) => (
           <button
             key={value}
+            hidden={
+              (value === "attention" && !counts.attention && statusFilter !== value) ||
+              (value === "research" && !relations.research.length && statusFilter !== value)
+            }
             type="button"
             className={`wa-run-chip ${statusFilter === value ? "is-active" : ""}`}
             aria-pressed={statusFilter === value}
             onClick={() => setStatusFilter(value)}
           >
             {label}
-            {value === "running"
-              ? ` ${counts.running}`
-              : value === "persistent"
-                ? ` ${runtimeTasks.length}`
-                : ""}
+            {value === "attention"
+              ? ` ${counts.attention}`
+              : value === "research"
+                ? ` ${relations.research.length}`
+                : value === "running"
+                  ? ` ${counts.running}`
+                  : value === "persistent"
+                    ? ` ${runtimeTasks.length}`
+                    : ""}
           </button>
         ))}
       </div>
+      {relationError ? (
+        <p role="alert">{L("无法读取子任务", "Unable to load child tasks")}</p>
+      ) : null}
+      {statusFilter === "research" ? (
+        <ol className="wa-run-list">
+          {relations.research.map((item) => {
+            const parent = allVisibleRuns.find(
+              (run) => run.id === item.parentRunId || run.conversationId === item.conversationId,
+            );
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  disabled={!parent}
+                  onClick={() => {
+                    if (parent) {
+                      setStatusFilter("");
+                      setSiteFilter("");
+                      setSelectedId(parent.id);
+                      setDetailOpen(true);
+                    }
+                  }}
+                >
+                  <span className="wa-run-copy">
+                    <strong>{item.title}</strong>
+                    <small>
+                      {parent
+                        ? (displayTitles.get(parent.id) ?? L("查看父任务", "View parent"))
+                        : L("父任务不可用", "Parent unavailable")}
+                    </small>
+                  </span>
+                  <span className="wa-r11-status">
+                    {isZh
+                      ? {
+                          running: "运行中",
+                          interrupted: "已中断",
+                          partial: "部分完成",
+                          completed: "已完成",
+                          failed: "失败",
+                          cancelled: "已取消",
+                        }[item.status]
+                      : item.status}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
       {statusFilter === "persistent" ||
       (statusFilter === "" &&
         !visibleRuns.some((run) => !["completed", "failed", "aborted"].includes(run.status))) ? (
@@ -552,7 +655,8 @@ export function RunsView({
           {actionError ? <p>{actionError}</p> : null}
         </div>
       ) : null}
-      {statusFilter === "persistent" ? null : allVisibleRuns.length === 0 ? (
+      {statusFilter === "persistent" ||
+      statusFilter === "research" ? null : allVisibleRuns.length === 0 ? (
         <div className="wa-run-placeholder">
           <PanelLeft aria-hidden="true" />
           <p>{L("还没有浏览器任务", "No browser tasks yet")}</p>
@@ -684,6 +788,32 @@ export function RunsView({
                     </div>
                   </dl>{" "}
                   <div className="wa-run-actions">
+                    {relations.children.map(({ run, parentRunId }) => {
+                      const parent = selected.id === run.id;
+                      if (!parent && selected.id !== parentRunId) return null;
+                      const related = allVisibleRuns.find(
+                        (other) => other.id === (parent ? parentRunId : run.id),
+                      );
+                      return related ? (
+                        <button
+                          type="button"
+                          key={run.id}
+                          onClick={() => {
+                            setStatusFilter("");
+                            setSiteFilter("");
+                            setSelectedId(related.id);
+                          }}
+                        >
+                          {parent ? L("父任务", "Parent") : L("子任务", "Child")} ·{" "}
+                          {runHost(related) || L("对话", "Chat")}
+                        </button>
+                      ) : null;
+                    })}
+                    {relations.research.some((item) => item.parentRunId === selected.id) ? (
+                      <button type="button" onClick={() => setStatusFilter("research")}>
+                        {L("研究子代理", "Research subagents")}
+                      </button>
+                    ) : null}
                     {onOpenConversation ? (
                       <button
                         type="button"
@@ -718,7 +848,7 @@ export function RunsView({
                     ) : null}
                   </div>
                 </div>
-                {pendingApproval ? (
+                {pendingApproval && pendingApproval.runId === selected.id ? (
                   <ApprovalPrompt
                     call={pendingApproval}
                     allowConversation={conversationApprovalView !== undefined}

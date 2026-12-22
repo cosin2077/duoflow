@@ -805,3 +805,11 @@
   opacity: 1;
   cursor: not-allowed;
 }
+
+.wa-r11-tasks .wa-run-summary {
+  flex-wrap: wrap;
+  gap: var(--wa-xs);
+}
+.wa-r11-tasks .wa-run-chip[hidden] {
+  display: none;
+}
