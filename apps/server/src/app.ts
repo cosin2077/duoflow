@@ -222,7 +222,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     throw new Error("WA_A2A_ORIGIN requires token authentication");
   }
   const authenticator = createAuthenticator(authConfig);
-  const consoleSessions = createConsoleSessionStore(authConfig);
+  const consoleSessionsFile = join(config.root, "duoflow-data", "console-sessions.json");
+  const consoleSessions = createConsoleSessionStore(authConfig, {
+    storageFile: consoleSessionsFile,
+    warn: (message) => app.log.warn(message),
+  });
   const fetchGateway = options.fetchGateway ?? new FetchGateway();
   const tts = new EdgeTtsAdapter();
   const vpsJudge =
@@ -267,7 +271,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         storagePolicy,
         files: new FileWorkspace(
           paths.files,
-          [config.authFile, config.envFile],
+          [config.authFile, config.envFile, consoleSessionsFile],
           authConfig.multiUser ? [] : [paths.base],
           storagePolicy,
         ),
@@ -628,9 +632,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
   let drainPromise: Promise<void> | undefined;
   appDrainers.set(app, () => {
-    drainPromise ??= Promise.all(
-      [...tenants.values()].map((tenant) => tenant.remote.shutdown()),
-    ).then(() => undefined);
+    drainPromise ??= Promise.all([
+      consoleSessions.flush(),
+      ...[...tenants.values()].map((tenant) => tenant.remote.shutdown()),
+    ]).then(() => undefined);
     return drainPromise;
   });
   return app;

@@ -164,6 +164,7 @@ export async function registerConsoleRoutes(
 
     const resolved = context.consoleSessions.resolveUser(request);
     if (resolved) {
+      context.consoleSessions.setCookie(request, reply, resolved.session);
       return {
         ok: true,
         authenticated: true,
@@ -182,6 +183,7 @@ export async function registerConsoleRoutes(
       : null;
     if (headerUser) {
       const session = context.consoleSessions.create(headerUser);
+      await context.consoleSessions.flush();
       context.consoleSessions.setCookie(request, reply, session);
       return {
         ok: true,
@@ -199,6 +201,7 @@ export async function registerConsoleRoutes(
     if (!authRequired) {
       const defaultUser = context.authConfig.users[0] ?? { username: "default" };
       const session = context.consoleSessions.create(defaultUser);
+      await context.consoleSessions.flush();
       context.consoleSessions.setCookie(request, reply, session);
       return {
         ok: true,
@@ -243,6 +246,7 @@ export async function registerConsoleRoutes(
       }
       context.consoleSessions.destroy(request);
       const session = context.consoleSessions.create(user);
+      await context.consoleSessions.flush();
       context.consoleSessions.setCookie(request, reply, session);
       return {
         ok: true,
@@ -267,6 +271,7 @@ export async function registerConsoleRoutes(
         throw new AppError(403, "CSRF_FAILED", "Console 会话校验失败，请刷新页面重试");
       }
       context.consoleSessions.destroy(request);
+      await context.consoleSessions.flush();
       context.consoleSessions.clearCookie(request, reply);
       return { ok: true, authenticated: false };
     },

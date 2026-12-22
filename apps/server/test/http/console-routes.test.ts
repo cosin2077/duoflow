@@ -421,3 +421,77 @@ test("Console 概览与远控透出 A2A 1.0 状态、节点版本与预约执行
   assert.equal(overview.remote.a2aNodeCount, 1);
   assert.equal(overview.remote.scheduledCount, 2);
 });
+
+test("Console 登录会话跨服务重启持久化（30 天 Cookie），登出后重启仍失效且不可经由文件接口读取", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-console-persist-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = loadConfig(
+    [],
+    { WA_ROOT: root, WA_AUTH_TOKEN: "persist-secret-token" },
+    { projectDir: root },
+  );
+
+  // 1. 首次启动并登录，确认 Cookie 为 30 天（2592000 秒）且带 Expires
+  const app1 = await buildApp({ config, logger: false });
+  const loginRes = await app1.inject({
+    method: "POST",
+    url: `${API}/console/auth/login`,
+    payload: { mode: "token", token: "persist-secret-token" },
+  });
+  assert.equal(loginRes.statusCode, 200);
+  const csrfToken = loginRes.json().csrfToken as string;
+  const setCookie = String(loginRes.headers["set-cookie"] ?? "");
+  assert.match(setCookie, /Max-Age=2592000/);
+  assert.match(setCookie, /Expires=/);
+  const cookie = extractCookie(loginRes.headers["set-cookie"], "duoflow_console_sid");
+  assert.ok(cookie.startsWith("duoflow_console_sid="));
+  await app1.close();
+
+  // 2. 重启后仍保持已登录状态，auth/me 刷新持久化 Cookie，overview 与写操作均可正常使用
+  const app2 = await buildApp({ config, logger: false });
+  const meAfterRestart = await app2.inject({
+    method: "GET",
+    url: `${API}/console/auth/me`,
+    headers: { cookie },
+  });
+  assert.equal(meAfterRestart.statusCode, 200);
+  assert.equal(meAfterRestart.json().authenticated, true);
+  assert.equal(meAfterRestart.json().csrfToken, csrfToken);
+  assert.match(String(meAfterRestart.headers["set-cookie"] ?? ""), /Max-Age=/);
+
+  const overviewAfterRestart = await app2.inject({
+    method: "GET",
+    url: `${API}/console/overview`,
+    headers: { cookie },
+  });
+  assert.equal(overviewAfterRestart.statusCode, 200);
+
+  // 文件工作区不得读取会话持久化文件
+  const readSessionFile = await app2.inject({
+    method: "POST",
+    url: `${API}/fs/read`,
+    headers: { authorization: "Bearer persist-secret-token" },
+    payload: { path: "duoflow-data/console-sessions.json" },
+  });
+  assert.equal(readSessionFile.statusCode, 403);
+  assert.equal(readSessionFile.json().code, "SENSITIVE_FILE");
+
+  // 3. 登出并重启后，旧 Cookie 彻底失效
+  const logoutRes = await app2.inject({
+    method: "POST",
+    url: `${API}/console/auth/logout`,
+    headers: { cookie, "x-duoflow-csrf": csrfToken },
+  });
+  assert.equal(logoutRes.statusCode, 200);
+  assert.match(String(logoutRes.headers["set-cookie"] ?? ""), /Max-Age=0/);
+  await app2.close();
+
+  const app3 = await buildApp({ config, logger: false });
+  t.after(() => app3.close());
+  const overviewAfterLogoutRestart = await app3.inject({
+    method: "GET",
+    url: `${API}/console/overview`,
+    headers: { cookie },
+  });
+  assert.equal(overviewAfterLogoutRestart.statusCode, 401);
+});
