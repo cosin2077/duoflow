@@ -7,6 +7,10 @@ export function esc(value) {
     .replace(/'/g, "&#39;");
 }
 
+export const IS_MAC = /Mac|iPhone|iPad|iPod/i.test(
+  navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "",
+);
+
 export function formatBytes(bytes) {
   const n = Number(bytes ?? 0);
   if (!Number.isFinite(n) || n <= 0) return "0 B";
@@ -116,15 +120,56 @@ export function showToast(message, kind = "info") {
   if (!toastContainer) {
     toastContainer = document.createElement("div");
     toastContainer.className = "df-toast-stack";
+    toastContainer.setAttribute("role", "status");
+    toastContainer.setAttribute("aria-live", "polite");
     document.body.appendChild(toastContainer);
   }
   const el = document.createElement("div");
   el.className = `df-toast is-${kind}`;
-  el.textContent = message;
+  const dot = document.createElement("span");
+  dot.className = "df-toast-dot";
+  const text = document.createElement("span");
+  text.textContent = message;
+  el.append(dot, text);
   toastContainer.appendChild(el);
-  setTimeout(() => {
-    el.remove();
-  }, 3200);
+
+  let timer = null;
+  let removed = false;
+  const dismiss = () => {
+    if (removed) return;
+    removed = true;
+    el.classList.add("is-leaving");
+    const done = () => el.remove();
+    el.addEventListener("animationend", done, { once: true });
+    setTimeout(done, 240);
+  };
+  const schedule = (delay = 3000) => {
+    clearTimeout(timer);
+    timer = setTimeout(dismiss, delay);
+  };
+  el.addEventListener("mouseenter", () => clearTimeout(timer));
+  el.addEventListener("mouseleave", () => schedule(1400));
+  el.addEventListener("click", dismiss);
+  schedule(3200);
+}
+
+export function renderEmptyState({ iconName, title, hint = "", actionHtml = "", compact = false }) {
+  return `
+    <div class="df-empty ${compact ? "is-compact" : ""}">
+      ${iconName ? `<div class="df-empty-icon">${icon(iconName)}</div>` : ""}
+      <div class="df-empty-title">${esc(title)}</div>
+      ${hint ? `<div class="df-empty-hint">${esc(hint)}</div>` : ""}
+      ${actionHtml ? `<div class="df-empty-actions">${actionHtml}</div>` : ""}
+    </div>
+  `;
+}
+
+export function renderSkeletonRows(count = 4) {
+  return `<div class="df-skeleton-stack">${Array.from(
+    { length: count },
+    (_, i) =>
+      `<div class="df-skeleton-row" style="animation-delay:${i * 60}ms"><div class="df-skeleton-line is-wide"></div><div class="df-skeleton-line is-short"></div></div>`,
+  ).join("")}</div>`;
 }
 
 const ICONS = {
@@ -145,6 +190,10 @@ const ICONS = {
   logout:
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
   menu: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>',
+  close:
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+  chevron:
+    '<svg class="df-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
   send: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
   camera:
     '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>',
@@ -152,6 +201,14 @@ const ICONS = {
     '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
   download:
     '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  copy: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  eye: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff:
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>',
+  globe:
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>',
+  alert:
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
 };
 
 export function icon(name) {

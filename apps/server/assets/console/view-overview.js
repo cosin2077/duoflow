@@ -5,87 +5,122 @@ import {
   formatNumber,
   formatRelativeTime,
   formatUptime,
+  icon,
+  renderEmptyState,
   statusPillClass,
 } from "./utils.js";
 
 export function renderOverviewView(container, ctx) {
   const { overview, clients, trajectories, navigate } = ctx;
   const locale = getLocale();
-  if (!overview) {
-    container.innerHTML = `<div class="df-empty"><div class="df-boot-spinner"></div><div>${esc(t("common.loading"))}</div></div>`;
-    return;
-  }
+  const ov = overview || {};
+  const remote = ov.remote || { onlineClients: 0, totalTabs: 0, activePulls: 0, statusCounts: {} };
+  const traj = ov.trajectories || { total: 0, issueCount: 0, latestReceivedAt: null };
+  const storage = ov.storage || { usageBytes: 0, availableBytes: 0, quotaBytes: 0 };
+  const server = ov.server || { version: "", uptime: 0, capabilities: [] };
+  const configSync = ov.configSync || { found: false, historyCount: 0 };
+  const archives = ov.archives || { count: 0 };
 
-  const quotaBytes = overview.storage?.quotaBytes || 1;
-  const usageBytes = overview.storage?.usageBytes || 0;
-  const usagePct = Math.min(100, Math.round((usageBytes / quotaBytes) * 100));
-  const statusCounts = overview.remote?.statusCounts || {};
-  const totalTasks = Object.values(statusCounts).reduce((a, b) => a + Number(b || 0), 0);
-  const activeTasks =
-    (statusCounts.queued || 0) +
-    (statusCounts.claimed || 0) +
-    (statusCounts.opening || 0) +
-    (statusCounts.dispatched || 0) +
-    (statusCounts.running || 0);
+  const totalTasks = Object.values(remote.statusCounts || {}).reduce(
+    (sum, n) => sum + Number(n || 0),
+    0,
+  );
+  const runningTasks =
+    Number(remote.statusCounts?.running || 0) +
+    Number(remote.statusCounts?.queued || 0) +
+    Number(remote.statusCounts?.claimed || 0);
+  const quotaPct =
+    storage.quotaBytes > 0
+      ? Math.min(100, Math.round((storage.usageBytes / storage.quotaBytes) * 100))
+      : 0;
 
-  const recentTrajs = (trajectories || []).slice(0, 8);
-  const onlineClients = clients || [];
+  const recentTraj = (trajectories || []).slice(0, 8);
 
   container.innerHTML = `
     <div class="df-page">
       <div class="df-kpi-grid">
-        <div class="df-card">
-          <div class="df-kpi-label">
-            <span>${esc(t("overview.onlineClients"))}</span>
-            <span class="df-live-dot ${onlineClients.length ? "" : "is-off"}"></span>
+        <button type="button" class="df-card df-kpi-card" data-kpi-nav="remote">
+          <div>
+            <div class="df-kpi-label">
+              <span>${esc(t("overview.onlineClients"))}</span>
+              ${
+                remote.onlineClients > 0
+                  ? `<span class="df-pill df-pill-green">${esc(t("common.online"))}</span>`
+                  : `<span class="df-pill">${esc(t("common.offline"))}</span>`
+              }
+            </div>
+            <div class="df-kpi-value">${formatNumber(remote.onlineClients)}</div>
           </div>
-          <div class="df-kpi-value">${formatNumber(overview.remote?.onlineClients ?? 0)}</div>
-          <div class="df-kpi-sub">${formatNumber(overview.remote?.totalTabs ?? 0)} ${esc(t("overview.openTabs"))}</div>
-        </div>
-        <div class="df-card">
-          <div class="df-kpi-label">
-            <span>${esc(t("overview.trajectories"))}</span>
-            ${overview.trajectories?.issueCount ? `<span class="df-pill df-pill-amber">${overview.trajectories.issueCount} issues</span>` : ""}
+          <div class="df-kpi-sub">${formatNumber(remote.totalTabs)} ${esc(t("overview.openTabs"))}</div>
+        </button>
+
+        <button type="button" class="df-card df-kpi-card" data-kpi-nav="trajectories">
+          <div>
+            <div class="df-kpi-label">
+              <span>${esc(t("overview.trajectories"))}</span>
+              ${
+                traj.issueCount > 0
+                  ? `<span class="df-pill df-pill-amber" data-kpi-issues="1">${formatNumber(traj.issueCount)} issues</span>`
+                  : ""
+              }
+            </div>
+            <div class="df-kpi-value">${formatNumber(traj.total)}</div>
           </div>
-          <div class="df-kpi-value">${formatNumber(overview.trajectories?.total ?? 0)}</div>
-          <div class="df-kpi-sub">${formatNumber(overview.trajectories?.issueCount ?? 0)} ${esc(t("overview.issuesCount"))}</div>
-        </div>
-        <div class="df-card">
-          <div class="df-kpi-label">
-            <span>${esc(t("overview.remoteTasks"))}</span>
-            ${activeTasks ? `<span class="df-pill df-pill-blue">${activeTasks} active</span>` : ""}
+          <div class="df-kpi-sub">${formatNumber(traj.issueCount)} ${esc(t("overview.issuesCount"))}</div>
+        </button>
+
+        <button type="button" class="df-card df-kpi-card" data-kpi-nav="remote">
+          <div>
+            <div class="df-kpi-label">
+              <span>${esc(t("overview.remoteTasks"))}</span>
+              ${runningTasks > 0 ? `<span class="df-pill df-pill-blue">${runningTasks} active</span>` : ""}
+            </div>
+            <div class="df-kpi-value">${formatNumber(totalTasks)}</div>
           </div>
-          <div class="df-kpi-value">${formatNumber(totalTasks)}</div>
-          <div class="df-kpi-sub">${formatNumber(overview.remote?.activePulls ?? 0)} ${esc(t("overview.activePulls"))}</div>
-        </div>
-        <div class="df-card">
-          <div class="df-kpi-label">
-            <span>${esc(t("overview.storage"))}</span>
-            <span class="mono muted">${usagePct}%</span>
+          <div class="df-kpi-sub">${formatNumber(remote.activePulls)} ${esc(t("overview.activePulls"))}</div>
+        </button>
+
+        <button type="button" class="df-card df-kpi-card" data-kpi-nav="sync">
+          <div>
+            <div class="df-kpi-label"><span>${esc(t("overview.storage"))}</span></div>
+            <div class="df-kpi-value">${esc(formatBytes(storage.usageBytes))}</div>
+            ${
+              storage.quotaBytes > 0
+                ? `<div class="df-progress"><span style="width:${quotaPct}%"></span></div>`
+                : ""
+            }
           </div>
-          <div class="df-kpi-value">${esc(formatBytes(usageBytes))}</div>
-          <div class="df-kpi-sub">${esc(t("overview.available"))}: ${esc(formatBytes(overview.storage?.availableBytes))}</div>
-          <div class="df-progress"><div class="df-progress-fill" style="width:${usagePct}%"></div></div>
-        </div>
+          <div class="df-kpi-sub">
+            ${esc(t("overview.available"))}: ${esc(formatBytes(storage.availableBytes))}
+            ${storage.quotaBytes > 0 ? ` · ${quotaPct}%` : ""}
+          </div>
+        </button>
       </div>
 
-      <div class="df-grid-2" style="margin-bottom:14px">
+      <div class="df-grid-2">
         <div class="df-card df-card-tight">
           <div class="df-card-header">
             <div class="df-card-title">
-              <span class="df-live-dot ${onlineClients.length ? "" : "is-off"}"></span>
+              ${icon("remote")}
               <span>${esc(t("overview.fleetTitle"))}</span>
+              <span class="df-nav-badge ${clients.length > 0 ? "is-live" : ""}">${clients.length}</span>
             </div>
-            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="remote">${esc(t("overview.openConsole"))} →</button>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="remote">
+              ${esc(t("overview.openConsole"))} →
+            </button>
           </div>
           ${
-            onlineClients.length === 0
-              ? `<div class="df-empty"><div class="df-empty-title">${esc(t("remote.noClients"))}</div><div style="max-width:340px;font-size:12px">${esc(t("overview.fleetEmpty"))}</div></div>`
+            clients.length === 0
+              ? renderEmptyState({
+                  iconName: "remote",
+                  title: t("overview.fleetEmpty"),
+                  hint: t("overview.fleetEmptyHint"),
+                })
               : `<div class="df-list">
-                  ${onlineClients
+                  ${clients
                     .map(
                       (c) => `
-                    <div class="df-row is-clickable" data-open-client="${esc(c.clientId)}">
+                    <div class="df-row is-clickable" role="button" tabindex="0" data-open-client="${esc(c.clientId)}">
                       <div class="df-row-main">
                         <div class="df-row-title">
                           <span class="df-live-dot"></span>
@@ -93,12 +128,12 @@ export function renderOverviewView(container, ctx) {
                         </div>
                         <div class="df-row-meta">
                           <span class="mono">${esc(c.clientId.slice(0, 18))}</span>
-                          <span>${c.tabs?.length ?? 0} tabs</span>
+                          <span>${c.tabs.length} tabs</span>
                           <span>${esc(formatRelativeTime(c.updatedAt, locale))}</span>
                         </div>
                       </div>
                       <div class="df-row-right">
-                        <span class="df-pill df-pill-green">${esc(t("common.online"))}</span>
+                        <span class="df-btn df-btn-sm">${esc(t("overview.openConsole"))}</span>
                       </div>
                     </div>`,
                     )
@@ -109,35 +144,44 @@ export function renderOverviewView(container, ctx) {
 
         <div class="df-card df-card-tight">
           <div class="df-card-header">
-            <div class="df-card-title"><span>${esc(t("overview.recentTrajTitle"))}</span></div>
-            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="trajectories">${esc(t("traj.all"))} →</button>
+            <div class="df-card-title">
+              ${icon("trajectories")}
+              <span>${esc(t("overview.recentTrajTitle"))}</span>
+            </div>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="trajectories">
+              ${esc(t("nav.trajectories"))} →
+            </button>
           </div>
           ${
-            recentTrajs.length === 0
-              ? `<div class="df-empty"><div class="df-empty-title">${esc(t("overview.recentTrajEmpty"))}</div></div>`
+            recentTraj.length === 0
+              ? renderEmptyState({
+                  iconName: "trajectories",
+                  title: t("overview.recentTrajEmpty"),
+                  hint: t("overview.recentTrajEmptyHint"),
+                })
               : `<div class="df-list">
-                  ${recentTrajs
+                  ${recentTraj
                     .map(
                       (item) => `
-                    <div class="df-row is-clickable" data-open-traj="${esc(item.id)}">
+                    <div class="df-row is-clickable" role="button" tabindex="0" data-open-traj="${esc(item.id)}">
                       <div class="df-row-main">
                         <div class="df-row-title">
-                          <span class="df-pill ${statusPillClass(item.outcome)}">${esc(item.outcome)}</span>
+                          <span class="df-pill ${statusPillClass(item.outcome)}">${esc(item.outcome || "unknown")}</span>
                           <span class="truncate">${esc(item.title || item.id)}</span>
                         </div>
                         <div class="df-row-meta">
-                          ${item.origin ? `<span class="mono">${esc(item.origin.replace(/^https?:\/\//, ""))}</span>` : ""}
+                          <span>${esc(item.origin || "—")}</span>
                           ${item.model ? `<span class="mono">${esc(item.model)}</span>` : ""}
-                          <span>${item.toolCalls ?? 0} tools</span>
                           ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} tok</span>` : ""}
                           <span>${esc(formatRelativeTime(item.receivedAt, locale))}</span>
                         </div>
                       </div>
                       <div class="df-row-right">
-                        ${(item.signals || [])
-                          .slice(0, 2)
-                          .map((s) => `<span class="df-pill df-pill-amber">${esc(s)}</span>`)
-                          .join("")}
+                        ${
+                          item.hasIssues
+                            ? `<span class="df-pill df-pill-amber">${(item.signals || []).length || 1} sig</span>`
+                            : ""
+                        }
                       </div>
                     </div>`,
                     )
@@ -147,34 +191,62 @@ export function renderOverviewView(container, ctx) {
         </div>
       </div>
 
-      <div class="df-card">
-        <div class="df-kpi-label" style="margin-bottom:10px">
-          <span>${esc(t("overview.serverInfo"))}</span>
-          <span class="mono">v${esc(overview.server?.version)} · uptime ${esc(formatUptime(overview.server?.uptime))}</span>
+      <div class="df-card df-card-tight">
+        <div class="df-card-header">
+          <div class="df-card-title">
+            <span>${esc(t("overview.serverInfo"))}</span>
+            <span class="df-pill mono">v${esc(server.version || "—")}</span>
+            <span class="muted" style="font-weight:400;font-size:12px">
+              uptime ${esc(formatUptime(server.uptime))} · ${esc(server.basePath || "/api")}
+            </span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="sync">
+              Config Sync: ${configSync.found ? `${configSync.historyCount + 1} ver` : "—"}
+            </button>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="sync">
+              Archive v5: ${archives.count}
+            </button>
+          </div>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-          ${(overview.server?.capabilities || [])
-            .map((cap) => `<span class="df-pill df-pill-accent mono">${esc(cap)}</span>`)
+        <div style="padding:12px 15px;display:flex;flex-wrap:wrap;gap:6px">
+          ${(server.capabilities || [])
+            .map((cap) => `<span class="df-cap-chip">${esc(cap)}</span>`)
             .join("")}
-          <span class="df-pill mono">tenant: ${esc(overview.server?.username)}</span>
-          ${overview.configSync?.found ? `<span class="df-pill df-pill-green">config-sync: ${overview.configSync.historyCount} snapshots</span>` : ""}
-          ${overview.archives?.count ? `<span class="df-pill df-pill-blue">archive-v5: ${overview.archives.count}</span>` : ""}
         </div>
       </div>
     </div>
   `;
 
-  container.querySelectorAll("[data-goto]").forEach((btn) => {
-    btn.addEventListener("click", () => navigate(btn.getAttribute("data-goto")));
+  container.querySelectorAll("[data-kpi-nav]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-kpi-issues]")) {
+        navigate("trajectories", { issuesOnly: true });
+        return;
+      }
+      navigate(el.getAttribute("data-kpi-nav"));
+    });
   });
-  container.querySelectorAll("[data-open-client]").forEach((row) => {
-    row.addEventListener("click", () =>
-      navigate("remote", { clientId: row.getAttribute("data-open-client") }),
+  container.querySelectorAll("[data-goto]").forEach((el) => {
+    el.addEventListener("click", () => navigate(el.getAttribute("data-goto")));
+  });
+  const bindRowActivate = (el, handler) => {
+    el.addEventListener("click", handler);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handler();
+      }
+    });
+  };
+  container.querySelectorAll("[data-open-client]").forEach((el) => {
+    bindRowActivate(el, () =>
+      navigate("remote", { clientId: el.getAttribute("data-open-client") }),
     );
   });
-  container.querySelectorAll("[data-open-traj]").forEach((row) => {
-    row.addEventListener("click", () =>
-      navigate("trajectories", { trajectoryId: row.getAttribute("data-open-traj") }),
+  container.querySelectorAll("[data-open-traj]").forEach((el) => {
+    bindRowActivate(el, () =>
+      navigate("trajectories", { trajectoryId: el.getAttribute("data-open-traj") }),
     );
   });
 }

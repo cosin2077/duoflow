@@ -75,8 +75,10 @@ function buildConsoleHtml(assetBase: string): string {
   <link rel="stylesheet" href="${escapedBase}/assets/console.css?v=${SERVER_VERSION}">
 </head>
 <body>
-  <div id="app" class="df-boot">
-    <div class="df-boot-spinner"></div>
+  <div id="app">
+    <div class="df-boot">
+      <div class="df-boot-spinner"></div>
+    </div>
   </div>
   <script type="module" src="${escapedBase}/assets/app.js?v=${SERVER_VERSION}"></script>
 </body>
