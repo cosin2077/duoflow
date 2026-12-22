@@ -1611,6 +1611,7 @@ export function ProviderForm({
             >
               {(
                 [
+                  ["deepseek", "DeepSeek"],
                   ["tavily", "Tavily"],
                   ["brave", "Brave"],
                   ["anysearch", "AnySearch"],

@@ -168,7 +168,12 @@ export function summarizeWebSearch(
       : { text: t("settings.summaryUnconfigured"), configured: false };
   }
   if (search.apiKey.trim()) {
-    const name = search.provider === "tavily" ? "Tavily" : "Brave";
+    const name =
+      search.provider === "deepseek"
+        ? "DeepSeek"
+        : search.provider === "tavily"
+          ? "Tavily"
+          : "Brave";
     return { text: `${name}${configuredSuffix}`, configured: true };
   }
   return { text: t("settings.summaryUnconfigured"), configured: false };
@@ -257,10 +262,12 @@ export function buildOptionsSearchItems({
       keywords: [
         "search",
         "web search",
+        "deepseek",
         "tavily",
         "brave",
         "serper",
         "anysearch",
+        "searxng",
         "搜索",
         "联网",
         "搜索引擎",
@@ -744,9 +751,9 @@ export function buildOptionsSearchItems({
     },
     {
       id: "archive-v5",
-      label: isZh ? "Archive v5 自动归档备份" : "Archive v5 auto backup",
+      label: isZh ? "会话全量自动归档" : "Session auto-archive",
       categoryLabel: integrationsLabel,
-      keywords: ["archive", "auto backup", "v5", "归档", "自动归档", "会话备份"],
+      keywords: ["archive", "auto backup", "v5", "归档", "自动归档", "会话备份", "全量归档"],
       onSelect: () => {
         openServer?.();
         jumpToSection("integrations", "services");
