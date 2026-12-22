@@ -260,12 +260,11 @@ export const CORE_DIRECT_TOOL_NAMES = new Set([
   "browser_tab_update",
   "browser_tabs_close",
   "browser_tab_group",
-  // Layer 3: Scripting, files, sub-agent, reflection & progressive tool discovery (7)
+  // Layer 3: Scripting, files, sub-agent & progressive tool discovery (6)
   "run_js",
   "file_system",
   "create_file",
   "spawn_sub_agent",
-  "record_reflection",
   "search_tools",
   "call_tool",
 ]);
@@ -299,6 +298,7 @@ const DEFERRED_CATEGORY_RULES: Array<{ label: string; test: (name: string) => bo
       [
         "memorize",
         "manage_memory",
+        "record_reflection",
         "lookup_messages",
         "global_store",
         "memo",

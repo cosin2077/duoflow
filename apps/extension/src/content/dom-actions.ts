@@ -493,25 +493,52 @@ export function hoverElement(element: Element): void {
 
 export function checkElement(element: Element, checked?: boolean): boolean {
   const target = requireHtmlElement(element);
-  const native = target instanceof HTMLInputElement && ["checkbox", "radio"].includes(target.type);
+  const labelControl =
+    target instanceof HTMLLabelElement
+      ? target.control instanceof HTMLInputElement &&
+        ["checkbox", "radio"].includes(target.control.type)
+        ? target.control
+        : (target.querySelector<HTMLInputElement>('input[type="checkbox"], input[type="radio"]') ??
+          undefined)
+      : undefined;
+  const nativeInput =
+    target instanceof HTMLInputElement && ["checkbox", "radio"].includes(target.type)
+      ? target
+      : labelControl;
+  const native = nativeInput !== undefined;
   const role = target.getAttribute("role");
   if (!native && !["checkbox", "radio", "switch"].includes(role ?? "")) {
     throw new PageControlError("NOT_FOUND", "The target is not a checkbox or radio input");
   }
-  if ((native && target.disabled) || target.getAttribute("aria-disabled") === "true") {
+  if (
+    (native && nativeInput.disabled) ||
+    target.getAttribute("aria-disabled") === "true" ||
+    nativeInput?.getAttribute("aria-disabled") === "true"
+  ) {
     throw new PageControlError("PERMISSION_DENIED", "The target is disabled");
   }
-  const current = native ? target.checked : target.getAttribute("aria-checked") === "true";
+  const current = native ? nativeInput.checked : target.getAttribute("aria-checked") === "true";
   const desired = checked ?? !current;
   if (current === desired) return desired;
-  if (native) target.click();
-  else clickElement(target);
-  const after = native ? target.checked : target.getAttribute("aria-checked") === "true";
+  if (labelControl) {
+    target.click();
+    if (labelControl.checked !== desired) labelControl.click();
+  } else if (native) {
+    nativeInput.click();
+  } else {
+    clickElement(target);
+  }
+  const after = native ? nativeInput.checked : target.getAttribute("aria-checked") === "true";
   if (after !== desired) {
-    if (native) target.checked = desired;
-    else target.setAttribute("aria-checked", String(desired));
-    target.dispatchEvent(new Event("input", { bubbles: true }));
-    target.dispatchEvent(new Event("change", { bubbles: true }));
+    if (native) {
+      nativeInput.checked = desired;
+      nativeInput.dispatchEvent(new Event("input", { bubbles: true }));
+      nativeInput.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      target.setAttribute("aria-checked", String(desired));
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+    }
   }
   return desired;
 }

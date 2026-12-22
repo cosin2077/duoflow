@@ -1581,7 +1581,7 @@ function buildReadingOrderOutline(
       return;
     }
 
-    if (tag === "TABLE") {
+    if (tag === "TABLE" && !options.selector) {
       flushText();
       const ownRows: Element[] = [];
       for (const child of el.children) {
@@ -1595,9 +1595,9 @@ function buildReadingOrderOutline(
           }
         }
       }
-      const TABLE_COMPRESS_THRESHOLD = 16;
-      const TABLE_KEEP_HEAD = 12;
-      const TABLE_KEEP_TAIL = 3;
+      const TABLE_COMPRESS_THRESHOLD = 40;
+      const TABLE_KEEP_HEAD = 25;
+      const TABLE_KEEP_TAIL = 5;
       if (ownRows.length > TABLE_COMPRESS_THRESHOLD) {
         const headers: string[] = [];
         for (const row of ownRows.slice(0, 2)) {

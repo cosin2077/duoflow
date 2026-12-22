@@ -592,16 +592,16 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     expect(names).toContain("番剧");
   });
 
-  it("summarizes large tables (>16 rows) with column headers, head/tail rows, and preserves trailing controls", () => {
+  it("summarizes large tables (>40 rows) with column headers, head/tail rows, and preserves trailing controls", () => {
     const rows = Array.from(
-      { length: 28 },
+      { length: 48 },
       (_, i) =>
         `<tr><td>#${1000 + i}</td><td>Item ${i + 1}</td><td>$${(i + 1) * 10}</td><td><button>Edit ${i + 1}</button></td></tr>`,
     ).join("");
     document.body.innerHTML = `
       <main>
         <h1>Catalog</h1>
-        <table>
+        <table id="big-tbl">
           <thead><tr><th>ID</th><th>Name</th><th>Price</th><th>Action</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
@@ -610,11 +610,15 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     `;
     const { snapshot } = createDomSnapshot(document, "doc_big_table", 1);
     const outline = snapshot.outline ?? "";
-    expect(outline).toContain("[Table: 29 rows | Columns: ID | Name | Price | Action]");
-    expect(outline).toContain("14 more table rows omitted");
+    expect(outline).toContain("[Table: 49 rows | Columns: ID | Name | Price | Action]");
+    expect(outline).toContain("19 more table rows omitted");
     expect(outline).toContain("#1000 | Item 1 | $10");
-    expect(outline).toContain("#1027 | Item 28 | $280");
-    expect(outline).not.toContain("#1015 | Item 16");
+    expect(outline).toContain("#1047 | Item 48 | $480");
+    expect(outline).not.toContain("#1030 | Item 31");
     expect(outline).toContain('button "Bulk Save All"');
+
+    // Explicit selector snapshot keeps all rows without middle omission
+    const scoped = createDomSnapshot(document, "doc_big_table", 2, { selector: "#big-tbl" });
+    expect(scoped.snapshot.outline ?? "").not.toContain("more table rows omitted");
   });
 });
