@@ -12,6 +12,7 @@ export function TaskExchange({
   ready = true,
   placeholder,
   afterSend,
+  streaming,
   resumeId,
 }: {
   endpoint: string;
@@ -20,6 +21,7 @@ export function TaskExchange({
   ready?: boolean;
   placeholder?: string;
   afterSend?: () => void;
+  streaming?: boolean | undefined;
   resumeId?: string | undefined;
 }) {
   const zh = useI18n().locale.startsWith("zh");
@@ -59,9 +61,31 @@ export function TaskExchange({
   useEffect(() => {
     if (!receipt?.id || !polling(receipt.state) || busy || error) return;
     const taskId = receipt.id;
-    const timer = setTimeout(() => void latest.current({ action: "get", endpoint, taskId }), 4000);
-    return () => clearTimeout(timer);
-  }, [endpoint, receipt, busy, error]);
+    let active = true;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    const version = generation.current;
+    const refresh = () => {
+      if (active && version === generation.current)
+        void latest.current({ action: "get", endpoint, taskId });
+    };
+    const timer = setTimeout(refresh, streaming ? 11000 : 4000);
+    if (streaming) {
+      const started = Date.now();
+      void rpc
+        .call<boolean>("runtime.a2a.watch", { endpoint, taskId, state: receipt.state })
+        .catch(() => false)
+        .then((changed) => {
+          if (!active) return;
+          if (changed || Date.now() - started >= 4000) refresh();
+          else fallback = setTimeout(refresh, 4000);
+        });
+    }
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      clearTimeout(fallback);
+    };
+  }, [endpoint, receipt, busy, error, streaming]);
   const reply = receipt?.state === "INPUT_REQUIRED" && allowReply;
   const canSend = !receipt || ended(receipt.state) || reply;
   const send = () => {
@@ -239,6 +263,7 @@ export function Delegation() {
         {peer ? (
           <TaskExchange
             key={peer.endpoint}
+            streaming={peer.streaming}
             resumeId={peer.lastTaskId}
             endpoint={peer.endpoint}
             execute={(command) => rpc.call("runtime.a2a.request", command)}

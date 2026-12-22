@@ -56,7 +56,7 @@ export const commandSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("cancel"), endpoint: endpointSchema, taskId: id }).strict(),
 ]);
 export type Command = z.infer<typeof commandSchema>;
-export type Peer = { name: string; endpoint: string; skills: string[] };
+export type Peer = { streaming?: boolean; name: string; endpoint: string; skills: string[] };
 export type Receipt = {
   id?: string | undefined;
   contextId?: string | undefined;
@@ -118,6 +118,7 @@ export function client(fetcher: typeof fetch = fetch) {
     const base = new URL(endpointSchema.parse(origin)).origin;
     const data = z
       .object({
+        capabilities: z.object({ streaming: z.boolean().optional() }).optional(),
         name: z.string().trim().min(1).max(160),
         skills: z.array(z.object({ name: z.string().max(160) })).max(128),
         supportedInterfaces: z.array(
@@ -142,6 +143,7 @@ export function client(fetcher: typeof fetch = fetch) {
     return {
       endpoint: new URL(binding.url).href.replace(/\/+$/, ""),
       name: data.name,
+      streaming: data.capabilities?.streaming === true,
       skills: data.skills.map((item) => item.name),
     };
   }
@@ -200,5 +202,61 @@ export function client(fetcher: typeof fetch = fetch) {
         text(value.status.message?.parts ?? []),
     };
   }
-  return { discover, execute };
+  // A subscription is a wakeup, never the source of a partial result. Re-read
+  // the exact task after a change, timeout or transport failure.
+  async function watch(endpoint: string, taskId: string, state: string) {
+    const base = endpointSchema.parse(endpoint).replace(/\/+$/, "");
+    const path = encodeURIComponent(id.parse(taskId));
+    const response = await fetcher(`${base}/tasks/${path}:subscribe`, {
+      method: "POST",
+      body: "{}",
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      headers: {
+        "A2A-Version": "1.0",
+        accept: "text/event-stream",
+        "content-type": "application/a2a+json",
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (
+      !response.ok ||
+      !response.body ||
+      !response.headers.get("content-type")?.startsWith("text/event-stream")
+    ) {
+      await response.body?.cancel();
+      return false;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = "",
+      bytes = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return false;
+        bytes += value.byteLength;
+        if (bytes > 1024 * 1024) return false;
+        pending += decoder.decode(value, { stream: true });
+        const events = pending.split(/\r?\n\r?\n/);
+        pending = events.pop() ?? "";
+        for (const event of events) {
+          const data = event
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart())
+            .join("\n");
+          if (!data) continue;
+          const frame = JSON.parse(data);
+          const update = frame.task ?? frame.statusUpdate ?? frame.artifactUpdate;
+          if (!update || (frame.task ? update.id : update.taskId) !== taskId) return false;
+          if (frame.artifactUpdate || update.status?.state !== `TASK_STATE_${state}`) return true;
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+  }
+  return { discover, execute, watch };
 }

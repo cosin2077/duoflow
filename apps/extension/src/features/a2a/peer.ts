@@ -49,6 +49,21 @@ export function peerAccess(
             return peer;
           },
         )
+        .register(
+          "runtime.a2a.watch",
+          z
+            .object({
+              endpoint: endpointSchema,
+              taskId: z.string().min(1).max(256),
+              state: z.enum(["WORKING", "SUBMITTED"]),
+            })
+            .strict(),
+          async (input) => {
+            const peer = await allowed();
+            if (!peer?.streaming || peer.endpoint !== input.endpoint) return false;
+            return api.watch(peer.endpoint, input.taskId, input.state).catch(() => false);
+          },
+        )
         .register("runtime.a2a.request", commandSchema, async (input) => {
           if (input.action === "discover") return api.discover(input.origin);
           const peer = await allowed();

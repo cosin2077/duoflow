@@ -9,6 +9,7 @@ test("delegates text, continues an interrupted external task and reads the artif
   const check = await reserveRegionAcceptanceRunner(extension, "playwright-live-mv3-production");
   await check();
   const received: Array<{ taskId?: string; contextId?: string; parts: { text: string }[] }> = [];
+  let subscriptions = 0;
   let credentials = false;
   let origin = "";
   const server = createServer(async (req, res) => {
@@ -17,6 +18,7 @@ test("delegates text, continues an interrupted external task and reads the artif
     if (req.url === "/.well-known/agent-card.json") {
       res.end(
         JSON.stringify({
+          capabilities: { streaming: true },
           name: "Research fixture",
           skills: [{ name: "Summarize" }],
           supportedInterfaces: [
@@ -45,6 +47,17 @@ test("delegates text, continues an interrupted external task and reads the artif
                 : { state: "TASK_STATE_WORKING" },
           },
         }),
+      );
+      return;
+    }
+    if (req.url === "/agent/tasks/research-1:subscribe") {
+      subscriptions++;
+      res.setHeader("content-type", "text/event-stream");
+      res.write(
+        'data: {"task":{"id":"research-1","status":{"state":"TASK_STATE_WORKING"}}}\r\n\r\n',
+      );
+      res.end(
+        'data: {"statusUpdate":{"taskId":"research-1","status":{"state":"TASK_STATE_COMPLETED"}}}\n\n',
       );
       return;
     }
@@ -80,6 +93,7 @@ test("delegates text, continues an interrupted external task and reads the artif
     await panel.getByLabel("委派指令").fill("2026");
     await panel.getByText("提交补充").click();
     await expect(panel.getByText("Result for 2026")).toBeVisible();
+    expect(subscriptions).toBe(1);
     expect(received).toHaveLength(2);
     expect(received[1]).toMatchObject({
       taskId: "research-1",

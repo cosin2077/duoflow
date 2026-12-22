@@ -65,3 +65,33 @@ it("validates the task on cancel and rejects untrusted or unapproved model calls
   expect(JSON.parse(receipt.observation)).toMatchObject({ id: "t", state: "SUBMITTED" });
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+it("wakes on a split SSE update for this task only and falls back on a disconnected stream", async () => {
+  const response = (id: string) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const block of [
+            'data: {"task":{"id":"a","status":{"state":"TASK_STATE_WORKING"}}}\r\n\r',
+            '\ndata: {"statusUpdate":{"taskId":"',
+            id,
+            '","status":{"state":"TASK_STATE_COMPLETED"}}}\n\n',
+          ]) {
+            controller.enqueue(new TextEncoder().encode(block));
+          }
+          controller.close();
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  const api = client(
+    vi
+      .fn()
+      .mockResolvedValueOnce(response("a"))
+      .mockResolvedValueOnce(response("b"))
+      .mockResolvedValueOnce(new Response(null, { status: 404 })),
+  );
+  expect(await api.watch(endpoint, "a", "WORKING")).toBe(true);
+  expect(await api.watch(endpoint, "a", "WORKING")).toBe(false);
+  expect(await api.watch(endpoint, "a", "WORKING")).toBe(false);
+});
