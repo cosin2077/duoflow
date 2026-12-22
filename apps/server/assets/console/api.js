@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 function resolveApiBase() {
   const meta = document.querySelector('meta[name="duoflow-console-base"]')?.getAttribute("content");
   const base = (meta || window.location.pathname).replace(/\/+$/, "");
@@ -27,6 +29,7 @@ export function setUnauthorizedHandler(fn) {
 
 export async function apiRequest(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
+  const timeoutMs = Number(options.timeoutMs ?? 30_000);
   const headers = {
     accept: "application/json",
     ...(options.headers || {}),
@@ -39,12 +42,37 @@ export async function apiRequest(path, options = {}) {
   if (csrfToken && !["GET", "HEAD", "OPTIONS"].includes(method)) {
     headers["x-duoflow-csrf"] = csrfToken;
   }
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    body,
-    credentials: "same-origin",
-  });
+
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  let timedOut = false;
+  const timer =
+    controller && timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body,
+      credentials: "same-origin",
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } catch (networkErr) {
+    if (timer) clearTimeout(timer);
+    const err = new Error(timedOut ? t("error.timeout") : t("error.network"));
+    err.status = 0;
+    err.code = timedOut ? "TIMEOUT" : "NETWORK_ERROR";
+    err.cause = networkErr;
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+
   const text = await res.text();
   let data = null;
   try {
@@ -56,7 +84,13 @@ export async function apiRequest(path, options = {}) {
     onUnauthorized?.();
   }
   if (!res.ok) {
-    const err = new Error(data?.error || `HTTP ${res.status}`);
+    const fallbackMsg =
+      res.status === 429
+        ? t("error.rateLimited")
+        : res.status === 403 && data?.code === "CSRF_FAILED"
+          ? t("error.csrfFailed")
+          : `HTTP ${res.status}`;
+    const err = new Error(data?.error || fallbackMsg);
     err.status = res.status;
     err.code = data?.code;
     throw err;
@@ -109,17 +143,17 @@ export const api = {
   screenshotTab: (clientId, tabId, body = { format: "jpeg", quality: 78 }) =>
     apiRequest(
       `/remote-control/clients/${encodeURIComponent(clientId)}/tabs/${encodeURIComponent(tabId)}/screenshot`,
-      { method: "POST", body },
+      { method: "POST", body, timeoutMs: 45_000 },
     ),
   readTabContent: (clientId, tabId, body = { maxChars: 24000, includeLinks: true }) =>
     apiRequest(
       `/remote-control/clients/${encodeURIComponent(clientId)}/tabs/${encodeURIComponent(tabId)}/content`,
-      { method: "POST", body },
+      { method: "POST", body, timeoutMs: 45_000 },
     ),
   evalTab: (clientId, tabId, expression) =>
     apiRequest(
       `/remote-control/clients/${encodeURIComponent(clientId)}/tabs/${encodeURIComponent(tabId)}/eval`,
-      { method: "POST", body: { expression } },
+      { method: "POST", body: { expression }, timeoutMs: 45_000 },
     ),
 
   // Client Conversations

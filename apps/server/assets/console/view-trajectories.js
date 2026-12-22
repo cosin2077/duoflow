@@ -3,10 +3,8 @@ import { formatOutcomeLabel, getLocale, t } from "./i18n.js";
 import {
   bindAnimatedDetails,
   cancelDetailsAnimations,
-  copyText,
   downloadJson,
   esc,
-  flashCopied,
   formatDuration,
   formatNumber,
   formatRelativeTime,
@@ -17,6 +15,8 @@ import {
   prettyJson,
   renderEmptyState,
   renderSkeletonRows,
+  safeCopy,
+  setButtonBusy,
   showToast,
   statusPillClass,
 } from "./utils.js";
@@ -129,6 +129,7 @@ async function loadDetail(id, onReady, force = false) {
     onReady();
     return;
   }
+  if (!force && state.loadingId === id) return;
   if (force) state.errorCache.delete(id);
   state.loadingId = id;
   clearTimeout(state.skeletonTimer);
@@ -144,12 +145,12 @@ async function loadDetail(id, onReady, force = false) {
     const friendly =
       err.status === 400 || err.status === 404
         ? t("traj.notFoundTitle")
-        : err.message || "Failed to load trajectory";
+        : err.message || t("error.loadFailed");
     state.errorCache.set(id, friendly);
   } finally {
     clearTimeout(state.skeletonTimer);
     if (state.loadingId === id) state.loadingId = null;
-    onReady();
+    if (state.selectedId === id) onReady();
   }
 }
 
@@ -649,19 +650,17 @@ function bindInspectorEvents(pane, ctx, selectedDoc) {
   });
 
   pane.querySelector("#tr-copy-id")?.addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    await copyText(state.selectedId || "");
-    flashCopied(btn);
-    showToast(t("common.copied"), "success");
+    await safeCopy(state.selectedId || "", e.currentTarget);
   });
 
   pane.querySelector("#tr-export")?.addEventListener("click", () => {
     downloadJson(`${state.selectedId}.json`, selectedDoc);
   });
 
-  pane.querySelector("#tr-delete")?.addEventListener("click", async () => {
+  pane.querySelector("#tr-delete")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     const targetId = state.selectedId;
-    if (!targetId) return;
+    if (!targetId || btn.disabled) return;
     const ok = await openConfirmDialog({
       title: t("traj.deleteTitle"),
       description: t("traj.deleteConfirm"),
@@ -669,6 +668,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc) {
       destructive: true,
     });
     if (!ok) return;
+    setButtonBusy(btn, true, t("common.deleting"));
     try {
       await api.deleteTrajectory(targetId);
       state.detailCache.delete(targetId);
@@ -681,6 +681,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc) {
       showToast(t("traj.toastDeleted"), "success");
       await ctx.reloadTrajectories();
     } catch (err) {
+      setButtonBusy(btn, false);
       showToast(err.message || "Delete failed", "error");
     }
   });
@@ -739,9 +740,7 @@ function bindTabBodyEvents(pane, selectedDoc) {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
       const raw = btn.getAttribute("data-copy-text") || "";
-      await copyText(raw);
-      flashCopied(btn);
-      showToast(t("common.copied"), "success");
+      await safeCopy(raw, btn);
     });
   });
 
@@ -764,10 +763,7 @@ function bindTabBodyEvents(pane, selectedDoc) {
   });
 
   pane.querySelector("#tr-copy-raw")?.addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    await copyText(prettyJson(selectedDoc));
-    flashCopied(btn);
-    showToast(t("common.copied"), "success");
+    await safeCopy(prettyJson(selectedDoc), e.currentTarget);
   });
 
   syncExpandAllLabel(pane);

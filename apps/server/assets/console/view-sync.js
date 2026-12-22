@@ -8,7 +8,9 @@ import {
   icon,
   openConfirmDialog,
   renderEmptyState,
+  renderErrorBanner,
   renderSkeletonRows,
+  setButtonBusy,
   showToast,
 } from "./utils.js";
 
@@ -82,13 +84,10 @@ export function renderSyncView(container, ctx, opts = {}) {
     <div class="df-page">
       ${
         state.error
-          ? `<div class="df-alert df-alert-error" role="alert" style="justify-content:space-between;align-items:center">
-              <div style="display:flex;align-items:flex-start;gap:8px">
-                ${icon("alert")}
-                <span>${esc(t("sync.loadError"))}: ${esc(state.error)}</span>
-              </div>
-              <button type="button" class="df-btn df-btn-sm" id="sy-retry">${esc(t("common.retry"))}</button>
-            </div>`
+          ? renderErrorBanner({
+              message: `${t("sync.loadError")}: ${state.error}`,
+              retryId: "sy-retry",
+            })
           : ""
       }
 
@@ -230,6 +229,7 @@ export function renderSyncView(container, ctx, opts = {}) {
 
   container.querySelectorAll("[data-del-cs]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
       const id = btn.getAttribute("data-del-cs");
       const ok = await openConfirmDialog({
         title: t("common.confirmDelete"),
@@ -238,11 +238,13 @@ export function renderSyncView(container, ctx, opts = {}) {
         destructive: true,
       });
       if (!ok) return;
+      setButtonBusy(btn, true);
       try {
         await api.deleteConfigSyncVersion(id);
         showToast(t("sync.toastConfigDeleted"), "success");
         await loadSyncData(rerender);
       } catch (err) {
+        setButtonBusy(btn, false);
         showToast(err.message || "Delete failed", "error");
       }
     });
@@ -250,6 +252,7 @@ export function renderSyncView(container, ctx, opts = {}) {
 
   container.querySelectorAll("[data-del-arch]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
       const id = btn.getAttribute("data-del-arch");
       const ok = await openConfirmDialog({
         title: t("common.confirmDelete"),
@@ -258,11 +261,13 @@ export function renderSyncView(container, ctx, opts = {}) {
         destructive: true,
       });
       if (!ok) return;
+      setButtonBusy(btn, true);
       try {
         await api.deleteArchiveSnapshot(id);
         showToast(t("sync.toastArchiveDeleted"), "success");
         await loadSyncData(rerender);
       } catch (err) {
+        setButtonBusy(btn, false);
         showToast(err.message || "Delete failed", "error");
       }
     });

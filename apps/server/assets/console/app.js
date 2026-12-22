@@ -7,6 +7,8 @@ import {
   IS_MAC,
   icon,
   prefersReducedMotion,
+  renderErrorBanner,
+  setButtonBusy,
   showToast,
 } from "./utils.js";
 import { renderOverviewView } from "./view-overview.js";
@@ -809,6 +811,7 @@ function mountShell() {
             </button>
           </div>
         </header>
+        <div id="df-global-alert-slot"></div>
         <main class="df-content" id="df-view-root"></main>
       </div>
 
@@ -861,13 +864,16 @@ function bindShellEvents() {
     mountShell();
   });
 
-  appEl.querySelector("#df-logout")?.addEventListener("click", async () => {
+  appEl.querySelector("#df-logout")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    setButtonBusy(btn, true);
     stopPolling();
     closeRemoteStream();
     try {
       await api.logout();
     } catch {
-      // ignore
+      // ignore network error on logout; still clear local session state
     }
     setCsrfToken("");
     store.auth = { ...(store.auth || {}), authenticated: false };
@@ -924,20 +930,33 @@ function patchShellBadges() {
 
 function patchSyncFreshness() {
   const el = document.getElementById("df-sync-meta");
-  if (!el) return;
-  if (store.pollError) {
-    el.hidden = false;
-    el.className = "df-sync-meta is-error";
-    el.textContent = `${t("common.syncPaused")} · ${t("common.retry")}`;
-    return;
+  const alertSlot = document.getElementById("df-global-alert-slot");
+  if (el) {
+    if (store.pollError) {
+      el.hidden = false;
+      el.className = "df-sync-meta is-error";
+      el.textContent = `${t("common.syncPaused")} · ${t("common.retry")}`;
+    } else if (store.lastSyncedAt) {
+      el.hidden = false;
+      el.className = "df-sync-meta";
+      el.textContent = `${t("common.synced")} ${formatRelativeTime(store.lastSyncedAt, getLocale())}`;
+    } else {
+      el.hidden = true;
+    }
   }
-  if (store.lastSyncedAt) {
-    el.hidden = false;
-    el.className = "df-sync-meta";
-    el.textContent = `${t("common.synced")} ${formatRelativeTime(store.lastSyncedAt, getLocale())}`;
-    return;
+  if (alertSlot) {
+    if (store.pollError) {
+      alertSlot.innerHTML = `<div class="df-global-alert">${renderErrorBanner({
+        message: `${t("error.loadFailed")}: ${store.pollError}`,
+        retryId: "df-global-retry",
+      })}</div>`;
+      alertSlot
+        .querySelector("#df-global-retry")
+        ?.addEventListener("click", () => void refreshLiveData(true));
+    } else if (alertSlot.innerHTML) {
+      alertSlot.innerHTML = "";
+    }
   }
-  el.hidden = true;
 }
 
 function renderCurrentView({ isPoll = false, animate = false } = {}) {
@@ -1497,10 +1516,14 @@ window.addEventListener("keydown", (e) => {
 });
 
 setUnauthorizedHandler(() => {
+  const wasAuthenticated = Boolean(store.auth?.authenticated);
   stopPolling();
   closeRemoteStream();
   setCsrfToken("");
   store.auth = { ...(store.auth || {}), authenticated: false };
+  if (wasAuthenticated) {
+    store.loginError = t("error.sessionExpired");
+  }
   shellMounted = false;
   loginMounted = false;
   renderLogin("auto");

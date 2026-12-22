@@ -177,10 +177,18 @@ body {
   width: 13px;
   height: 13px;
   border-radius: 999px;
-  border: 1.8px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #ffffff;
+  border: 1.8px solid currentColor;
+  border-right-color: transparent;
+  opacity: 0.85;
   animation: df-spin 0.7s linear infinite;
   flex-shrink: 0;
+}
+
+.df-btn-primary .df-inline-spinner {
+  border-color: rgba(255, 255, 255, 0.38);
+  border-top-color: #ffffff;
+  border-right-color: rgba(255, 255, 255, 0.38);
+  opacity: 1;
 }
 
 @keyframes df-spin {
@@ -780,6 +788,35 @@ textarea {
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--accent-text);
+}
+
+.df-alert.is-compact {
+  margin: 10px 14px;
+}
+
+.df-global-alert {
+  margin: 12px 20px 0;
+  margin-bottom: 0;
+}
+
+.df-stream-card.is-failed {
+  border-color: rgba(244, 63, 94, 0.42);
+}
+
+.df-stream-error {
+  padding: 9px 14px;
+  background: var(--red-soft);
+  border-bottom: 1px solid rgba(244, 63, 94, 0.28);
+  color: var(--red-text);
+  font-size: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.df-stream-error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 /* ==================== App Shell (Linear 2-column) ==================== */

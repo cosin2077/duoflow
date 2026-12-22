@@ -130,6 +130,58 @@ export async function copyText(text) {
   ta.remove();
 }
 
+export async function safeCopy(text, btn = null) {
+  try {
+    await copyText(text);
+    if (btn) flashCopied(btn);
+    showToast(t("common.copied"), "success");
+    return true;
+  } catch (err) {
+    showToast(err?.message || t("common.copyFailed"), "error");
+    return false;
+  }
+}
+
+export function setButtonBusy(btn, busy, busyLabel = "") {
+  if (!btn || !(btn instanceof HTMLElement)) return;
+  if (busy) {
+    if (!btn.dataset.busyOrigHtml) {
+      btn.dataset.busyOrigHtml = btn.innerHTML;
+      if (btn.textContent.trim().length > 0) {
+        btn.style.minWidth = `${Math.ceil(btn.getBoundingClientRect().width)}px`;
+      }
+    }
+    btn.disabled = true;
+    btn.classList.add("is-busy");
+    btn.setAttribute("aria-busy", "true");
+    const isIconOnly = btn.classList.contains("df-btn-icon");
+    btn.innerHTML = isIconOnly
+      ? `<span class="df-inline-spinner" aria-hidden="true"></span>`
+      : `<span class="df-inline-spinner" aria-hidden="true"></span><span>${esc(busyLabel || t("common.working"))}</span>`;
+  } else {
+    btn.disabled = false;
+    btn.classList.remove("is-busy");
+    btn.removeAttribute("aria-busy");
+    btn.style.minWidth = "";
+    if (btn.dataset.busyOrigHtml) {
+      btn.innerHTML = btn.dataset.busyOrigHtml;
+      delete btn.dataset.busyOrigHtml;
+    }
+  }
+}
+
+export function renderErrorBanner({ message, retryId = "", compact = false }) {
+  return `
+    <div class="df-alert df-alert-error ${compact ? "is-compact" : ""}" role="alert" style="justify-content:space-between;align-items:center">
+      <div style="display:flex;align-items:flex-start;gap:8px;min-width:0">
+        ${icon("alert")}
+        <span style="word-break:break-word">${esc(message)}</span>
+      </div>
+      ${retryId ? `<button type="button" class="df-btn df-btn-sm" id="${esc(retryId)}" style="flex-shrink:0">${esc(t("common.retry"))}</button>` : ""}
+    </div>
+  `;
+}
+
 export function flashCopied(btn) {
   if (!btn || !(btn instanceof HTMLElement)) return;
   if (!btn.dataset.origHtml) {
