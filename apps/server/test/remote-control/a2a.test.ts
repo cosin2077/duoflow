@@ -216,3 +216,33 @@ test("hosted tasks survive restart, wait until due and are fenced to the assigne
   assert.deepEqual(await store.claimForClient("worker"), []);
   assert.equal((await store.cancel(task.taskId)).status, "cancelled");
 });
+
+test("console login does not authorize A2A access without an explicit bearer", async (t) => {
+  const root = await setup(t);
+  const config = loadConfig(
+    [],
+    {
+      WA_A2A_ORIGIN: "https://server.test",
+      WA_AUTH_TOKEN: crypto.randomUUID(),
+      WA_ROOT_API_ALIAS: "true",
+    },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+  const login = await app.inject({
+    method: "POST",
+    url: "/api/console/auth/login",
+    payload: { mode: "token", token: config.authToken },
+  });
+  assert.equal(login.statusCode, 200);
+  const cookie = String(login.headers["set-cookie"]).split(";")[0] ?? "";
+  assert.ok(cookie.startsWith("duoflow_console_sid="));
+  const result = await app.inject({
+    url: "/api/a2a/tasks",
+    headers: { cookie, "a2a-version": "1.0" },
+  });
+  assert.equal(result.statusCode, 401);
+  assert.equal((await app.inject("/.well-known/agent-card.json")).statusCode, 200);
+  assert.equal((await app.inject("/")).statusCode, 200);
+});

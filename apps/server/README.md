@@ -37,7 +37,8 @@ systemd 单元会由脚本按实际目录和远端 `node` 路径生成，避免�
 - Archive v5 分块快照、恢复、保留和垃圾回收
 - SSRF 安全 fetch/fetch-batch
 - 默认关闭的 [A2A 1.0 HTTP+JSON 后台任务](../../docs/background-agent-a2a.md)，通过 WA_A2A_ORIGIN 启用，要求 Bearer 鉴权
-- Remote Control 物理 Tab 登记、Per-Client WebSocket 复用通道（`ws-ticket` + `/remote-control/ws`）、HTTP `/pull` 降级兼容、create/claim/accept/handoff/open/navigate/resume/event/cancel、SSE 任务流（`/tasks/:taskId/stream`）及按需会话查询 RPC（`/clients/:clientId/conversations`）
+- Remote Control 物理 Tab 登记、Per-Client WebSocket 复用通道（`ws-ticket` + `/remote-control/ws`）、HTTP `/pull` 降级兼容、create/claim/accept/handoff/open/navigate/resume/event/cancel、SSE 任务流（`/tasks/:taskId/stream`）、任务列表（`GET /tasks`）及按需会话查询 RPC（`/clients/:clientId/conversations`）
+- 内置 Linear 风格 Web 管理控制台（`/duoflow/console`、`/console`、`/duoflow/api/console`）：复用多用户 Basic/Bearer 鉴权（`HttpOnly` Cookie + CSRF 保护），提供运行概览、在线浏览器远控（截图/读页/导航/JS 评估/会话管理/Agent 实时 SSE 派发与取消）、Agent 轨迹检索与时间线检视、配置同步与归档快照管理
 - 可选托管 Google Drive OAuth broker
 - Edge TTS、OpenAPI/Scalar、metrics/readiness
 - 默认关闭、审批和 fail-closed 的 VPS 执行网关

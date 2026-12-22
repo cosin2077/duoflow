@@ -147,10 +147,29 @@ test("相对 cwd 始终相对于 Server Workspace", async () => {
   const ctx = await makeGateway();
   try {
     await mkdir(path.join(ctx.workspace, "work"), { recursive: true });
-    for (const relative of [".", "work"]) {
+    for (const relative of [".", "work", "/workspace", "/workspace/work", "~", "~/work"]) {
       const result = await ctx.gateway.execute(ctx.user, { command: "pwd", cwd: relative });
       assert.equal(result.ok, true);
-      if (result.ok) assert.equal(result.cwd, path.resolve(ctx.workspace, relative));
+      if (result.ok) {
+        const expected =
+          relative === "." || relative === "/workspace" || relative === "~"
+            ? ctx.workspace
+            : path.resolve(ctx.workspace, "work");
+        assert.equal(result.cwd, expected);
+      }
+    }
+
+    const outside = path.join(ctx.root, "outside-via-virtual");
+    await mkdir(outside, { recursive: true });
+    await symlink(outside, path.join(ctx.workspace, "escape-link"));
+    for (const bad of [
+      "/workspace/../outside-via-virtual",
+      "/workspace/escape-link",
+      "~/../outside-via-virtual",
+    ]) {
+      const rejected = await ctx.gateway.execute(ctx.user, { command: "pwd", cwd: bad });
+      assert.equal(rejected.ok, false);
+      if (!rejected.ok) assert.match(rejected.error, /cwd 必须位于 Server Workspace 内/);
     }
   } finally {
     await ctx.dispose();

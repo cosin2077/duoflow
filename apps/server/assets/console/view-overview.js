@@ -1,0 +1,372 @@
+import { formatOutcomeLabel, formatTabCount, getLocale, t } from "./i18n.js";
+import {
+  esc,
+  formatBytes,
+  formatNumber,
+  formatRelativeTime,
+  formatUptime,
+  icon,
+  renderEmptyState,
+  statusPillClass,
+} from "./utils.js";
+
+function computeOverviewData(ctx) {
+  const ov = ctx.overview || {};
+  const remote = ov.remote || { onlineClients: 0, totalTabs: 0, activePulls: 0, statusCounts: {} };
+  const traj = ov.trajectories || { total: 0, issueCount: 0, latestReceivedAt: null };
+  const storage = ov.storage || { usageBytes: 0, availableBytes: 0, quotaBytes: 0 };
+  const server = ov.server || { version: "", uptime: 0, capabilities: [] };
+  const configSync = ov.configSync || { found: false, historyCount: 0 };
+  const archives = ov.archives || { count: 0 };
+  const totalTasks = Object.values(remote.statusCounts || {}).reduce(
+    (sum, n) => sum + Number(n || 0),
+    0,
+  );
+  const runningTasks =
+    Number(remote.statusCounts?.running || 0) +
+    Number(remote.statusCounts?.queued || 0) +
+    Number(remote.statusCounts?.claimed || 0);
+  const quotaPct =
+    storage.quotaBytes > 0
+      ? Math.min(100, Math.round((storage.usageBytes / storage.quotaBytes) * 100))
+      : 0;
+  return {
+    remote,
+    traj,
+    storage,
+    server,
+    configSync,
+    archives,
+    totalTasks,
+    runningTasks,
+    quotaPct,
+  };
+}
+
+function patchOverviewInPlace(container, ctx) {
+  const locale = getLocale();
+  const d = computeOverviewData(ctx);
+  const setText = (sel, text) => {
+    const el = container.querySelector(sel);
+    if (el && el.textContent !== text) el.textContent = text;
+  };
+  setText("#ov-val-clients", formatNumber(d.remote.onlineClients));
+  setText("#ov-sub-clients", `${formatNumber(d.remote.totalTabs)} ${t("overview.openTabs")}`);
+  const clientPill = container.querySelector("#ov-pill-clients");
+  if (clientPill) {
+    clientPill.className = `df-pill ${d.remote.onlineClients > 0 ? "df-pill-green" : ""}`;
+    clientPill.textContent = d.remote.onlineClients > 0 ? t("common.online") : t("common.offline");
+  }
+
+  setText("#ov-val-traj", formatNumber(d.traj.total));
+  setText("#ov-sub-traj", `${formatNumber(d.traj.issueCount)} ${t("overview.issuesCount")}`);
+  const issuesPill = container.querySelector("#ov-pill-issues");
+  if (issuesPill) {
+    issuesPill.style.display = d.traj.issueCount > 0 ? "" : "none";
+    issuesPill.textContent = `${formatNumber(d.traj.issueCount)} ${t("overview.issuesPill")}`;
+  }
+
+  setText("#ov-val-tasks", formatNumber(d.totalTasks));
+  setText("#ov-sub-tasks", `${formatNumber(d.remote.activePulls)} ${t("overview.activePulls")}`);
+  const runPill = container.querySelector("#ov-pill-running");
+  if (runPill) {
+    runPill.style.display = d.runningTasks > 0 ? "" : "none";
+    runPill.textContent = `${d.runningTasks} ${t("overview.activePill")}`;
+  }
+
+  setText("#ov-val-storage", formatBytes(d.storage.usageBytes));
+  setText(
+    "#ov-sub-storage",
+    `${t("overview.available")}: ${formatBytes(d.storage.availableBytes)}${d.storage.quotaBytes > 0 ? ` · ${d.quotaPct}%` : ""}`,
+  );
+  const progWrap = container.querySelector("#ov-storage-prog");
+  if (progWrap) progWrap.style.display = d.storage.quotaBytes > 0 ? "" : "none";
+  const prog = container.querySelector("#ov-storage-bar");
+  if (prog) prog.style.width = `${d.quotaPct}%`;
+
+  const fleetBadge = container.querySelector("#ov-fleet-badge");
+  if (fleetBadge) {
+    fleetBadge.textContent = String((ctx.clients || []).length);
+    fleetBadge.className = `df-nav-badge ${(ctx.clients || []).length > 0 ? "is-live" : ""}`;
+  }
+
+  const verEl = container.querySelector("#ov-server-ver");
+  if (verEl) {
+    if (d.server.version) {
+      verEl.textContent = `v${d.server.version}`;
+      verEl.style.display = "";
+    } else {
+      verEl.style.display = "none";
+    }
+  }
+  setText(
+    "#ov-server-uptime",
+    `${t("overview.uptime")} ${formatUptime(d.server.uptime)} · ${d.server.basePath || "/api"}`,
+  );
+  setText(
+    "#ov-btn-config-sync",
+    `${t("overview.configSyncPrefix")}: ${d.configSync.found ? `${formatNumber(Number(d.configSync.historyCount || 0) + 1)} ${t("overview.verSuffix")}` : "—"} →`,
+  );
+  setText(
+    "#ov-btn-archives",
+    `${t("overview.archiveV5Prefix")}: ${formatNumber(d.archives.count || 0)} →`,
+  );
+  const capsEl = container.querySelector("#ov-caps");
+  if (capsEl) {
+    const caps = Array.isArray(d.server.capabilities) ? d.server.capabilities : [];
+    capsEl.style.display = caps.length > 0 ? "flex" : "none";
+    capsEl.innerHTML = caps.map((cap) => `<span class="df-cap-chip">${esc(cap)}</span>`).join("");
+  }
+
+  // Only refresh dynamic list containers if no descendant inside them holds focus
+  const fleetBody = container.querySelector("#ov-fleet-body");
+  if (fleetBody && !fleetBody.contains(document.activeElement)) {
+    fleetBody.innerHTML = renderFleetCardBody(ctx.clients || [], locale);
+    bindFleetRows(fleetBody, ctx.navigate);
+  }
+  const trajBody = container.querySelector("#ov-traj-body");
+  if (trajBody && !trajBody.contains(document.activeElement)) {
+    trajBody.innerHTML = renderTrajCardBody((ctx.trajectories || []).slice(0, 8), locale);
+    bindTrajRows(trajBody, ctx.navigate);
+  }
+}
+
+function renderFleetCardBody(clients, locale) {
+  if (clients.length === 0) {
+    return renderEmptyState({
+      iconName: "remote",
+      title: t("overview.fleetEmpty"),
+      hint: t("overview.fleetEmptyHint"),
+    });
+  }
+  return `<div class="df-list">
+    ${clients
+      .map(
+        (c) => `
+      <div class="df-row is-clickable" role="button" tabindex="0" data-open-client="${esc(c.clientId)}">
+        <div class="df-row-main">
+          <div class="df-row-title">
+            <span class="df-live-dot"></span>
+            <span class="truncate">${esc(c.clientName || c.clientId)}</span>
+          </div>
+          <div class="df-row-meta">
+            <span class="mono truncate" style="max-width:168px">${esc(c.clientId)}</span>
+            <span>${esc(formatTabCount((c.tabs || []).length))}</span>
+            <span>${esc(formatRelativeTime(c.updatedAt, locale))}</span>
+          </div>
+        </div>
+        <div class="df-row-right">
+          <span class="df-btn df-btn-sm">${esc(t("overview.openConsole"))}</span>
+        </div>
+      </div>`,
+      )
+      .join("")}
+  </div>`;
+}
+
+function renderTrajCardBody(recentTraj, locale) {
+  if (recentTraj.length === 0) {
+    return renderEmptyState({
+      iconName: "trajectories",
+      title: t("overview.recentTrajEmpty"),
+      hint: t("overview.recentTrajEmptyHint"),
+    });
+  }
+  return `<div class="df-list">
+    ${recentTraj
+      .map(
+        (item) => `
+      <div class="df-row is-clickable" role="button" tabindex="0" data-open-traj="${esc(item.id)}">
+        <div class="df-row-main">
+          <div class="df-row-title">
+            <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
+            <span class="truncate">${esc(item.title || item.id)}</span>
+          </div>
+          <div class="df-row-meta">
+            <span>${esc(item.origin || "—")}</span>
+            ${item.model ? `<span class="mono">${esc(item.model)}</span>` : ""}
+            ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
+            <span>${esc(formatRelativeTime(item.receivedAt, locale))}</span>
+          </div>
+        </div>
+        <div class="df-row-right">
+          ${
+            item.hasIssues
+              ? `<span class="df-pill df-pill-amber">${(item.signals || []).length || 1} ${esc(t("overview.sigPill"))}</span>`
+              : ""
+          }
+        </div>
+      </div>`,
+      )
+      .join("")}
+  </div>`;
+}
+
+function bindRowActivate(el, handler) {
+  el.addEventListener("click", handler);
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handler();
+    }
+  });
+}
+
+function bindFleetRows(root, navigate) {
+  root.querySelectorAll("[data-open-client]").forEach((el) => {
+    bindRowActivate(el, () =>
+      navigate("remote", { clientId: el.getAttribute("data-open-client") }),
+    );
+  });
+}
+
+function bindTrajRows(root, navigate) {
+  root.querySelectorAll("[data-open-traj]").forEach((el) => {
+    bindRowActivate(el, () =>
+      navigate("trajectories", { trajectoryId: el.getAttribute("data-open-traj") }),
+    );
+  });
+}
+
+export function renderOverviewView(container, ctx, opts = {}) {
+  if (opts.isPoll && container.querySelector("#ov-page-root")) {
+    patchOverviewInPlace(container, ctx);
+    return;
+  }
+
+  const { clients, trajectories, navigate } = ctx;
+  const locale = getLocale();
+  const d = computeOverviewData(ctx);
+  const recentTraj = (trajectories || []).slice(0, 8);
+
+  container.innerHTML = `
+    <div class="df-page" id="ov-page-root">
+      <div class="df-kpi-grid">
+        <button type="button" class="df-card df-kpi-card" data-kpi-nav="remote">
+          <div>
+            <div class="df-kpi-label">
+              <span>${esc(t("overview.onlineClients"))}</span>
+              <span class="df-pill ${d.remote.onlineClients > 0 ? "df-pill-green" : ""}" id="ov-pill-clients">
+                ${esc(d.remote.onlineClients > 0 ? t("common.online") : t("common.offline"))}
+              </span>
+            </div>
+            <div class="df-kpi-value" id="ov-val-clients">${formatNumber(d.remote.onlineClients)}</div>
+          </div>
+          <div class="df-kpi-sub" id="ov-sub-clients">${formatNumber(d.remote.totalTabs)} ${esc(t("overview.openTabs"))}</div>
+        </button>
+
+        <div class="df-card df-kpi-card df-kpi-card-composite">
+          <button type="button" class="df-kpi-card-hit" data-kpi-nav="trajectories" aria-label="${esc(t("overview.trajectories"))}"></button>
+          <div>
+            <div class="df-kpi-label">
+              <span>${esc(t("overview.trajectories"))}</span>
+              <button type="button" class="df-pill df-pill-amber df-pill-action" id="ov-pill-issues" data-kpi-issues="1" aria-label="${esc(t("overview.filterIssuesAria"))}" style="${d.traj.issueCount > 0 ? "" : "display:none"}">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesPill"))}</button>
+            </div>
+            <div class="df-kpi-value" id="ov-val-traj">${formatNumber(d.traj.total)}</div>
+          </div>
+          <div class="df-kpi-sub" id="ov-sub-traj">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesCount"))}</div>
+        </div>
+
+        <button type="button" class="df-card df-kpi-card" data-kpi-nav="remote">
+          <div>
+            <div class="df-kpi-label">
+              <span>${esc(t("overview.remoteTasks"))}</span>
+              <span class="df-pill df-pill-blue" id="ov-pill-running" style="${d.runningTasks > 0 ? "" : "display:none"}">${d.runningTasks} ${esc(t("overview.activePill"))}</span>
+            </div>
+            <div class="df-kpi-value" id="ov-val-tasks">${formatNumber(d.totalTasks)}</div>
+          </div>
+          <div class="df-kpi-sub" id="ov-sub-tasks">${formatNumber(d.remote.activePulls)} ${esc(t("overview.activePulls"))}</div>
+        </button>
+
+        <button type="button" class="df-card df-kpi-card" data-kpi-nav="sync">
+          <div>
+            <div class="df-kpi-label"><span>${esc(t("overview.storage"))}</span></div>
+            <div class="df-kpi-value" id="ov-val-storage">${esc(formatBytes(d.storage.usageBytes))}</div>
+            <div class="df-progress" id="ov-storage-prog" style="${d.storage.quotaBytes > 0 ? "" : "display:none"}"><span id="ov-storage-bar" style="width:${d.quotaPct}%"></span></div>
+          </div>
+          <div class="df-kpi-sub" id="ov-sub-storage">
+            ${esc(t("overview.available"))}: ${esc(formatBytes(d.storage.availableBytes))}
+            ${d.storage.quotaBytes > 0 ? ` · ${d.quotaPct}%` : ""}
+          </div>
+        </button>
+      </div>
+
+      <div class="df-grid-2">
+        <div class="df-card df-card-tight">
+          <div class="df-card-header">
+            <div class="df-card-title">
+              ${icon("remote")}
+              <span>${esc(t("overview.fleetTitle"))}</span>
+              <span class="df-nav-badge ${clients.length > 0 ? "is-live" : ""}" id="ov-fleet-badge">${clients.length}</span>
+            </div>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="remote">
+              ${esc(t("overview.openConsole"))} →
+            </button>
+          </div>
+          <div id="ov-fleet-body" style="flex:1;display:flex;flex-direction:column">
+            ${renderFleetCardBody(clients, locale)}
+          </div>
+        </div>
+
+        <div class="df-card df-card-tight">
+          <div class="df-card-header">
+            <div class="df-card-title">
+              ${icon("trajectories")}
+              <span>${esc(t("overview.recentTrajTitle"))}</span>
+            </div>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="trajectories">
+              ${esc(t("nav.trajectories"))} →
+            </button>
+          </div>
+          <div id="ov-traj-body" style="flex:1;display:flex;flex-direction:column">
+            ${renderTrajCardBody(recentTraj, locale)}
+          </div>
+        </div>
+      </div>
+
+      <div class="df-card df-card-tight">
+        <div class="df-card-header">
+          <div class="df-card-title">
+            <span>${esc(t("overview.serverInfo"))}</span>
+            <span class="df-pill mono" id="ov-server-ver" style="${d.server.version ? "" : "display:none"}">${d.server.version ? `v${esc(d.server.version)}` : ""}</span>
+            <span class="muted" id="ov-server-uptime" style="font-weight:400;font-size:12px">
+              ${esc(t("overview.uptime"))} ${esc(formatUptime(d.server.uptime))} · ${esc(d.server.basePath || "/api")}
+            </span>
+          </div>
+          <div class="df-server-links">
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="ov-btn-config-sync" data-goto="sync">
+              ${esc(t("overview.configSyncPrefix"))}: ${d.configSync.found ? `${formatNumber(Number(d.configSync.historyCount || 0) + 1)} ${esc(t("overview.verSuffix"))}` : "—"} →
+            </button>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="ov-btn-archives" data-goto="sync">
+              ${esc(t("overview.archiveV5Prefix"))}: ${formatNumber(d.archives.count || 0)} →
+            </button>
+          </div>
+        </div>
+        <div id="ov-caps" class="df-caps-strip" style="${(d.server.capabilities || []).length > 0 ? "display:flex" : "display:none"}">
+          ${(d.server.capabilities || [])
+            .map((cap) => `<span class="df-cap-chip">${esc(cap)}</span>`)
+            .join("")}
+        </div>
+      </div>
+    </div>
+  `;
+
+  container.querySelector("#ov-pill-issues")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    navigate("trajectories", { issuesOnly: true });
+  });
+  container.querySelectorAll("[data-kpi-nav]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const target = el.getAttribute("data-kpi-nav");
+      navigate(target, target === "trajectories" ? { resetFilters: true } : {});
+    });
+  });
+  container.querySelectorAll("[data-goto]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const target = el.getAttribute("data-goto");
+      navigate(target, target === "trajectories" ? { resetFilters: true } : {});
+    });
+  });
+  bindFleetRows(container, navigate);
+  bindTrajRows(container, navigate);
+}

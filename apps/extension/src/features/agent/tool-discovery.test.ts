@@ -210,6 +210,10 @@ describe("ToolDiscoveryService query matching", () => {
     const tools = toolNames(result);
     expect(result).toMatchObject({ matched: false });
     expect(tools.length).toBeGreaterThan(0);
+    // Unmatched relaxed candidate list should omit bulky parameters schemas until exact search.
+    for (const entry of result.tools as Array<Record<string, unknown>>) {
+      expect("parameters" in entry).toBe(false);
+    }
     for (const tool of tools)
       await expect(service.resolve({ name: tool, arguments: {} }, context)).rejects.toMatchObject({
         code: "PERMISSION_DENIED",

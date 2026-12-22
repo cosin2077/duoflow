@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { TaskOutcomeSchema, taskOutcomeKey } from "../agent/task-outcome";
+import { buildTrajectoryReport } from "./analysis";
 import { TrajectoryRecorder } from "./recorder";
 
 const databases: DuoFlowDatabase[] = [];
@@ -1230,6 +1231,72 @@ describe("actual request snapshots", () => {
     expect(trace?.failureReasons).toContain("recording_stopped_after_failures");
     expect(trace?.status).toBe("incomplete");
     put.mockRestore();
+    await recorder.dispose();
+  });
+
+  it("preserves safe correlation envelope on redaction_scan_limit so tool/model events do not split", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const active = run("envelope");
+    const context = recorder.startRun({
+      run: active,
+      messages: messages(active.conversationId),
+    });
+    if (!context) throw Error("missing context");
+
+    // Dynamic computed property write causes ExtensionSourceProtection to fail closed with redaction_scan_limit.
+    recorder.record(active.id, "model.start", {
+      logicalRequestId: "logical-1",
+      model: "aigate::dsv4",
+      startedAt: 1000,
+    });
+    recorder.record(active.id, "model.response", {
+      requestId: "req-1",
+      logicalRequestId: "logical-1",
+      model: "aigate::dsv4",
+      finishReason: "tool_calls",
+      toolCalls: [{ id: "tc-1", name: "run_js", arguments: { code: "const o={}; o[k]=1;" } }],
+    });
+    recorder.record(active.id, "tool.call", {
+      callId: "tool_dynamic_1",
+      name: "run_js",
+      status: "dispatched",
+      arguments: { code: "const out={}; for (const p of ['/a']) out[p] = secretVal;" },
+    });
+    recorder.record(active.id, "tool.result", {
+      callId: "tool_dynamic_1",
+      name: "run_js",
+      status: "completed",
+      result: { ok: true, observation: "done" },
+    });
+    recorder.endRun(active.id, { status: "completed" });
+    await recorder.flush();
+
+    const snapshot = await recorder.snapshot(context.traceRecordId);
+    const toolCallEvent = snapshot.events.find((e) => e.type === "tool.call");
+    expect(toolCallEvent).toMatchObject({
+      missing: true,
+      data: {
+        $missing: true,
+        reason: "redaction_scan_limit",
+        callId: "tool_dynamic_1",
+        name: "run_js",
+        status: "dispatched",
+      },
+    });
+    // Sensitive / unscanned code must never leak when falling back.
+    expect(JSON.stringify(toolCallEvent?.data)).not.toContain("secretVal");
+
+    const report = buildTrajectoryReport(snapshot);
+    expect(report.runs).toHaveLength(1);
+    expect(report.runs[0]?.calls).toHaveLength(1);
+    expect(report.runs[0]?.calls[0]?.model).toBe("aigate::dsv4");
+    expect(report.runs[0]?.tools).toHaveLength(1);
+    expect(report.runs[0]?.tools[0]).toMatchObject({
+      callId: "tool_dynamic_1",
+      name: "run_js",
+      status: "completed",
+    });
     await recorder.dispose();
   });
 });
