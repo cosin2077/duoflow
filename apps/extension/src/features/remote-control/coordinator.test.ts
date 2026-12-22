@@ -461,7 +461,21 @@ describe("RemoteControlCoordinator", () => {
       }),
     });
 
+    const starting = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    start.mockImplementationOnce(async (beforePull) => {
+      startup.push("transport");
+      await beforePull?.();
+      starting.resolve();
+      await gate.promise;
+    });
+    const first = coordinator.reconcile();
+    await starting.promise;
+    // A settings event while recovering must not close the same authorized transport.
     await coordinator.reconcile();
+    gate.resolve();
+    await first;
+    expect(stop).not.toHaveBeenCalled();
     expect(start).toHaveBeenCalledOnce();
     expect(startup.slice(0, 2)).toEqual(["documents", "transport"]);
     expect(coordinator.isStarted()).toBe(true);

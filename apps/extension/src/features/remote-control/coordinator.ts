@@ -552,8 +552,13 @@ export class RemoteControlCoordinator {
       });
       const current = await this.options.loadSettings();
       if (
-        generation === this.generation &&
+        // A concurrent settings refresh can observe and reuse this transport
+        // while start() is replaying its outbox. Ownership, not the number
+        // of refresh attempts, determines whether this connection is current.
+        this.transport === transport &&
         current.permissions.remoteControl.enabled &&
+        current.permissions.remoteControl.connectionFingerprint ===
+          snapshot.permissions.remoteControl.connectionFingerprint &&
         current.permissions.remoteControl.connectionFingerprint ===
           (await remoteControlConnectionFingerprint(current.services.server))
       ) {
@@ -562,8 +567,10 @@ export class RemoteControlCoordinator {
     } catch {
       // Startup is retried by the alarm or the next settings reconciliation.
     }
-    if (this.transport === transport) this.transport = undefined;
-    transport.stop();
+    if (this.transport === transport) {
+      this.transport = undefined;
+      transport.stop();
+    }
   }
 
   private async latestRunForConversation(conversationId: string, tabId?: number) {
