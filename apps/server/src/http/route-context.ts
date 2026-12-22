@@ -1,5 +1,6 @@
 import type { FastifyRequest } from "fastify";
-import type { AuthConfig, AuthUser } from "../auth/auth-tenant.js";
+import type { AuthConfig, Authenticator, AuthUser } from "../auth/auth-tenant.js";
+import type { ConsoleSessionStore } from "../auth/console-session.js";
 import type { ServerConfig } from "../config/config.js";
 import type { DriveAuthBrokerLike } from "../drive-auth/drive-auth-broker.js";
 import type { FetchGateway } from "../fetch/fetch-gateway.js";
@@ -24,8 +25,13 @@ export interface TenantModules {
 
 export interface RouteContext {
   readonly apiMount: string;
+  readonly consoleMount: string;
   readonly config: ServerConfig;
   readonly authConfig: AuthConfig;
+  readonly authenticator: Authenticator;
+  readonly consoleSessions: ConsoleSessionStore;
+  readonly getOriginalUrl: (request: FastifyRequest) => string;
+  readonly recordAuthFailure: (request: FastifyRequest) => void;
   readonly fetchGateway: FetchGateway;
   readonly tts: EdgeTtsAdapter;
   readonly vpsGateway: VpsExecGateway;

@@ -372,7 +372,6 @@ test("trajectory routes overwrite by conversationId, preserve deduplicated conte
         },
       ],
       diagnostics: {
-        ...turn1Payload.diagnostics,
         turnCount: 2,
         runCount: 2,
         messageCount: 5,

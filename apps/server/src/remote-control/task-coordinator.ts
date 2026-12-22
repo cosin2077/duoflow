@@ -66,9 +66,16 @@ export type RemoteStoreEvent =
       };
     };
 
+export interface RemoteTaskListOptions {
+  readonly limit?: number | undefined;
+  readonly status?: RemoteTaskStatus | undefined;
+  readonly clientId?: string | undefined;
+}
+
 export interface RemoteTaskStore {
   create(input: unknown): Promise<{ task: PublicRemoteTask; created: boolean }>;
   get(taskId: string): Promise<PublicRemoteTask | null>;
+  list(options?: RemoteTaskListOptions): Promise<PublicRemoteTask[]>;
   claim(
     client: unknown,
     options?: { signal?: AbortSignal; registerOnly?: boolean },
@@ -1196,6 +1203,30 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       await initialize();
       await ensureFresh();
       return registry.clients();
+    },
+    async list(options) {
+      await initialize();
+      await ensureFresh();
+      const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 50)));
+      const statusFilter = options?.status;
+      const clientFilter = options?.clientId?.trim();
+      const rows = [...tasks.values()]
+        .filter((task) => {
+          if (statusFilter && task.status !== statusFilter) return false;
+          if (
+            clientFilter &&
+            task.resolvedClientId !== clientFilter &&
+            task.target.clientId !== clientFilter &&
+            task.execution?.clientId !== clientFilter &&
+            task.claim?.clientId !== clientFilter
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => b.createdAt - a.createdAt || b.taskId.localeCompare(a.taskId))
+        .slice(0, limit);
+      return rows.map((task) => exposeTask(task));
     },
     async sweep() {
       await initialize();

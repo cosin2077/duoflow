@@ -185,6 +185,16 @@ export const RemoteTaskResponseSchema = z.object({
   ok: z.literal(true),
   task: PublicRemoteTaskSchema,
 });
+export const RemoteTaskListQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  status: PublicRemoteTaskSchema.shape.status.optional(),
+  clientId: z.string().trim().min(1).max(200).optional(),
+});
+export const RemoteTaskListResponseSchema = z.object({
+  ok: z.literal(true),
+  total: z.number().int().nonnegative(),
+  tasks: z.array(PublicRemoteTaskSchema),
+});
 export const RemoteClientsResponseSchema = z.object({
   ok: z.literal(true),
   clients: z.array(RemoteClientSchema),

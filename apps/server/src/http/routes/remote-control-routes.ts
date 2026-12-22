@@ -21,6 +21,8 @@ import {
   RemotePullResponseSchema,
   RemoteResumeBodySchema,
   RemoteTaskCreateBodySchema,
+  RemoteTaskListQuerySchema,
+  RemoteTaskListResponseSchema,
   RemoteTaskResponseSchema,
   RemoteWsTicketResponseSchema,
   TaskParamsSchema,
@@ -126,6 +128,27 @@ export async function registerRemoteControlRoutes(
         if (reply.raw.destroyed || reply.raw.writableEnded) finish();
       });
       return;
+    },
+  );
+  api.get(
+    `${apiMount}/remote-control/tasks`,
+    {
+      schema: {
+        querystring: RemoteTaskListQuerySchema,
+        response: { 200: RemoteTaskListResponseSchema },
+      },
+    },
+    async (request) => {
+      const tasks = await context.getTenant(request).remote.list({
+        limit: request.query.limit,
+        status: request.query.status,
+        clientId: request.query.clientId,
+      });
+      return RemoteTaskListResponseSchema.parse({
+        ok: true,
+        total: tasks.length,
+        tasks,
+      });
     },
   );
   api.post(

@@ -1,0 +1,176 @@
+function resolveApiBase() {
+  const meta = document.querySelector('meta[name="duoflow-console-base"]')?.getAttribute("content");
+  const base = (meta || window.location.pathname).replace(/\/+$/, "");
+  if (base.endsWith("/api/console")) {
+    return base.slice(0, -"/console".length);
+  }
+  if (base.endsWith("/console")) {
+    const prefix = base.slice(0, -"/console".length);
+    return `${prefix}/api`;
+  }
+  return "/api";
+}
+
+export const API_BASE = resolveApiBase();
+export const DOCS_URL = `${API_BASE}/docs/`;
+
+let csrfToken = "";
+let onUnauthorized = null;
+
+export function setCsrfToken(token) {
+  csrfToken = token || "";
+}
+
+export function setUnauthorizedHandler(fn) {
+  onUnauthorized = fn;
+}
+
+export async function apiRequest(path, options = {}) {
+  const method = (options.method || "GET").toUpperCase();
+  const headers = {
+    accept: "application/json",
+    ...(options.headers || {}),
+  };
+  let body = options.body;
+  if (body !== undefined && typeof body !== "string") {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(body);
+  }
+  if (csrfToken && !["GET", "HEAD", "OPTIONS"].includes(method)) {
+    headers["x-duoflow-csrf"] = csrfToken;
+  }
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    body,
+    credentials: "same-origin",
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { ok: false, error: text || `HTTP ${res.status}` };
+  }
+  if (res.status === 401 && !options.skipAuthRedirect) {
+    onUnauthorized?.();
+  }
+  if (!res.ok) {
+    const err = new Error(data?.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.code = data?.code;
+    throw err;
+  }
+  return data;
+}
+
+export const api = {
+  authMe: () => apiRequest("/console/auth/me", { skipAuthRedirect: true }),
+  login: (payload) =>
+    apiRequest("/console/auth/login", { method: "POST", body: payload, skipAuthRedirect: true }),
+  logout: () => apiRequest("/console/auth/logout", { method: "POST", skipAuthRedirect: true }),
+  overview: () => apiRequest("/console/overview"),
+
+  // Remote Control
+  listClients: () => apiRequest("/remote-control/clients"),
+  listTasks: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.limit) qs.set("limit", String(params.limit));
+    if (params.status) qs.set("status", params.status);
+    if (params.clientId) qs.set("clientId", params.clientId);
+    const suffix = qs.toString() ? `?${qs}` : "";
+    return apiRequest(`/remote-control/tasks${suffix}`);
+  },
+  getTask: (taskId) => apiRequest(`/remote-control/tasks/${encodeURIComponent(taskId)}`),
+  createTask: (body) => apiRequest("/remote-control/tasks", { method: "POST", body }),
+  cancelTask: (taskId) =>
+    apiRequest(`/remote-control/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST" }),
+  openTaskStream: (taskId) =>
+    new EventSource(`${API_BASE}/remote-control/tasks/${encodeURIComponent(taskId)}/stream`, {
+      withCredentials: true,
+    }),
+
+  // Fast Path Tabs
+  openTab: (clientId, body) =>
+    apiRequest(`/remote-control/clients/${encodeURIComponent(clientId)}/tabs`, {
+      method: "POST",
+      body,
+    }),
+  closeTab: (clientId, tabId, force = false) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/tabs/${encodeURIComponent(tabId)}${force ? "?force=true" : ""}`,
+      { method: "DELETE" },
+    ),
+  navigateTab: (clientId, tabId, url) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/tabs/${encodeURIComponent(tabId)}/navigate`,
+      { method: "POST", body: { url } },
+    ),
+  screenshotTab: (clientId, tabId, body = { format: "jpeg", quality: 78 }) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/tabs/${encodeURIComponent(tabId)}/screenshot`,
+      { method: "POST", body },
+    ),
+  readTabContent: (clientId, tabId, body = { maxChars: 24000, includeLinks: true }) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/tabs/${encodeURIComponent(tabId)}/content`,
+      { method: "POST", body },
+    ),
+  evalTab: (clientId, tabId, expression) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/tabs/${encodeURIComponent(tabId)}/eval`,
+      { method: "POST", body: { expression } },
+    ),
+
+  // Client Conversations
+  listClientConversations: (clientId, limit = 50) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations?limit=${limit}`,
+    ),
+  getClientConversation: (clientId, convId) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}?includeToolCalls=true`,
+    ),
+  createClientConversation: (clientId, body = {}) =>
+    apiRequest(`/remote-control/clients/${encodeURIComponent(clientId)}/conversations`, {
+      method: "POST",
+      body,
+    }),
+  selectClientConversation: (clientId, convId, tabId) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}/select`,
+      { method: "POST", body: tabId ? { tabId } : {} },
+    ),
+  renameClientConversation: (clientId, convId, title) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}`,
+      { method: "PATCH", body: { title } },
+    ),
+  deleteClientConversation: (clientId, convId) =>
+    apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}`,
+      { method: "DELETE" },
+    ),
+
+  // Trajectories
+  listTrajectories: (params = {}) => {
+    const qs = new URLSearchParams();
+    qs.set("limit", String(params.limit || 200));
+    if (params.outcome) qs.set("outcome", params.outcome);
+    if (params.hasIssues) qs.set("hasIssues", "true");
+    return apiRequest(`/trajectories?${qs}`);
+  },
+  getTrajectory: (id) => apiRequest(`/trajectories/${encodeURIComponent(id)}`),
+  deleteTrajectory: (id) =>
+    apiRequest(`/trajectories/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  // Config Sync & Archives
+  getConfigSyncMeta: () => apiRequest("/config-sync?metaOnly=1"),
+  deleteConfigSyncVersion: (version) =>
+    apiRequest(`/config-sync${version ? `?version=${encodeURIComponent(version)}` : ""}`, {
+      method: "DELETE",
+    }),
+  listArchiveSnapshots: (limit = 50) => apiRequest(`/backups/snapshots?limit=${limit}`),
+  deleteArchiveSnapshot: (id) =>
+    apiRequest(`/backups/snapshots/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
