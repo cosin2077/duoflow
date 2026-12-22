@@ -346,7 +346,14 @@ function computeDataSignature(overview, clients, trajectories) {
         c.updatedAt,
         (c.tabs || []).map((tb) => [tb.tabId, tb.state, tb.url, tb.title, tb.activeConvId]),
       ]),
-      tr: (trajectories || []).map((it) => [it.id, it.receivedAt, it.outcome, it.hasIssues]),
+      tr: (trajectories || []).map((it) => [
+        it.id,
+        it.receivedAt,
+        it.outcome,
+        it.hasIssues,
+        it.triageStatus || "",
+        it.triageUpdatedAt || 0,
+      ]),
     });
   } catch {
     return String(Date.now());
@@ -364,7 +371,7 @@ async function refreshLiveData(manual = true) {
     const [ovRes, cliRes, trajRes] = await Promise.allSettled([
       api.overview(),
       api.listClients(),
-      api.listTrajectories({ limit: 200 }),
+      api.listTrajectories({ limit: 500 }),
     ]);
     if (gen !== authGeneration || !store.auth?.authenticated) return;
 
@@ -443,7 +450,7 @@ async function reloadTrajectories() {
   try {
     const [overview, trajRes] = await Promise.all([
       api.overview(),
-      api.listTrajectories({ limit: 200 }),
+      api.listTrajectories({ limit: 500 }),
     ]);
     if (gen !== authGeneration || !store.auth?.authenticated) return;
     store.overview = overview;
@@ -1255,6 +1262,24 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
         store.overview.trajectories.total = Math.max(0, store.overview.trajectories.total - 1);
       }
       patchShellBadges();
+    },
+    updateTrajectoryAnnotationLocally: (id, annotation) => {
+      store.trajectories = store.trajectories.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              triageStatus: annotation.triageStatus,
+              triageTags: annotation.tags,
+              triageNote: annotation.note,
+              triageUpdatedAt: annotation.updatedAt,
+            }
+          : item,
+      );
+      store.lastDataSignature = computeDataSignature(
+        store.overview,
+        store.clients,
+        store.trajectories,
+      );
     },
     onSelectClient: () => syncHashFromState(true),
     onSelectTrajectory: () => syncHashFromState(true),

@@ -3021,6 +3021,589 @@ textarea {
   }
 }
 
+/* ==================== Trajectory Analytics, Waterfall, Diff & Triage ==================== */
+.df-traj-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.df-sort-select {
+  margin-left: auto;
+  width: auto;
+  min-width: 112px;
+  max-width: 150px;
+  font-size: 11.5px;
+  padding: 4px 24px 4px 8px;
+}
+
+.df-more-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.df-more-filters .df-select {
+  font-size: 11.5px;
+  padding: 5px 24px 5px 8px;
+}
+
+.df-mini-stat-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.df-analytics-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 0 28px;
+}
+
+.df-analytics-page > .df-card,
+.df-analytics-page > .df-analytics-grid,
+.df-analytics-page > .df-compare-headers {
+  margin-left: 20px;
+  margin-right: 20px;
+}
+
+.df-analytics-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.df-analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.df-compare-headers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.df-trend-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 128px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.df-trend-col {
+  flex: 1 0 26px;
+  max-width: 44px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.df-trend-bar-track {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--bg-surface-2);
+  border-radius: 4px;
+  overflow: hidden;
+  padding: 2px;
+}
+
+.df-trend-bar {
+  width: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  min-height: 4px;
+}
+
+.df-trend-bar-issue {
+  width: 100%;
+  background: var(--amber);
+}
+
+.df-trend-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.df-bar-row-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 6px;
+  margin: 0 -6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease-out;
+}
+
+.df-bar-row-btn:hover {
+  background: var(--bg-hover);
+}
+
+.df-bar-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.df-bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-surface-2);
+  overflow: hidden;
+  position: relative;
+}
+
+.df-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  position: relative;
+}
+
+.df-bar-fill.is-amber {
+  background: var(--amber);
+}
+
+.df-bar-fill.is-blue {
+  background: var(--blue);
+}
+
+.df-bar-fill-inner {
+  display: block;
+  height: 100%;
+  background: var(--green);
+  border-radius: 999px;
+}
+
+.df-triage-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.df-triage-chip-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) ease-out,
+    border-color var(--dur-fast) ease-out;
+}
+
+.df-triage-chip-stat:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.df-triage-pill-untriaged {
+  background: var(--bg-surface-2);
+  color: var(--text-muted);
+}
+
+.df-triage-pill-investigating {
+  background: var(--blue-soft);
+  border-color: rgba(59, 130, 246, 0.3);
+  color: var(--blue-text);
+}
+
+.df-triage-pill-identified {
+  background: var(--amber-soft);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: var(--amber-text);
+}
+
+.df-triage-pill-resolved {
+  background: var(--green-soft);
+  border-color: rgba(34, 197, 94, 0.3);
+  color: var(--green-text);
+}
+
+.df-triage-pill-ignored {
+  background: var(--bg-surface-2);
+  color: var(--text-muted);
+  opacity: 0.78;
+}
+
+.df-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.df-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.df-table th,
+.df-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.df-table th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--bg-panel);
+  white-space: nowrap;
+}
+
+.df-table th.num,
+.df-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.df-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.df-table tbody tr.is-clickable {
+  cursor: pointer;
+  transition: background var(--dur-fast) ease-out;
+}
+
+.df-table tbody tr.is-clickable:hover {
+  background: var(--bg-hover);
+}
+
+.df-insights-panel {
+  margin: 10px 20px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.df-insights-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.df-insights-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.df-insight-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid var(--blue);
+  font-size: 12px;
+}
+
+.df-insight-item:last-child {
+  border-bottom: 0;
+}
+
+.df-insight-item.is-warn {
+  border-left-color: var(--amber);
+}
+
+.df-insight-item.is-error {
+  border-left-color: var(--red);
+}
+
+.df-insight-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.df-insight-text strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.df-ctx-bar-wrap {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+
+.df-ctx-stacked-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-surface-2);
+}
+
+.df-ctx-stacked-bar .is-sys {
+  background: var(--accent);
+}
+
+.df-ctx-stacked-bar .is-tools {
+  background: var(--blue);
+}
+
+.df-ctx-stacked-bar .is-obs {
+  background: var(--amber);
+}
+
+.df-ctx-stacked-bar .is-hist {
+  background: var(--green);
+}
+
+.df-compaction-banner {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: var(--amber-soft);
+  color: var(--amber-text);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.df-subagent-nested {
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--accent-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.df-subagent-card {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.df-wf-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.df-wf-row {
+  display: grid;
+  grid-template-columns: 165px minmax(100px, 1fr) 64px;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  margin: 0 -6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease-out;
+}
+
+.df-wf-row:hover {
+  background: var(--bg-hover);
+}
+
+.df-wf-track {
+  position: relative;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--bg-surface-2);
+  overflow: hidden;
+}
+
+.df-wf-bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 3px;
+  background: var(--blue);
+}
+
+.df-wf-bar.is-tool {
+  background: var(--green);
+}
+
+.df-wf-bar.is-err {
+  background: var(--red);
+}
+
+.df-wf-dur {
+  text-align: right;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.df-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.df-kv-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  font-size: 11.5px;
+  min-width: 0;
+}
+
+.df-diff-summary {
+  display: flex;
+  gap: 10px;
+  font-size: 11.5px;
+  margin-bottom: 6px;
+}
+
+.df-diff-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  overflow: auto;
+  max-height: 360px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.df-diff-line {
+  display: grid;
+  grid-template-columns: 38px 38px 18px minmax(0, 1fr);
+  padding: 1px 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.df-diff-line.is-add {
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--green-text);
+}
+
+.df-diff-line.is-del {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--red-text);
+}
+
+.df-diff-line.is-skip {
+  grid-template-columns: 1fr;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 3px 8px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.df-diff-ln {
+  color: var(--text-muted);
+  text-align: right;
+  padding-right: 6px;
+  user-select: none;
+  font-size: 10.5px;
+}
+
+.df-delta-good {
+  color: var(--green-text);
+  font-weight: 600;
+}
+
+.df-delta-bad {
+  color: var(--red-text);
+  font-weight: 600;
+}
+
+.is-flash-highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 1180px) {
+  .df-analytics-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .df-analytics-grid,
+  .df-compare-headers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .df-analytics-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 10px 14px;
+  }
+  .df-analytics-page > .df-card,
+  .df-analytics-page > .df-analytics-grid,
+  .df-analytics-page > .df-compare-headers,
+  .df-insights-panel {
+    margin-left: 14px;
+    margin-right: 14px;
+  }
+  .df-wf-row {
+    grid-template-columns: 110px minmax(70px, 1fr) 54px;
+    gap: 6px;
+  }
+  .df-more-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ==================== Reduced Motion ==================== */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -3084,5 +3667,16 @@ textarea {
     forced-color-adjust: none;
     background: Canvas;
     border: 1px solid GrayText;
+  }
+  .df-trend-bar,
+  .df-bar-fill,
+  .df-wf-bar {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .df-wf-bar.is-err,
+  .df-trend-bar-issue {
+    forced-color-adjust: none;
+    background: Mark;
   }
 }
