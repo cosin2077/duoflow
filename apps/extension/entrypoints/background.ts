@@ -30,6 +30,7 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import { CONTENT_GATE_MESSAGE, resolveContentGateForSender } from "../src/content/content-gate";
+import { peerAccess } from "../src/features/a2a/peer";
 import { getActiveRun, setActiveRun } from "../src/features/agent/active-run";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
 import { createCallableScriptExecutor } from "../src/features/agent/callable-script-executor";
@@ -2845,6 +2846,8 @@ export default defineBackground(() => {
       },
     },
   );
+  const externalPeer = peerAccess(chrome.storage.session);
+  externalPeer.tool(pageTools);
   const allBuiltInToolDefinitions = pageTools.definitions();
   const pageExtensions = new DynamicExtensionGateway();
   const alwaysBuiltInToolDefinitions = splitBrowserToolDefinitions(allBuiltInToolDefinitions, {
@@ -4197,7 +4200,8 @@ export default defineBackground(() => {
     registerConversationDraftRoutes(
       registerArtifactRoutes(
         registerResearchRoutes(
-          new RpcRouter()
+          externalPeer
+            .register(new RpcRouter())
             .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
             .register("system.background-tabs.detach", detachInput, (input) =>
               detached.detach(input),

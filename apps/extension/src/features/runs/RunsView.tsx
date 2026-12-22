@@ -9,6 +9,7 @@ import { ExternalLink, MoreHorizontal, PanelLeft, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
+import { Delegation } from "../a2a/Delegation";
 import { selectCanonicalRunsByConversation } from "../agent/canonical-run";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
@@ -550,6 +551,7 @@ export function RunsView({
   return (
     <main className="wa-surface wa-side-panel wa-r11-tasks">
       <h1 className="wa-sr-only">{L("浏览器任务", "Browser tasks")}</h1>
+      {typeof chrome !== "undefined" && chrome.runtime?.id ? <Delegation /> : null}
       <div
         className="wa-run-summary"
         role="toolbar"
