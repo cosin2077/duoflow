@@ -675,7 +675,7 @@ export function formatOutcomeLabel(val) {
   if (s === "failed") return t("traj.failed");
   if (s === "aborted") return t("traj.aborted");
   if (s === "run") return t("traj.runLabel");
-  return val || "unknown";
+  return val || (currentLocale === "zh-CN" ? "未知" : "unknown");
 }
 
 export function formatTaskStatus(status) {

@@ -216,6 +216,24 @@ export function setButtonBusy(btn, busy, busyLabel = "") {
   }
 }
 
+export function captureError(err, fallbackKey = "error.loadFailed") {
+  if (!err) return { i18nKey: fallbackKey, message: "", fallbackKey };
+  if (typeof err === "string") return { i18nKey: "", message: err, fallbackKey };
+  return {
+    i18nKey: typeof err.i18nKey === "string" ? err.i18nKey : "",
+    message: typeof err.message === "string" ? err.message : "",
+    fallbackKey,
+  };
+}
+
+export function formatCapturedError(entry) {
+  if (!entry) return "";
+  if (typeof entry === "string") return entry;
+  if (entry.i18nKey) return t(entry.i18nKey);
+  if (entry.message) return entry.message;
+  return entry.fallbackKey ? t(entry.fallbackKey) : t("error.loadFailed");
+}
+
 export function renderErrorBanner({ message, retryId = "", compact = false }) {
   return `
     <div class="df-alert df-alert-error ${compact ? "is-compact" : ""}" role="alert" style="justify-content:space-between;align-items:center">
@@ -284,6 +302,13 @@ export function ensureToastRegions() {
       document.body.appendChild(alertAnnouncer);
     }
   }
+}
+
+export function clearAllToasts() {
+  while (activeToasts.length > 0) {
+    activeToasts[0].dismiss();
+  }
+  if (alertAnnouncer) alertAnnouncer.textContent = "";
 }
 
 export function showToast(message, kind = "info") {

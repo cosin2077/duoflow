@@ -2,9 +2,12 @@ import { api, DOCS_URL, setCsrfToken, setUnauthorizedHandler } from "./api.js";
 import { formatOutcomeLabel, formatTabCount, getLocale, setLocale, t } from "./i18n.js";
 import {
   bindModalFocusTrap,
+  captureError,
+  clearAllToasts,
   dismissAllDialogs,
   ensureToastRegions,
   esc,
+  formatCapturedError,
   formatRelativeTime,
   IS_MAC,
   icon,
@@ -60,13 +63,14 @@ const store = {
   refreshing: false,
   lastDataSignature: "",
   lastSyncedAt: 0,
-  pollError: "",
+  pollErrors: [],
 };
 
 let pollTimer = null;
 let syncLabelTimer = null;
 let shellMounted = false;
 let loginMounted = false;
+let pendingLoginLocaleRebuild = false;
 let modalReturnFocus = null;
 let cmdSessionId = 0;
 let shortcutsSessionId = 0;
@@ -141,7 +145,11 @@ applyTheme(store.theme, false);
 document.documentElement.lang = getLocale();
 
 function rebuildLoginForLocale(focusLangBtn = false) {
-  if (store.loginBusy) return;
+  if (store.loginBusy) {
+    pendingLoginLocaleRebuild = true;
+    return;
+  }
+  pendingLoginLocaleRebuild = false;
   const prevSecret =
     appEl.querySelector("#df-login-pass")?.value ??
     appEl.querySelector("#df-login-token")?.value ??
@@ -294,7 +302,7 @@ function startPolling() {
     }
   }, 6000);
   syncLabelTimer = setInterval(() => {
-    if (shellMounted && store.lastSyncedAt && !store.pollError) {
+    if (shellMounted && store.lastSyncedAt && store.pollErrors.length === 0) {
       patchSyncFreshness();
     }
   }, 5000);
@@ -333,7 +341,11 @@ function computeDataSignature(overview, clients, trajectories) {
       ar: overview?.archives?.count,
       ver: overview?.server?.version,
       caps: overview?.server?.capabilities,
-      c: (clients || []).map((c) => [c.clientId, c.updatedAt, (c.tabs || []).length]),
+      c: (clients || []).map((c) => [
+        c.clientId,
+        c.updatedAt,
+        (c.tabs || []).map((tb) => [tb.tabId, tb.state, tb.url, tb.title, tb.activeConvId]),
+      ]),
       tr: (trajectories || []).map((it) => [it.id, it.receivedAt, it.outcome, it.hasIssues]),
     });
   } catch {
@@ -365,7 +377,7 @@ async function refreshLiveData(manual = true) {
       anyFulfilled = true;
     } else {
       if (ovRes.reason?.status === 401) saw401 = true;
-      else errors.push(ovRes.reason?.message || t("error.loadFailed"));
+      else errors.push(captureError(ovRes.reason, "error.loadFailed"));
     }
 
     if (cliRes.status === "fulfilled") {
@@ -375,7 +387,7 @@ async function refreshLiveData(manual = true) {
       anyFulfilled = true;
     } else {
       if (cliRes.reason?.status === 401) saw401 = true;
-      else errors.push(cliRes.reason?.message || t("error.loadFailed"));
+      else errors.push(captureError(cliRes.reason, "error.loadFailed"));
     }
 
     if (trajRes.status === "fulfilled") {
@@ -385,7 +397,7 @@ async function refreshLiveData(manual = true) {
       anyFulfilled = true;
     } else {
       if (trajRes.reason?.status === 401) saw401 = true;
-      else errors.push(trajRes.reason?.message || t("error.loadFailed"));
+      else errors.push(captureError(trajRes.reason, "error.loadFailed"));
     }
 
     if (saw401 || gen !== authGeneration || !store.auth?.authenticated) return;
@@ -397,8 +409,7 @@ async function refreshLiveData(manual = true) {
       store.lastSyncedAt = Date.now();
     }
 
-    const uniqueErrors = [...new Set(errors)];
-    store.pollError = uniqueErrors.join(" · ");
+    store.pollErrors = errors;
 
     if (!shellMounted) {
       mountShell();
@@ -412,8 +423,8 @@ async function refreshLiveData(manual = true) {
         renderCommandList();
       }
     }
-    if (uniqueErrors.length > 0 && manual) {
-      showToast(uniqueErrors[0] || t("error.refreshFailed"), "error");
+    if (errors.length > 0 && manual) {
+      showToast(formatCapturedError(errors[0]) || t("error.refreshFailed"), "error");
     }
   } finally {
     pollInFlight = false;
@@ -447,9 +458,12 @@ async function reloadTrajectories() {
     store.lastSyncedAt = Date.now();
     patchShellBadges();
     patchSyncFreshness();
-    renderCurrentView({ isPoll: false, animate: false });
+    if (store.view === "trajectories" || store.view === "overview") {
+      renderCurrentView({ isPoll: true, animate: false });
+    }
   } catch (err) {
     if (gen !== authGeneration || !store.auth?.authenticated) return;
+    if (err?.status === 401) return;
     showToast(err.message || t("error.reloadFailed"), "error");
   }
 }
@@ -547,6 +561,7 @@ function resetAuthenticatedSessionState({ loginError = "", loginErrorKey = "" } 
   closeCommandPalette(false);
   closeShortcutsModal(false);
   dismissAllDialogs();
+  clearAllToasts();
   untrapDrawer?.();
   untrapDrawer = null;
   store.navOpen = false;
@@ -560,11 +575,12 @@ function resetAuthenticatedSessionState({ loginError = "", loginErrorKey = "" } 
   store.trajectories = [];
   store.lastDataSignature = "";
   store.lastSyncedAt = 0;
-  store.pollError = "";
+  store.pollErrors = [];
   store.loginUsername = "";
   store.loginReveal = false;
   store.loginError = loginError;
   store.loginErrorKey = loginErrorKey;
+  pendingLoginLocaleRebuild = false;
   shellMounted = false;
   loginMounted = false;
 }
@@ -707,6 +723,7 @@ function mountLoginShell(opts = {}) {
       resetSyncState();
       store.auth = res;
       store.loginBusy = false;
+      pendingLoginLocaleRebuild = false;
       loginMounted = false;
       setCsrfToken(res.csrfToken || "");
       const initialRoute = parseHashRoute();
@@ -721,11 +738,15 @@ function mountLoginShell(opts = {}) {
       await refreshLiveData(false);
     } catch (err) {
       store.loginBusy = false;
-      triggerLoginError(
-        err.message || t("login.signInFailed"),
-        store.loginMode === "token" ? "token" : "password",
-        err.i18nKey || "",
-      );
+      const errKey = err.i18nKey || "";
+      const errMsg = errKey ? t(errKey) : err.message || t("login.signInFailed");
+      if (pendingLoginLocaleRebuild) {
+        pendingLoginLocaleRebuild = false;
+        store.loginError = errMsg;
+        store.loginErrorKey = errKey;
+        rebuildLoginForLocale(false);
+      }
+      triggerLoginError(errMsg, store.loginMode === "token" ? "token" : "password", errKey);
     }
   });
 }
@@ -1168,11 +1189,20 @@ function patchShellBadges() {
   }
 }
 
+function formatPollError() {
+  if (!Array.isArray(store.pollErrors) || store.pollErrors.length === 0) return "";
+  const formatted = [
+    ...new Set(store.pollErrors.map((e) => formatCapturedError(e)).filter(Boolean)),
+  ];
+  return formatted.join(" · ");
+}
+
 function patchSyncFreshness() {
   const el = document.getElementById("df-sync-meta");
   const alertSlot = document.getElementById("df-global-alert-slot");
+  const pollErrText = formatPollError();
   if (el) {
-    if (store.pollError) {
+    if (pollErrText) {
       el.hidden = false;
       el.className = "df-sync-meta is-error";
       el.textContent = `${t("common.syncPaused")} · ${t("common.retry")}`;
@@ -1185,9 +1215,9 @@ function patchSyncFreshness() {
     }
   }
   if (alertSlot) {
-    if (store.pollError) {
+    if (pollErrText) {
       alertSlot.innerHTML = `<div class="df-global-alert">${renderErrorBanner({
-        message: `${t("error.loadFailed")}: ${store.pollError}`,
+        message: `${t("error.loadFailed")}: ${pollErrText}`,
         retryId: "df-global-retry",
       })}</div>`;
       alertSlot
@@ -1205,9 +1235,15 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
   content.dataset.view = store.view;
 
   const ctx = {
-    overview: store.overview,
-    clients: store.clients,
-    trajectories: store.trajectories,
+    get overview() {
+      return store.overview;
+    },
+    get clients() {
+      return store.clients;
+    },
+    get trajectories() {
+      return store.trajectories;
+    },
     getClients: () => store.clients,
     navigate,
     refreshAll: () => refreshLiveData(true),
@@ -1215,7 +1251,6 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
     reloadTrajectories,
     removeTrajectoryLocally: (id) => {
       store.trajectories = store.trajectories.filter((item) => item.id !== id);
-      ctx.trajectories = store.trajectories;
       if (store.overview?.trajectories && typeof store.overview.trajectories.total === "number") {
         store.overview.trajectories.total = Math.max(0, store.overview.trajectories.total - 1);
       }
@@ -1285,7 +1320,7 @@ function buildCommandItems() {
       run: () => {
         void refreshLiveData(true);
         if (store.view === "sync") {
-          void loadSyncData(() => renderCurrentView({ isPoll: false }), { force: true });
+          void loadSyncData(undefined, { force: true });
         }
       },
     },

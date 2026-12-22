@@ -5,8 +5,10 @@ import {
   bindRovingListbox,
   bindTablistKeys,
   cancelDetailsAnimations,
+  captureError,
   downloadJson,
   esc,
+  formatCapturedError,
   formatDuration,
   formatNumber,
   formatRelativeTime,
@@ -210,15 +212,31 @@ async function loadDetail(id, force = false) {
   try {
     const res = await api.getTrajectory(id);
     if (!res?.trajectory || typeof res.trajectory !== "object") {
-      state.errorCache.set(id, { message: t("traj.invalidData"), isNotFound: false });
+      state.errorCache.set(id, {
+        i18nKey: "traj.invalidData",
+        message: "",
+        fallbackKey: "traj.invalidData",
+        isNotFound: false,
+      });
       return;
     }
     state.detailCache.set(id, res.trajectory);
     state.errorCache.delete(id);
   } catch (err) {
     const isNotFound = err.status === 400 || err.status === 404;
-    const friendly = isNotFound ? t("traj.notFoundTitle") : err.message || t("error.loadFailed");
-    state.errorCache.set(id, { message: friendly, isNotFound });
+    if (isNotFound) {
+      state.errorCache.set(id, {
+        i18nKey: "traj.notFoundTitle",
+        message: "",
+        fallbackKey: "traj.notFoundTitle",
+        isNotFound: true,
+      });
+    } else {
+      state.errorCache.set(id, {
+        ...captureError(err, "error.loadFailed"),
+        isNotFound: false,
+      });
+    }
   } finally {
     state.inFlight.delete(id);
     if (state.loadingId === id) {
@@ -657,6 +675,9 @@ function renderInspectorOnly(container, ctx) {
         activeCtx.onSelectTrajectory?.(null);
         renderListOnly(container, activeCtx);
         renderInspectorOnly(container, activeCtx);
+        const searchEl = container.querySelector("#tr-search");
+        if (searchEl && searchEl.offsetParent !== null) searchEl.focus();
+        else document.getElementById("df-main")?.focus();
         return;
       }
       state.mobilePane = "list";
@@ -694,7 +715,7 @@ function renderInspectorOnly(container, ctx) {
 
   if (cachedErr && !selectedDoc) {
     state.lastRenderedDocId = null;
-    const errMsg = typeof cachedErr === "string" ? cachedErr : cachedErr.message;
+    const errMsg = formatCapturedError(cachedErr);
     const isNotFound = typeof cachedErr === "object" && Boolean(cachedErr.isNotFound);
     pane.innerHTML =
       renderMobileBackBar(selectedId) +
@@ -901,7 +922,6 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
   });
 
   pane.querySelector("#tr-delete")?.addEventListener("click", async (e) => {
-    const activeCtx = state.lastCtx || ctx;
     const btn = e.currentTarget;
     const targetId = renderedId;
     if (!targetId || btn.disabled) return;
@@ -912,9 +932,16 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
       destructive: true,
     });
     if (!ok) return;
+    const preCtx = state.lastCtx || ctx;
+    const preFiltered = filterItems(preCtx.trajectories || []);
+    const prevIdx = Math.max(
+      0,
+      preFiltered.findIndex((item) => item.id === targetId),
+    );
     setButtonBusy(btn, true, t("common.deleting"));
     try {
       await api.deleteTrajectory(targetId);
+      const liveCtx = state.lastCtx || ctx;
       state.detailCache.delete(targetId);
       state.errorCache.delete(targetId);
       if (state.selectedId === targetId) {
@@ -922,26 +949,37 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
         state.lastRenderedDocId = null;
         state.mobilePane = "list";
         syncMobilePaneClass(state.lastContainer);
-        activeCtx.onSelectTrajectory?.(null);
+        liveCtx.onSelectTrajectory?.(null);
       }
-      activeCtx.removeTrajectoryLocally?.(targetId);
-      if (state.lastContainer?.isConnected) {
+      liveCtx.removeTrajectoryLocally?.(targetId);
+      if (state.lastContainer?.isConnected && state.lastContainer.dataset.view === "trajectories") {
+        const remaining = liveCtx.trajectories || [];
         const splitRoot = state.lastContainer.querySelector("#tr-split-root");
         if (splitRoot) {
-          splitRoot.classList.toggle(
-            "is-empty-dataset",
-            (activeCtx.trajectories || []).length === 0,
-          );
+          splitRoot.classList.toggle("is-empty-dataset", remaining.length === 0);
         }
-        renderListOnly(state.lastContainer, activeCtx);
-        renderInspectorOnly(state.lastContainer, activeCtx);
-        const nextRow = state.lastContainer.querySelector("[data-traj-id]");
-        (nextRow || state.lastContainer.querySelector("#tr-search"))?.focus();
+        syncSignalSelect(state.lastContainer, remaining);
+        renderListOnly(state.lastContainer, liveCtx);
+        renderInspectorOnly(state.lastContainer, liveCtx);
+        const rows = Array.from(state.lastContainer.querySelectorAll("[data-traj-id]"));
+        const targetRow = rows.length > 0 ? rows[Math.min(prevIdx, rows.length - 1)] : null;
+        const resetBtn = state.lastContainer.querySelector("#tr-reset-empty");
+        const searchEl = state.lastContainer.querySelector("#tr-search");
+        if (targetRow) {
+          targetRow.focus();
+        } else if (resetBtn && resetBtn.offsetParent !== null) {
+          resetBtn.focus();
+        } else if (searchEl && searchEl.offsetParent !== null) {
+          searchEl.focus();
+        } else {
+          document.getElementById("df-main")?.focus();
+        }
       }
       showToast(t("traj.toastDeleted"), "success");
-      await activeCtx.reloadTrajectories();
+      await liveCtx.reloadTrajectories();
     } catch (err) {
       if (btn.isConnected) setButtonBusy(btn, false);
+      if (err?.status === 401) return;
       showToast(err.message || t("error.deleteFailed"), "error");
     }
   });
@@ -949,7 +987,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
   bindTabBodyEvents(pane, selectedDoc, renderedId);
 }
 
-function swapDetailBody(pane, selectedDoc, renderedId) {
+function swapDetailBody(pane, selectedDoc, renderedId, opts = {}) {
   const bodyEl = pane.querySelector("#tr-detail-body");
   if (!bodyEl) return;
   state.largeTextRegistry.clear();
@@ -959,6 +997,16 @@ function swapDetailBody(pane, selectedDoc, renderedId) {
   void bodyEl.offsetWidth;
   bodyEl.classList.add("df-view-enter");
   bindTabBodyEvents(pane, selectedDoc, renderedId);
+  const tabsBar = pane.querySelector(".df-tabs-sticky");
+  const backBar = pane.querySelector(".df-mobile-back-bar");
+  const stickyOffset =
+    backBar && getComputedStyle(backBar).display !== "none" ? backBar.offsetHeight : 0;
+  if (tabsBar && pane.scrollTop > tabsBar.offsetTop - stickyOffset) {
+    pane.scrollTop = Math.max(0, tabsBar.offsetTop - stickyOffset);
+  }
+  if (opts.restoreFocusSel) {
+    pane.querySelector(opts.restoreFocusSel)?.focus({ preventScroll: true });
+  }
 }
 
 function bindTabBodyEvents(pane, selectedDoc, renderedId) {
@@ -979,13 +1027,17 @@ function bindTabBodyEvents(pane, selectedDoc, renderedId) {
       const next = btn.getAttribute("data-tl-filter");
       if (state.timelineFilter === next) return;
       state.timelineFilter = next;
-      swapDetailBody(pane, selectedDoc, renderedId);
+      swapDetailBody(pane, selectedDoc, renderedId, {
+        restoreFocusSel: `[data-tl-filter="${CSS.escape(next)}"]`,
+      });
     });
   });
 
   pane.querySelector("#tr-tl-reset")?.addEventListener("click", () => {
     state.timelineFilter = "all";
-    swapDetailBody(pane, selectedDoc, renderedId);
+    swapDetailBody(pane, selectedDoc, renderedId, {
+      restoreFocusSel: '[data-tl-filter="all"]',
+    });
   });
 
   pane.querySelector("#tr-expand-all")?.addEventListener("click", () => {

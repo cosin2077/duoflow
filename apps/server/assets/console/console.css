@@ -1496,6 +1496,7 @@ textarea {
 }
 
 .df-pill-capped {
+  flex-shrink: 0;
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2087,6 +2088,12 @@ textarea {
 .df-inspector-head-main {
   flex: 1 1 260px;
   min-width: 0;
+}
+
+.df-inspector-head .df-row-meta > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .df-inspector-title {
@@ -2914,6 +2921,7 @@ textarea {
     min-width: 38px;
     min-height: 38px;
   }
+  .df-btn,
   .df-btn-sm,
   .df-live-pill {
     min-height: 36px;
@@ -2921,6 +2929,18 @@ textarea {
   .df-btn-icon {
     min-width: 36px;
     min-height: 36px;
+  }
+  .df-search-clear,
+  .df-cmd-esc-btn {
+    min-width: 32px;
+    min-height: 32px;
+  }
+  .df-cmd-trigger,
+  .df-cmd-item {
+    min-height: 36px;
+  }
+  .df-pill-capped {
+    max-width: 112px;
   }
   .df-filter-chip,
   .df-pill-action {

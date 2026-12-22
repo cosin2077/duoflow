@@ -1,8 +1,10 @@
 import { api, DOCS_URL } from "./api.js";
 import { getLocale, t } from "./i18n.js";
 import {
+  captureError,
   esc,
   formatBytes,
+  formatCapturedError,
   formatNumber,
   formatRelativeTime,
   formatTime,
@@ -18,8 +20,8 @@ import {
 const state = {
   loaded: false,
   loading: false,
-  configError: "",
-  archiveError: "",
+  configError: null,
+  archiveError: null,
   configMeta: null,
   archives: [],
   requestSeq: 0,
@@ -31,8 +33,8 @@ export function resetSyncState() {
   state.requestSeq += 1;
   state.loaded = false;
   state.loading = false;
-  state.configError = "";
-  state.archiveError = "";
+  state.configError = null;
+  state.archiveError = null;
   state.configMeta = null;
   state.archives = [];
 }
@@ -49,8 +51,8 @@ export async function loadSyncData(onDone, opts = {}) {
   if (state.loading && !force) return;
   const seq = ++state.requestSeq;
   state.loading = true;
-  state.configError = "";
-  state.archiveError = "";
+  state.configError = null;
+  state.archiveError = null;
   const startedAt = Date.now();
   try {
     const [cfgResult, archResult] = await Promise.allSettled([
@@ -63,20 +65,20 @@ export async function loadSyncData(onDone, opts = {}) {
     } else if (cfgResult.reason?.status === 404) {
       state.configMeta = { found: false, history: [] };
     } else {
-      state.configError = cfgResult.reason?.message || t("sync.configLoadFailed");
+      state.configError = captureError(cfgResult.reason, "sync.configLoadFailed");
     }
     if (archResult.status === "fulfilled") {
       state.archives = Array.isArray(archResult.value?.snapshots)
         ? archResult.value.snapshots.filter((s) => s && typeof s === "object")
         : [];
     } else {
-      state.archiveError = archResult.reason?.message || t("sync.archiveLoadFailed");
+      state.archiveError = captureError(archResult.reason, "sync.archiveLoadFailed");
     }
   } catch (err) {
     if (seq !== state.requestSeq) return;
-    const msg = err.message || t("sync.loadError");
-    state.configError = msg;
-    state.archiveError = msg;
+    const captured = captureError(err, "sync.loadError");
+    state.configError = captured;
+    state.archiveError = captured;
   } finally {
     if (seq === state.requestSeq) {
       const elapsed = Date.now() - startedAt;
@@ -131,7 +133,7 @@ export function renderSyncView(container, ctx, opts = {}) {
           ${
             state.configError
               ? renderErrorBanner({
-                  message: `${t("sync.configLoadFailed")}: ${state.configError}`,
+                  message: `${t("sync.configLoadFailed")}: ${formatCapturedError(state.configError)}`,
                   retryId: "sy-retry-config",
                   compact: true,
                 })
@@ -218,7 +220,7 @@ export function renderSyncView(container, ctx, opts = {}) {
           ${
             state.archiveError
               ? renderErrorBanner({
-                  message: `${t("sync.archiveLoadFailed")}: ${state.archiveError}`,
+                  message: `${t("sync.archiveLoadFailed")}: ${formatCapturedError(state.archiveError)}`,
                   retryId: "sy-retry-archive",
                   compact: true,
                 })
@@ -311,6 +313,7 @@ export function renderSyncView(container, ctx, opts = {}) {
         restoreFocusAfterDelete("[data-del-cs]", idx, "#sy-reload");
       } catch (err) {
         if (btn.isConnected) setButtonBusy(btn, false);
+        if (err?.status === 401) return;
         showToast(err.message || t("error.deleteFailed"), "error");
       }
     });
@@ -336,6 +339,7 @@ export function renderSyncView(container, ctx, opts = {}) {
         restoreFocusAfterDelete("[data-del-arch]", idx, "#sy-reload");
       } catch (err) {
         if (btn.isConnected) setButtonBusy(btn, false);
+        if (err?.status === 401) return;
         showToast(err.message || t("error.deleteFailed"), "error");
       }
     });
