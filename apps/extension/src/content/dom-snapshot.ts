@@ -1581,6 +1581,58 @@ function buildReadingOrderOutline(
       return;
     }
 
+    if (tag === "TABLE") {
+      flushText();
+      const ownRows: Element[] = [];
+      for (const child of el.children) {
+        const childTag = child.tagName;
+        if (childTag === "TR") {
+          if (!isOutlineElementHidden(child) || ancestorsOfControls.has(child)) ownRows.push(child);
+        } else if (childTag === "THEAD" || childTag === "TBODY" || childTag === "TFOOT") {
+          for (const row of child.children) {
+            if (row.tagName !== "TR") continue;
+            if (!isOutlineElementHidden(row) || ancestorsOfControls.has(row)) ownRows.push(row);
+          }
+        }
+      }
+      const TABLE_COMPRESS_THRESHOLD = 16;
+      const TABLE_KEEP_HEAD = 12;
+      const TABLE_KEEP_TAIL = 3;
+      if (ownRows.length > TABLE_COMPRESS_THRESHOLD) {
+        const headers: string[] = [];
+        for (const row of ownRows.slice(0, 2)) {
+          for (const cell of row.children) {
+            if (cell.tagName !== "TH") continue;
+            const text = clipOutlineText(normalizedElementText(cell), 40);
+            if (text && headers.length < 8) headers.push(text);
+          }
+          if (headers.length > 0) break;
+        }
+        const headerPart = headers.length > 0 ? ` | Columns: ${headers.join(" | ")}` : "";
+        lines.push(`[Table: ${ownRows.length} rows${headerPart}]`);
+        for (const row of ownRows.slice(0, TABLE_KEEP_HEAD)) {
+          walk(row, shadowDepth, insideLabelLower, false);
+        }
+        const omittedRows = ownRows.slice(TABLE_KEEP_HEAD, ownRows.length - TABLE_KEEP_TAIL);
+        for (const omittedRow of omittedRows) {
+          for (const descendant of omittedRow.querySelectorAll("*")) {
+            const snapNode = nodeByElement.get(descendant);
+            if (snapNode && !(previousElements && !previousElements.has(descendant))) {
+              emittedIndices.add(snapNode.index);
+            }
+          }
+        }
+        lines.push(
+          `... (${omittedRows.length} more table rows omitted; use table filters, pagination, or run_js/get_page_text to inspect all ${ownRows.length} rows) ...`,
+        );
+        for (const row of ownRows.slice(ownRows.length - TABLE_KEEP_TAIL)) {
+          walk(row, shadowDepth, insideLabelLower, false);
+        }
+        flushText();
+        return;
+      }
+    }
+
     if (tag === "TR") {
       flushText();
       const cellParts: string[] = [];

@@ -33,6 +33,14 @@ import {
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
 } from "./context";
+import {
+  BROWSER_INTERACTION_TOOLS,
+  BROWSER_MUTATION_TOOLS,
+  detectEnvironmentBlockSignal,
+  evaluatePreFinishAudit,
+  extractMutationCausalIssue,
+  type MutationCausalIssue,
+} from "./pre-finish-guard";
 import type { SteeringQueue } from "./steering";
 import { projectToolOutput } from "./tool-output";
 
@@ -197,6 +205,8 @@ export interface RunAgentOptions {
   maxTurns?: number;
   /** Optional wall-clock budget in ms; reserves the final ~12% (min 45s) for a delivery-only turn. */
   timeBudgetMs?: number;
+  /** Enables the bounded (max 1x) pre-finish constraint/causal verification gate for multi-step browser runs (default true). */
+  preFinishGuard?: boolean;
   maxOutputLimitRecoveries?: number;
   hasQueuedInstructions?(): boolean | Promise<boolean>;
   maxToolCalls?: number;
@@ -956,6 +966,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       ? Math.max(0, timeBudgetMs - deliveryReserveMs)
       : undefined;
   let toolCalls = 0;
+  let browserInteractionCalls = 0;
+  let browserMutationCalls = 0;
+  let lastMutationIssue: MutationCausalIssue | undefined;
+  let preFinishAuditsUsed = 0;
+  let latestStatusInput: AgentStatusProjectionInput | undefined;
+  let envBlockHost = "";
+  let consecutiveEnvBlockSnapshots = 0;
+  let envBlockWarned = false;
   let outputLimitRecoveries = 0;
   let reasoningOnlyRecoveries = 0;
   let emptyResponseRecoveries = 0;
@@ -991,6 +1009,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       outputRecovery = undefined;
       monitorHandoffUserId = undefined;
       consecutiveObservationOnlyTurns = 0;
+      preFinishAuditsUsed = 0;
+      lastMutationIssue = undefined;
+      consecutiveEnvBlockSnapshots = 0;
+      envBlockWarned = false;
       visitedNavKeys.clear();
       samePathNavCounts.clear();
     }
@@ -1036,8 +1058,20 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           '<wa_control source="budget-delivery" trust="runtime">时间或轮次预算即将耗尽，本轮为最终交付轮（已暂停所有工具调用）。请立即基于目前已核实的页面事实与工具结果，直接输出完整、准确的最终回答（如任务指定了 JSON/格式要求请严格遵守）；未完成或缺失的部分请如实说明，切勿编造。</wa_control>',
         )
       : undefined;
+    const isProgressCheckpointTurn =
+      !deliveryOnlyTurn &&
+      browserInteractionCalls >= 12 &&
+      (turns === 18 || turns === 36 || turns === 54);
+    const progressCheckpointMessage = isProgressCheckpointTurn
+      ? createMessage(
+          conversationId,
+          "user",
+          `<wa_control source="progress-checkpoint" trust="runtime">长链路进度检查点（第 ${turns} 轮）：较早的页面快照与长文本将按 epoch 自动折叠。请先收敛思路——把已核实的关键事实/数据、剩余未满足的原子约束以及已排除的无效路径简明沉淀到 \`update_agent_status\`（或在下一步聚焦推进剩余约束，避免重复翻页与偏离主路径）。</wa_control>`,
+        )
+      : undefined;
     const transientMessages = [
       ...activeTransientMessages,
+      ...(progressCheckpointMessage ? [progressCheckpointMessage] : []),
       ...(deliveryNoticeMessage ? [deliveryNoticeMessage] : []),
     ];
     let modelMessages = [...projectedMessages, ...transientMessages];
@@ -1056,6 +1090,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     };
     const prepareRequest = async (messages: CanonicalMessage[]): Promise<ModelMessage[]> => {
       const statusInput = await options.getAgentStatus?.({ iteration: turns, toolCalls });
+      latestStatusInput = statusInput;
       const statusMessage =
         statusInput === undefined
           ? undefined
@@ -1654,6 +1689,44 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     if (plannedCalls.length === 0) {
       consecutiveUnknownToolTurns = 0;
       if (options.steering?.hasPending()) continue;
+      if (
+        options.preFinishGuard !== false &&
+        !deliveryOnlyTurn &&
+        preFinishAuditsUsed < 1 &&
+        turns < maxTurns &&
+        browserInteractionCalls > 0 &&
+        !(await options.hasQueuedInstructions?.())
+      ) {
+        const latestUserInstruction =
+          [...transcript]
+            .reverse()
+            .find(
+              (message) =>
+                message.role === "user" &&
+                message.kind !== "background-tab-outcome" &&
+                message.contextSummary === undefined &&
+                message.promptEnvelope === undefined &&
+                !message.content.trim().startsWith("<wa_control"),
+            )?.content ?? "";
+        const preFinishAudit = evaluatePreFinishAudit({
+          userInstruction: latestUserInstruction,
+          assistantDraft: finalAssistant.content,
+          browserInteractionCalls,
+          browserMutationCalls,
+          lastMutationIssue,
+          statusInput: latestStatusInput,
+        });
+        if (preFinishAudit) {
+          await verifyAuthority();
+          signal.throwIfAborted();
+          preFinishAuditsUsed += 1;
+          outputRecovery = {
+            role: "user",
+            content: preFinishAudit.controlMessage,
+          };
+          continue;
+        }
+      }
       return {
         status: "completed",
         messages: transcript,
@@ -1808,6 +1881,15 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           result,
           ...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
         });
+        if (result.ok) {
+          if (BROWSER_INTERACTION_TOOLS.has(call.name)) {
+            browserInteractionCalls += 1;
+          }
+          if (BROWSER_MUTATION_TOOLS.has(call.name)) {
+            browserMutationCalls += 1;
+            lastMutationIssue = extractMutationCausalIssue(call.name, result.observation);
+          }
+        }
         if (
           result.ok &&
           result.awaitingUser === true &&
@@ -1888,6 +1970,25 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             countedErrorStreakKeyThisTurn = "";
           }
           if (call.name === "page_snapshot") {
+            const blockSignal = detectEnvironmentBlockSignal(result.observation);
+            if (blockSignal) {
+              const hostKey = blockSignal.host ?? "__unknown__";
+              if (hostKey === envBlockHost) {
+                consecutiveEnvBlockSnapshots += 1;
+              } else {
+                envBlockHost = hostKey;
+                consecutiveEnvBlockSnapshots = 1;
+                envBlockWarned = false;
+              }
+              if (consecutiveEnvBlockSnapshots >= 2 && !envBlockWarned) {
+                envBlockWarned = true;
+                stagnationWarning = `${blockSignal.reason}（连续 ${consecutiveEnvBlockSnapshots} 次快照未恢复）。请勿继续刷新、重试或试图绕过验证，立即停止并向用户清晰说明该外部访问阻断或请求人工接管。`;
+              }
+            } else {
+              consecutiveEnvBlockSnapshots = 0;
+              envBlockHost = "";
+              envBlockWarned = false;
+            }
             const snapPath = extractSnapshotUrlPath(result.observation);
             const snapReloadKey = extractSnapshotReloadKey(result.observation);
             if (snapReloadKey) {

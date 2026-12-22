@@ -591,4 +591,30 @@ describe("createDomSnapshot (P0-B recall & density)", () => {
     expect(names).toContain("综合");
     expect(names).toContain("番剧");
   });
+
+  it("summarizes large tables (>16 rows) with column headers, head/tail rows, and preserves trailing controls", () => {
+    const rows = Array.from(
+      { length: 28 },
+      (_, i) =>
+        `<tr><td>#${1000 + i}</td><td>Item ${i + 1}</td><td>$${(i + 1) * 10}</td><td><button>Edit ${i + 1}</button></td></tr>`,
+    ).join("");
+    document.body.innerHTML = `
+      <main>
+        <h1>Catalog</h1>
+        <table>
+          <thead><tr><th>ID</th><th>Name</th><th>Price</th><th>Action</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <button id="bulk-save">Bulk Save All</button>
+      </main>
+    `;
+    const { snapshot } = createDomSnapshot(document, "doc_big_table", 1);
+    const outline = snapshot.outline ?? "";
+    expect(outline).toContain("[Table: 29 rows | Columns: ID | Name | Price | Action]");
+    expect(outline).toContain("14 more table rows omitted");
+    expect(outline).toContain("#1000 | Item 1 | $10");
+    expect(outline).toContain("#1027 | Item 28 | $280");
+    expect(outline).not.toContain("#1015 | Item 16");
+    expect(outline).toContain('button "Bulk Save All"');
+  });
 });

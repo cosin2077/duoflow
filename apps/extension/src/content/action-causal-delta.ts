@@ -33,7 +33,7 @@ export interface CausalDeltaCapture {
 const TOAST_SELECTOR =
   '[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"], .toast, .snackbar, .notification, .ant-message, .el-message, [data-sonner-toast], [data-toast]';
 const VALIDATION_ERROR_SELECTOR =
-  '[aria-invalid="true"], .error-message, .field-error, .invalid-feedback, .help-block.error, .ant-form-item-explain-error, .el-form-item__error';
+  '[aria-invalid="true"], .error-message, .field-error, .invalid-feedback, .help-block.error, .ant-form-item-explain-error, .el-form-item__error, .mage-error, .admin__field-error, .message-error, .validation-advice, .form-error, .input-error';
 
 function isExtensionNode(node: Node | null): boolean {
   const element = node instanceof Element ? node : (node?.parentElement ?? null);
@@ -93,7 +93,15 @@ function captureTargetState(element: Element): Record<string, string | boolean |
   };
 }
 
-function collectValidationErrors(doc: Document, beforeSet: Set<string>): string[] {
+function collectValidationErrors(
+  doc: Document,
+  beforeSet: Set<string>,
+  options?: {
+    targetElement?: Element | undefined;
+    urlChanged?: boolean;
+    hasMutationSuccessNetwork?: boolean;
+  },
+): string[] {
   const found: string[] = [];
   const seen = new Set<string>();
   const add = (value: string | undefined) => {
@@ -126,6 +134,47 @@ function collectValidationErrors(doc: Document, beforeSet: Set<string>): string[
       }
     } else if (!isSensitiveField(el)) {
       add(cleanSnippet(el.textContent, 140));
+    }
+  }
+  // Surface native HTML5 constraint validation failures when a submit control inside a form
+  // produced neither navigation nor a successful write network response.
+  const target = options?.targetElement;
+  if (target && !options?.urlChanged && !options?.hasMutationSuccessNetwork) {
+    const isSubmitControl =
+      (target instanceof HTMLInputElement && target.type.toLowerCase() === "submit") ||
+      (target instanceof HTMLButtonElement && target.type.toLowerCase() !== "button");
+    const formId = target.getAttribute("form");
+    const form = isSubmitControl
+      ? (target.closest("form") ?? (formId ? doc.getElementById(formId) : null))
+      : null;
+    if (form instanceof HTMLFormElement) {
+      let invalidNodes: NodeListOf<Element> | [] = [];
+      try {
+        invalidNodes = form.querySelectorAll(":invalid");
+      } catch {
+        invalidNodes = [];
+      }
+      for (const el of invalidNodes) {
+        if (isExtensionNode(el)) continue;
+        if (
+          (el instanceof HTMLInputElement ||
+            el instanceof HTMLTextAreaElement ||
+            el instanceof HTMLSelectElement) &&
+          el.validationMessage
+        ) {
+          const fieldName =
+            el.getAttribute("aria-label") ||
+            el.getAttribute("name") ||
+            el.getAttribute("placeholder") ||
+            el.getAttribute("id") ||
+            "";
+          add(
+            cleanSnippet(
+              fieldName ? `${fieldName}: ${el.validationMessage}` : el.validationMessage,
+            ),
+          );
+        }
+      }
     }
   }
   return found;
@@ -312,10 +361,23 @@ export function startCausalDeltaCapture(
         ? { from: beforeUrl, to: afterUrl }
         : undefined;
     const targetState = computeTargetState();
-    const validationErrors = collectValidationErrors(doc, existingValidation);
     const networkEntries = projectNetworkEntries(
       networkObserver.entriesSince(networkCursor, { types: ["fetch", "xhr"], limit: 16 }),
     );
+    const hasMutationSuccessNetwork = networkEntries.some((entry) => {
+      const method = entry.method.toUpperCase();
+      return (
+        (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") &&
+        entry.status !== undefined &&
+        entry.status >= 200 &&
+        entry.status < 400
+      );
+    });
+    const validationErrors = collectValidationErrors(doc, existingValidation, {
+      targetElement,
+      urlChanged: Boolean(urlChanged),
+      hasMutationSuccessNetwork,
+    });
     const afterFocus = compactFocusLabel(doc.activeElement);
     const focusMovedTo = afterFocus && afterFocus !== beforeFocus ? afterFocus : undefined;
 

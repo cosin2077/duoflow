@@ -15,10 +15,34 @@ const PAGE_STATE_TOOLS = new Set(["page_snapshot", "get_page_text", "resolve_tex
 const STALE_PAGE_STATE_RESULT = "[历史页面状态已过期，如需最新状态请重新调用 page_snapshot]";
 const SNAPSHOT_FOLD_TRIGGER_COUNT = 4;
 const SNAPSHOT_FOLD_KEEP_RECENT = 2;
+const SNAPSHOT_FOLD_EPOCH_STRIDE = 3;
 const SNAPSHOT_FOLD_MIN_CHARS = 400;
 const HTML_FOLD_TRIGGER_COUNT = 4;
 const HTML_FOLD_KEEP_RECENT = 2;
 const HTML_FOLD_MIN_CHARS = 600;
+const PAGE_TEXT_FOLD_TOOLS = new Set(["get_page_text", "resolve_text"]);
+const PAGE_TEXT_FOLD_MIN_CHARS = 1_000;
+const BATCH_ACTIONS_FOLD_MIN_CHARS = 900;
+const BULKY_READ_FOLD_TOOLS = new Set(["run_js", "network_log", "web_extract", "fetch_url"]);
+const BULKY_READ_FOLD_MIN_CHARS = 1_200;
+
+/**
+ * Epoch-aligned folding cutoff for KV Prompt Cache stability:
+ * - Below `trigger` (4): fold 0.
+ * - At `trigger..trigger+stride-1` (4..6): fold `trigger - keepMin` (2) so turns 4, 5, 6 share
+ *   a byte-identical prefix instead of invalidating prompt cache on every single turn.
+ * - Advances in fixed `stride` (3) batches thereafter (7..9 -> 5, 10..12 -> 8, ...).
+ */
+export function computeEpochFoldCutoff(
+  count: number,
+  trigger = SNAPSHOT_FOLD_TRIGGER_COUNT,
+  keepMin = SNAPSHOT_FOLD_KEEP_RECENT,
+  stride = SNAPSHOT_FOLD_EPOCH_STRIDE,
+): number {
+  if (count < trigger) return 0;
+  const baseFold = Math.max(1, trigger - keepMin);
+  return Math.min(count - keepMin, baseFold + Math.floor((count - trigger) / stride) * stride);
+}
 
 function foldHistoricalPageSnapshot(raw: string): string {
   try {
@@ -53,6 +77,89 @@ function foldHistoricalPageHtml(raw: string): string {
     folded: true,
     chars: raw.length,
     note: "历史页面 HTML 已折叠，如需最新 DOM 请重新调用 get_page_html",
+  });
+}
+
+function foldHistoricalPageText(raw: string, toolName: string): string {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const textBody =
+        typeof parsed.text === "string"
+          ? parsed.text
+          : typeof parsed.content === "string"
+            ? parsed.content
+            : "";
+      return JSON.stringify({
+        folded: true,
+        tool: toolName,
+        ...(typeof parsed.url === "string" ? { url: parsed.url.slice(0, 300) } : {}),
+        ...(typeof parsed.title === "string" ? { title: parsed.title.slice(0, 120) } : {}),
+        chars: raw.length,
+        ...(textBody ? { preview: textBody.replace(/\s+/gu, " ").trim().slice(0, 240) } : {}),
+        note: `历史 ${toolName} 文本已折叠，关键事实请记录在任务状态中，如需原文请重新读取`,
+      });
+    }
+  } catch {
+    /* Fall back to plain preview stub. */
+  }
+  return JSON.stringify({
+    folded: true,
+    tool: toolName,
+    chars: raw.length,
+    preview: raw.replace(/\s+/gu, " ").trim().slice(0, 240),
+    note: `历史 ${toolName} 输出已折叠，如需原文请重新调用`,
+  });
+}
+
+function foldHistoricalBatchActions(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const delta =
+        parsed.causalDelta && typeof parsed.causalDelta === "object"
+          ? (parsed.causalDelta as Record<string, unknown>)
+          : undefined;
+      const validationErrors = Array.isArray(delta?.validationErrors)
+        ? delta.validationErrors
+            .filter((item): item is string => typeof item === "string")
+            .slice(0, 3)
+        : undefined;
+      const toasts = Array.isArray(delta?.toasts)
+        ? delta.toasts.filter((item): item is string => typeof item === "string").slice(0, 2)
+        : undefined;
+      return JSON.stringify({
+        folded: true,
+        tool: "page_batch_actions",
+        ...(typeof parsed.ok === "boolean" ? { ok: parsed.ok } : {}),
+        ...(typeof parsed.completedSteps === "number"
+          ? { completedSteps: parsed.completedSteps }
+          : {}),
+        ...(delta?.urlChanged ? { urlChanged: delta.urlChanged } : {}),
+        ...(validationErrors && validationErrors.length > 0 ? { validationErrors } : {}),
+        ...(toasts && toasts.length > 0 ? { toasts } : {}),
+        chars: raw.length,
+        note: "历史批量操作详细快照已折叠，已保留关键因果状态",
+      });
+    }
+  } catch {
+    /* Fall back to generic stub. */
+  }
+  return JSON.stringify({
+    folded: true,
+    tool: "page_batch_actions",
+    chars: raw.length,
+    note: "历史批量操作输出已折叠",
+  });
+}
+
+function foldHistoricalBulkyOutput(raw: string, toolName: string): string {
+  return JSON.stringify({
+    folded: true,
+    tool: toolName,
+    chars: raw.length,
+    preview: raw.replace(/\s+/gu, " ").trim().slice(0, 240),
+    note: `历史 ${toolName} 长输出已折叠，关键结果请保留在工作笔记或工作区文件中`,
   });
 }
 
@@ -419,6 +526,9 @@ export function projectModelContext(
   const foldedToolResults = new Map<string, string>();
   const completedSnapshots: CanonicalMessage[] = [];
   const completedHtmlReads: CanonicalMessage[] = [];
+  const completedPageTextReads: CanonicalMessage[] = [];
+  const completedBatchActions: CanonicalMessage[] = [];
+  const completedBulkyReads: CanonicalMessage[] = [];
   for (const message of selectedMessages) {
     if (
       message.role !== "tool" ||
@@ -428,28 +538,69 @@ export function projectModelContext(
     ) {
       continue;
     }
-    if (message.toolResult.name === "page_snapshot") {
+    const toolName = message.toolResult.name;
+    if (toolName === "page_snapshot") {
       completedSnapshots.push(message);
-    } else if (message.toolResult.name === "get_page_html") {
+    } else if (toolName === "get_page_html") {
       completedHtmlReads.push(message);
+    } else if (PAGE_TEXT_FOLD_TOOLS.has(toolName)) {
+      completedPageTextReads.push(message);
+    } else if (toolName === "page_batch_actions") {
+      completedBatchActions.push(message);
+    } else if (BULKY_READ_FOLD_TOOLS.has(toolName)) {
+      completedBulkyReads.push(message);
     }
   }
-  if (completedSnapshots.length >= SNAPSHOT_FOLD_TRIGGER_COUNT) {
-    for (const message of completedSnapshots.slice(0, -SNAPSHOT_FOLD_KEEP_RECENT)) {
+  const foldEpochList = (
+    items: readonly CanonicalMessage[],
+    trigger: number,
+    keepMin: number,
+    minChars: number,
+    folder: (raw: string, toolName: string) => string,
+  ) => {
+    const cutoff = computeEpochFoldCutoff(items.length, trigger, keepMin);
+    for (const message of items.slice(0, cutoff)) {
       const raw = message.toolResult?.result ?? message.content;
-      if (raw.length > SNAPSHOT_FOLD_MIN_CHARS) {
-        foldedToolResults.set(message.id, foldHistoricalPageSnapshot(raw));
+      if (raw.length > minChars) {
+        foldedToolResults.set(message.id, folder(raw, message.toolResult?.name ?? "tool"));
       }
     }
-  }
-  if (completedHtmlReads.length >= HTML_FOLD_TRIGGER_COUNT) {
-    for (const message of completedHtmlReads.slice(0, -HTML_FOLD_KEEP_RECENT)) {
-      const raw = message.toolResult?.result ?? message.content;
-      if (raw.length > HTML_FOLD_MIN_CHARS) {
-        foldedToolResults.set(message.id, foldHistoricalPageHtml(raw));
-      }
-    }
-  }
+  };
+  foldEpochList(
+    completedSnapshots,
+    SNAPSHOT_FOLD_TRIGGER_COUNT,
+    SNAPSHOT_FOLD_KEEP_RECENT,
+    SNAPSHOT_FOLD_MIN_CHARS,
+    (raw) => foldHistoricalPageSnapshot(raw),
+  );
+  foldEpochList(
+    completedHtmlReads,
+    HTML_FOLD_TRIGGER_COUNT,
+    HTML_FOLD_KEEP_RECENT,
+    HTML_FOLD_MIN_CHARS,
+    (raw) => foldHistoricalPageHtml(raw),
+  );
+  foldEpochList(
+    completedPageTextReads,
+    SNAPSHOT_FOLD_TRIGGER_COUNT,
+    SNAPSHOT_FOLD_KEEP_RECENT,
+    PAGE_TEXT_FOLD_MIN_CHARS,
+    foldHistoricalPageText,
+  );
+  foldEpochList(
+    completedBatchActions,
+    SNAPSHOT_FOLD_TRIGGER_COUNT,
+    SNAPSHOT_FOLD_KEEP_RECENT,
+    BATCH_ACTIONS_FOLD_MIN_CHARS,
+    (raw) => foldHistoricalBatchActions(raw),
+  );
+  foldEpochList(
+    completedBulkyReads,
+    SNAPSHOT_FOLD_TRIGGER_COUNT,
+    SNAPSHOT_FOLD_KEEP_RECENT,
+    BULKY_READ_FOLD_MIN_CHARS,
+    foldHistoricalBulkyOutput,
+  );
 
   return [...required, ...selectedMessages].map((message) => {
     if (

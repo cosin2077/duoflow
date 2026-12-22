@@ -9,6 +9,7 @@ import {
 } from "@duoflow/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  computeEpochFoldCutoff,
   estimateModelRequestTokens,
   projectModelContext,
   resolveContextProjectionBudget,
@@ -666,6 +667,112 @@ describe("projectModelContext", () => {
     expect(byId.get(h2.receipt.id)?.content).toContain('"folded":true');
     expect(byId.get(h3.receipt.id)?.content).toBe(h3.receipt.content);
     expect(byId.get(h4.receipt.id)?.content).toBe(h4.receipt.content);
+  });
+
+  it("folds bulky get_page_text, page_batch_actions, and run_js in epoch strides for prompt-cache stability", () => {
+    expect(computeEpochFoldCutoff(3)).toBe(0);
+    expect(computeEpochFoldCutoff(4)).toBe(2);
+    expect(computeEpochFoldCutoff(5)).toBe(2);
+    expect(computeEpochFoldCutoff(6)).toBe(2);
+    expect(computeEpochFoldCutoff(7)).toBe(5);
+    expect(computeEpochFoldCutoff(8)).toBe(5);
+    expect(computeEpochFoldCutoff(9)).toBe(5);
+    expect(computeEpochFoldCutoff(10)).toBe(8);
+
+    const makeToolPair = (name: string, idx: number, payload: string) => {
+      const toolCallId = ToolCallIdSchema.parse(createId("tool"));
+      const call = CanonicalMessageSchema.parse({
+        ...message("assistant", ""),
+        toolCallIds: [toolCallId],
+        toolCalls: [{ id: `c-${name}-${idx}`, name, arguments: {} }],
+      });
+      const receipt = CanonicalMessageSchema.parse({
+        ...message("tool", payload, { toolCallIds: [toolCallId] }),
+        status: "complete",
+        toolResult: {
+          toolCallId,
+          name,
+          result: payload,
+          outputTrust: "page",
+          status: "completed",
+        },
+      });
+      return { call, receipt };
+    };
+
+    const texts = [1, 2, 3, 4, 5].map((i) =>
+      makeToolPair(
+        "get_page_text",
+        i,
+        JSON.stringify({
+          url: `https://example.test/p/${i}`,
+          title: `Page ${i}`,
+          text: `Content block ${i} ${"w".repeat(1200)}`,
+        }),
+      ),
+    );
+    const batches = [1, 2, 3, 4].map((i) =>
+      makeToolPair(
+        "page_batch_actions",
+        i,
+        JSON.stringify({
+          ok: true,
+          completedSteps: 3,
+          causalDelta: {
+            urlChanged: i === 1 ? { from: "/a", to: "/b" } : undefined,
+            validationErrors: i === 1 ? ["Invalid zip"] : [],
+            added: Array.from({ length: 20 }, (_, k) => `line-${k}-${"z".repeat(40)}`),
+          },
+        }),
+      ),
+    );
+    const scripts = [1, 2, 3, 4].map((i) =>
+      makeToolPair(
+        "run_js",
+        i,
+        JSON.stringify({ rows: Array(40).fill(`item-${i}-${"q".repeat(30)}`) }),
+      ),
+    );
+
+    const projected = projectModelContext(
+      [
+        message("user", "Extract and process catalog"),
+        ...texts.flatMap((t) => [t.call, t.receipt]),
+        ...batches.flatMap((b) => [b.call, b.receipt]),
+        ...scripts.flatMap((s) => [s.call, s.receipt]),
+      ],
+      { contextWindow: 200_000 },
+    );
+    const byId = new Map(projected.map((m) => [m.id, m]));
+
+    const [t0, t1, t2, , t4] = texts;
+    const [b0Pair, , b2Pair] = batches;
+    const [s0Pair, , s2Pair] = scripts;
+    if (!t0 || !t1 || !t2 || !t4 || !b0Pair || !b2Pair || !s0Pair || !s2Pair) {
+      throw new Error("Expected fixture pairs");
+    }
+
+    // 5 get_page_text -> epoch cutoff = 2 (keeps 3,4,5 intact for prefix stability)
+    expect(byId.get(t0.receipt.id)?.content).toContain('"folded":true');
+    expect(byId.get(t1.receipt.id)?.content).toContain('"folded":true');
+    expect(byId.get(t2.receipt.id)?.content).toBe(t2.receipt.content);
+    expect(byId.get(t4.receipt.id)?.content).toBe(t4.receipt.content);
+
+    // 4 page_batch_actions -> 0,1 folded preserving validationErrors/urlChanged; 2,3 intact
+    const b0 = JSON.parse(byId.get(b0Pair.receipt.id)?.content ?? "{}") as Record<string, unknown>;
+    expect(b0).toMatchObject({
+      folded: true,
+      tool: "page_batch_actions",
+      ok: true,
+      completedSteps: 3,
+      validationErrors: ["Invalid zip"],
+      urlChanged: { from: "/a", to: "/b" },
+    });
+    expect(byId.get(b2Pair.receipt.id)?.content).toBe(b2Pair.receipt.content);
+
+    // 4 run_js -> 0,1 folded; 2,3 intact
+    expect(byId.get(s0Pair.receipt.id)?.content).toContain('"folded":true');
+    expect(byId.get(s2Pair.receipt.id)?.content).toBe(s2Pair.receipt.content);
   });
 });
 

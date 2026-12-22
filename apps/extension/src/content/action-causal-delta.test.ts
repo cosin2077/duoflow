@@ -97,4 +97,34 @@ describe("startCausalDeltaCapture", () => {
       observer.dispose();
     }
   });
+
+  it("surfaces native HTML5 :invalid constraints and CMS error classes after form submit", async () => {
+    document.body.innerHTML = `
+      <form id="sub-form">
+        <input id="newsletter-email" name="email" type="email" required value="" />
+        <button id="sub-btn" type="submit">Subscribe</button>
+      </form>
+    `;
+    const btn = document.getElementById("sub-btn");
+    if (!btn) throw new Error("missing button");
+    const observer = new NetworkObserver(performance, window, document, undefined, () => false);
+    const capture = startCausalDeltaCapture(document, observer, {
+      targetElement: btn,
+      quietMs: 20,
+    });
+    try {
+      const mageErr = document.createElement("div");
+      mageErr.className = "mage-error";
+      mageErr.textContent = "This is a required field.";
+      document.getElementById("sub-form")?.appendChild(mageErr);
+
+      const delta = await capture.collect(60);
+      expect(delta.validationErrors).toEqual(
+        expect.arrayContaining(["This is a required field.", expect.stringContaining("email:")]),
+      );
+    } finally {
+      capture.dispose();
+      observer.dispose();
+    }
+  });
 });
