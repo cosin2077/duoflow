@@ -913,7 +913,7 @@ describe("AgentWorkflow", () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const facade = ToolDefinitionSchema.parse({ ...pageSnapshot, name: "call_tool" });
-    const execute = vi.fn(async () => ({
+    const execute = vi.fn(async (_call: ToolCall) => ({
       ok: true as const,
       observation: '{"entries":[]}',
       outputTrust: "trusted-status" as const,

@@ -228,6 +228,23 @@ describe("manage_agent_config", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(current.agent.settingsDensity).toBe("medium");
   });
+  it("reports an omitted provider key as unconfigured", async () => {
+    const settings = snapshot();
+    const profile = settings.providers.profiles[0];
+    if (!profile) throw new Error("Missing test profile");
+    delete profile.apiKey;
+    const tool = registerAgentConfigTool(new ToolRegistry(), {
+      ...setup().adapter,
+      load: async () => settings,
+    }).get("manage_agent_config");
+    if (!tool) throw new Error("Missing config tool");
+    const result = await tool.execute({ arguments: { action: "get", scope: "global" } } as never, {
+      site: "https://example.test",
+      source: "user",
+    });
+    expect(JSON.parse(result.observation).services.providers.profiles[0].hasApiKey).toBe(false);
+  });
+
   it("reads effective site values without exposing provider credentials", async () => {
     const { tool } = setup();
     const result = await tool.execute(

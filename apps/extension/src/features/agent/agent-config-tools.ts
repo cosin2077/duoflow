@@ -292,7 +292,7 @@ function buildServicesSummary(snapshot: SettingsSnapshot) {
         kind: profile.kind,
         model: profile.model,
         baseUrlHost: safeOrigin(profile.baseUrl),
-        hasApiKey: Boolean(profile.apiKey.trim()),
+        hasApiKey: Boolean(profile.apiKey?.trim()),
       })),
     },
     server: {
