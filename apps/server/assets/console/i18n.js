@@ -17,6 +17,15 @@ const DICT = {
     "login.emptyToken": "请输入有效的 Access Token",
     "login.showSecret": "显示明文",
     "login.hideSecret": "隐藏明文",
+    "login.signInFailed": "身份验证失败",
+    "a11y.skipToContent": "跳到主内容",
+    "a11y.commandsList": "命令列表",
+    "a11y.switchLangToZh": "切换语言为简体中文",
+    "a11y.switchLangToEn": "Switch language to English",
+    "error.refreshFailed": "刷新失败",
+    "error.reloadFailed": "重新加载失败",
+    "error.bootFailed": "无法连接到 DuoFlow Server",
+    "error.deleteFailed": "删除失败",
     "nav.workspace": "工作台",
     "nav.overview": "概览",
     "nav.remote": "远程操控",
@@ -108,6 +117,10 @@ const DICT = {
     "overview.sigPill": "条信号",
     "overview.uptime": "运行",
     "overview.verSuffix": "个版本",
+    "overview.tokUnit": "tokens",
+    "overview.configSyncPrefix": "配置同步",
+    "overview.archiveV5Prefix": "Archive v5",
+    "overview.filterIssuesAria": "查看含诊断信号的轨迹",
     "remote.clients": "在线客户端",
     "remote.noClients": "0 个在线节点",
     "remote.setupTitle": "连接你的第一个 DuoFlow 浏览器节点",
@@ -164,6 +177,28 @@ const DICT = {
     "remote.toastTabOpened": "已打开新标签页",
     "remote.toastConvCreated": "已新建会话",
     "remote.toastRenamed": "已重命名",
+    "remote.enterInstruction": "请输入要发送的指令",
+    "remote.openUrlRequired": "tab.open_run 需要填写目标网页 URL",
+    "remote.convIdRequired": "请输入目标会话 ID",
+    "remote.noStreamOutputOnFailure": "失败前未产生流式输出",
+    "remote.attachLiveStream": "查看实时流",
+    "remote.moreActions": "更多操作",
+    "remote.emptyContent": "（页面内容为空）",
+    "remote.invalidScreenshot": "客户端返回的截屏图像格式无效",
+    "remote.toolCallsLabel": "工具调用",
+    "remote.dispatchedPrefix": "已下发任务",
+    "remote.navigatingTab": "正在跳转标签页",
+    "remote.dispatchFailed": "下发任务失败",
+    "remote.cancelFailed": "取消任务失败",
+    "remote.openTabFailed": "打开标签页失败",
+    "remote.screenshotFailed": "截屏失败",
+    "remote.readContentFailed": "读取正文失败",
+    "remote.navigateFailed": "跳转失败",
+    "remote.evalFailed": "Eval 执行失败",
+    "remote.closeTabFailed": "关闭标签页失败",
+    "remote.createConvFailed": "新建会话失败",
+    "remote.selectConvFailed": "聚焦会话失败",
+    "remote.renameConvFailed": "重命名失败",
     "traj.searchPlaceholder": "搜索标题、站点、模型、ID…",
     "traj.all": "全部",
     "traj.completed": "已完成",
@@ -202,6 +237,20 @@ const DICT = {
     "traj.systemPrompts": "系统提示词",
     "traj.toolSets": "工具定义集",
     "traj.toastDeleted": "轨迹已删除",
+    "traj.backToList": "返回轨迹列表",
+    "traj.emptyTimeline": "该轨迹暂无时间线事件",
+    "traj.emptyRuns": "该轨迹没有记录执行轮次",
+    "traj.emptyErrors": "该轨迹没有错误记录",
+    "traj.showAllEvents": "查看全部事件",
+    "traj.copyAll": "复制全部",
+    "traj.emptyAssistantToolTurn": "（仅触发工具调用）",
+    "traj.conversationSection": "对话消息",
+    "traj.runsSection": "执行轮次",
+    "traj.errOfTools": "条异常 / 共",
+    "traj.hiddenByFilters": "当前查看的轨迹不在筛选结果中",
+    "traj.invalidData": "轨迹数据格式无效或为空",
+    "traj.legacyDefsEmpty": "该轨迹不包含去重后的 contextDefinitions（旧版 Schema v1）。",
+    "traj.showFullRawJson": "展开完整 JSON",
     "sync.configTitle": "端到端加密配置同步",
     "sync.configEmpty": "尚未上传配置同步快照",
     "sync.configEmptyHint": "在扩展设置中触发配置同步后，加密快照与历史版本会显示在此。",
@@ -218,6 +267,9 @@ const DICT = {
     "sync.chunksUnit": "个分块",
     "sync.toastConfigDeleted": "已删除历史配置版本",
     "sync.toastArchiveDeleted": "已删除归档快照",
+    "sync.deviceFallback": "未知设备",
+    "sync.configLoadFailed": "配置同步加载失败",
+    "sync.archiveLoadFailed": "归档快照列表加载失败",
     "cmd.placeholder": "输入命令，搜索视图、节点或轨迹…",
     "cmd.empty": "没有匹配的命令",
     "cmd.groupNav": "导航",
@@ -257,6 +309,15 @@ const DICT = {
     "login.emptyToken": "Please enter a valid access token",
     "login.showSecret": "Show secret",
     "login.hideSecret": "Hide secret",
+    "login.signInFailed": "Authentication failed",
+    "a11y.skipToContent": "Skip to main content",
+    "a11y.commandsList": "Commands",
+    "a11y.switchLangToZh": "切换语言为简体中文",
+    "a11y.switchLangToEn": "Switch language to English",
+    "error.refreshFailed": "Refresh failed",
+    "error.reloadFailed": "Reload failed",
+    "error.bootFailed": "Failed to connect to DuoFlow Server",
+    "error.deleteFailed": "Delete failed",
     "nav.workspace": "Workspace",
     "nav.overview": "Overview",
     "nav.remote": "Remote Control",
@@ -270,7 +331,7 @@ const DICT = {
     "nav.closeMenu": "Close navigation",
     "nav.toggleTheme": "Toggle theme",
     "nav.toggleLang": "Switch language",
-    "nav.shortcuts": "Keyboard shortcuts",
+    "nav.shortcuts": "Keyboard Shortcuts",
     "role.tenantAdmin": "Tenant Admin",
     "role.operator": "Operator",
     "theme.light": "Light",
@@ -348,6 +409,10 @@ const DICT = {
     "overview.sigPill": "sig",
     "overview.uptime": "uptime",
     "overview.verSuffix": "ver",
+    "overview.tokUnit": "tok",
+    "overview.configSyncPrefix": "Config Sync",
+    "overview.archiveV5Prefix": "Archive v5",
+    "overview.filterIssuesAria": "Filter trajectories with diagnostic signals",
     "remote.clients": "Online Clients",
     "remote.noClients": "0 online",
     "remote.setupTitle": "Connect your first DuoFlow browser node",
@@ -404,6 +469,28 @@ const DICT = {
     "remote.toastTabOpened": "Tab opened",
     "remote.toastConvCreated": "Conversation created",
     "remote.toastRenamed": "Renamed",
+    "remote.enterInstruction": "Please enter an instruction",
+    "remote.openUrlRequired": "tab.open_run requires a target URL",
+    "remote.convIdRequired": "Please enter a conversation ID",
+    "remote.noStreamOutputOnFailure": "No output streamed before failure",
+    "remote.attachLiveStream": "Live Stream",
+    "remote.moreActions": "More actions",
+    "remote.emptyContent": "(empty page content)",
+    "remote.invalidScreenshot": "Client returned an invalid screenshot format",
+    "remote.toolCallsLabel": "Tool calls",
+    "remote.dispatchedPrefix": "Dispatched",
+    "remote.navigatingTab": "Navigating tab",
+    "remote.dispatchFailed": "Dispatch failed",
+    "remote.cancelFailed": "Cancel failed",
+    "remote.openTabFailed": "Open tab failed",
+    "remote.screenshotFailed": "Screenshot failed",
+    "remote.readContentFailed": "Read content failed",
+    "remote.navigateFailed": "Navigate failed",
+    "remote.evalFailed": "Eval failed",
+    "remote.closeTabFailed": "Close tab failed",
+    "remote.createConvFailed": "Create conversation failed",
+    "remote.selectConvFailed": "Focus conversation failed",
+    "remote.renameConvFailed": "Rename failed",
     "traj.searchPlaceholder": "Filter by title, origin, model, ID…",
     "traj.all": "All",
     "traj.completed": "Completed",
@@ -444,6 +531,21 @@ const DICT = {
     "traj.systemPrompts": "System Prompts",
     "traj.toolSets": "Tool Sets",
     "traj.toastDeleted": "Trajectory deleted",
+    "traj.backToList": "Back to Trajectories",
+    "traj.emptyTimeline": "No timeline events in this trajectory",
+    "traj.emptyRuns": "No execution runs recorded in this trajectory",
+    "traj.emptyErrors": "No errors recorded in this trajectory",
+    "traj.showAllEvents": "Show all events",
+    "traj.copyAll": "Copy all",
+    "traj.emptyAssistantToolTurn": "(tool dispatch turn)",
+    "traj.conversationSection": "Conversation",
+    "traj.runsSection": "Execution Runs",
+    "traj.errOfTools": "err /",
+    "traj.hiddenByFilters": "Selected trajectory is hidden by current filters",
+    "traj.invalidData": "Trajectory payload is empty or invalid",
+    "traj.legacyDefsEmpty":
+      "No deduplicated contextDefinitions in this trajectory (legacy schema v1).",
+    "traj.showFullRawJson": "Show full JSON",
     "sync.configTitle": "Encrypted Config Sync",
     "sync.configEmpty": "No config sync snapshot yet",
     "sync.configEmptyHint":
@@ -462,6 +564,9 @@ const DICT = {
     "sync.chunksUnit": "chunks",
     "sync.toastConfigDeleted": "Deleted snapshot version",
     "sync.toastArchiveDeleted": "Deleted archive snapshot",
+    "sync.deviceFallback": "device",
+    "sync.configLoadFailed": "Config Sync failed to load",
+    "sync.archiveLoadFailed": "Archive list failed to load",
     "cmd.placeholder": "Type a command or search views, clients, traces…",
     "cmd.empty": "No matching commands",
     "cmd.groupNav": "Navigation",
@@ -485,9 +590,29 @@ const DICT = {
   },
 };
 
+function safeReadStorage(key) {
+  try {
+    return window.localStorage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function safeWriteStorage(key, val) {
+  try {
+    window.localStorage?.setItem(key, val);
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
+
+const savedLocale = safeReadStorage("df.console.locale");
 let currentLocale =
-  localStorage.getItem("df.console.locale") ||
-  (navigator.language?.toLowerCase().startsWith("zh") ? "zh-CN" : "en");
+  savedLocale === "en" || savedLocale === "zh-CN"
+    ? savedLocale
+    : navigator.language?.toLowerCase().startsWith("zh")
+      ? "zh-CN"
+      : "en";
 
 export function getLocale() {
   return currentLocale;
@@ -495,7 +620,7 @@ export function getLocale() {
 
 export function setLocale(next) {
   currentLocale = next === "en" ? "en" : "zh-CN";
-  localStorage.setItem("df.console.locale", currentLocale);
+  safeWriteStorage("df.console.locale", currentLocale);
   document.documentElement.lang = currentLocale;
 }
 

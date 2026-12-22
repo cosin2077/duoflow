@@ -79,6 +79,8 @@ function patchOverviewInPlace(container, ctx) {
     "#ov-sub-storage",
     `${t("overview.available")}: ${formatBytes(d.storage.availableBytes)}${d.storage.quotaBytes > 0 ? ` · ${d.quotaPct}%` : ""}`,
   );
+  const progWrap = container.querySelector("#ov-storage-prog");
+  if (progWrap) progWrap.style.display = d.storage.quotaBytes > 0 ? "" : "none";
   const prog = container.querySelector("#ov-storage-bar");
   if (prog) prog.style.width = `${d.quotaPct}%`;
 
@@ -87,10 +89,34 @@ function patchOverviewInPlace(container, ctx) {
     fleetBadge.textContent = String((ctx.clients || []).length);
     fleetBadge.className = `df-nav-badge ${(ctx.clients || []).length > 0 ? "is-live" : ""}`;
   }
+
+  const verEl = container.querySelector("#ov-server-ver");
+  if (verEl) {
+    if (d.server.version) {
+      verEl.textContent = `v${d.server.version}`;
+      verEl.style.display = "";
+    } else {
+      verEl.style.display = "none";
+    }
+  }
   setText(
     "#ov-server-uptime",
     `${t("overview.uptime")} ${formatUptime(d.server.uptime)} · ${d.server.basePath || "/api"}`,
   );
+  setText(
+    "#ov-btn-config-sync",
+    `${t("overview.configSyncPrefix")}: ${d.configSync.found ? `${formatNumber(Number(d.configSync.historyCount || 0) + 1)} ${t("overview.verSuffix")}` : "—"} →`,
+  );
+  setText(
+    "#ov-btn-archives",
+    `${t("overview.archiveV5Prefix")}: ${formatNumber(d.archives.count || 0)} →`,
+  );
+  const capsEl = container.querySelector("#ov-caps");
+  if (capsEl) {
+    const caps = Array.isArray(d.server.capabilities) ? d.server.capabilities : [];
+    capsEl.style.display = caps.length > 0 ? "flex" : "none";
+    capsEl.innerHTML = caps.map((cap) => `<span class="df-cap-chip">${esc(cap)}</span>`).join("");
+  }
 
   // Only refresh dynamic list containers if no descendant inside them holds focus
   const fleetBody = container.querySelector("#ov-fleet-body");
@@ -125,7 +151,7 @@ function renderFleetCardBody(clients, locale) {
           </div>
           <div class="df-row-meta">
             <span class="mono truncate" style="max-width:168px">${esc(c.clientId)}</span>
-            <span>${esc(formatTabCount(c.tabs.length))}</span>
+            <span>${esc(formatTabCount((c.tabs || []).length))}</span>
             <span>${esc(formatRelativeTime(c.updatedAt, locale))}</span>
           </div>
         </div>
@@ -159,7 +185,7 @@ function renderTrajCardBody(recentTraj, locale) {
           <div class="df-row-meta">
             <span>${esc(item.origin || "—")}</span>
             ${item.model ? `<span class="mono">${esc(item.model)}</span>` : ""}
-            ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} tok</span>` : ""}
+            ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
             <span>${esc(formatRelativeTime(item.receivedAt, locale))}</span>
           </div>
         </div>
@@ -229,16 +255,17 @@ export function renderOverviewView(container, ctx, opts = {}) {
           <div class="df-kpi-sub" id="ov-sub-clients">${formatNumber(d.remote.totalTabs)} ${esc(t("overview.openTabs"))}</div>
         </button>
 
-        <button type="button" class="df-card df-kpi-card" data-kpi-nav="trajectories">
+        <div class="df-card df-kpi-card df-kpi-card-composite">
+          <button type="button" class="df-kpi-card-hit" data-kpi-nav="trajectories" aria-label="${esc(t("overview.trajectories"))}"></button>
           <div>
             <div class="df-kpi-label">
               <span>${esc(t("overview.trajectories"))}</span>
-              <span class="df-pill df-pill-amber" id="ov-pill-issues" data-kpi-issues="1" style="${d.traj.issueCount > 0 ? "" : "display:none"}">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesPill"))}</span>
+              <button type="button" class="df-pill df-pill-amber df-pill-action" id="ov-pill-issues" data-kpi-issues="1" aria-label="${esc(t("overview.filterIssuesAria"))}" style="${d.traj.issueCount > 0 ? "" : "display:none"}">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesPill"))}</button>
             </div>
             <div class="df-kpi-value" id="ov-val-traj">${formatNumber(d.traj.total)}</div>
           </div>
           <div class="df-kpi-sub" id="ov-sub-traj">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesCount"))}</div>
-        </button>
+        </div>
 
         <button type="button" class="df-card df-kpi-card" data-kpi-nav="remote">
           <div>
@@ -255,11 +282,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
           <div>
             <div class="df-kpi-label"><span>${esc(t("overview.storage"))}</span></div>
             <div class="df-kpi-value" id="ov-val-storage">${esc(formatBytes(d.storage.usageBytes))}</div>
-            ${
-              d.storage.quotaBytes > 0
-                ? `<div class="df-progress"><span id="ov-storage-bar" style="width:${d.quotaPct}%"></span></div>`
-                : ""
-            }
+            <div class="df-progress" id="ov-storage-prog" style="${d.storage.quotaBytes > 0 ? "" : "display:none"}"><span id="ov-storage-bar" style="width:${d.quotaPct}%"></span></div>
           </div>
           <div class="df-kpi-sub" id="ov-sub-storage">
             ${esc(t("overview.available"))}: ${esc(formatBytes(d.storage.availableBytes))}
@@ -305,21 +328,21 @@ export function renderOverviewView(container, ctx, opts = {}) {
         <div class="df-card-header">
           <div class="df-card-title">
             <span>${esc(t("overview.serverInfo"))}</span>
-            <span class="df-pill mono">v${esc(d.server.version || "—")}</span>
+            <span class="df-pill mono" id="ov-server-ver" style="${d.server.version ? "" : "display:none"}">${d.server.version ? `v${esc(d.server.version)}` : ""}</span>
             <span class="muted" id="ov-server-uptime" style="font-weight:400;font-size:12px">
               ${esc(t("overview.uptime"))} ${esc(formatUptime(d.server.uptime))} · ${esc(d.server.basePath || "/api")}
             </span>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="sync">
-              Config Sync: ${d.configSync.found ? `${d.configSync.historyCount + 1} ${esc(t("overview.verSuffix"))}` : "—"} →
+          <div class="df-server-links">
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="ov-btn-config-sync" data-goto="sync">
+              ${esc(t("overview.configSyncPrefix"))}: ${d.configSync.found ? `${formatNumber(Number(d.configSync.historyCount || 0) + 1)} ${esc(t("overview.verSuffix"))}` : "—"} →
             </button>
-            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="sync">
-              Archive v5: ${d.archives.count} →
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="ov-btn-archives" data-goto="sync">
+              ${esc(t("overview.archiveV5Prefix"))}: ${formatNumber(d.archives.count || 0)} →
             </button>
           </div>
         </div>
-        <div style="padding:12px 15px;display:flex;flex-wrap:wrap;gap:6px">
+        <div id="ov-caps" class="df-caps-strip" style="${(d.server.capabilities || []).length > 0 ? "display:flex" : "display:none"}">
           ${(d.server.capabilities || [])
             .map((cap) => `<span class="df-cap-chip">${esc(cap)}</span>`)
             .join("")}
@@ -328,18 +351,21 @@ export function renderOverviewView(container, ctx, opts = {}) {
     </div>
   `;
 
+  container.querySelector("#ov-pill-issues")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    navigate("trajectories", { issuesOnly: true });
+  });
   container.querySelectorAll("[data-kpi-nav]").forEach((el) => {
-    el.addEventListener("click", (e) => {
-      if (e.target.closest("[data-kpi-issues]")) {
-        navigate("trajectories", { issuesOnly: true });
-        return;
-      }
+    el.addEventListener("click", () => {
       const target = el.getAttribute("data-kpi-nav");
-      navigate(target, target === "trajectories" ? { resetIssues: true } : {});
+      navigate(target, target === "trajectories" ? { resetFilters: true } : {});
     });
   });
   container.querySelectorAll("[data-goto]").forEach((el) => {
-    el.addEventListener("click", () => navigate(el.getAttribute("data-goto")));
+    el.addEventListener("click", () => {
+      const target = el.getAttribute("data-goto");
+      navigate(target, target === "trajectories" ? { resetFilters: true } : {});
+    });
   });
   bindFleetRows(container, navigate);
   bindTrajRows(container, navigate);

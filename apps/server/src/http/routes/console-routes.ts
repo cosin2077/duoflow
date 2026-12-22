@@ -80,6 +80,8 @@ function buildConsoleHtml(assetBase: string): string {
       <div class="df-boot-spinner"></div>
     </div>
   </div>
+  <div class="df-toast-stack" id="df-toast-stack" role="status" aria-live="polite" aria-atomic="false"></div>
+  <div class="df-sr-only" id="df-toast-alert" role="alert" aria-live="assertive" aria-atomic="true"></div>
   <script type="module" src="${escapedBase}/assets/app.js?v=${SERVER_VERSION}"></script>
 </body>
 </html>`;
@@ -145,6 +147,8 @@ export async function registerConsoleRoutes(
   app.get(`${apiMount}/console/auth/me`, { schema: { hide: true } }, async (request, reply) => {
     const authRequired = isAuthRequired(context);
     const multiUser = context.authConfig.multiUser;
+    const supportsPassword = context.authConfig.users.some((u) => Boolean(u.password));
+    const supportsToken = context.authConfig.users.some((u) => Boolean(u.token));
 
     const resolved = context.consoleSessions.resolveUser(request);
     if (resolved) {
@@ -153,6 +157,8 @@ export async function registerConsoleRoutes(
         authenticated: true,
         authRequired,
         multiUser,
+        supportsPassword,
+        supportsToken,
         serverVersion: SERVER_VERSION,
         user: { username: resolved.user.username },
         csrfToken: resolved.session.csrfToken,
@@ -170,6 +176,8 @@ export async function registerConsoleRoutes(
         authenticated: true,
         authRequired,
         multiUser,
+        supportsPassword,
+        supportsToken,
         serverVersion: SERVER_VERSION,
         user: { username: headerUser.username },
         csrfToken: session.csrfToken,
@@ -185,14 +193,14 @@ export async function registerConsoleRoutes(
         authenticated: true,
         authRequired: false,
         multiUser: false,
+        supportsPassword,
+        supportsToken,
         serverVersion: SERVER_VERSION,
         user: { username: defaultUser.username },
         csrfToken: session.csrfToken,
       };
     }
 
-    const supportsPassword = context.authConfig.users.some((u) => Boolean(u.password));
-    const supportsToken = context.authConfig.users.some((u) => Boolean(u.token));
     return {
       ok: true,
       authenticated: false,
@@ -229,6 +237,8 @@ export async function registerConsoleRoutes(
         authenticated: true,
         authRequired: isAuthRequired(context),
         multiUser: context.authConfig.multiUser,
+        supportsPassword: context.authConfig.users.some((u) => Boolean(u.password)),
+        supportsToken: context.authConfig.users.some((u) => Boolean(u.token)),
         serverVersion: SERVER_VERSION,
         user: { username: user.username },
         csrfToken: session.csrfToken,

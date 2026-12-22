@@ -1,4 +1,25 @@
-import { t } from "./i18n.js";
+import { getLocale, t } from "./i18n.js";
+
+export function safeGetStorage(key) {
+  try {
+    return window.localStorage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function safeSetStorage(key, value) {
+  try {
+    window.localStorage?.setItem(key, value);
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
+
+export function isSafeImageDataUrl(value) {
+  if (typeof value !== "string") return false;
+  return /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(value.trim());
+}
 
 export function esc(value) {
   return String(value ?? "")
@@ -79,7 +100,7 @@ export function formatTime(ts) {
   const ms = toEpochMs(ts);
   if (!Number.isFinite(ms) || ms <= 0) return "—";
   try {
-    return new Date(ms).toLocaleString();
+    return new Date(ms).toLocaleString(getLocale());
   } catch {
     return "—";
   }
@@ -89,9 +110,22 @@ export function statusPillClass(status) {
   const s = String(status ?? "").toLowerCase();
   if (s === "completed" || s === "ready" || s === "online" || s === "committed")
     return "df-pill-green";
-  if (s === "running" || s === "claimed" || s === "dispatched" || s === "opening" || s === "queued")
+  if (
+    s === "running" ||
+    s === "claimed" ||
+    s === "dispatched" ||
+    s === "opening" ||
+    s === "queued" ||
+    s === "loading"
+  )
     return "df-pill-blue";
-  if (s === "aborted" || s === "cancelled" || s === "cancel_requested" || s === "uncertain")
+  if (
+    s === "aborted" ||
+    s === "cancelled" ||
+    s === "cancel_requested" ||
+    s === "uncertain" ||
+    s === "busy"
+  )
     return "df-pill-amber";
   if (s === "failed" || s === "error") return "df-pill-red";
   return "";
@@ -147,25 +181,25 @@ export function setButtonBusy(btn, busy, busyLabel = "") {
   if (busy) {
     if (!btn.dataset.busyOrigHtml) {
       btn.dataset.busyOrigHtml = btn.innerHTML;
-      if (btn.textContent.trim().length > 0) {
-        btn.style.minWidth = `${Math.ceil(btn.getBoundingClientRect().width)}px`;
-      }
+      btn.dataset.busyOrigAria = btn.getAttribute("aria-label") || "";
     }
     btn.disabled = true;
     btn.classList.add("is-busy");
     btn.setAttribute("aria-busy", "true");
-    const isIconOnly = btn.classList.contains("df-btn-icon");
-    btn.innerHTML = isIconOnly
-      ? `<span class="df-inline-spinner" aria-hidden="true"></span>`
-      : `<span class="df-inline-spinner" aria-hidden="true"></span><span>${esc(busyLabel || t("common.working"))}</span>`;
+    if (busyLabel) btn.setAttribute("aria-label", busyLabel);
+    btn.innerHTML = `<span class="df-btn-label" aria-hidden="true">${btn.dataset.busyOrigHtml}</span><span class="df-btn-spinner-overlay" aria-hidden="true"><span class="df-inline-spinner"></span></span>`;
   } else {
     btn.disabled = false;
     btn.classList.remove("is-busy");
     btn.removeAttribute("aria-busy");
-    btn.style.minWidth = "";
-    if (btn.dataset.busyOrigHtml) {
+    if (btn.dataset.busyOrigHtml !== undefined) {
       btn.innerHTML = btn.dataset.busyOrigHtml;
       delete btn.dataset.busyOrigHtml;
+    }
+    if (btn.dataset.busyOrigAria !== undefined) {
+      if (btn.dataset.busyOrigAria) btn.setAttribute("aria-label", btn.dataset.busyOrigAria);
+      else btn.removeAttribute("aria-label");
+      delete btn.dataset.busyOrigAria;
     }
   }
 }
@@ -175,7 +209,7 @@ export function renderErrorBanner({ message, retryId = "", compact = false }) {
     <div class="df-alert df-alert-error ${compact ? "is-compact" : ""}" role="alert" style="justify-content:space-between;align-items:center">
       <div style="display:flex;align-items:flex-start;gap:8px;min-width:0">
         ${icon("alert")}
-        <span style="word-break:break-word">${esc(message)}</span>
+        <span style="min-width:0;overflow-wrap:anywhere;word-break:break-word">${esc(message)}</span>
       </div>
       ${retryId ? `<button type="button" class="df-btn df-btn-sm" id="${esc(retryId)}" style="flex-shrink:0">${esc(t("common.retry"))}</button>` : ""}
     </div>
@@ -186,20 +220,20 @@ export function flashCopied(btn) {
   if (!btn || !(btn instanceof HTMLElement)) return;
   if (!btn.dataset.origHtml) {
     btn.dataset.origHtml = btn.innerHTML;
-    if (btn.textContent.trim().length > 0) {
-      btn.style.minWidth = `${Math.ceil(btn.getBoundingClientRect().width)}px`;
-    }
   }
   clearTimeout(Number(btn.dataset.copyTimer || 0));
   btn.classList.add("is-copied");
-  const hasLabel = btn.textContent.trim().length > 0;
-  btn.innerHTML = hasLabel
-    ? `${icon("check")}<span>${esc(t("common.copied"))}</span>`
-    : icon("check");
+  const svg = btn.querySelector("svg");
+  if (svg) {
+    const tmp = document.createElement("span");
+    tmp.innerHTML = icon("check");
+    if (tmp.firstElementChild) svg.replaceWith(tmp.firstElementChild);
+  } else if (!btn.textContent.trim()) {
+    btn.innerHTML = icon("check");
+  }
   const timer = setTimeout(() => {
     btn.classList.remove("is-copied");
-    btn.style.minWidth = "";
-    if (btn.dataset.origHtml) {
+    if (btn.dataset.origHtml !== undefined) {
       btn.innerHTML = btn.dataset.origHtml;
       delete btn.dataset.origHtml;
     }
@@ -210,15 +244,43 @@ export function flashCopied(btn) {
 
 /* ==================== Toasts (Deduplicated, Capped at 3, Smooth Collapse) ==================== */
 let toastContainer = null;
+let alertAnnouncer = null;
 const activeToasts = [];
 
+export function ensureToastRegions() {
+  if (!toastContainer || !document.contains(toastContainer)) {
+    toastContainer = document.getElementById("df-toast-stack");
+    if (!toastContainer) {
+      toastContainer = document.createElement("div");
+      toastContainer.id = "df-toast-stack";
+      toastContainer.className = "df-toast-stack";
+      toastContainer.setAttribute("role", "status");
+      toastContainer.setAttribute("aria-live", "polite");
+      toastContainer.setAttribute("aria-atomic", "false");
+      document.body.appendChild(toastContainer);
+    }
+  }
+  if (!alertAnnouncer || !document.contains(alertAnnouncer)) {
+    alertAnnouncer = document.getElementById("df-toast-alert");
+    if (!alertAnnouncer) {
+      alertAnnouncer = document.createElement("div");
+      alertAnnouncer.id = "df-toast-alert";
+      alertAnnouncer.className = "df-sr-only";
+      alertAnnouncer.setAttribute("role", "alert");
+      alertAnnouncer.setAttribute("aria-live", "assertive");
+      alertAnnouncer.setAttribute("aria-atomic", "true");
+      document.body.appendChild(alertAnnouncer);
+    }
+  }
+}
+
 export function showToast(message, kind = "info") {
-  if (!toastContainer) {
-    toastContainer = document.createElement("div");
-    toastContainer.className = "df-toast-stack";
-    toastContainer.setAttribute("role", "status");
-    toastContainer.setAttribute("aria-live", "polite");
-    document.body.appendChild(toastContainer);
+  ensureToastRegions();
+  if (kind === "error" && alertAnnouncer) {
+    alertAnnouncer.textContent = "";
+    requestAnimationFrame(() => {
+      if (alertAnnouncer) alertAnnouncer.textContent = String(message || "");
+    });
   }
 
   // Deduplicate matching visible toast: pulse & extend lifetime
@@ -316,6 +378,15 @@ export function bindModalFocusTrap(modalEl, onEscape) {
   return () => document.removeEventListener("keydown", onKeyDown, true);
 }
 
+const openDialogs = new Set();
+
+export function dismissAllDialogs() {
+  for (const dismiss of Array.from(openDialogs)) {
+    dismiss();
+  }
+  openDialogs.clear();
+}
+
 export function openConfirmDialog({
   title,
   description = "",
@@ -347,17 +418,18 @@ export function openConfirmDialog({
     let fallbackTimer = null;
     let untrap = () => {};
 
-    const close = (result) => {
+    const close = (result, immediate = false) => {
       if (settled) return;
       settled = true;
+      openDialogs.delete(forceDismiss);
       untrap();
-      host.classList.add("is-closing");
       const done = () => {
         if (cleaned) return;
         cleaned = true;
         clearTimeout(fallbackTimer);
         host.remove();
         if (
+          !immediate &&
           prevFocused &&
           document.contains(prevFocused) &&
           !document.querySelector(".df-cmd-modal, .df-dialog-modal")
@@ -365,12 +437,19 @@ export function openConfirmDialog({
           prevFocused.focus();
         }
       };
-      host.addEventListener("animationend", (e) => {
-        if (e.target === host) done();
-      });
-      fallbackTimer = setTimeout(done, 150);
+      if (immediate) {
+        done();
+      } else {
+        host.classList.add("is-closing");
+        host.addEventListener("animationend", (e) => {
+          if (e.target === host) done();
+        });
+        fallbackTimer = setTimeout(done, 150);
+      }
       resolve(result);
     };
+    const forceDismiss = () => close(false, true);
+    openDialogs.add(forceDismiss);
 
     untrap = bindModalFocusTrap(modal, () => close(false));
     host.addEventListener("click", (e) => {
@@ -427,17 +506,18 @@ export function openPromptDialog({
     let fallbackTimer = null;
     let untrap = () => {};
 
-    const close = (result) => {
+    const close = (result, immediate = false) => {
       if (settled) return;
       settled = true;
+      openDialogs.delete(forceDismiss);
       untrap();
-      host.classList.add("is-closing");
       const done = () => {
         if (cleaned) return;
         cleaned = true;
         clearTimeout(fallbackTimer);
         host.remove();
         if (
+          !immediate &&
           prevFocused &&
           document.contains(prevFocused) &&
           !document.querySelector(".df-cmd-modal, .df-dialog-modal")
@@ -445,12 +525,19 @@ export function openPromptDialog({
           prevFocused.focus();
         }
       };
-      host.addEventListener("animationend", (e) => {
-        if (e.target === host) done();
-      });
-      fallbackTimer = setTimeout(done, 150);
+      if (immediate) {
+        done();
+      } else {
+        host.classList.add("is-closing");
+        host.addEventListener("animationend", (e) => {
+          if (e.target === host) done();
+        });
+        fallbackTimer = setTimeout(done, 150);
+      }
       resolve(result);
     };
+    const forceDismiss = () => close(null, true);
+    openDialogs.add(forceDismiss);
 
     untrap = bindModalFocusTrap(form, () => close(null));
     host.addEventListener("click", (e) => {
@@ -476,6 +563,90 @@ export function openPromptDialog({
 /* ==================== Gliding Indicator & Smooth Details ==================== */
 const tabResizeObservers = new WeakMap();
 
+export function syncTabsScrollMask(tabsBar) {
+  if (!tabsBar) return;
+  const maxScroll = Math.max(0, tabsBar.scrollWidth - tabsBar.clientWidth);
+  tabsBar.classList.toggle("has-scroll-left", tabsBar.scrollLeft > 4);
+  tabsBar.classList.toggle("has-scroll-right", maxScroll - tabsBar.scrollLeft > 4);
+}
+
+export function bindTablistKeys(tabsBar) {
+  if (!tabsBar || tabsBar.dataset.tablistBound) return;
+  tabsBar.dataset.tablistBound = "1";
+  const syncRoving = () => {
+    const tabs = Array.from(tabsBar.querySelectorAll('[role="tab"]'));
+    let hasSelected = false;
+    tabs.forEach((tab) => {
+      const active =
+        tab.getAttribute("aria-selected") === "true" || tab.classList.contains("is-active");
+      if (active) hasSelected = true;
+      tab.tabIndex = active ? 0 : -1;
+    });
+    if (!hasSelected && tabs[0]) tabs[0].tabIndex = 0;
+  };
+  syncRoving();
+  syncTabsScrollMask(tabsBar);
+  tabsBar.addEventListener("scroll", () => syncTabsScrollMask(tabsBar), { passive: true });
+  tabsBar.addEventListener("click", () => queueMicrotask(syncRoving));
+  tabsBar.addEventListener("keydown", (e) => {
+    const tabs = Array.from(tabsBar.querySelectorAll('[role="tab"]'));
+    if (tabs.length < 2) return;
+    const curIdx = tabs.indexOf(document.activeElement);
+    if (curIdx < 0) return;
+    let nextIdx = -1;
+    if (e.key === "ArrowRight") nextIdx = (curIdx + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") nextIdx = (curIdx - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = tabs.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      tabs.forEach((tab, idx) => {
+        tab.tabIndex = idx === nextIdx ? 0 : -1;
+      });
+      tabs[nextIdx].focus();
+      tabs[nextIdx].click();
+      tabs[nextIdx].scrollIntoView({ inline: "nearest", block: "nearest" });
+      syncTabsScrollMask(tabsBar);
+    }
+  });
+}
+
+export function bindRovingListbox(listEl, optionSelector) {
+  if (!listEl) return;
+  const syncRoving = () => {
+    const options = Array.from(listEl.querySelectorAll(optionSelector));
+    if (options.length === 0) return;
+    let activeIdx = options.findIndex(
+      (el) => el.getAttribute("aria-selected") === "true" || el.classList.contains("is-selected"),
+    );
+    if (activeIdx < 0) activeIdx = 0;
+    options.forEach((el, idx) => {
+      el.tabIndex = idx === activeIdx ? 0 : -1;
+    });
+  };
+  syncRoving();
+  if (listEl.dataset.rovingBound) return;
+  listEl.dataset.rovingBound = "1";
+  listEl.addEventListener("keydown", (e) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const options = Array.from(listEl.querySelectorAll(optionSelector));
+    if (options.length === 0) return;
+    const curIdx = options.indexOf(document.activeElement);
+    if (curIdx < 0) return;
+    e.preventDefault();
+    let nextIdx = curIdx;
+    if (e.key === "ArrowDown") nextIdx = (curIdx + 1) % options.length;
+    else if (e.key === "ArrowUp") nextIdx = (curIdx - 1 + options.length) % options.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = options.length - 1;
+    options.forEach((el, idx) => {
+      el.tabIndex = idx === nextIdx ? 0 : -1;
+    });
+    options[nextIdx].focus();
+    options[nextIdx].scrollIntoView({ block: "nearest" });
+  });
+}
+
 export function positionTabIndicator(tabsBar, animate = true) {
   if (!tabsBar) return;
   let indicator = tabsBar.querySelector(".df-tab-indicator");
@@ -487,11 +658,15 @@ export function positionTabIndicator(tabsBar, animate = true) {
   }
   if (!tabResizeObservers.has(tabsBar) && typeof ResizeObserver === "function") {
     const ro = new ResizeObserver(() => {
-      if (tabsBar.isConnected) positionTabIndicator(tabsBar, false);
+      if (tabsBar.isConnected) {
+        positionTabIndicator(tabsBar, false);
+        syncTabsScrollMask(tabsBar);
+      }
     });
     ro.observe(tabsBar);
     tabResizeObservers.set(tabsBar, ro);
   }
+  syncTabsScrollMask(tabsBar);
   const active = tabsBar.querySelector(".df-tab.is-active");
   if (!active) {
     indicator.style.opacity = "0";
@@ -651,6 +826,11 @@ const ICONS = {
     '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
   keyboard:
     '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/></svg>',
+  arrowLeft:
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>',
+  archive:
+    '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>',
+  more: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>',
 };
 
 export function icon(name) {

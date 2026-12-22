@@ -3,6 +3,7 @@ import { getLocale, t } from "./i18n.js";
 import {
   esc,
   formatBytes,
+  formatNumber,
   formatRelativeTime,
   formatTime,
   icon,
@@ -17,58 +18,79 @@ import {
 const state = {
   loaded: false,
   loading: false,
-  error: "",
+  configError: "",
+  archiveError: "",
   configMeta: null,
   archives: [],
+  requestSeq: 0,
 };
 
-export async function loadSyncData(onDone) {
-  if (state.loading) return;
+export function resetSyncState() {
+  state.requestSeq += 1;
+  state.loaded = false;
+  state.loading = false;
+  state.configError = "";
+  state.archiveError = "";
+  state.configMeta = null;
+  state.archives = [];
+}
+
+export async function loadSyncData(onDone, opts = {}) {
+  const force = Boolean(opts.force);
+  if (state.loading && !force) return;
+  const seq = ++state.requestSeq;
   state.loading = true;
-  state.error = "";
+  state.configError = "";
+  state.archiveError = "";
   const startedAt = Date.now();
   try {
     const [cfgResult, archResult] = await Promise.allSettled([
       api.getConfigSyncMeta(),
       api.listArchiveSnapshots(30),
     ]);
-    const errors = [];
+    if (seq !== state.requestSeq) return;
     if (cfgResult.status === "fulfilled") {
       state.configMeta = cfgResult.value;
     } else if (cfgResult.reason?.status === 404) {
       state.configMeta = { found: false, history: [] };
     } else {
-      errors.push(cfgResult.reason?.message || "Config Sync failed");
+      state.configError = cfgResult.reason?.message || t("sync.configLoadFailed");
     }
     if (archResult.status === "fulfilled") {
-      state.archives = archResult.value?.snapshots || [];
+      state.archives = Array.isArray(archResult.value?.snapshots) ? archResult.value.snapshots : [];
     } else {
-      errors.push(archResult.reason?.message || "Archive list failed");
+      state.archiveError = archResult.reason?.message || t("sync.archiveLoadFailed");
     }
-    state.error = errors.join(" · ");
   } catch (err) {
-    state.error = err.message || t("sync.loadError");
+    if (seq !== state.requestSeq) return;
+    const msg = err.message || t("sync.loadError");
+    state.configError = msg;
+    state.archiveError = msg;
   } finally {
-    const elapsed = Date.now() - startedAt;
-    if (state.loaded && elapsed < 360) {
-      await new Promise((r) => setTimeout(r, 360 - elapsed));
+    if (seq === state.requestSeq) {
+      const elapsed = Date.now() - startedAt;
+      if (state.loaded && elapsed < 360) {
+        await new Promise((r) => setTimeout(r, 360 - elapsed));
+      }
+      if (seq === state.requestSeq) {
+        state.loaded = true;
+        state.loading = false;
+        onDone?.();
+      }
     }
-    state.loaded = true;
-    state.loading = false;
-    onDone?.();
   }
 }
 
 export function renderSyncView(container, ctx, opts = {}) {
   const locale = getLocale();
   const rerender = () => {
-    if (!container.isConnected) return;
+    if (!container.isConnected || container.dataset.view !== "sync") return;
     renderSyncView(container, ctx, { isPoll: false });
   };
 
-  if (!state.loaded && !state.loading) {
+  if (!state.loaded) {
     container.innerHTML = `<div class="df-page">${renderSkeletonRows(4)}</div>`;
-    void loadSyncData(rerender);
+    if (!state.loading) void loadSyncData(rerender);
     return;
   }
 
@@ -77,20 +99,11 @@ export function renderSyncView(container, ctx, opts = {}) {
   }
 
   const cfg = state.configMeta;
-  const history = cfg?.history || [];
-  const snapshots = state.archives || [];
+  const history = Array.isArray(cfg?.history) ? cfg.history : [];
+  const snapshots = Array.isArray(state.archives) ? state.archives : [];
 
   container.innerHTML = `
     <div class="df-page">
-      ${
-        state.error
-          ? renderErrorBanner({
-              message: `${t("sync.loadError")}: ${state.error}`,
-              retryId: "sy-retry",
-            })
-          : ""
-      }
-
       <div class="df-grid-2">
         <div class="df-card df-card-tight">
           <div class="df-card-header">
@@ -103,12 +116,23 @@ export function renderSyncView(container, ctx, opts = {}) {
             </button>
           </div>
           ${
-            !cfg?.found
-              ? renderEmptyState({
-                  iconName: "sync",
-                  title: t("sync.configEmpty"),
-                  hint: t("sync.configEmptyHint"),
+            state.configError
+              ? renderErrorBanner({
+                  message: `${t("sync.configLoadFailed")}: ${state.configError}`,
+                  retryId: "sy-retry-config",
+                  compact: true,
                 })
+              : ""
+          }
+          ${
+            !cfg?.found
+              ? state.configError
+                ? ""
+                : renderEmptyState({
+                    iconName: "sync",
+                    title: t("sync.configEmpty"),
+                    hint: t("sync.configEmptyHint"),
+                  })
               : `<div style="padding:14px 16px;border-bottom:1px solid var(--border)">
                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
                     <span class="df-pill df-pill-green">${esc(t("sync.encryptedBadge"))}</span>
@@ -144,7 +168,9 @@ export function renderSyncView(container, ctx, opts = {}) {
                             (h) => `
                           <div class="df-row">
                             <div class="df-row-main">
-                              <div class="df-row-title mono" style="font-size:12px">${esc(h.id)}</div>
+                              <div class="df-row-title mono" style="font-size:12px">
+                                <span class="truncate" title="${esc(h.id)}">${esc(h.id)}</span>
+                              </div>
                               <div class="df-row-meta">
                                 <span>${esc(formatTime(h.updatedAt))}</span>
                                 <span>${esc(formatBytes(h.sizeBytes ?? h.bytes))}</span>
@@ -166,7 +192,7 @@ export function renderSyncView(container, ctx, opts = {}) {
         <div class="df-card df-card-tight">
           <div class="df-card-header">
             <div class="df-card-title">
-              ${icon("docs")}
+              ${icon("archive")}
               <span>${esc(t("sync.archiveTitle"))}</span>
               <span class="df-nav-badge">${snapshots.length}</span>
             </div>
@@ -177,26 +203,39 @@ export function renderSyncView(container, ctx, opts = {}) {
             </div>
           </div>
           ${
-            snapshots.length === 0
-              ? renderEmptyState({
-                  iconName: "docs",
-                  title: t("sync.archiveEmpty"),
-                  hint: t("sync.archiveEmptyHint"),
+            state.archiveError
+              ? renderErrorBanner({
+                  message: `${t("sync.archiveLoadFailed")}: ${state.archiveError}`,
+                  retryId: "sy-retry-archive",
+                  compact: true,
                 })
+              : ""
+          }
+          ${
+            snapshots.length === 0
+              ? state.archiveError
+                ? ""
+                : renderEmptyState({
+                    iconName: "archive",
+                    title: t("sync.archiveEmpty"),
+                    hint: t("sync.archiveEmptyHint"),
+                  })
               : `<div class="df-list">
                   ${snapshots
-                    .map(
-                      (s) => `
+                    .map((s) => {
+                      const deviceLabel =
+                        s.device?.name || s.device?.id || t("sync.deviceFallback");
+                      return `
                     <div class="df-row">
                       <div class="df-row-main">
                         <div class="df-row-title">
-                          <span class="mono truncate" style="font-size:12px">${esc(s.id)}</span>
-                          <span class="df-pill">${esc(s.device?.name || s.device?.id || "device")}</span>
+                          <span class="mono truncate" style="font-size:12px" title="${esc(s.id)}">${esc(s.id)}</span>
+                          <span class="df-pill df-pill-capped" title="${esc(deviceLabel)}">${esc(deviceLabel)}</span>
                         </div>
                         <div class="df-row-meta">
                           <span>${esc(formatRelativeTime(s.createdAt, locale))}</span>
-                          <span>${s.siteCount ?? 0} ${esc(t("sync.sitesUnit"))}</span>
-                          <span>${s.totalChunks ?? 0} ${esc(t("sync.chunksUnit"))}</span>
+                          <span>${esc(formatNumber(s.siteCount ?? 0))} ${esc(t("sync.sitesUnit"))}</span>
+                          <span>${esc(formatNumber(s.totalChunks ?? 0))} ${esc(t("sync.chunksUnit"))}</span>
                           <span>${esc(formatBytes(s.totalBytes))}</span>
                         </div>
                       </div>
@@ -205,8 +244,8 @@ export function renderSyncView(container, ctx, opts = {}) {
                           ${icon("trash")}
                         </button>
                       </div>
-                    </div>`,
-                    )
+                    </div>`;
+                    })
                     .join("")}
                 </div>`
           }
@@ -221,11 +260,12 @@ export function renderSyncView(container, ctx, opts = {}) {
       btn.classList.add("is-refreshing");
       btn.disabled = true;
     }
-    void loadSyncData(rerender);
+    void loadSyncData(rerender, { force: true });
   };
 
   container.querySelector("#sy-reload")?.addEventListener("click", triggerReload);
-  container.querySelector("#sy-retry")?.addEventListener("click", triggerReload);
+  container.querySelector("#sy-retry-config")?.addEventListener("click", triggerReload);
+  container.querySelector("#sy-retry-archive")?.addEventListener("click", triggerReload);
 
   container.querySelectorAll("[data-del-cs]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -242,10 +282,10 @@ export function renderSyncView(container, ctx, opts = {}) {
       try {
         await api.deleteConfigSyncVersion(id);
         showToast(t("sync.toastConfigDeleted"), "success");
-        await loadSyncData(rerender);
+        await loadSyncData(rerender, { force: true });
       } catch (err) {
         setButtonBusy(btn, false);
-        showToast(err.message || "Delete failed", "error");
+        showToast(err.message || t("error.deleteFailed"), "error");
       }
     });
   });
@@ -265,10 +305,10 @@ export function renderSyncView(container, ctx, opts = {}) {
       try {
         await api.deleteArchiveSnapshot(id);
         showToast(t("sync.toastArchiveDeleted"), "success");
-        await loadSyncData(rerender);
+        await loadSyncData(rerender, { force: true });
       } catch (err) {
         setButtonBusy(btn, false);
-        showToast(err.message || "Delete failed", "error");
+        showToast(err.message || t("error.deleteFailed"), "error");
       }
     });
   });

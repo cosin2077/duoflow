@@ -122,6 +122,8 @@ test("Console 鉴权：Basic/Token 登录、HttpOnly Cookie、CSRF 校验、任�
   assert.equal(loginRes.statusCode, 200);
   const loginBody = loginRes.json();
   assert.equal(loginBody.authenticated, true);
+  assert.equal(loginBody.supportsPassword, true);
+  assert.equal(loginBody.supportsToken, true);
   assert.equal(loginBody.user.username, "admin");
   assert.ok(typeof loginBody.csrfToken === "string" && loginBody.csrfToken.length >= 32);
   const setCookie = String(loginRes.headers["set-cookie"] ?? "");
@@ -129,6 +131,16 @@ test("Console 鉴权：Basic/Token 登录、HttpOnly Cookie、CSRF 校验、任�
   assert.match(setCookie, /SameSite=Lax/i);
   const adminCookie = extractCookie(loginRes.headers["set-cookie"], "duoflow_console_sid");
   assert.ok(adminCookie.startsWith("duoflow_console_sid="));
+
+  const meAuthed = await app.inject({
+    method: "GET",
+    url: `${API}/console/auth/me`,
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(meAuthed.statusCode, 200);
+  assert.equal(meAuthed.json().authenticated, true);
+  assert.equal(meAuthed.json().supportsPassword, true);
+  assert.equal(meAuthed.json().supportsToken, true);
 
   // 4. 携带 Cookie 调用 GET overview / tasks / trajectories 成功
   const overviewRes = await app.inject({

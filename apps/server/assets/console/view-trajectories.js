@@ -2,6 +2,8 @@ import { api } from "./api.js";
 import { formatOutcomeLabel, getLocale, t } from "./i18n.js";
 import {
   bindAnimatedDetails,
+  bindRovingListbox,
+  bindTablistKeys,
   cancelDetailsAnimations,
   downloadJson,
   esc,
@@ -31,23 +33,52 @@ const state = {
   detailTab: "timeline", // timeline | defs | raw
   timelineFilter: "all", // all | runs | errors
   loadingId: null,
+  inFlight: new Set(),
   detailCache: new Map(),
-  errorCache: new Map(),
+  errorCache: new Map(), // id -> { message, isNotFound }
   openDetails: new Set(),
   expandedLargeBlocks: new Set(),
+  largeTextRegistry: new Map(),
   skeletonTimer: null,
+  mobilePane: "list", // list | detail (<=960px two-step view)
   lastContainer: null,
   lastCtx: null,
 };
 
+export function resetTrajectoriesState() {
+  clearTimeout(state.skeletonTimer);
+  state.skeletonTimer = null;
+  state.search = "";
+  state.outcome = "all";
+  state.issuesOnly = false;
+  state.signal = "";
+  state.selectedId = null;
+  state.lastRenderedDocId = null;
+  state.detailTab = "timeline";
+  state.timelineFilter = "all";
+  state.loadingId = null;
+  state.inFlight.clear();
+  state.detailCache.clear();
+  state.errorCache.clear();
+  state.openDetails.clear();
+  state.expandedLargeBlocks.clear();
+  state.largeTextRegistry.clear();
+  state.mobilePane = "list";
+}
+
 export function selectTrajectoryId(id) {
-  state.selectedId = id || null;
+  const next = id || null;
+  if (state.selectedId !== next) {
+    state.selectedId = next;
+    state.timelineFilter = "all";
+  }
+  state.mobilePane = next ? "detail" : "list";
 }
 
 export function setTrajectoryFilters({ issuesOnly, outcome, search, signal } = {}) {
   if (typeof issuesOnly === "boolean") state.issuesOnly = issuesOnly;
-  if (typeof outcome === "string" && ["all", "completed", "failed", "aborted"].includes(outcome)) {
-    state.outcome = outcome;
+  if (typeof outcome === "string") {
+    state.outcome = ["all", "completed", "failed", "aborted"].includes(outcome) ? outcome : "all";
   }
   if (typeof search === "string") state.search = search;
   if (typeof signal === "string") state.signal = signal;
@@ -67,6 +98,10 @@ export function getSelectedTrajectoryId() {
 }
 
 export function focusTrajectorySearch() {
+  if (state.mobilePane === "detail") {
+    state.mobilePane = "list";
+    syncMobilePaneClass(state.lastContainer);
+  }
   const input = document.getElementById("tr-search");
   if (input) {
     input.focus();
@@ -74,6 +109,13 @@ export function focusTrajectorySearch() {
     return true;
   }
   return false;
+}
+
+function syncMobilePaneClass(container) {
+  const splitRoot = container?.querySelector("#tr-split-root");
+  if (!splitRoot) return;
+  const showDetail = Boolean(state.selectedId && state.mobilePane === "detail");
+  splitRoot.classList.toggle("is-mobile-detail", showDetail);
 }
 
 export function stepTrajectorySelection(delta) {
@@ -91,16 +133,24 @@ export function stepTrajectorySelection(delta) {
       : (curIdx + delta + items.length) % items.length;
   const target = items[nextIdx];
   if (!target) return false;
+  if (target.id === state.selectedId) return true;
   state.selectedId = target.id;
+  state.timelineFilter = "all";
+  state.mobilePane = "detail";
+  syncMobilePaneClass(container);
   ctx.onSelectTrajectory?.(target.id);
-  // In-place selection toggle (no full list DOM rebuild!)
   const listEl = container.querySelector("#tr-list-scroll");
   if (listEl) {
+    const focusInList = listEl.contains(document.activeElement);
     listEl.querySelectorAll("[data-traj-id]").forEach((el) => {
       const active = el.getAttribute("data-traj-id") === target.id;
       el.classList.toggle("is-selected", active);
       el.setAttribute("aria-selected", String(active));
-      if (active) el.scrollIntoView({ block: "nearest" });
+      el.tabIndex = active ? 0 : -1;
+      if (active) {
+        el.scrollIntoView({ block: "nearest" });
+        if (focusInList) el.focus({ preventScroll: true });
+      }
     });
   }
   selectAndLoadDetail(target.id, container, ctx);
@@ -108,16 +158,24 @@ export function stepTrajectorySelection(delta) {
 }
 
 function selectAndLoadDetail(id, container, ctx) {
+  clearTimeout(state.skeletonTimer);
+  state.skeletonTimer = null;
   if (!id) {
+    state.loadingId = null;
     renderInspectorOnly(container, ctx);
     return;
   }
   if (state.detailCache.has(id) || state.errorCache.has(id)) {
+    state.loadingId = null;
     renderInspectorOnly(container, ctx);
     return;
   }
   void loadDetail(id, () => {
-    if (state.lastContainer === container && container.isConnected) {
+    if (
+      state.lastContainer === container &&
+      container.isConnected &&
+      container.dataset.view === "trajectories"
+    ) {
       renderInspectorOnly(container, ctx);
     }
   });
@@ -129,27 +187,34 @@ async function loadDetail(id, onReady, force = false) {
     onReady();
     return;
   }
-  if (!force && state.loadingId === id) return;
   if (force) state.errorCache.delete(id);
   state.loadingId = id;
   clearTimeout(state.skeletonTimer);
   // Delay skeleton 120ms so fast cached/LAN fetches never flash shimmer
   state.skeletonTimer = setTimeout(() => {
-    if (state.loadingId === id) onReady();
+    if (state.loadingId === id && state.selectedId === id) onReady();
   }, 120);
+  if (!force && state.inFlight.has(id)) return;
+  state.inFlight.add(id);
   try {
     const res = await api.getTrajectory(id);
+    if (!res?.trajectory || typeof res.trajectory !== "object") {
+      state.errorCache.set(id, { message: t("traj.invalidData"), isNotFound: false });
+      return;
+    }
     state.detailCache.set(id, res.trajectory);
     state.errorCache.delete(id);
   } catch (err) {
-    const friendly =
-      err.status === 400 || err.status === 404
-        ? t("traj.notFoundTitle")
-        : err.message || t("error.loadFailed");
-    state.errorCache.set(id, friendly);
+    const isNotFound = err.status === 400 || err.status === 404;
+    const friendly = isNotFound ? t("traj.notFoundTitle") : err.message || t("error.loadFailed");
+    state.errorCache.set(id, { message: friendly, isNotFound });
   } finally {
-    clearTimeout(state.skeletonTimer);
-    if (state.loadingId === id) state.loadingId = null;
+    state.inFlight.delete(id);
+    if (state.loadingId === id) {
+      clearTimeout(state.skeletonTimer);
+      state.skeletonTimer = null;
+      state.loadingId = null;
+    }
     if (state.selectedId === id) onReady();
   }
 }
@@ -157,13 +222,15 @@ async function loadDetail(id, onReady, force = false) {
 function filterItems(items) {
   const q = state.search.trim().toLowerCase();
   return (items || []).filter((item) => {
-    if (state.outcome !== "all" && String(item.outcome || "").toLowerCase() !== state.outcome) {
+    if (!item || typeof item !== "object") return false;
+    const outcome = String(item.outcome || "").toLowerCase();
+    if (state.outcome !== "all" && outcome !== state.outcome) {
       return false;
     }
-    if (state.issuesOnly && !item.hasIssues && item.outcome !== "failed") {
+    if (state.issuesOnly && !item.hasIssues && outcome !== "failed" && outcome !== "aborted") {
       return false;
     }
-    if (state.signal && !(item.signals || []).includes(state.signal)) {
+    if (state.signal && !(Array.isArray(item.signals) && item.signals.includes(state.signal))) {
       return false;
     }
     if (!q) return true;
@@ -174,7 +241,7 @@ function filterItems(items) {
       item.model,
       item.conversationId,
       item.runId,
-      ...(item.signals || []),
+      ...(Array.isArray(item.signals) ? item.signals : []),
     ]
       .filter(Boolean)
       .join(" ")
@@ -187,22 +254,29 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
   state.lastContainer = container;
   state.lastCtx = ctx;
 
-  const hasMounted = Boolean(container.querySelector("#tr-split-root"));
+  const allItems = ctx.trajectories || [];
+  const splitRoot = container.querySelector("#tr-split-root");
+  const hasMounted = Boolean(splitRoot);
   if (opts.isPoll && hasMounted) {
-    syncSignalSelect(container, ctx.trajectories || []);
+    const wasEmpty = splitRoot.classList.contains("is-empty-dataset");
+    const isEmpty = allItems.length === 0;
+    splitRoot.classList.toggle("is-empty-dataset", isEmpty);
+    syncMobilePaneClass(container);
+    syncSignalSelect(container, allItems);
     const listEl = container.querySelector("#tr-list-scroll");
-    // Preserve keyboard focus if user is currently focused on a list row
     if (!listEl?.contains(document.activeElement)) {
       renderListOnly(container, ctx);
+    }
+    if (wasEmpty !== isEmpty || !state.selectedId) {
+      renderInspectorOnly(container, ctx);
     }
     return;
   }
 
-  const allItems = ctx.trajectories || [];
   const allSignals = collectSignals(allItems);
 
   container.innerHTML = `
-    <div class="df-split ${allItems.length === 0 ? "is-empty-dataset" : ""}" id="tr-split-root">
+    <div class="df-split ${allItems.length === 0 ? "is-empty-dataset" : ""} ${state.selectedId && state.mobilePane === "detail" ? "is-mobile-detail" : ""}" id="tr-split-root">
       <div class="df-split-left">
         <div class="df-filter-bar">
           <div class="df-search-wrap">
@@ -223,7 +297,7 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
               ${esc(t("traj.issuesOnly"))}
             </button>
           </div>
-          <select class="df-select" id="tr-signal-select" aria-label="Filter by diagnostic signal" style="${allSignals.length > 0 ? "" : "display:none"}">
+          <select class="df-select" id="tr-signal-select" aria-label="${esc(t("traj.allSignals"))}" style="${allSignals.length > 0 || state.signal ? "" : "display:none"}">
             ${buildSignalOptions(allSignals)}
           </select>
         </div>
@@ -245,7 +319,11 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
     !state.errorCache.has(state.selectedId)
   ) {
     void loadDetail(state.selectedId, () => {
-      if (state.lastContainer === container && container.isConnected) {
+      if (
+        state.lastContainer === container &&
+        container.isConnected &&
+        container.dataset.view === "trajectories"
+      ) {
         renderInspectorOnly(container, ctx);
       }
     });
@@ -255,13 +333,17 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
 function collectSignals(items) {
   const set = new Set();
   for (const item of items) {
-    for (const sig of item.signals || []) set.add(sig);
+    for (const sig of Array.isArray(item?.signals) ? item.signals : []) set.add(sig);
   }
   return [...set].sort();
 }
 
 function buildSignalOptions(signals) {
-  return `<option value="">${esc(t("traj.allSignals"))} (${signals.length})</option>${signals
+  const opts = [...signals];
+  if (state.signal && !opts.includes(state.signal)) {
+    opts.unshift(state.signal);
+  }
+  return `<option value="">${esc(t("traj.allSignals"))} (${signals.length})</option>${opts
     .map(
       (s) => `<option value="${esc(s)}" ${state.signal === s ? "selected" : ""}>${esc(s)}</option>`,
     )
@@ -272,7 +354,7 @@ function syncSignalSelect(container, items) {
   const sel = container.querySelector("#tr-signal-select");
   if (!sel || document.activeElement === sel) return;
   const signals = collectSignals(items);
-  sel.style.display = signals.length > 0 ? "" : "none";
+  sel.style.display = signals.length > 0 || state.signal ? "" : "none";
   sel.innerHTML = buildSignalOptions(signals);
 }
 
@@ -364,6 +446,7 @@ function resetFilters(container, ctx) {
   const issuesBtn = container.querySelector("#tr-issues-toggle");
   issuesBtn?.classList.remove("is-active");
   issuesBtn?.setAttribute("aria-pressed", "false");
+  syncSignalSelect(container, ctx.trajectories || []);
   const sel = container.querySelector("#tr-signal-select");
   if (sel) sel.value = "";
   ctx.onFilterChange?.();
@@ -381,6 +464,12 @@ function renderListOnly(container, ctx) {
   const filtered = filterItems(allItems);
   const hasActiveFilter = Boolean(
     state.search.trim() || state.outcome !== "all" || state.issuesOnly || state.signal,
+  );
+  const selectedHiddenByFilter = Boolean(
+    state.selectedId &&
+      hasActiveFilter &&
+      allItems.some((it) => it.id === state.selectedId) &&
+      !filtered.some((it) => it.id === state.selectedId),
   );
 
   if (statusEl) {
@@ -400,7 +489,6 @@ function renderListOnly(container, ctx) {
   const prevScroll = listEl.scrollTop;
 
   if (allItems.length === 0) {
-    // Quiet single-line placeholder so right-pane onboarding card is not duplicated!
     listEl.innerHTML = `<div class="df-list-quiet-empty">${esc(t("traj.emptyShort"))}</div>`;
     return;
   }
@@ -408,7 +496,7 @@ function renderListOnly(container, ctx) {
   if (filtered.length === 0) {
     listEl.innerHTML = renderEmptyState({
       iconName: "search",
-      title: t("traj.filteredEmptyTitle"),
+      title: selectedHiddenByFilter ? t("traj.hiddenByFilters") : t("traj.filteredEmptyTitle"),
       actionHtml: `<button type="button" class="df-btn df-btn-sm" id="tr-reset-empty">${esc(t("common.resetFilters"))}</button>`,
       compact: true,
     });
@@ -418,48 +506,70 @@ function renderListOnly(container, ctx) {
     return;
   }
 
-  listEl.innerHTML = filtered
-    .map(
-      (item) => `
-    <div class="df-row is-clickable ${item.id === state.selectedId ? "is-selected" : ""}" role="option" aria-selected="${item.id === state.selectedId}" tabindex="0" data-traj-id="${esc(item.id)}">
+  const bannerHtml = selectedHiddenByFilter
+    ? `<div class="df-list-notice">
+        <span>${esc(t("traj.hiddenByFilters"))}</span>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-reset-notice" style="padding:1px 6px;font-size:11px">${esc(t("common.resetFilters"))}</button>
+      </div>`
+    : "";
+
+  listEl.innerHTML =
+    bannerHtml +
+    filtered
+      .map((item) => {
+        const signals = Array.isArray(item.signals) ? item.signals : [];
+        const visibleSignals = signals.slice(0, 2);
+        const overflowCount = Math.max(0, signals.length - visibleSignals.length);
+        return `
+    <div class="df-row is-clickable ${item.id === state.selectedId ? "is-selected" : ""}" role="option" aria-selected="${item.id === state.selectedId}" tabindex="-1" data-traj-id="${esc(item.id)}">
       <div class="df-row-main">
         <div class="df-row-title">
           <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
-          <span class="truncate">${esc(item.title || item.id)}</span>
+          <span class="truncate" title="${esc(item.title || item.id)}">${esc(item.title || item.id)}</span>
         </div>
         <div class="df-row-meta">
-          <span class="truncate" style="max-width:140px">${esc(item.origin || "—")}</span>
-          ${item.model ? `<span class="mono">${esc(item.model)}</span>` : ""}
-          ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} tok</span>` : ""}
+          <span class="truncate" style="max-width:180px" title="${esc(item.origin || "")}">${esc(item.origin || "—")}</span>
+          ${item.model ? `<span class="mono truncate" style="max-width:150px" title="${esc(item.model)}">${esc(item.model)}</span>` : ""}
+          ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
           <span>${esc(formatRelativeTime(item.receivedAt, locale))}</span>
         </div>
         ${
-          (item.signals || []).length > 0
-            ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">
-                ${item.signals
-                  .slice(0, 4)
-                  .map((s) => `<span class="df-pill df-pill-amber">${esc(s)}</span>`)
+          signals.length > 0
+            ? `<div class="df-signal-row" title="${esc(signals.join(", "))}">
+                ${visibleSignals
+                  .map((s) => `<span class="df-pill df-pill-amber df-pill-capped">${esc(s)}</span>`)
                   .join("")}
+                ${overflowCount > 0 ? `<span class="df-pill df-pill-amber">+${overflowCount}</span>` : ""}
               </div>`
             : ""
         }
       </div>
-    </div>`,
-    )
-    .join("");
+    </div>`;
+      })
+      .join("");
 
   listEl.scrollTop = prevScroll;
+  listEl
+    .querySelector("#tr-reset-notice")
+    ?.addEventListener("click", () => resetFilters(container, ctx));
+
+  bindRovingListbox(listEl, "[data-traj-id]");
 
   listEl.querySelectorAll("[data-traj-id]").forEach((row) => {
     const activate = () => {
       const id = row.getAttribute("data-traj-id");
       if (!id) return;
+      const changed = state.selectedId !== id;
       state.selectedId = id;
+      if (changed) state.timelineFilter = "all";
+      state.mobilePane = "detail";
+      syncMobilePaneClass(container);
       ctx.onSelectTrajectory?.(id);
       listEl.querySelectorAll("[data-traj-id]").forEach((el) => {
         const active = el === row;
         el.classList.toggle("is-selected", active);
         el.setAttribute("aria-selected", String(active));
+        el.tabIndex = active ? 0 : -1;
       });
       selectAndLoadDetail(id, container, ctx);
     };
@@ -473,16 +583,51 @@ function renderListOnly(container, ctx) {
   });
 }
 
+function renderInspectorSkeleton() {
+  return `
+    <div class="df-inspector-head">
+      <div class="df-inspector-head-main" style="display:flex;flex-direction:column;gap:8px">
+        <div class="df-skeleton-line is-wide" style="height:16px"></div>
+        <div class="df-skeleton-line is-short" style="height:10px"></div>
+      </div>
+    </div>
+    <div class="df-inspector-stats">
+      ${Array.from({ length: 7 }, () => '<div class="df-mini-stat"><div class="df-skeleton-line is-short" style="margin-bottom:6px"></div><div class="df-skeleton-line is-wide"></div></div>').join("")}
+    </div>
+    ${renderSkeletonRows(3)}
+  `;
+}
+
+function renderMobileBackBar(title) {
+  return `
+    <div class="df-mobile-back-bar">
+      <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-mobile-back">
+        ${icon("arrowLeft")}
+        <span>${esc(t("traj.backToList"))}</span>
+      </button>
+      <span class="muted truncate" style="font-size:12px">${esc(title || "")}</span>
+    </div>
+  `;
+}
+
 function renderInspectorOnly(container, ctx) {
   const pane = container.querySelector("#tr-inspector-pane");
   if (!pane) return;
 
   const allItems = ctx.trajectories || [];
-  const selectedItem = allItems.find((i) => i.id === state.selectedId) || null;
-  const selectedDoc = state.selectedId ? state.detailCache.get(state.selectedId) : null;
-  const cachedErr = state.selectedId ? state.errorCache.get(state.selectedId) : null;
+  const selectedId = state.selectedId;
+  const selectedItem = allItems.find((i) => i.id === selectedId) || null;
+  const selectedDoc = selectedId ? state.detailCache.get(selectedId) : null;
+  const cachedErr = selectedId ? state.errorCache.get(selectedId) : null;
 
-  if (!state.selectedId) {
+  const bindBackBtn = () => {
+    pane.querySelector("#tr-mobile-back")?.addEventListener("click", () => {
+      state.mobilePane = "list";
+      syncMobilePaneClass(container);
+    });
+  };
+
+  if (!selectedId) {
     state.lastRenderedDocId = null;
     pane.innerHTML =
       allItems.length === 0
@@ -498,55 +643,77 @@ function renderInspectorOnly(container, ctx) {
     return;
   }
 
-  if (state.loadingId === state.selectedId && !selectedDoc && !cachedErr) {
-    pane.innerHTML = renderSkeletonRows(5);
+  if (state.loadingId === selectedId && !selectedDoc && !cachedErr) {
+    pane.innerHTML =
+      renderMobileBackBar(selectedItem?.title || selectedId) + renderInspectorSkeleton();
+    bindBackBtn();
     return;
   }
 
   if (cachedErr && !selectedDoc) {
     state.lastRenderedDocId = null;
-    pane.innerHTML = renderEmptyState({
-      iconName: "alert",
-      title: cachedErr,
-      hint: t("traj.notFoundHint"),
-      actionHtml: `
-        <button type="button" class="df-btn df-btn-sm" id="tr-err-clear">${esc(t("common.clearSelection"))}</button>
-        <button type="button" class="df-btn df-btn-sm" id="tr-err-retry">${esc(t("common.retry"))}</button>
-      `,
-    });
+    const errMsg = typeof cachedErr === "string" ? cachedErr : cachedErr.message;
+    const isNotFound = typeof cachedErr === "object" && Boolean(cachedErr.isNotFound);
+    pane.innerHTML =
+      renderMobileBackBar(selectedId) +
+      renderEmptyState({
+        iconName: "alert",
+        title: errMsg,
+        hint: isNotFound ? t("traj.notFoundHint") : "",
+        actionHtml: `
+          <button type="button" class="df-btn df-btn-sm" id="tr-err-clear">${esc(t("common.clearSelection"))}</button>
+          <button type="button" class="df-btn df-btn-sm" id="tr-err-retry">${esc(t("common.retry"))}</button>
+        `,
+      });
+    bindBackBtn();
     pane.querySelector("#tr-err-clear")?.addEventListener("click", () => {
       state.selectedId = null;
+      state.mobilePane = "list";
+      syncMobilePaneClass(container);
       ctx.onSelectTrajectory?.(null);
       renderListOnly(container, ctx);
       renderInspectorOnly(container, ctx);
     });
     pane.querySelector("#tr-err-retry")?.addEventListener("click", () => {
-      void loadDetail(state.selectedId, () => renderInspectorOnly(container, ctx), true);
+      void loadDetail(
+        selectedId,
+        () => {
+          if (state.lastContainer === container && container.isConnected) {
+            renderInspectorOnly(container, ctx);
+          }
+        },
+        true,
+      );
     });
     return;
   }
 
   if (!selectedDoc) {
-    pane.innerHTML = renderEmptyState({ iconName: "alert", title: t("common.noData") });
+    pane.innerHTML =
+      renderMobileBackBar(selectedId) +
+      renderEmptyState({ iconName: "alert", title: t("common.noData") });
+    bindBackBtn();
     return;
   }
 
-  const sameDoc = state.lastRenderedDocId === state.selectedId;
+  const sameDoc = state.lastRenderedDocId === selectedId;
   const prevScroll = sameDoc ? pane.scrollTop : 0;
-  state.lastRenderedDocId = state.selectedId;
+  state.lastRenderedDocId = selectedId;
 
-  pane.innerHTML = renderDetailMarkup(selectedDoc, selectedItem);
+  pane.innerHTML = renderDetailMarkup(selectedDoc, selectedItem, selectedId);
   pane.scrollTop = prevScroll;
 
   const tabsBar = pane.querySelector(".df-tabs");
+  bindTablistKeys(tabsBar);
   positionTabIndicator(tabsBar, false);
-  bindInspectorEvents(pane, ctx, selectedDoc);
+  bindBackBtn();
+  bindInspectorEvents(pane, ctx, selectedDoc, selectedId);
 }
 
-function renderDetailMarkup(doc, indexItem) {
+function renderDetailMarkup(doc, indexItem, renderedId) {
   const meta = doc.meta || {};
   const diag = doc.diagnostics || {};
-  const runs = Array.isArray(doc.runs) ? doc.runs : [];
+  const runs = Array.isArray(doc.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
   const totalTokens =
     diag.totalTokens ??
     indexItem?.totalTokens ??
@@ -557,23 +724,42 @@ function renderDetailMarkup(doc, indexItem) {
   const toolFailures = diag.toolFailureCount ?? indexItem?.toolFailureCount ?? 0;
   const durationMs =
     diag.totalDurationMs ?? runs.reduce((s, r) => s + Number(r.durationMs || 0), 0);
-  const cacheRate =
-    diag.cacheHitRate !== undefined && diag.cacheHitRate !== null
-      ? `${Math.round(Number(diag.cacheHitRate) * 100)}%`
-      : "—";
+  const rawCacheHit =
+    diag.cacheHitRate !== undefined && diag.cacheHitRate !== null ? Number(diag.cacheHitRate) : NaN;
+  const cacheRate = Number.isFinite(rawCacheHit) ? `${Math.round(rawCacheHit * 100)}%` : "—";
   const outcome = doc.taskOutcome || indexItem?.outcome || "unknown";
+  const signals =
+    Array.isArray(diag.signals) && diag.signals.length > 0
+      ? diag.signals
+      : Array.isArray(indexItem?.signals)
+        ? indexItem.signals
+        : [];
+  const titleText = meta.title || indexItem?.title || renderedId;
 
   return `
+    ${renderMobileBackBar(titleText)}
     <div class="df-inspector-head">
       <div class="df-inspector-head-main">
-        <h2 class="df-inspector-title">${esc(meta.title || indexItem?.title || state.selectedId)}</h2>
+        <h2 class="df-inspector-title" title="${esc(titleText)}">${esc(titleText)}</h2>
         <div class="df-row-meta">
           <span class="df-pill ${statusPillClass(outcome)}">${esc(formatOutcomeLabel(outcome))}</span>
-          <span class="mono">${esc(state.selectedId)}</span>
+          <span class="mono">${esc(renderedId)}</span>
           ${meta.origin ? `<span>${esc(meta.origin)}</span>` : ""}
           ${meta.provider?.model ? `<span class="mono">${esc(meta.provider.model)}</span>` : ""}
           ${indexItem?.receivedAt ? `<span>${esc(formatTime(indexItem.receivedAt))}</span>` : ""}
         </div>
+        ${
+          signals.length > 0
+            ? `<div class="df-signal-row" style="margin-top:8px">
+                ${signals
+                  .map(
+                    (s) =>
+                      `<button type="button" class="df-pill df-pill-amber df-pill-action" data-filter-signal="${esc(s)}">${esc(s)}</button>`,
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
       </div>
       <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap">
         <button type="button" class="df-btn df-btn-sm" id="tr-copy-id">${icon("copy")}<span>${esc(t("common.copyId"))}</span></button>
@@ -613,26 +799,41 @@ function renderDetailMarkup(doc, indexItem) {
       </div>
     </div>
 
-    <div class="df-tabs" role="tablist">
-      <button type="button" class="df-tab ${state.detailTab === "timeline" ? "is-active" : ""}" role="tab" aria-selected="${state.detailTab === "timeline"}" data-dtab="timeline">${esc(t("traj.tabTimeline"))}</button>
-      <button type="button" class="df-tab ${state.detailTab === "defs" ? "is-active" : ""}" role="tab" aria-selected="${state.detailTab === "defs"}" data-dtab="defs">${esc(t("traj.tabDefs"))}</button>
-      <button type="button" class="df-tab ${state.detailTab === "raw" ? "is-active" : ""}" role="tab" aria-selected="${state.detailTab === "raw"}" data-dtab="raw">${esc(t("traj.tabRaw"))}</button>
+    <div class="df-tabs df-tabs-sticky" role="tablist">
+      <button type="button" class="df-tab ${state.detailTab === "timeline" ? "is-active" : ""}" role="tab" id="tr-tab-timeline" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "timeline"}" data-dtab="timeline">${esc(t("traj.tabTimeline"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "defs" ? "is-active" : ""}" role="tab" id="tr-tab-defs" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "defs"}" data-dtab="defs">${esc(t("traj.tabDefs"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "raw" ? "is-active" : ""}" role="tab" id="tr-tab-raw" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "raw"}" data-dtab="raw">${esc(t("traj.tabRaw"))}</button>
     </div>
 
-    <div id="tr-detail-body" class="df-view-enter">
-      ${renderDetailTabBody(doc)}
+    <div id="tr-detail-body" role="tabpanel" aria-labelledby="tr-tab-${esc(state.detailTab)}" class="df-view-enter">
+      ${renderDetailTabBody(doc, renderedId)}
     </div>
   `;
 }
 
-function renderDetailTabBody(doc) {
-  if (state.detailTab === "timeline") return renderTimelineTab(doc);
-  if (state.detailTab === "defs") return renderDefsTab(doc);
-  return renderRawTab(doc);
+function renderDetailTabBody(doc, renderedId) {
+  if (state.detailTab === "timeline") return renderTimelineTab(doc, renderedId);
+  if (state.detailTab === "defs") return renderDefsTab(doc, renderedId);
+  return renderRawTab(doc, renderedId);
 }
 
-function bindInspectorEvents(pane, ctx, selectedDoc) {
+function bindInspectorEvents(pane, ctx, selectedDoc, renderedId) {
   const tabsBar = pane.querySelector(".df-tabs");
+
+  pane.querySelectorAll("[data-filter-signal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sig = btn.getAttribute("data-filter-signal") || "";
+      state.signal = state.signal === sig ? "" : sig;
+      const container = state.lastContainer;
+      if (container) {
+        syncSignalSelect(container, ctx.trajectories || []);
+        const sel = container.querySelector("#tr-signal-select");
+        if (sel) sel.value = state.signal;
+        ctx.onFilterChange?.();
+        renderListOnly(container, ctx);
+      }
+    });
+  });
 
   pane.querySelectorAll("[data-dtab]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -643,23 +844,26 @@ function bindInspectorEvents(pane, ctx, selectedDoc) {
         const active = el === btn;
         el.classList.toggle("is-active", active);
         el.setAttribute("aria-selected", String(active));
+        el.tabIndex = active ? 0 : -1;
       });
+      const bodyEl = pane.querySelector("#tr-detail-body");
+      if (bodyEl) bodyEl.setAttribute("aria-labelledby", `tr-tab-${nextTab}`);
       positionTabIndicator(tabsBar, true);
-      swapDetailBody(pane, selectedDoc);
+      swapDetailBody(pane, selectedDoc, renderedId);
     });
   });
 
   pane.querySelector("#tr-copy-id")?.addEventListener("click", async (e) => {
-    await safeCopy(state.selectedId || "", e.currentTarget);
+    await safeCopy(renderedId || "", e.currentTarget);
   });
 
   pane.querySelector("#tr-export")?.addEventListener("click", () => {
-    downloadJson(`${state.selectedId}.json`, selectedDoc);
+    downloadJson(`${renderedId}.json`, selectedDoc);
   });
 
   pane.querySelector("#tr-delete")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
-    const targetId = state.selectedId;
+    const targetId = renderedId;
     if (!targetId || btn.disabled) return;
     const ok = await openConfirmDialog({
       title: t("traj.deleteTitle"),
@@ -676,30 +880,41 @@ function bindInspectorEvents(pane, ctx, selectedDoc) {
       if (state.selectedId === targetId) {
         state.selectedId = null;
         state.lastRenderedDocId = null;
+        state.mobilePane = "list";
+        syncMobilePaneClass(state.lastContainer);
         ctx.onSelectTrajectory?.(null);
+      }
+      ctx.removeTrajectoryLocally?.(targetId);
+      if (state.lastContainer?.isConnected) {
+        const splitRoot = state.lastContainer.querySelector("#tr-split-root");
+        if (splitRoot) {
+          splitRoot.classList.toggle("is-empty-dataset", (ctx.trajectories || []).length === 0);
+        }
+        renderListOnly(state.lastContainer, ctx);
+        renderInspectorOnly(state.lastContainer, ctx);
       }
       showToast(t("traj.toastDeleted"), "success");
       await ctx.reloadTrajectories();
     } catch (err) {
       setButtonBusy(btn, false);
-      showToast(err.message || "Delete failed", "error");
+      showToast(err.message || t("error.deleteFailed"), "error");
     }
   });
 
-  bindTabBodyEvents(pane, selectedDoc);
+  bindTabBodyEvents(pane, selectedDoc, renderedId);
 }
 
-function swapDetailBody(pane, selectedDoc) {
+function swapDetailBody(pane, selectedDoc, renderedId) {
   const bodyEl = pane.querySelector("#tr-detail-body");
   if (!bodyEl) return;
   bodyEl.classList.remove("df-view-enter");
-  bodyEl.innerHTML = renderDetailTabBody(selectedDoc);
+  bodyEl.innerHTML = renderDetailTabBody(selectedDoc, renderedId);
   void bodyEl.offsetWidth;
   bodyEl.classList.add("df-view-enter");
-  bindTabBodyEvents(pane, selectedDoc);
+  bindTabBodyEvents(pane, selectedDoc, renderedId);
 }
 
-function bindTabBodyEvents(pane, selectedDoc) {
+function bindTabBodyEvents(pane, selectedDoc, renderedId) {
   bindAnimatedDetails(pane);
 
   pane.querySelectorAll("details[data-detail-key]").forEach((det) => {
@@ -717,8 +932,13 @@ function bindTabBodyEvents(pane, selectedDoc) {
       const next = btn.getAttribute("data-tl-filter");
       if (state.timelineFilter === next) return;
       state.timelineFilter = next;
-      swapDetailBody(pane, selectedDoc);
+      swapDetailBody(pane, selectedDoc, renderedId);
     });
+  });
+
+  pane.querySelector("#tr-tl-reset")?.addEventListener("click", () => {
+    state.timelineFilter = "all";
+    swapDetailBody(pane, selectedDoc, renderedId);
   });
 
   pane.querySelector("#tr-expand-all")?.addEventListener("click", () => {
@@ -749,21 +969,25 @@ function bindTabBodyEvents(pane, selectedDoc) {
       const key = btn.getAttribute("data-expand-large");
       if (!key) return;
       state.expandedLargeBlocks.add(key);
-      const fullText = state.largeTextRegistry?.get(key);
+      const fullText = state.largeTextRegistry.get(key);
       const wrap = btn.closest("[data-large-wrap]");
       if (wrap && typeof fullText === "string") {
         const pre = document.createElement("pre");
-        pre.className = "df-pre";
+        pre.className = wrap.dataset.preClass || "df-pre";
         pre.textContent = fullText;
         wrap.replaceChildren(pre);
       } else {
-        swapDetailBody(pane, selectedDoc);
+        swapDetailBody(pane, selectedDoc, renderedId);
       }
     });
   });
 
   pane.querySelector("#tr-copy-raw")?.addEventListener("click", async (e) => {
     await safeCopy(prettyJson(selectedDoc), e.currentTarget);
+  });
+
+  pane.querySelector("#tr-download-raw")?.addEventListener("click", () => {
+    downloadJson(`${renderedId}.json`, selectedDoc);
   });
 
   syncExpandAllLabel(pane);
@@ -782,17 +1006,15 @@ function syncExpandAllLabel(pane) {
   btn.textContent = anyClosed ? t("common.expandAll") : t("common.collapseAll");
 }
 
-function renderTruncatablePre(text, blockKey) {
-  const LIMIT = 4000;
-  if (text.length <= LIMIT || state.expandedLargeBlocks.has(blockKey)) {
-    return `<pre class="df-pre">${esc(text)}</pre>`;
+function renderTruncatablePre(text, blockKey, limit = 4000, preClass = "df-pre") {
+  if (text.length <= limit || state.expandedLargeBlocks.has(blockKey)) {
+    return `<pre class="${preClass}">${esc(text)}</pre>`;
   }
-  if (!state.largeTextRegistry) state.largeTextRegistry = new Map();
   state.largeTextRegistry.set(blockKey, text);
-  const preview = `${text.slice(0, LIMIT)}\n… (+${formatNumber(text.length - LIMIT)} ${t("traj.charsUnit")})`;
+  const preview = `${text.slice(0, limit)}\n… (+${formatNumber(text.length - limit)} ${t("traj.charsUnit")})`;
   return `
-    <div data-large-wrap="${esc(blockKey)}">
-      <pre class="df-pre">${esc(preview)}</pre>
+    <div data-large-wrap="${esc(blockKey)}" data-pre-class="${esc(preClass)}">
+      <pre class="${preClass}">${esc(preview)}</pre>
       <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-large="${esc(blockKey)}" style="margin-top:6px">
         ${esc(t("common.showFull"))} (${formatNumber(text.length)} ${esc(t("traj.charsUnit"))})
       </button>
@@ -800,14 +1022,16 @@ function renderTruncatablePre(text, blockKey) {
   `;
 }
 
-function renderTimelineTab(doc) {
-  const parts = [];
-  const messages = Array.isArray(doc.conversation?.messages) ? doc.conversation.messages : [];
-  const runs = Array.isArray(doc.runs) ? doc.runs : [];
-  const docKey = state.selectedId || "doc";
+function renderTimelineTab(doc, renderedId) {
+  const messages = Array.isArray(doc.conversation?.messages)
+    ? doc.conversation.messages.filter((m) => m && typeof m === "object")
+    : [];
+  const runs = Array.isArray(doc.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
+  const docKey = renderedId || "doc";
 
-  if (messages.length > 0 || runs.length > 0) {
-    parts.push(`
+  const toolbarHtml =
+    messages.length > 0 || runs.length > 0
+      ? `
       <div class="df-timeline-toolbar">
         <div class="df-filter-chips">
           ${[
@@ -826,11 +1050,17 @@ function renderTimelineTab(doc) {
         <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-expand-all">
           ${esc(t("common.expandAll"))}
         </button>
-      </div>
-    `);
-  }
+      </div>`
+      : "";
+
+  const contentParts = [];
 
   if (state.timelineFilter === "all" && messages.length > 0) {
+    if (runs.length > 0) {
+      contentParts.push(
+        `<div class="df-timeline-section-label"><span>${esc(t("traj.conversationSection"))}</span><span class="df-nav-badge">${messages.length}</span></div>`,
+      );
+    }
     for (let i = 0; i < messages.length; i += 1) {
       const m = messages[i];
       const role = m.role || "message";
@@ -844,7 +1074,9 @@ function renderTimelineTab(doc) {
         typeof m.content === "string" ? m.content : m.content ? prettyJson(m.content) : ""
       ).trim();
       const reasonKey = `${docKey}:msg:${i}:reason`;
-      parts.push(`
+      const emptyLabel =
+        role === "assistant" && !contentText ? t("traj.emptyAssistantToolTurn") : "(empty)";
+      contentParts.push(`
         <div class="df-msg-card">
           <div class="df-msg-head">
             <span class="df-pill ${pillCls}">${esc(role)}</span>
@@ -855,12 +1087,12 @@ function renderTimelineTab(doc) {
             </div>
           </div>
           <div class="df-msg-body">
-            <div class="df-msg-text">${esc(contentText || "(empty)")}</div>
+            <div class="df-msg-text ${!contentText ? "muted" : ""}">${esc(contentText || emptyLabel)}</div>
             ${
               m.reasoning
                 ? `<details class="df-details" data-detail-key="${esc(reasonKey)}" ${state.openDetails.has(reasonKey) ? "open" : ""}>
                     <summary>${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(String(m.reasoning).length)} ${esc(t("traj.charsUnit"))})</span></summary>
-                    <div class="df-details-body"><pre class="df-pre">${esc(String(m.reasoning).trim())}</pre></div>
+                    <div class="df-details-body">${renderTruncatablePre(String(m.reasoning).trim(), `${reasonKey}:pre`)}</div>
                   </details>`
                 : ""
             }
@@ -870,13 +1102,20 @@ function renderTimelineTab(doc) {
     }
   }
 
+  const runParts = [];
   for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
     const run = runs[rIdx];
-    const allTools = Array.isArray(run.tools) ? run.tools : [];
-    const calls = Array.isArray(run.calls) ? run.calls : [];
+    const allTools = Array.isArray(run.tools)
+      ? run.tools
+          .map((tc, origIdx) => ({ tc, origIdx }))
+          .filter((entry) => entry.tc && typeof entry.tc === "object")
+      : [];
+    const calls = Array.isArray(run.calls)
+      ? run.calls.filter((c) => c && typeof c === "object")
+      : [];
     const tools =
       state.timelineFilter === "errors"
-        ? allTools.filter((tc) => tc.ok === false || Boolean(tc.error))
+        ? allTools.filter(({ tc }) => tc.ok === false || Boolean(tc.error))
         : allTools;
     const isRunFailed = String(run.outcome || "").toLowerCase() === "failed";
     if (state.timelineFilter === "errors" && tools.length === 0 && !isRunFailed) {
@@ -884,13 +1123,17 @@ function renderTimelineTab(doc) {
     }
 
     const runId = run.runId || `run-${rIdx + 1}`;
-    parts.push(`
+    const toolsMeta =
+      state.timelineFilter === "errors"
+        ? `${tools.length} ${esc(t("traj.errOfTools"))} ${allTools.length} ${esc(t("traj.toolsShort"))}`
+        : `${allTools.length} ${esc(t("traj.toolsShort"))}`;
+    runParts.push(`
       <div class="df-msg-card">
         <div class="df-msg-head">
           <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
           <span class="mono" style="font-weight:600">Run #${rIdx + 1} · ${esc(runId)}</span>
           <span class="muted" style="margin-left:auto">
-            ${calls.length} ${esc(t("traj.modelShort"))} · ${allTools.length} ${esc(t("traj.toolsShort"))} · ${esc(formatDuration(run.durationMs))}
+            ${calls.length} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
           </span>
         </div>
         <div class="df-msg-body">
@@ -925,10 +1168,10 @@ function renderTimelineTab(doc) {
                       <details class="df-details" data-detail-key="${esc(callKey)}" ${state.openDetails.has(callKey) ? "open" : ""}>
                         <summary>
                           ${icon("chevron")}
-                          <span class="df-pill df-pill-blue">LLM #${c.ordinal ?? cIdx + 1}</span>
+                          <span class="df-pill df-pill-blue">LLM #${esc(c.ordinal ?? cIdx + 1)}</span>
                           <span class="mono truncate">${esc(c.model || "model")}</span>
                           <span class="muted" style="margin-left:auto;flex-shrink:0">
-                            ${tok ? `${formatNumber(tok)} tok · ` : ""}${esc(formatDuration(c.durationMs))}
+                            ${tok ? `${formatNumber(tok)} ${esc(t("overview.tokUnit"))} · ` : ""}${esc(formatDuration(c.durationMs))}
                           </span>
                         </summary>
                         <div class="df-details-body">
@@ -944,8 +1187,8 @@ function renderTimelineTab(doc) {
             tools.length === 0
               ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
               : tools
-                  .map((tc, tIdx) => {
-                    const toolKey = `${docKey}:run:${rIdx}:tool:${tIdx}`;
+                  .map(({ tc, origIdx }) => {
+                    const toolKey = `${docKey}:run:${rIdx}:tool:${origIdx}`;
                     const isErr = tc.ok === false || Boolean(tc.error);
                     const argsStr = prettyJson(tc.args ?? tc.input ?? {});
                     const resultVal = tc.result ?? tc.output;
@@ -967,19 +1210,28 @@ function renderTimelineTab(doc) {
                       <div class="df-details-body">
                         <div class="df-tool-section-head">
                           <span>Args</span>
-                          <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-text="${esc(fullCopy)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                          <div style="display:flex;gap:4px">
+                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-text="${esc(argsStr)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-text="${esc(fullCopy)}" style="padding:2px 7px;font-size:11px">${esc(t("traj.copyAll"))}</button>
+                          </div>
                         </div>
                         ${renderTruncatablePre(argsStr, `${toolKey}:args`)}
                         ${
                           errStr
-                            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:8px"><span>Error</span></div>
-                               ${renderTruncatablePre(errStr, `${toolKey}:err`)}`
+                            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:8px">
+                                <span>Error</span>
+                                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-text="${esc(errStr)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                              </div>
+                              ${renderTruncatablePre(errStr, `${toolKey}:err`)}`
                             : ""
                         }
                         ${
                           resultStr
-                            ? `<div class="df-tool-section-head" style="margin-top:8px"><span>Result</span></div>
-                               ${renderTruncatablePre(resultStr, `${toolKey}:res`)}`
+                            ? `<div class="df-tool-section-head" style="margin-top:8px">
+                                <span>Result</span>
+                                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-text="${esc(resultStr)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                              </div>
+                              ${renderTruncatablePre(resultStr, `${toolKey}:res`)}`
                             : ""
                         }
                       </div>
@@ -992,39 +1244,120 @@ function renderTimelineTab(doc) {
     `);
   }
 
-  return `<div class="df-timeline">${parts.join("") || renderEmptyState({ title: t("common.noData"), compact: true })}</div>`;
+  if (runParts.length > 0) {
+    if (state.timelineFilter === "all" && messages.length > 0) {
+      contentParts.push(
+        `<div class="df-timeline-section-label"><span>${esc(t("traj.runsSection"))}</span><span class="df-nav-badge">${runParts.length}</span></div>`,
+      );
+    }
+    contentParts.push(...runParts);
+  }
+
+  if (contentParts.length === 0) {
+    const emptyTitle =
+      state.timelineFilter === "errors"
+        ? t("traj.emptyErrors")
+        : state.timelineFilter === "runs"
+          ? t("traj.emptyRuns")
+          : t("traj.emptyTimeline");
+    const resetAction =
+      state.timelineFilter !== "all"
+        ? `<button type="button" class="df-btn df-btn-sm" id="tr-tl-reset">${esc(t("traj.showAllEvents"))}</button>`
+        : "";
+    return `<div class="df-timeline">${toolbarHtml}${renderEmptyState({ title: emptyTitle, actionHtml: resetAction, compact: true })}</div>`;
+  }
+
+  return `<div class="df-timeline">${toolbarHtml}${contentParts.join("")}</div>`;
 }
 
-function renderDefsTab(doc) {
+function renderDefsTab(doc, renderedId) {
   const defs = doc.contextDefinitions;
-  if (!defs) {
+  if (!defs || typeof defs !== "object") {
     return renderEmptyState({
       iconName: "docs",
-      title: "No deduplicated contextDefinitions in this trajectory (legacy schema v1).",
+      title: t("traj.legacyDefsEmpty"),
       compact: true,
     });
   }
+  const docKey = renderedId || "doc";
+  const promptEntries = Object.entries(defs.systemPrompts || {});
+  const toolSetEntries = Object.entries(defs.toolSets || {});
+
   return `
     <div class="df-timeline">
       <div class="df-msg-card">
-        <div class="df-msg-head"><strong>${esc(t("traj.systemPrompts"))}</strong></div>
-        <pre class="df-pre df-pre-flush">${esc(prettyJson(defs.systemPrompts || {}))}</pre>
+        <div class="df-msg-head">
+          <strong>${esc(t("traj.systemPrompts"))}</strong>
+          <span class="df-nav-badge">${promptEntries.length}</span>
+        </div>
+        <div class="df-msg-body">
+          ${
+            promptEntries.length === 0
+              ? `<div class="muted" style="font-size:12px">${esc(t("common.noData"))}</div>`
+              : promptEntries
+                  .map(([key, val], idx) => {
+                    const text = typeof val === "string" ? val : prettyJson(val);
+                    const detKey = `${docKey}:defs:prompt:${idx}`;
+                    return `
+                      <details class="df-details" data-detail-key="${esc(detKey)}" ${state.openDetails.has(detKey) ? "open" : ""}>
+                        <summary>
+                          ${icon("chevron")}
+                          <span class="mono truncate">${esc(key)}</span>
+                          <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(text.length)} ${esc(t("traj.charsUnit"))}</span>
+                        </summary>
+                        <div class="df-details-body">
+                          ${renderTruncatablePre(text, `${detKey}:pre`, 6000)}
+                        </div>
+                      </details>`;
+                  })
+                  .join("")
+          }
+        </div>
       </div>
       <div class="df-msg-card">
-        <div class="df-msg-head"><strong>${esc(t("traj.toolSets"))}</strong></div>
-        <pre class="df-pre df-pre-flush">${esc(prettyJson(defs.toolSets || {}))}</pre>
+        <div class="df-msg-head">
+          <strong>${esc(t("traj.toolSets"))}</strong>
+          <span class="df-nav-badge">${toolSetEntries.length}</span>
+        </div>
+        <div class="df-msg-body">
+          ${
+            toolSetEntries.length === 0
+              ? `<div class="muted" style="font-size:12px">${esc(t("common.noData"))}</div>`
+              : toolSetEntries
+                  .map(([key, val], idx) => {
+                    const text = prettyJson(val);
+                    const count = Array.isArray(val) ? val.length : null;
+                    const detKey = `${docKey}:defs:toolset:${idx}`;
+                    return `
+                      <details class="df-details" data-detail-key="${esc(detKey)}" ${state.openDetails.has(detKey) ? "open" : ""}>
+                        <summary>
+                          ${icon("chevron")}
+                          <span class="mono truncate">${esc(key)}</span>
+                          <span class="muted" style="margin-left:auto;flex-shrink:0">${count !== null ? `${count} ${esc(t("traj.toolsShort"))} · ` : ""}${formatNumber(text.length)} ${esc(t("traj.charsUnit"))}</span>
+                        </summary>
+                        <div class="df-details-body">
+                          ${renderTruncatablePre(text, `${detKey}:pre`, 6000)}
+                        </div>
+                      </details>`;
+                  })
+                  .join("")
+          }
+        </div>
       </div>
     </div>
   `;
 }
 
-function renderRawTab(doc) {
+function renderRawTab(doc, renderedId) {
+  const fullJson = prettyJson(doc);
+  const rawKey = `${renderedId || "doc"}:raw:json`;
   return `
     <div class="df-timeline">
-      <div style="display:flex;justify-content:flex-end">
+      <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap">
         <button type="button" class="df-btn df-btn-sm" id="tr-copy-raw">${icon("copy")}<span>${esc(t("common.copy"))} JSON</span></button>
+        <button type="button" class="df-btn df-btn-sm" id="tr-download-raw">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
       </div>
-      <pre class="df-pre df-pre-unbounded">${esc(prettyJson(doc))}</pre>
+      ${renderTruncatablePre(fullJson, rawKey, 20000, "df-pre df-pre-unbounded")}
     </div>
   `;
 }

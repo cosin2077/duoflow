@@ -74,23 +74,29 @@ export async function apiRequest(path, options = {}) {
   }
 
   const text = await res.text();
+  const contentType = res.headers.get("content-type") || "";
   let data = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = { ok: false, error: text || `HTTP ${res.status}` };
+  const trimmedText = text.trim();
+  const looksLikeHtml =
+    contentType.includes("text/html") || /^<!doctype\b|^<html\b/i.test(trimmedText);
+  if (trimmedText && !looksLikeHtml) {
+    try {
+      data = JSON.parse(trimmedText);
+    } catch {
+      data = { ok: false, error: trimmedText.slice(0, 240) };
+    }
   }
   if (res.status === 401 && !options.skipAuthRedirect) {
     onUnauthorized?.();
   }
   if (!res.ok) {
-    const fallbackMsg =
-      res.status === 429
-        ? t("error.rateLimited")
-        : res.status === 403 && data?.code === "CSRF_FAILED"
-          ? t("error.csrfFailed")
-          : `HTTP ${res.status}`;
-    const err = new Error(data?.error || fallbackMsg);
+    let message = data?.error || `HTTP ${res.status}`;
+    if (res.status === 429 || data?.code === "RATE_LIMITED") {
+      message = t("error.rateLimited");
+    } else if (res.status === 403 && data?.code === "CSRF_FAILED") {
+      message = t("error.csrfFailed");
+    }
+    const err = new Error(message);
     err.status = res.status;
     err.code = data?.code;
     throw err;
