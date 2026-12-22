@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { formatOutcomeLabel, getLocale, t } from "./i18n.js";
 import {
   bindAnimatedDetails,
+  cancelDetailsAnimations,
   copyText,
   downloadJson,
   esc,
@@ -259,7 +260,7 @@ function collectSignals(items) {
 }
 
 function buildSignalOptions(signals) {
-  return `<option value="">All diagnostic signals (${signals.length})</option>${signals
+  return `<option value="">${esc(t("traj.allSignals"))} (${signals.length})</option>${signals
     .map(
       (s) => `<option value="${esc(s)}" ${state.signal === s ? "selected" : ""}>${esc(s)}</option>`,
     )
@@ -659,6 +660,8 @@ function bindInspectorEvents(pane, ctx, selectedDoc) {
   });
 
   pane.querySelector("#tr-delete")?.addEventListener("click", async () => {
+    const targetId = state.selectedId;
+    if (!targetId) return;
     const ok = await openConfirmDialog({
       title: t("traj.deleteTitle"),
       description: t("traj.deleteConfirm"),
@@ -667,13 +670,15 @@ function bindInspectorEvents(pane, ctx, selectedDoc) {
     });
     if (!ok) return;
     try {
-      await api.deleteTrajectory(state.selectedId);
-      state.detailCache.delete(state.selectedId);
-      state.errorCache.delete(state.selectedId);
-      state.selectedId = null;
-      state.lastRenderedDocId = null;
-      ctx.onSelectTrajectory?.(null);
-      showToast("Trajectory deleted", "success");
+      await api.deleteTrajectory(targetId);
+      state.detailCache.delete(targetId);
+      state.errorCache.delete(targetId);
+      if (state.selectedId === targetId) {
+        state.selectedId = null;
+        state.lastRenderedDocId = null;
+        ctx.onSelectTrajectory?.(null);
+      }
+      showToast(t("traj.toastDeleted"), "success");
       await ctx.reloadTrajectories();
     } catch (err) {
       showToast(err.message || "Delete failed", "error");
@@ -716,6 +721,7 @@ function bindTabBodyEvents(pane, selectedDoc) {
   });
 
   pane.querySelector("#tr-expand-all")?.addEventListener("click", () => {
+    cancelDetailsAnimations(pane);
     const details = pane.querySelectorAll("details[data-detail-key]");
     const anyClosed = Array.from(details).some((d) => !d.open);
     details.forEach((d) => {
@@ -744,7 +750,16 @@ function bindTabBodyEvents(pane, selectedDoc) {
       const key = btn.getAttribute("data-expand-large");
       if (!key) return;
       state.expandedLargeBlocks.add(key);
-      swapDetailBody(pane, selectedDoc);
+      const fullText = state.largeTextRegistry?.get(key);
+      const wrap = btn.closest("[data-large-wrap]");
+      if (wrap && typeof fullText === "string") {
+        const pre = document.createElement("pre");
+        pre.className = "df-pre";
+        pre.textContent = fullText;
+        wrap.replaceChildren(pre);
+      } else {
+        swapDetailBody(pane, selectedDoc);
+      }
     });
   });
 
@@ -776,12 +791,16 @@ function renderTruncatablePre(text, blockKey) {
   if (text.length <= LIMIT || state.expandedLargeBlocks.has(blockKey)) {
     return `<pre class="df-pre">${esc(text)}</pre>`;
   }
-  const preview = `${text.slice(0, LIMIT)}\n… (+${formatNumber(text.length - LIMIT)} chars)`;
+  if (!state.largeTextRegistry) state.largeTextRegistry = new Map();
+  state.largeTextRegistry.set(blockKey, text);
+  const preview = `${text.slice(0, LIMIT)}\n… (+${formatNumber(text.length - LIMIT)} ${t("traj.charsUnit")})`;
   return `
-    <pre class="df-pre">${esc(preview)}</pre>
-    <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-large="${esc(blockKey)}" style="margin-top:6px">
-      ${esc(t("common.showFull"))} (${formatNumber(text.length)} chars)
-    </button>
+    <div data-large-wrap="${esc(blockKey)}">
+      <pre class="df-pre">${esc(preview)}</pre>
+      <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-large="${esc(blockKey)}" style="margin-top:6px">
+        ${esc(t("common.showFull"))} (${formatNumber(text.length)} ${esc(t("traj.charsUnit"))})
+      </button>
+    </div>
   `;
 }
 
@@ -844,7 +863,7 @@ function renderTimelineTab(doc) {
             ${
               m.reasoning
                 ? `<details class="df-details" data-detail-key="${esc(reasonKey)}" ${state.openDetails.has(reasonKey) ? "open" : ""}>
-                    <summary>${icon("chevron")}<span>Reasoning (${formatNumber(String(m.reasoning).length)} chars)</span></summary>
+                    <summary>${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(String(m.reasoning).length)} ${esc(t("traj.charsUnit"))})</span></summary>
                     <div class="df-details-body"><pre class="df-pre">${esc(String(m.reasoning).trim())}</pre></div>
                   </details>`
                 : ""
@@ -875,7 +894,7 @@ function renderTimelineTab(doc) {
           <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
           <span class="mono" style="font-weight:600">Run #${rIdx + 1} · ${esc(runId)}</span>
           <span class="muted" style="margin-left:auto">
-            ${calls.length} model · ${allTools.length} tools · ${esc(formatDuration(run.durationMs))}
+            ${calls.length} ${esc(t("traj.modelShort"))} · ${allTools.length} ${esc(t("traj.toolsShort"))} · ${esc(formatDuration(run.durationMs))}
           </span>
         </div>
         <div class="df-msg-body">
@@ -927,7 +946,7 @@ function renderTimelineTab(doc) {
           }
           ${
             tools.length === 0
-              ? `<div class="muted" style="font-size:12px;margin-top:4px">No tool calls recorded in this run.</div>`
+              ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
               : tools
                   .map((tc, tIdx) => {
                     const toolKey = `${docKey}:run:${rIdx}:tool:${tIdx}`;
@@ -992,11 +1011,11 @@ function renderDefsTab(doc) {
   return `
     <div class="df-timeline">
       <div class="df-msg-card">
-        <div class="df-msg-head"><strong>System Prompts</strong></div>
+        <div class="df-msg-head"><strong>${esc(t("traj.systemPrompts"))}</strong></div>
         <pre class="df-pre df-pre-flush">${esc(prettyJson(defs.systemPrompts || {}))}</pre>
       </div>
       <div class="df-msg-card">
-        <div class="df-msg-head"><strong>Tool Sets</strong></div>
+        <div class="df-msg-head"><strong>${esc(t("traj.toolSets"))}</strong></div>
         <pre class="df-pre df-pre-flush">${esc(prettyJson(defs.toolSets || {}))}</pre>
       </div>
     </div>

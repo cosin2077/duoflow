@@ -112,9 +112,9 @@ export function renderSyncView(container, ctx, opts = {}) {
                 })
               : `<div style="padding:14px 16px;border-bottom:1px solid var(--border)">
                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-                    <span class="df-pill df-pill-green">Encrypted v1</span>
+                    <span class="df-pill df-pill-green">${esc(t("sync.encryptedBadge"))}</span>
                     <span class="muted" style="font-size:12px">
-                      Updated ${esc(formatRelativeTime(cfg.updatedAt, locale))} (${esc(formatTime(cfg.updatedAt))})
+                      ${esc(t("sync.updatedPrefix"))} ${esc(formatRelativeTime(cfg.updatedAt, locale))} (${esc(formatTime(cfg.updatedAt))})
                     </span>
                   </div>
                   ${
@@ -148,7 +148,7 @@ export function renderSyncView(container, ctx, opts = {}) {
                               <div class="df-row-title mono" style="font-size:12px">${esc(h.id)}</div>
                               <div class="df-row-meta">
                                 <span>${esc(formatTime(h.updatedAt))}</span>
-                                <span>${esc(formatBytes(h.bytes))}</span>
+                                <span>${esc(formatBytes(h.sizeBytes ?? h.bytes))}</span>
                               </div>
                             </div>
                             <div class="df-row-right">
@@ -196,8 +196,8 @@ export function renderSyncView(container, ctx, opts = {}) {
                         </div>
                         <div class="df-row-meta">
                           <span>${esc(formatRelativeTime(s.createdAt, locale))}</span>
-                          <span>${s.siteCount ?? 0} sites</span>
-                          <span>${s.totalChunks ?? 0} chunks</span>
+                          <span>${s.siteCount ?? 0} ${esc(t("sync.sitesUnit"))}</span>
+                          <span>${s.totalChunks ?? 0} ${esc(t("sync.chunksUnit"))}</span>
                           <span>${esc(formatBytes(s.totalBytes))}</span>
                         </div>
                       </div>
@@ -240,7 +240,7 @@ export function renderSyncView(container, ctx, opts = {}) {
       if (!ok) return;
       try {
         await api.deleteConfigSyncVersion(id);
-        showToast("Deleted snapshot version", "success");
+        showToast(t("sync.toastConfigDeleted"), "success");
         await loadSyncData(rerender);
       } catch (err) {
         showToast(err.message || "Delete failed", "error");
@@ -260,7 +260,7 @@ export function renderSyncView(container, ctx, opts = {}) {
       if (!ok) return;
       try {
         await api.deleteArchiveSnapshot(id);
-        showToast("Deleted archive snapshot", "success");
+        showToast(t("sync.toastArchiveDeleted"), "success");
         await loadSyncData(rerender);
       } catch (err) {
         showToast(err.message || "Delete failed", "error");

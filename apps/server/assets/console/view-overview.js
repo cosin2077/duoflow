@@ -63,7 +63,7 @@ function patchOverviewInPlace(container, ctx) {
   const issuesPill = container.querySelector("#ov-pill-issues");
   if (issuesPill) {
     issuesPill.style.display = d.traj.issueCount > 0 ? "" : "none";
-    issuesPill.textContent = `${formatNumber(d.traj.issueCount)} issues`;
+    issuesPill.textContent = `${formatNumber(d.traj.issueCount)} ${t("overview.issuesPill")}`;
   }
 
   setText("#ov-val-tasks", formatNumber(d.totalTasks));
@@ -71,7 +71,7 @@ function patchOverviewInPlace(container, ctx) {
   const runPill = container.querySelector("#ov-pill-running");
   if (runPill) {
     runPill.style.display = d.runningTasks > 0 ? "" : "none";
-    runPill.textContent = `${d.runningTasks} active`;
+    runPill.textContent = `${d.runningTasks} ${t("overview.activePill")}`;
   }
 
   setText("#ov-val-storage", formatBytes(d.storage.usageBytes));
@@ -89,7 +89,7 @@ function patchOverviewInPlace(container, ctx) {
   }
   setText(
     "#ov-server-uptime",
-    `uptime ${formatUptime(d.server.uptime)} · ${d.server.basePath || "/api"}`,
+    `${t("overview.uptime")} ${formatUptime(d.server.uptime)} · ${d.server.basePath || "/api"}`,
   );
 
   // Only refresh dynamic list containers if no descendant inside them holds focus
@@ -166,7 +166,7 @@ function renderTrajCardBody(recentTraj, locale) {
         <div class="df-row-right">
           ${
             item.hasIssues
-              ? `<span class="df-pill df-pill-amber">${(item.signals || []).length || 1} sig</span>`
+              ? `<span class="df-pill df-pill-amber">${(item.signals || []).length || 1} ${esc(t("overview.sigPill"))}</span>`
               : ""
           }
         </div>
@@ -233,7 +233,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
           <div>
             <div class="df-kpi-label">
               <span>${esc(t("overview.trajectories"))}</span>
-              <span class="df-pill df-pill-amber" id="ov-pill-issues" data-kpi-issues="1" style="${d.traj.issueCount > 0 ? "" : "display:none"}">${formatNumber(d.traj.issueCount)} issues</span>
+              <span class="df-pill df-pill-amber" id="ov-pill-issues" data-kpi-issues="1" style="${d.traj.issueCount > 0 ? "" : "display:none"}">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesPill"))}</span>
             </div>
             <div class="df-kpi-value" id="ov-val-traj">${formatNumber(d.traj.total)}</div>
           </div>
@@ -244,7 +244,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
           <div>
             <div class="df-kpi-label">
               <span>${esc(t("overview.remoteTasks"))}</span>
-              <span class="df-pill df-pill-blue" id="ov-pill-running" style="${d.runningTasks > 0 ? "" : "display:none"}">${d.runningTasks} active</span>
+              <span class="df-pill df-pill-blue" id="ov-pill-running" style="${d.runningTasks > 0 ? "" : "display:none"}">${d.runningTasks} ${esc(t("overview.activePill"))}</span>
             </div>
             <div class="df-kpi-value" id="ov-val-tasks">${formatNumber(d.totalTasks)}</div>
           </div>
@@ -307,12 +307,12 @@ export function renderOverviewView(container, ctx, opts = {}) {
             <span>${esc(t("overview.serverInfo"))}</span>
             <span class="df-pill mono">v${esc(d.server.version || "—")}</span>
             <span class="muted" id="ov-server-uptime" style="font-weight:400;font-size:12px">
-              uptime ${esc(formatUptime(d.server.uptime))} · ${esc(d.server.basePath || "/api")}
+              ${esc(t("overview.uptime"))} ${esc(formatUptime(d.server.uptime))} · ${esc(d.server.basePath || "/api")}
             </span>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="sync">
-              Config Sync: ${d.configSync.found ? `${d.configSync.historyCount + 1} ver` : "—"} →
+              Config Sync: ${d.configSync.found ? `${d.configSync.historyCount + 1} ${esc(t("overview.verSuffix"))}` : "—"} →
             </button>
             <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="sync">
               Archive v5: ${d.archives.count} →

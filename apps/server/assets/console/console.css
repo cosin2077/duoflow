@@ -533,6 +533,12 @@ textarea {
   color: var(--text-primary);
 }
 
+.df-login-fields-wrap {
+  display: flow-root;
+  padding: 0 4px;
+  margin: 0 -4px;
+}
+
 .df-field {
   margin-bottom: 12px;
 }
@@ -662,16 +668,6 @@ textarea {
   animation: df-spin 0.72s var(--ease-in-out) infinite;
 }
 
-.df-btn.is-copied {
-  border-color: rgba(34, 197, 94, 0.36);
-  color: var(--green-text);
-  background: var(--green-soft);
-}
-
-.df-btn.is-copied svg {
-  animation: df-copy-pop 160ms var(--ease-out-expo);
-}
-
 .df-btn-primary {
   background: var(--accent);
   border-color: transparent;
@@ -729,6 +725,17 @@ textarea {
   background: var(--red-soft);
   border-color: rgba(244, 63, 94, 0.28);
   color: var(--red-text);
+}
+
+.df-btn.is-copied,
+.df-btn.is-copied:hover:not(:disabled) {
+  border-color: rgba(34, 197, 94, 0.38);
+  color: var(--green-text);
+  background: var(--green-soft);
+}
+
+.df-btn.is-copied svg {
+  animation: df-copy-pop 160ms var(--ease-out-expo);
 }
 
 .df-btn-sm {
@@ -1074,6 +1081,10 @@ textarea {
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .df-topbar-right {
@@ -1081,9 +1092,12 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .df-sync-meta {
+  display: inline-flex;
+  align-items: center;
   border: 0;
   background: transparent;
   padding: 3px 6px;
@@ -1095,6 +1109,10 @@ textarea {
   transition:
     color var(--dur-fast) ease-out,
     background var(--dur-fast) ease-out;
+}
+
+.df-sync-meta[hidden] {
+  display: none;
 }
 
 .df-sync-meta:hover {
@@ -1637,6 +1655,10 @@ textarea {
   gap: 14px;
 }
 
+.df-remote-body > * {
+  flex-shrink: 0;
+}
+
 .df-composer-box {
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -1672,6 +1694,10 @@ textarea {
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-md);
   overflow: hidden;
+}
+
+.df-stream-card.is-entering,
+.df-shot-card.is-entering {
   animation: df-view-enter 160ms var(--ease-out-expo) both;
 }
 
@@ -1700,7 +1726,6 @@ textarea {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
-  animation: df-view-enter 160ms var(--ease-out-expo) both;
 }
 
 .df-shot-img {
@@ -1969,6 +1994,11 @@ textarea {
   color: var(--text-primary);
 }
 
+.df-details.is-closing > summary .df-chevron {
+  transform: rotate(0deg);
+  color: var(--text-muted);
+}
+
 .df-details-body {
   padding: 9px 10px 10px;
   border-top: 1px solid var(--border);
@@ -2017,6 +2047,7 @@ textarea {
   color: var(--text-muted);
   max-width: 360px;
   line-height: 1.5;
+  text-wrap: balance;
 }
 
 .df-empty-actions {
@@ -2096,6 +2127,11 @@ textarea {
 
 .df-dialog-modal {
   max-width: 420px;
+}
+
+.df-dialog-modal:focus {
+  outline: none;
+  box-shadow: var(--shadow-lg);
 }
 
 .df-modal-backdrop.is-closing .df-cmd-modal,
@@ -2180,7 +2216,7 @@ textarea {
 .df-cmd-list {
   max-height: 356px;
   overflow-y: auto;
-  padding: 6px;
+  padding: 6px 6px 12px;
 }
 
 .df-cmd-group {
@@ -2256,7 +2292,7 @@ textarea {
 /* Chord feedback pill */
 .df-chord-pill {
   position: fixed;
-  left: 18px;
+  left: calc(var(--sidebar-width) + 16px);
   bottom: 18px;
   z-index: 1100;
   display: inline-flex;
@@ -2362,6 +2398,12 @@ textarea {
 }
 
 /* ==================== Responsive ==================== */
+@media (max-width: 1280px) {
+  .df-convs-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 1180px) {
   .df-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2445,11 +2487,14 @@ textarea {
     max-height: 320px;
     overflow: hidden;
   }
+  .df-chord-pill {
+    left: 16px;
+  }
   .df-row {
     flex-wrap: wrap;
     align-items: flex-start;
   }
-  .df-row-right {
+  .df-row-right:has(> :nth-child(2)) {
     width: 100%;
     justify-content: flex-start;
   }
@@ -2479,7 +2524,7 @@ textarea {
   }
   .df-tabs {
     padding: 0 12px;
-    mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 95%, transparent 100%);
   }
 }
 
@@ -2488,17 +2533,23 @@ textarea {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms;
-    animation-iteration-count: 1;
-    transition-duration: 0.01ms;
-    scroll-behavior: auto;
+    /* biome-ignore lint/complexity/noImportantStyles: accessibility override must beat classed animations */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: accessibility override must beat classed animations */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: accessibility override must beat classed transitions */
+    transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: accessibility override for scroll motion */
+    scroll-behavior: auto !important;
   }
   .df-boot-spinner,
   .df-inline-spinner,
   .df-btn.is-refreshing svg {
-    animation: df-spin 1.6s linear infinite;
+    /* biome-ignore lint/complexity/noImportantStyles: preserve gentle slow spinner feedback */
+    animation: df-spin 1.6s linear infinite !important;
   }
   .df-live-dot {
-    animation: none;
+    /* biome-ignore lint/complexity/noImportantStyles: disable ambient pulse under reduced motion */
+    animation: none !important;
   }
 }

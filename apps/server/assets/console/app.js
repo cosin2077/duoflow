@@ -1,5 +1,5 @@
 import { api, DOCS_URL, setCsrfToken, setUnauthorizedHandler } from "./api.js";
-import { getLocale, setLocale, t } from "./i18n.js";
+import { formatOutcomeLabel, formatTabCount, getLocale, setLocale, t } from "./i18n.js";
 import {
   bindModalFocusTrap,
   esc,
@@ -60,9 +60,36 @@ let shellMounted = false;
 let loginMounted = false;
 let lastFocusedBeforeCmd = null;
 let cmdSessionId = 0;
+let shortcutsSessionId = 0;
 let untrapCmd = null;
 let themeTransitionTimer = null;
 let chordTimer = null;
+let drawerCleanupTimer = null;
+let loginFieldsAnim = null;
+
+const mobileDrawerMq = window.matchMedia?.("(max-width: 960px)");
+mobileDrawerMq?.addEventListener?.("change", (e) => {
+  if (!e.matches) {
+    if (store.navOpen) setNavOpen(false);
+    const mainEl = document.getElementById("df-main");
+    if (mainEl) mainEl.inert = false;
+  }
+});
+
+let resizeRaf = null;
+window.addEventListener("resize", () => {
+  if (resizeRaf) return;
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = null;
+    if (shellMounted) {
+      positionNavIndicator(false);
+      if (window.innerWidth > 960) {
+        const mainEl = document.getElementById("df-main");
+        if (mainEl) mainEl.inert = false;
+      }
+    }
+  });
+});
 
 function applyTheme(theme, animate = false) {
   store.theme = theme === "light" ? "light" : "dark";
@@ -80,7 +107,7 @@ function applyTheme(theme, animate = false) {
 
 function syncThemeButtons() {
   const iconHtml = store.theme === "dark" ? icon("sun") : icon("moon");
-  const label = store.theme === "dark" ? "Light" : "Dark";
+  const label = store.theme === "dark" ? t("theme.light") : t("theme.dark");
   document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
     const labelSpan = btn.querySelector("[data-theme-label]");
     const iconSpan = btn.querySelector("[data-theme-icon]");
@@ -300,15 +327,28 @@ function setNavOpen(open) {
   const mainEl = document.getElementById("df-main");
 
   if (sidebar) {
+    clearTimeout(drawerCleanupTimer);
     sidebar.classList.add("is-drawer-animating");
     sidebar.classList.toggle("is-open", next);
-    const cleanup = () => sidebar.classList.remove("is-drawer-animating");
-    sidebar.addEventListener("transitionend", cleanup, { once: true });
-    setTimeout(cleanup, 260);
+    const cleanup = () => {
+      clearTimeout(drawerCleanupTimer);
+      sidebar.classList.remove("is-drawer-animating");
+    };
+    const onEnd = (e) => {
+      if (e.target === sidebar && e.propertyName === "transform") {
+        sidebar.removeEventListener("transitionend", onEnd);
+        cleanup();
+      }
+    };
+    sidebar.addEventListener("transitionend", onEnd);
+    drawerCleanupTimer = setTimeout(() => {
+      sidebar.removeEventListener("transitionend", onEnd);
+      cleanup();
+    }, 280);
   }
   backdrop?.classList.toggle("is-open", next);
   menuBtn?.setAttribute("aria-expanded", String(next));
-  if (mainEl) mainEl.inert = next;
+  if (mainEl) mainEl.inert = next && window.innerWidth <= 960;
 
   if (next) {
     requestAnimationFrame(() => {
@@ -362,7 +402,7 @@ function mountLoginShell() {
       <div class="df-login-utils">
         <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-login-theme" data-theme-toggle aria-label="${esc(t("nav.toggleTheme"))}" title="${esc(t("nav.toggleTheme"))}">
           <span data-theme-icon>${store.theme === "dark" ? icon("sun") : icon("moon")}</span>
-          <span data-theme-label>${store.theme === "dark" ? "Light" : "Dark"}</span>
+          <span data-theme-label>${esc(store.theme === "dark" ? t("theme.light") : t("theme.dark"))}</span>
         </button>
         <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-login-lang" aria-label="${esc(t("nav.toggleLang"))}" title="${esc(t("nav.toggleLang"))}">
           ${icon("globe")}
@@ -580,16 +620,23 @@ function updateLoginFields(focusTarget = null, animateHeight = false) {
         </div>`;
 
   if (prevHeight > 0 && typeof fieldsEl.animate === "function") {
+    if (loginFieldsAnim) {
+      loginFieldsAnim.cancel();
+      loginFieldsAnim = null;
+    }
     const nextHeight = fieldsEl.offsetHeight;
     fieldsEl.style.overflow = "hidden";
     const anim = fieldsEl.animate(
       [
-        { height: `${prevHeight}px`, opacity: 0.6 },
+        { height: `${prevHeight}px`, opacity: 0.65 },
         { height: `${nextHeight}px`, opacity: 1 },
       ],
       { duration: 180, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
     );
+    loginFieldsAnim = anim;
     anim.onfinish = () => {
+      if (loginFieldsAnim !== anim) return;
+      loginFieldsAnim = null;
       fieldsEl.style.overflow = "";
     };
   }
@@ -720,7 +767,7 @@ function mountShell() {
             <div class="df-avatar">${esc(initial)}</div>
             <div class="df-user-meta">
               <div class="df-user-name truncate">${esc(user.username)}</div>
-              <div class="df-user-role">${store.auth?.multiUser ? "Tenant Admin" : "Operator"}</div>
+              <div class="df-user-role">${esc(store.auth?.multiUser ? t("role.tenantAdmin") : t("role.operator"))}</div>
             </div>
             ${
               store.auth?.authRequired
@@ -731,7 +778,7 @@ function mountShell() {
           <div class="df-footer-actions">
             <button type="button" class="df-btn df-btn-sm" id="df-toggle-theme" data-theme-toggle aria-label="${esc(t("nav.toggleTheme"))}">
               <span data-theme-icon>${store.theme === "dark" ? icon("sun") : icon("moon")}</span>
-              <span data-theme-label>${store.theme === "dark" ? "Light" : "Dark"}</span>
+              <span data-theme-label>${esc(store.theme === "dark" ? t("theme.light") : t("theme.dark"))}</span>
             </button>
             <button type="button" class="df-btn df-btn-sm" id="df-toggle-lang" aria-label="${esc(t("nav.toggleLang"))}" title="${esc(t("nav.toggleLang"))}">
               ${getLocale() === "zh-CN" ? "EN" : "中文"}
@@ -750,7 +797,7 @@ function mountShell() {
           </button>
           <h1 class="df-page-title" id="df-page-title">${esc(viewTitle(store.view))}</h1>
           <div class="df-topbar-right">
-            <button type="button" class="df-sync-meta" id="df-sync-meta" title="${esc(t("common.refresh"))}" style="display:none"></button>
+            <button type="button" class="df-sync-meta" id="df-sync-meta" title="${esc(t("common.refresh"))}" hidden></button>
             <button type="button" class="df-live-pill" id="df-live-pill" aria-label="0 ${esc(t("common.online"))}" title="${esc(t("nav.remote"))}">
               <span class="df-live-dot is-off" id="df-live-dot"></span>
               <span id="df-live-count">0</span>
@@ -879,18 +926,18 @@ function patchSyncFreshness() {
   const el = document.getElementById("df-sync-meta");
   if (!el) return;
   if (store.pollError) {
-    el.style.display = "inline-flex";
+    el.hidden = false;
     el.className = "df-sync-meta is-error";
     el.textContent = `${t("common.syncPaused")} · ${t("common.retry")}`;
     return;
   }
   if (store.lastSyncedAt) {
-    el.style.display = "inline-flex";
+    el.hidden = false;
     el.className = "df-sync-meta";
     el.textContent = `${t("common.synced")} ${formatRelativeTime(store.lastSyncedAt, getLocale())}`;
     return;
   }
-  el.style.display = "none";
+  el.hidden = true;
 }
 
 function renderCurrentView({ isPoll = false, animate = false } = {}) {
@@ -972,15 +1019,15 @@ function buildCommandItems() {
     {
       group: t("cmd.groupActions"),
       iconName: store.theme === "dark" ? "sun" : "moon",
-      label: store.theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme",
-      sub: "Theme",
+      label: store.theme === "dark" ? t("theme.switchToLight") : t("theme.switchToDark"),
+      sub: t("theme.label"),
       run: () => applyTheme(store.theme === "dark" ? "light" : "dark", true),
     },
     {
       group: t("cmd.groupActions"),
       iconName: "globe",
       label: getLocale() === "zh-CN" ? "Switch Language to English" : "切换语言为简体中文",
-      sub: "Language",
+      sub: t("lang.label"),
       run: () => {
         setLocale(getLocale() === "zh-CN" ? "en" : "zh-CN");
         mountShell();
@@ -999,7 +1046,7 @@ function buildCommandItems() {
       group: t("cmd.groupClients"),
       iconName: "remote",
       label: c.clientName || c.clientId,
-      sub: `${c.tabs?.length || 0} ${c.tabs?.length === 1 ? "tab" : "tabs"}`,
+      sub: formatTabCount(c.tabs?.length || 0),
       run: () => navigate("remote", { clientId: c.clientId }),
     });
   }
@@ -1008,7 +1055,7 @@ function buildCommandItems() {
       group: t("cmd.groupTraj"),
       iconName: "trajectories",
       label: tr.title || tr.id,
-      sub: tr.outcome || "",
+      sub: formatOutcomeLabel(tr.outcome || ""),
       searchExtra: `${tr.id} ${tr.origin || ""} ${tr.model || ""}`,
       run: () => navigate("trajectories", { trajectoryId: tr.id }),
     });
@@ -1169,7 +1216,7 @@ function renderCommandList() {
       ? `<span class="df-cmd-keys">${it.keys.map((k) => `<kbd class="df-kbd">${esc(k)}</kbd>`).join("")}</span>`
       : `<span class="muted mono" style="font-size:11px">${esc(it.sub || "")}</span>`;
     html += `
-      <button type="button" id="df-cmd-opt-${idx}" class="df-cmd-item ${idx === store.cmdIndex ? "is-active" : ""}" role="option" aria-selected="${idx === store.cmdIndex}" data-cmd-idx="${idx}">
+      <button type="button" id="df-cmd-opt-${idx}" tabindex="-1" class="df-cmd-item ${idx === store.cmdIndex ? "is-active" : ""}" role="option" aria-selected="${idx === store.cmdIndex}" data-cmd-idx="${idx}">
         <span class="df-cmd-item-left truncate">
           ${icon(it.iconName)}
           <span class="truncate">${esc(it.label)}</span>
@@ -1233,6 +1280,7 @@ let lastFocusedBeforeShortcuts = null;
 function openShortcutsModal() {
   if (store.shortcutsOpen) return;
   closeCommandPalette(false);
+  shortcutsSessionId += 1;
   store.shortcutsOpen = true;
   lastFocusedBeforeShortcuts = document.activeElement;
   const modalRoot = document.getElementById("df-modal-root");
@@ -1252,7 +1300,7 @@ function openShortcutsModal() {
 
   modalRoot.innerHTML = `
     <div class="df-modal-backdrop" id="df-shortcuts-backdrop">
-      <div class="df-dialog-modal" role="dialog" aria-modal="true" aria-labelledby="df-sc-title" style="max-width:440px">
+      <div class="df-dialog-modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="df-sc-title" style="max-width:440px">
         <div class="df-dialog-head">
           <h2 class="df-dialog-title" id="df-sc-title">${esc(t("shortcuts.title"))}</h2>
           <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="df-sc-close" aria-label="${esc(t("common.close"))}">${icon("close")}</button>
@@ -1282,11 +1330,12 @@ function openShortcutsModal() {
   modalRoot
     .querySelector("#df-sc-close")
     ?.addEventListener("click", () => closeShortcutsModal(true));
-  modalRoot.querySelector("#df-sc-close")?.focus();
+  modal?.focus();
 }
 
 function closeShortcutsModal(restoreFocus = true) {
   if (!store.shortcutsOpen) return;
+  const closingSession = shortcutsSessionId;
   store.shortcutsOpen = false;
   untrapShortcuts?.();
   untrapShortcuts = null;
@@ -1294,16 +1343,30 @@ function closeShortcutsModal(restoreFocus = true) {
   const backdrop = modalRoot?.querySelector("#df-shortcuts-backdrop");
   const targetFocus = lastFocusedBeforeShortcuts;
   lastFocusedBeforeShortcuts = null;
+
+  let finished = false;
+  let fallbackTimer = null;
   const finish = () => {
+    if (finished || closingSession !== shortcutsSessionId) return;
+    finished = true;
+    clearTimeout(fallbackTimer);
     if (modalRoot && !store.shortcutsOpen && !store.cmdOpen) modalRoot.innerHTML = "";
-    if (restoreFocus && targetFocus && document.contains(targetFocus)) targetFocus.focus();
+    if (
+      restoreFocus &&
+      !store.cmdOpen &&
+      !document.querySelector(".df-cmd-modal, .df-dialog-modal") &&
+      targetFocus &&
+      document.contains(targetFocus)
+    ) {
+      targetFocus.focus();
+    }
   };
   if (backdrop) {
     backdrop.classList.add("is-closing");
     backdrop.addEventListener("animationend", (e) => {
       if (e.target === backdrop) finish();
     });
-    setTimeout(finish, 140);
+    fallbackTimer = setTimeout(finish, 140);
   } else {
     finish();
   }
@@ -1329,6 +1392,8 @@ function hideChordHint() {
 let lastGAt = 0;
 window.addEventListener("keydown", (e) => {
   if (!store.auth?.authenticated) return;
+  // Never let global shortcuts bleed through active Confirm/Prompt dialogs!
+  if (!store.shortcutsOpen && document.querySelector(".df-dialog-modal")) return;
 
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();

@@ -52,9 +52,17 @@ export function formatUptime(sec) {
   return `${m}m ${s % 60}s`;
 }
 
+function toEpochMs(ts) {
+  if (ts === null || ts === undefined || ts === "") return Number.NaN;
+  if (typeof ts === "number") return ts;
+  if (typeof ts === "string" && !/^\d+$/.test(ts.trim())) return Date.parse(ts);
+  return Number(ts);
+}
+
 export function formatRelativeTime(ts, locale = "zh-CN") {
-  if (!ts) return "—";
-  const diffSec = Math.round((Date.now() - Number(ts)) / 1000);
+  const ms = toEpochMs(ts);
+  if (!Number.isFinite(ms) || ms <= 0) return "—";
+  const diffSec = Math.round((Date.now() - ms) / 1000);
   const zh = locale === "zh-CN";
   if (diffSec < 10) return zh ? "刚刚" : "just now";
   if (diffSec < 60) return zh ? `${diffSec} 秒前` : `${diffSec}s ago`;
@@ -64,13 +72,14 @@ export function formatRelativeTime(ts, locale = "zh-CN") {
   if (hr < 24) return zh ? `${hr} 小时前` : `${hr}h ago`;
   const day = Math.floor(hr / 24);
   if (day < 30) return zh ? `${day} 天前` : `${day}d ago`;
-  return new Date(Number(ts)).toLocaleDateString();
+  return new Date(ms).toLocaleDateString();
 }
 
 export function formatTime(ts) {
-  if (!ts) return "—";
+  const ms = toEpochMs(ts);
+  if (!Number.isFinite(ms) || ms <= 0) return "—";
   try {
-    return new Date(Number(ts)).toLocaleString();
+    return new Date(ms).toLocaleString();
   } catch {
     return "—";
   }
@@ -125,6 +134,9 @@ export function flashCopied(btn) {
   if (!btn || !(btn instanceof HTMLElement)) return;
   if (!btn.dataset.origHtml) {
     btn.dataset.origHtml = btn.innerHTML;
+    if (btn.textContent.trim().length > 0) {
+      btn.style.minWidth = `${Math.ceil(btn.getBoundingClientRect().width)}px`;
+    }
   }
   clearTimeout(Number(btn.dataset.copyTimer || 0));
   btn.classList.add("is-copied");
@@ -134,6 +146,7 @@ export function flashCopied(btn) {
     : icon("check");
   const timer = setTimeout(() => {
     btn.classList.remove("is-copied");
+    btn.style.minWidth = "";
     if (btn.dataset.origHtml) {
       btn.innerHTML = btn.dataset.origHtml;
       delete btn.dataset.origHtml;
@@ -278,6 +291,8 @@ export function openConfirmDialog({
     document.body.appendChild(host);
     const modal = host.querySelector(".df-dialog-modal");
     let settled = false;
+    let cleaned = false;
+    let fallbackTimer = null;
     let untrap = () => {};
 
     const close = (result) => {
@@ -286,13 +301,22 @@ export function openConfirmDialog({
       untrap();
       host.classList.add("is-closing");
       const done = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearTimeout(fallbackTimer);
         host.remove();
-        if (prevFocused && document.contains(prevFocused)) prevFocused.focus();
+        if (
+          prevFocused &&
+          document.contains(prevFocused) &&
+          !document.querySelector(".df-cmd-modal, .df-dialog-modal")
+        ) {
+          prevFocused.focus();
+        }
       };
       host.addEventListener("animationend", (e) => {
         if (e.target === host) done();
       });
-      setTimeout(done, 150);
+      fallbackTimer = setTimeout(done, 150);
       resolve(result);
     };
 
@@ -304,8 +328,13 @@ export function openConfirmDialog({
       btn.addEventListener("click", () => close(false));
     });
     const okBtn = host.querySelector("[data-dlg-ok]");
+    const cancelBtn = host.querySelector("[data-dlg-cancel]:not(.df-btn-icon)");
     okBtn?.addEventListener("click", () => close(true));
-    okBtn?.focus();
+    if (destructive && cancelBtn) {
+      cancelBtn.focus();
+    } else {
+      okBtn?.focus();
+    }
   });
 }
 
@@ -342,6 +371,8 @@ export function openPromptDialog({
     const form = host.querySelector("form");
     const input = host.querySelector("#df-prompt-input");
     let settled = false;
+    let cleaned = false;
+    let fallbackTimer = null;
     let untrap = () => {};
 
     const close = (result) => {
@@ -350,13 +381,22 @@ export function openPromptDialog({
       untrap();
       host.classList.add("is-closing");
       const done = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearTimeout(fallbackTimer);
         host.remove();
-        if (prevFocused && document.contains(prevFocused)) prevFocused.focus();
+        if (
+          prevFocused &&
+          document.contains(prevFocused) &&
+          !document.querySelector(".df-cmd-modal, .df-dialog-modal")
+        ) {
+          prevFocused.focus();
+        }
       };
       host.addEventListener("animationend", (e) => {
         if (e.target === host) done();
       });
-      setTimeout(done, 150);
+      fallbackTimer = setTimeout(done, 150);
       resolve(result);
     };
 
@@ -382,6 +422,8 @@ export function openPromptDialog({
 }
 
 /* ==================== Gliding Indicator & Smooth Details ==================== */
+const tabResizeObservers = new WeakMap();
+
 export function positionTabIndicator(tabsBar, animate = true) {
   if (!tabsBar) return;
   let indicator = tabsBar.querySelector(".df-tab-indicator");
@@ -390,6 +432,13 @@ export function positionTabIndicator(tabsBar, animate = true) {
     indicator.className = "df-tab-indicator";
     indicator.setAttribute("aria-hidden", "true");
     tabsBar.appendChild(indicator);
+  }
+  if (!tabResizeObservers.has(tabsBar) && typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(() => {
+      if (tabsBar.isConnected) positionTabIndicator(tabsBar, false);
+    });
+    ro.observe(tabsBar);
+    tabResizeObservers.set(tabsBar, ro);
   }
   const active = tabsBar.querySelector(".df-tab.is-active");
   if (!active) {
@@ -411,6 +460,23 @@ export function positionTabIndicator(tabsBar, animate = true) {
   }
 }
 
+const detailsAnimations = new WeakMap();
+
+export function cancelDetailsAnimations(root) {
+  if (!root) return;
+  root.querySelectorAll("details.df-details").forEach((det) => {
+    const anim = detailsAnimations.get(det);
+    if (anim) {
+      anim.cancel();
+      detailsAnimations.delete(det);
+    }
+    det.classList.remove("is-closing");
+    det.style.height = "";
+    det.style.overflow = "";
+    delete det.dataset.animState;
+  });
+}
+
 export function bindAnimatedDetails(root) {
   if (!root) return;
   root.querySelectorAll("details.df-details").forEach((det) => {
@@ -418,40 +484,55 @@ export function bindAnimatedDetails(root) {
     det.dataset.animBound = "1";
     const summary = det.querySelector("summary");
     if (!summary) return;
-    let activeAnim = null;
     summary.addEventListener("click", (e) => {
       if (prefersReducedMotion() || typeof det.animate !== "function") return;
       e.preventDefault();
-      if (activeAnim) {
-        activeAnim.cancel();
-        activeAnim = null;
-      }
+      const prevAnim = detailsAnimations.get(det);
+      const wasClosing = det.dataset.animState === "closing";
       const startHeight = det.offsetHeight;
-      if (det.open) {
+      if (prevAnim) {
+        prevAnim.cancel();
+        detailsAnimations.delete(det);
+      }
+
+      const shouldClose = det.open && !wasClosing;
+      if (shouldClose) {
+        det.dataset.animState = "closing";
+        det.classList.add("is-closing");
         const endHeight = summary.offsetHeight + 2;
         det.style.overflow = "hidden";
-        activeAnim = det.animate([{ height: `${startHeight}px` }, { height: `${endHeight}px` }], {
+        const anim = det.animate([{ height: `${startHeight}px` }, { height: `${endHeight}px` }], {
           duration: 170,
           easing: "cubic-bezier(0.16, 1, 0.3, 1)",
         });
-        activeAnim.onfinish = () => {
+        detailsAnimations.set(det, anim);
+        anim.onfinish = () => {
+          if (detailsAnimations.get(det) !== anim) return;
+          detailsAnimations.delete(det);
           det.open = false;
+          det.classList.remove("is-closing");
           det.style.height = "";
           det.style.overflow = "";
-          activeAnim = null;
+          delete det.dataset.animState;
         };
       } else {
+        det.dataset.animState = "opening";
+        det.classList.remove("is-closing");
         det.open = true;
+        det.style.height = "";
         const endHeight = det.offsetHeight;
         det.style.overflow = "hidden";
-        activeAnim = det.animate([{ height: `${startHeight}px` }, { height: `${endHeight}px` }], {
+        const anim = det.animate([{ height: `${startHeight}px` }, { height: `${endHeight}px` }], {
           duration: 190,
           easing: "cubic-bezier(0.16, 1, 0.3, 1)",
         });
-        activeAnim.onfinish = () => {
+        detailsAnimations.set(det, anim);
+        anim.onfinish = () => {
+          if (detailsAnimations.get(det) !== anim) return;
+          detailsAnimations.delete(det);
           det.style.height = "";
           det.style.overflow = "";
-          activeAnim = null;
+          delete det.dataset.animState;
         };
       }
     });
