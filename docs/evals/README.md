@@ -91,7 +91,7 @@ flowchart TB
 | **Tier 4 Live 实机多轮回放** | [apps/extension/e2e/trajectory-replay-live.spec.ts](../../apps/extension/e2e/trajectory-replay-live.spec.ts) | 强制校验 `replayMode === "live"` 安全护栏，逐轮记录状态并通过真实 RPC `agent.get` 导出完整候选轨迹 |
 | **Tier 4 双盲换位评审与汇总** | [scripts/trajectory-judge.mjs](../../scripts/trajectory-judge.mjs) | 强制任务一致性校验 + 客观终态硬门禁 + 完整双轮覆盖校验 + `NEEDS_HUMAN_REVIEW` 分歧隔离 + 非空 Portfolio 门禁 |
 | **Tier 4 完整操作手册** | [docs/evals/trajectory-evals.md](./trajectory-evals.md) | 真实生产轨迹回放、隐私规范、双盲 Rubric 评分与合入门禁指南 |
-| **外部公开基准报告（`v0.99.51`）** | [docs/evals/reports/public-benchmarks-0.99.51.md](./reports/public-benchmarks-0.99.51.md) | WebArena-Verified Hard 30（70.0%）与 Online-Mind2Web（75.3%，排除 IP 风控/CAPTCHA/地区封禁）实测报告与跨版本演进 |
+| **外部公开基准报告（`v0.99.70`）** | [docs/evals/reports/public-benchmarks-0.99.70.md](./reports/public-benchmarks-0.99.70.md) | WebArena-Verified Hard 30（70.0%，100% 收敛）与 Online-Mind2Web（76.3%，排除 IP 风控/CAPTCHA/地区封禁）实测报告与跨版本演进 |
 
 ### 根目录命令一览（[package.json](../../package.json)）
 
@@ -255,15 +255,15 @@ pnpm eval:compare test-results/live-base.json test-results/live-cand.json --fail
 
 ---
 
-## 8. 外部公开基准（WebArena-Verified & Online-Mind2Web · `v0.99.51`）
+## 8. 外部公开基准（WebArena-Verified & Online-Mind2Web · `v0.99.70`）
 
 除上述内部 Tier 1–4 评估体系外，大版本演进与通用浏览器能力验证统一采用 **“一内一外”两大主流公开基准**（严格零站点特化规则、严禁绕过人机验证，使用固定分层抽样 `seed=42` 保障跨版本可比性）：
 
 | 公开基准 | 规模与形态 | 最新实测版本 | 核心结果 | 效率与稳定性 | 基线档案 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **WebArena-Verified** (`v1.2.3`) | 本地确定性沙盒 · Hard 分层 30 题（0 WAF） | `v0.99.51` (`38e8fb3c`) | **21/30 (70.0%)**（较 `v0.98.9` 46.7% **+23.3 pp**；Retrieve 80.0%、Navigate 66.7%、Mutate 64.7%） | 均耗 **227.3s (-24.7%)** / 32.1 轮；**0 超时 / 0 崩溃** | [webarena-verified-hard30-0.99.51.json](./baselines/webarena-verified-hard30-0.99.51.json) |
-| **Online-Mind2Web** | 实时公网 · 300 题分层抽样 100 题（WebJudge） | `v0.99.51` (`38e8fb3c`) | **75.3% (61/81)**¹（Easy 92.3%、Medium 78.4%、Hard 44.4%） | 均耗 443.7s / 37.5 轮；**100/100 优雅收敛（0 超时 / 0 崩溃）** | [online-mind2web-100-0.99.51.json](./baselines/online-mind2web-100-0.99.51.json) |
+| **WebArena-Verified** (`v1.2.3`) | 本地确定性沙盒 · Hard 分层 30 题（0 WAF） | `v0.99.70` (`517b3fbf`) | **21/30 (70.0%)**（较 `v0.98.9` 46.7% **+23.3 pp**；Shopping Admin **80.0%**、Retrieve 80.0%、Mutate 64.7%） | 均 **26.1 轮 (-18.7%)** / **551k tok (-23.1%)**；**100% 优雅收敛（0 超时 / 0 崩溃）** | [webarena-verified-hard30-0.99.70.json](./baselines/webarena-verified-hard30-0.99.70.json) |
+| **Online-Mind2Web** | 实时公网 · 300 题分层抽样 100 题（WebJudge） | `v0.99.70` (`517b3fbf`) | **76.3% (61/80)**¹（Easy 88.5%、Medium 81.1%、Hard 47.1%） | 均耗 435.9s / 37.2 轮；受限站早停降耗 **-42.6% Token**；**0 超时 / 0 崩溃** | [online-mind2web-100-0.99.70.json](./baselines/online-mind2web-100-0.99.70.json) |
 
-<sub>¹ 已排除 19 题机房 IP 风控 / CAPTCHA / 地区封禁等外部环境不可达任务；基线 JSON 保留全量 100 题原始数据（含封禁 61/100）。</sub>
+<sub>¹ 已排除 20 题机房 IP 风控 / CAPTCHA / 地区封禁等外部环境不可达任务；基线 JSON 保留全量 100 题原始数据（含封禁 61/100）。</sub>
 
-完整跨版本数据、分站点/难度明细与同 100 题公开基线对照见：[公开基准评测报告（`v0.99.51`）](./reports/public-benchmarks-0.99.51.md)（历史基线对照：[v0.99.20](./reports/public-benchmarks-0.99.20.md)）。
+完整跨版本数据、分站点/难度明细与同 100 题公开基线对照见：[公开基准评测报告（`v0.99.70`）](./reports/public-benchmarks-0.99.70.md)（历史基线对照：[v0.99.51](./reports/public-benchmarks-0.99.51.md) · [v0.99.20](./reports/public-benchmarks-0.99.20.md)）。
