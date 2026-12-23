@@ -1,0 +1,838 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "webarena-verified",
+  "benchmarkVersion": "1.2.3",
+  "subset": "hard-stratified-30",
+  "sites": [
+    "shopping",
+    "shopping_admin",
+    "reddit"
+  ],
+  "seed": 42,
+  "timeLimitSec": 540,
+  "evaluationMode": "deterministic-har-and-response-assertions",
+  "generatedAt": "2026-12-23T13:19:47Z",
+  "extensionVersion": "0.99.71",
+  "gitSha": "91412fb1",
+  "summary": {
+    "version": "0.99.71",
+    "gitSha": "91412fb1",
+    "model": "deepseek-v4.1-flash",
+    "total": 30,
+    "passed": 24,
+    "passRate": 0.8,
+    "avgDurationSec": 221.0,
+    "avgTurns": 28.1,
+    "avgTokens": 101969,
+    "stopReasons": {
+      "agent_exited": 29,
+      "duoflow_failed": 1
+    },
+    "byType": {
+      "retrieve": {
+        "passed": 9,
+        "total": 10,
+        "passRate": 0.9
+      },
+      "navigate": {
+        "passed": 1,
+        "total": 3,
+        "passRate": 0.3333
+      },
+      "mutate": {
+        "passed": 14,
+        "total": 17,
+        "passRate": 0.8235
+      }
+    },
+    "bySite": {
+      "reddit": {
+        "passed": 5,
+        "total": 8,
+        "passRate": 0.625
+      },
+      "shopping_admin": {
+        "passed": 9,
+        "total": 10,
+        "passRate": 0.9
+      },
+      "shopping": {
+        "passed": 9,
+        "total": 11,
+        "passRate": 0.8182
+      },
+      "shopping+reddit": {
+        "passed": 1,
+        "total": 1,
+        "passRate": 1.0
+      }
+    }
+  },
+  "history": [
+    {
+      "version": "0.98.9",
+      "gitSha": "c3059188",
+      "total": 30,
+      "passed": 14,
+      "passRate": 0.4667,
+      "avgDurationSec": 317.9,
+      "avgTurns": 31.6,
+      "avgTokens": 687811,
+      "stopReasons": {
+        "time_limit_exceeded": 13,
+        "agent_exited": 17
+      },
+      "byType": {
+        "retrieve": {
+          "passed": 7,
+          "total": 10,
+          "passRate": 0.7
+        },
+        "navigate": {
+          "passed": 0,
+          "total": 3,
+          "passRate": 0.0
+        },
+        "mutate": {
+          "passed": 7,
+          "total": 17,
+          "passRate": 0.4118
+        }
+      },
+      "bySite": {
+        "reddit": {
+          "passed": 4,
+          "total": 8,
+          "passRate": 0.5
+        },
+        "shopping_admin": {
+          "passed": 5,
+          "total": 10,
+          "passRate": 0.5
+        },
+        "shopping": {
+          "passed": 5,
+          "total": 11,
+          "passRate": 0.4545
+        },
+        "shopping+reddit": {
+          "passed": 0,
+          "total": 1,
+          "passRate": 0.0
+        }
+      }
+    },
+    {
+      "version": "0.99.0",
+      "gitSha": "f11a313c",
+      "total": 30,
+      "passed": 14,
+      "passRate": 0.4667,
+      "avgDurationSec": 329.1,
+      "avgTurns": 29.2,
+      "avgTokens": 515484,
+      "stopReasons": {
+        "time_limit_exceeded": 3,
+        "agent_exited": 23,
+        "duoflow_failed": 4
+      },
+      "byType": {
+        "retrieve": {
+          "passed": 6,
+          "total": 10,
+          "passRate": 0.6
+        },
+        "navigate": {
+          "passed": 1,
+          "total": 3,
+          "passRate": 0.3333
+        },
+        "mutate": {
+          "passed": 7,
+          "total": 17,
+          "passRate": 0.4118
+        }
+      },
+      "bySite": {
+        "reddit": {
+          "passed": 4,
+          "total": 8,
+          "passRate": 0.5
+        },
+        "shopping_admin": {
+          "passed": 5,
+          "total": 10,
+          "passRate": 0.5
+        },
+        "shopping": {
+          "passed": 5,
+          "total": 11,
+          "passRate": 0.4545
+        },
+        "shopping+reddit": {
+          "passed": 0,
+          "total": 1,
+          "passRate": 0.0
+        }
+      }
+    },
+    {
+      "version": "0.99.7",
+      "gitSha": "7f475ad0",
+      "total": 30,
+      "passed": 19,
+      "passRate": 0.6333,
+      "avgDurationSec": 303.6,
+      "avgTurns": 30.9,
+      "avgTokens": 551318,
+      "stopReasons": {
+        "agent_exited": 30
+      },
+      "byType": {
+        "retrieve": {
+          "passed": 8,
+          "total": 10,
+          "passRate": 0.8
+        },
+        "navigate": {
+          "passed": 1,
+          "total": 3,
+          "passRate": 0.3333
+        },
+        "mutate": {
+          "passed": 10,
+          "total": 17,
+          "passRate": 0.5882
+        }
+      },
+      "bySite": {
+        "reddit": {
+          "passed": 5,
+          "total": 8,
+          "passRate": 0.625
+        },
+        "shopping_admin": {
+          "passed": 7,
+          "total": 10,
+          "passRate": 0.7
+        },
+        "shopping": {
+          "passed": 7,
+          "total": 11,
+          "passRate": 0.6364
+        },
+        "shopping+reddit": {
+          "passed": 0,
+          "total": 1,
+          "passRate": 0.0
+        }
+      }
+    },
+    {
+      "version": "0.99.20",
+      "gitSha": "89688e63",
+      "total": 30,
+      "passed": 19,
+      "passRate": 0.6333,
+      "avgDurationSec": 301.7,
+      "avgTurns": 29.4,
+      "avgTokens": 532204,
+      "stopReasons": {
+        "time_limit_exceeded": 1,
+        "agent_exited": 28,
+        "duoflow_failed": 1
+      },
+      "byType": {
+        "retrieve": {
+          "passed": 7,
+          "total": 10,
+          "passRate": 0.7
+        },
+        "navigate": {
+          "passed": 2,
+          "total": 3,
+          "passRate": 0.6667
+        },
+        "mutate": {
+          "passed": 10,
+          "total": 17,
+          "passRate": 0.5882
+        }
+      },
+      "bySite": {
+        "reddit": {
+          "passed": 6,
+          "total": 8,
+          "passRate": 0.75
+        },
+        "shopping_admin": {
+          "passed": 6,
+          "total": 10,
+          "passRate": 0.6
+        },
+        "shopping": {
+          "passed": 7,
+          "total": 11,
+          "passRate": 0.6364
+        },
+        "shopping+reddit": {
+          "passed": 0,
+          "total": 1,
+          "passRate": 0.0
+        }
+      }
+    },
+    {
+      "version": "0.99.51",
+      "gitSha": "38e8fb3c",
+      "total": 30,
+      "passed": 21,
+      "passRate": 0.7,
+      "avgDurationSec": 227.3,
+      "avgTurns": 32.1,
+      "avgTokens": 717033,
+      "stopReasons": {
+        "agent_exited": 29,
+        "agent_idle": 1
+      },
+      "byType": {
+        "retrieve": {
+          "passed": 8,
+          "total": 10,
+          "passRate": 0.8
+        },
+        "navigate": {
+          "passed": 2,
+          "total": 3,
+          "passRate": 0.6667
+        },
+        "mutate": {
+          "passed": 11,
+          "total": 17,
+          "passRate": 0.6471
+        }
+      },
+      "bySite": {
+        "reddit": {
+          "passed": 6,
+          "total": 8,
+          "passRate": 0.75
+        },
+        "shopping_admin": {
+          "passed": 7,
+          "total": 10,
+          "passRate": 0.7
+        },
+        "shopping": {
+          "passed": 8,
+          "total": 11,
+          "passRate": 0.7273
+        },
+        "shopping+reddit": {
+          "passed": 0,
+          "total": 1,
+          "passRate": 0.0
+        }
+      }
+    },
+    {
+      "version": "0.99.70",
+      "gitSha": "517b3fbf",
+      "total": 30,
+      "passed": 21,
+      "passRate": 0.7,
+      "avgDurationSec": 271.2,
+      "avgTurns": 26.1,
+      "avgTokens": 551359,
+      "stopReasons": {
+        "agent_exited": 30
+      },
+      "byType": {
+        "retrieve": {
+          "passed": 8,
+          "total": 10,
+          "passRate": 0.8
+        },
+        "navigate": {
+          "passed": 2,
+          "total": 3,
+          "passRate": 0.6667
+        },
+        "mutate": {
+          "passed": 11,
+          "total": 17,
+          "passRate": 0.6471
+        }
+      },
+      "bySite": {
+        "reddit": {
+          "passed": 6,
+          "total": 8,
+          "passRate": 0.75
+        },
+        "shopping_admin": {
+          "passed": 8,
+          "total": 10,
+          "passRate": 0.8
+        },
+        "shopping": {
+          "passed": 7,
+          "total": 11,
+          "passRate": 0.6364
+        },
+        "shopping+reddit": {
+          "passed": 0,
+          "total": 1,
+          "passRate": 0.0
+        }
+      }
+    },
+    {
+      "version": "0.99.71",
+      "gitSha": "91412fb1",
+      "model": "deepseek-v4.1-flash",
+      "total": 30,
+      "passed": 24,
+      "passRate": 0.8,
+      "avgDurationSec": 221.0,
+      "avgTurns": 28.1,
+      "avgTokens": 101969,
+      "stopReasons": {
+        "agent_exited": 29,
+        "duoflow_failed": 1
+      },
+      "byType": {
+        "retrieve": {
+          "passed": 9,
+          "total": 10,
+          "passRate": 0.9
+        },
+        "navigate": {
+          "passed": 1,
+          "total": 3,
+          "passRate": 0.3333
+        },
+        "mutate": {
+          "passed": 14,
+          "total": 17,
+          "passRate": 0.8235
+        }
+      },
+      "bySite": {
+        "reddit": {
+          "passed": 5,
+          "total": 8,
+          "passRate": 0.625
+        },
+        "shopping_admin": {
+          "passed": 9,
+          "total": 10,
+          "passRate": 0.9
+        },
+        "shopping": {
+          "passed": 9,
+          "total": 11,
+          "passRate": 0.8182
+        },
+        "shopping+reddit": {
+          "passed": 1,
+          "total": 1,
+          "passRate": 1.0
+        }
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": 31,
+      "sites": [
+        "reddit"
+      ],
+      "taskType": "retrieve",
+      "passed": false,
+      "score": 0.0,
+      "stopReason": "agent_exited",
+      "durationSec": 504.7,
+      "turns": 52,
+      "totalTokens": 287184
+    },
+    {
+      "taskId": 42,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "retrieve",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 79.3,
+      "turns": 10,
+      "totalTokens": 13228
+    },
+    {
+      "taskId": 149,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "retrieve",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 114.6,
+      "turns": 16,
+      "totalTokens": 48680
+    },
+    {
+      "taskId": 186,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "retrieve",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 274.8,
+      "turns": 29,
+      "totalTokens": 101339
+    },
+    {
+      "taskId": 193,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "retrieve",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 109.2,
+      "turns": 17,
+      "totalTokens": 81882
+    },
+    {
+      "taskId": 196,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "retrieve",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 154.2,
+      "turns": 19,
+      "totalTokens": 46837
+    },
+    {
+      "taskId": 321,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "retrieve",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 505.5,
+      "turns": 83,
+      "totalTokens": 310767
+    },
+    {
+      "taskId": 323,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "retrieve",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 94.4,
+      "turns": 13,
+      "totalTokens": 21826
+    },
+    {
+      "taskId": 337,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "retrieve",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 367.3,
+      "turns": 44,
+      "totalTokens": 121049
+    },
+    {
+      "taskId": 387,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "retrieve",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 522.3,
+      "turns": 60,
+      "totalTokens": 184594
+    },
+    {
+      "taskId": 286,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "navigate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 270.1,
+      "turns": 28,
+      "totalTokens": 199370
+    },
+    {
+      "taskId": 325,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "navigate",
+      "passed": false,
+      "score": 0.0,
+      "stopReason": "agent_exited",
+      "durationSec": 129.5,
+      "turns": 18,
+      "totalTokens": 57827
+    },
+    {
+      "taskId": 375,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "navigate",
+      "passed": false,
+      "score": 0.0,
+      "stopReason": "agent_exited",
+      "durationSec": 69.2,
+      "turns": 8,
+      "totalTokens": 10380
+    },
+    {
+      "taskId": 400,
+      "sites": [
+        "reddit"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 74.0,
+      "turns": 11,
+      "totalTokens": 9868
+    },
+    {
+      "taskId": 431,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 219.6,
+      "turns": 11,
+      "totalTokens": 47918
+    },
+    {
+      "taskId": 432,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 114.3,
+      "turns": 13,
+      "totalTokens": 73585
+    },
+    {
+      "taskId": 521,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "mutate",
+      "passed": false,
+      "score": 0.0,
+      "stopReason": "agent_exited",
+      "durationSec": 79.3,
+      "turns": 12,
+      "totalTokens": 41766
+    },
+    {
+      "taskId": 584,
+      "sites": [
+        "reddit"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 69.1,
+      "turns": 9,
+      "totalTokens": 15409
+    },
+    {
+      "taskId": 587,
+      "sites": [
+        "shopping"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 319.9,
+      "turns": 65,
+      "totalTokens": 162548
+    },
+    {
+      "taskId": 615,
+      "sites": [
+        "reddit"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 114.3,
+      "turns": 19,
+      "totalTokens": 54509
+    },
+    {
+      "taskId": 617,
+      "sites": [
+        "reddit"
+      ],
+      "taskType": "mutate",
+      "passed": false,
+      "score": 0.0,
+      "stopReason": "agent_exited",
+      "durationSec": 284.8,
+      "turns": 39,
+      "totalTokens": 207405
+    },
+    {
+      "taskId": 624,
+      "sites": [
+        "reddit"
+      ],
+      "taskType": "mutate",
+      "passed": false,
+      "score": 0.0,
+      "stopReason": "duoflow_failed",
+      "durationSec": 254.6,
+      "turns": 13,
+      "totalTokens": 29765
+    },
+    {
+      "taskId": 673,
+      "sites": [
+        "shopping",
+        "reddit"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 451.1,
+      "turns": 50,
+      "totalTokens": 258690
+    },
+    {
+      "taskId": 696,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 235.4,
+      "turns": 22,
+      "totalTokens": 53845
+    },
+    {
+      "taskId": 702,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 209.6,
+      "turns": 35,
+      "totalTokens": 128105
+    },
+    {
+      "taskId": 724,
+      "sites": [
+        "reddit"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 199.6,
+      "turns": 32,
+      "totalTokens": 99761
+    },
+    {
+      "taskId": 734,
+      "sites": [
+        "reddit"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 249.5,
+      "turns": 24,
+      "totalTokens": 147458
+    },
+    {
+      "taskId": 771,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 209.6,
+      "turns": 34,
+      "totalTokens": 98588
+    },
+    {
+      "taskId": 778,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 164.5,
+      "turns": 31,
+      "totalTokens": 64388
+    },
+    {
+      "taskId": 780,
+      "sites": [
+        "shopping_admin"
+      ],
+      "taskType": "mutate",
+      "passed": true,
+      "score": 1.0,
+      "stopReason": "agent_exited",
+      "durationSec": 184.4,
+      "turns": 27,
+      "totalTokens": 80487
+    }
+  ]
+}
