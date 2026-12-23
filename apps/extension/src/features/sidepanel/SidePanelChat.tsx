@@ -1668,6 +1668,7 @@ export function SidePanelChat({
   onSendRef.current = onSend;
   const {
     queued,
+    runningQueued,
     pendingSteers,
     setPendingSteers,
     executeRestart,
@@ -2173,6 +2174,7 @@ export function SidePanelChat({
             : undefined
         }
         queuedInstructions={queued}
+        runningQueued={runningQueued}
         pendingSteers={pendingSteers}
         onInterruptSteer={
           session && activeSource?.interruptSteer

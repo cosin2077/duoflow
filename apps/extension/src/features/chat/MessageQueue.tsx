@@ -24,16 +24,20 @@ interface PointerDragState {
 }
 
 export function MessageQueue({
+  conversationId,
   items,
   stopped,
+  runningNext,
   onRunNext,
   onSteer,
   onUpdate,
   onRemove,
   onReorder,
 }: {
+  conversationId?: string | undefined;
   items: QueuedInstruction[];
   stopped?: boolean;
+  runningNext?: boolean;
   onRunNext?: (() => void) | undefined;
   onSteer?: ((id: QueuedInstructionId) => void) | undefined;
   onUpdate?:
@@ -147,11 +151,43 @@ export function MessageQueue({
     pendingFocus.current = undefined;
   });
   const previousItems = useRef(items);
+  const previousConversationId = useRef(conversationId);
   const [departing, setDeparting] = useState<QueuedInstruction[]>([]);
   const departureTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const [editingId, setEditingId] = useState<QueuedInstructionId>();
+  const [draft, setDraft] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const dragging = useRef<QueuedInstructionId | undefined>(undefined);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+
   useLayoutEffect(() => {
+    const conversationChanged =
+      conversationId !== undefined &&
+      previousConversationId.current !== undefined &&
+      previousConversationId.current !== conversationId;
+    previousConversationId.current = conversationId;
+    if (conversationChanged) {
+      previousItems.current = items;
+      for (const timer of departureTimers.current) clearTimeout(timer);
+      departureTimers.current.clear();
+      setDeparting([]);
+      setEditingId(undefined);
+      setConfirmDelete(false);
+      setGripTip(null);
+      pointerDragRef.current = null;
+      previewOrderRef.current = null;
+      setPointerDrag(null);
+      setPreviewOrder(null);
+      return;
+    }
     const removed = previousItems.current.filter(({ id }) => !items.some((item) => item.id === id));
     previousItems.current = items;
+    if (editingId && !items.some((item) => item.id === editingId)) {
+      setEditingId(undefined);
+      setConfirmDelete(false);
+    }
+    if (removed.length > 0) setGripTip(null);
     if (!removed.length || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     setDeparting((current) => [
       ...current.filter(({ id }) => !removed.some((item) => item.id === id)),
@@ -164,7 +200,7 @@ export function MessageQueue({
       departureTimers.current.delete(timer);
     }, 180);
     departureTimers.current.add(timer);
-  }, [items]);
+  }, [conversationId, editingId, items]);
   useEffect(
     () => () => {
       for (const timer of departureTimers.current) clearTimeout(timer);
@@ -172,12 +208,6 @@ export function MessageQueue({
     [],
   );
 
-  const [editingId, setEditingId] = useState<QueuedInstructionId>();
-  const [draft, setDraft] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
-  const dragging = useRef<QueuedInstructionId | undefined>(undefined);
-  const textarea = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     if (editingId) textarea.current?.focus();
   }, [editingId]);
@@ -389,7 +419,7 @@ export function MessageQueue({
         {stopped ? (
           <span>
             {t("queue.stoppedPrefix")}
-            <button type="button" onClick={onRunNext} disabled={!onRunNext}>
+            <button type="button" onClick={onRunNext} disabled={!onRunNext || runningNext}>
               {t("queue.sendNext")}
             </button>
           </span>
@@ -564,15 +594,17 @@ export function MessageQueue({
                   ) : null}
 
                   <div className="wa-queue-actions">
-                    <button
-                      className="wa-queue-steer"
-                      type="button"
-                      aria-label={t("queue.steerAria", { content: item.content })}
-                      onClick={() => onSteer?.(item.id)}
-                    >
-                      <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
-                      {t("queue.steer")}
-                    </button>
+                    {!stopped && onSteer ? (
+                      <button
+                        className="wa-queue-steer"
+                        type="button"
+                        aria-label={t("queue.steerAria", { content: item.content })}
+                        onClick={() => onSteer(item.id)}
+                      >
+                        <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
+                        {t("queue.steer")}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       aria-label={t("queue.editItemAria", { content: item.content })}

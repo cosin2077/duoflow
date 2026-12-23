@@ -133,36 +133,54 @@ export class RunQueueRepository {
     contentInput: string,
     researchMode?: boolean,
   ): Promise<QueuedInstruction> {
-    const current = await this.database.queuedInstructions.get(id);
-    if (!current) throw new Error("Queued instruction not found");
-    const enableResearchMode =
-      isDeepResearchRequest(contentInput) ||
-      researchMode === true ||
-      (researchMode === undefined && current.researchMode === true);
-    const content =
-      stripDeepResearchCommand(contentInput) ||
-      (enableResearchMode ? "请先询问我本次研究的主题，不要猜测。" : "");
-    const instruction = QueuedInstructionSchema.parse({
-      ...current,
-      content,
-      ...(researchMode !== undefined || isDeepResearchRequest(contentInput)
-        ? { researchMode: enableResearchMode }
-        : current.researchMode === true
-          ? { researchMode: true }
-          : {}),
-      updatedAt: this.now(),
-    });
-    await this.database.queuedInstructions.put(instruction);
-    return instruction;
+    return this.database.transaction(
+      "rw",
+      this.database.queuedInstructions,
+      this.database.queueClaims,
+      async () => {
+        const current = await this.database.queuedInstructions.get(id);
+        if (!current) throw new Error("Queued instruction not found");
+        const claim = await this.database.queueClaims.get(current.conversationId);
+        if (claim?.instructionId === id) {
+          throw new Error("Queued instruction is currently being dispatched");
+        }
+        const enableResearchMode =
+          isDeepResearchRequest(contentInput) ||
+          researchMode === true ||
+          (researchMode === undefined && current.researchMode === true);
+        const content =
+          stripDeepResearchCommand(contentInput) ||
+          (enableResearchMode ? "请先询问我本次研究的主题，不要猜测。" : "");
+        const instruction = QueuedInstructionSchema.parse({
+          ...current,
+          content,
+          ...(researchMode !== undefined || isDeepResearchRequest(contentInput)
+            ? { researchMode: enableResearchMode }
+            : current.researchMode === true
+              ? { researchMode: true }
+              : {}),
+          updatedAt: this.now(),
+        });
+        await this.database.queuedInstructions.put(instruction);
+        return instruction;
+      },
+    );
   }
 
   async remove(id: QueuedInstructionId): Promise<void> {
-    const current = await this.database.queuedInstructions.get(id);
-    if (!current) return;
-    await this.database.transaction("rw", this.database.queuedInstructions, async () => {
-      await this.database.queuedInstructions.delete(id);
-      await this.compact(current.conversationId);
-    });
+    await this.database.transaction(
+      "rw",
+      this.database.queuedInstructions,
+      this.database.queueClaims,
+      async () => {
+        const current = await this.database.queuedInstructions.get(id);
+        if (!current) return;
+        const claim = await this.database.queueClaims.get(current.conversationId);
+        if (claim?.instructionId === id) return;
+        await this.database.queuedInstructions.delete(id);
+        await this.compact(current.conversationId);
+      },
+    );
   }
 
   async reorder(
@@ -318,9 +336,15 @@ export class RunQueueRepository {
         continue;
       }
       const run = await this.database.runs.get(claim.ownerRunId);
-      const active = run !== undefined && !["completed", "failed", "aborted"].includes(run.status);
+      if (!run) {
+        await this.releaseClaim(claim.conversationId, claim.instructionId, claim.claimId);
+        continue;
+      }
+      const active = !["completed", "failed", "aborted"].includes(run.status);
       if (active) continue;
-      await this.finishClaimForRun(claim.ownerRunId, run?.status === "completed");
+      // Once the continuation run was persisted, the queued prompt was already committed to the
+      // conversation transcript; never resurrect it back into the pending queue on abort/failure.
+      await this.completeClaim(claim.conversationId, claim.instructionId, claim.claimId);
     }
   }
 

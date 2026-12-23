@@ -233,6 +233,7 @@ export interface ChatShellProps {
   contextReferences?: readonly ComposerContextReference[] | undefined;
   onRemoveContextReference?: ((id: string) => void) | undefined;
   queuedInstructions?: QueuedInstruction[];
+  runningQueued?: boolean;
   pendingSteers?: readonly { id: string; text: string }[];
   onInterruptSteer?: (() => void) | undefined;
   onQueue?: ComposerProps["onQueue"];
@@ -409,6 +410,7 @@ export function ChatShell({
   contextReferences,
   onRemoveContextReference,
   queuedInstructions = EMPTY_ARRAY,
+  runningQueued = false,
   pendingSteers = EMPTY_ARRAY,
   onInterruptSteer,
   onQueue,
@@ -1588,19 +1590,28 @@ export function ChatShell({
                 </div>
               ) : null}
               <div hidden={editorDisabled}>
-                <MessageQueue
-                  stopped={!active.includes(status)}
-                  onRunNext={
-                    activeRunId && onRunQueuedConversation
-                      ? () => onRunQueuedConversation(activeRunId)
-                      : undefined
-                  }
-                  items={queuedInstructions}
-                  onSteer={onSteerQueued}
-                  onUpdate={onUpdateQueued}
-                  onRemove={onRemoveQueued}
-                  onReorder={onReorderQueue}
-                />
+                {(() => {
+                  const queueStopped =
+                    status === "completed" || status === "failed" || status === "aborted";
+                  const queueCanSteer = active.includes(status);
+                  return (
+                    <MessageQueue
+                      conversationId={conversationId}
+                      stopped={queueStopped}
+                      runningNext={runningQueued}
+                      onRunNext={
+                        queueStopped && activeRunId && onRunQueuedConversation
+                          ? () => onRunQueuedConversation(activeRunId)
+                          : undefined
+                      }
+                      items={queuedInstructions}
+                      onSteer={queueCanSteer ? onSteerQueued : undefined}
+                      onUpdate={onUpdateQueued}
+                      onRemove={onRemoveQueued}
+                      onReorder={onReorderQueue}
+                    />
+                  );
+                })()}
                 {pendingSteers.length > 0 && active.includes(status) ? (
                   <div
                     className={`wa-pending-steer-tray${pendingSteerExpanded ? " is-expanded" : ""}`}

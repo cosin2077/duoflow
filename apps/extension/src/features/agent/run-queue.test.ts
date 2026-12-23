@@ -282,4 +282,43 @@ describe("RunQueueRepository", () => {
     expect(new Set(listed.map(({ id }) => id))).toHaveProperty("size", 2);
     expect(listed.map(({ position }) => position)).toEqual([0, 1]);
   });
+
+  it.each(["aborted", "failed"] as const)(
+    "completes a legacy claim owned by a persisted %s run during recovery instead of resurrecting it",
+    async (terminalStatus) => {
+      const { database, queue } = harness();
+      const conversationId = ConversationIdSchema.parse(createId("conversation"));
+      const runId = createId("run");
+      const first = await queue.enqueue(conversationId, "已开始并中止的指令");
+      const second = await queue.enqueue(conversationId, "尚未执行的后续指令");
+      await queue.claimNext(conversationId, "legacy-claim");
+      await queue.bindClaim(conversationId, first.id, "legacy-claim", runId);
+      await database.runs.add(
+        AgentRunSchema.parse({
+          id: runId,
+          sessionId: createId("session"),
+          conversationId,
+          mode: "guarded",
+          status: terminalStatus,
+          target: {
+            tabId: 1,
+            frameId: 0,
+            documentId: "document-1",
+            url: "https://example.test/",
+          },
+          revision: 2,
+          eventSequence: 2,
+          createdAt: 1,
+          updatedAt: 2,
+        }),
+      );
+
+      await queue.recoverClaims();
+
+      await expect(queue.list(conversationId)).resolves.toMatchObject([
+        { id: second.id, content: "尚未执行的后续指令", position: 0 },
+      ]);
+      await expect(database.queueClaims.get(conversationId)).resolves.toBeUndefined();
+    },
+  );
 });

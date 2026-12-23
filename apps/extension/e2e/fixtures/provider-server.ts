@@ -245,7 +245,7 @@ export class ProviderFixtureServer {
     | { name: string; args: Record<string, unknown>; progress?: string }
     | { content: string }
     | { error: string }
-    | { hold: true; progress?: string }
+    | { hold: true; progress?: string; wait?: Promise<string> }
     | undefined;
   readonly requests = new Map<string, number>();
   readonly modelRequestBodies: Array<{ path: string; body: unknown }> = [];
@@ -1391,6 +1391,12 @@ export class ProviderFixtureServer {
                 })
               : ": pointer fixture waiting\n\n",
           );
+          if (planned.wait) {
+            void planned.wait.then((content) => {
+              if (response.destroyed || response.writableEnded) return;
+              sendText(response, content);
+            });
+          }
           return;
         }
         if ("error" in planned)
