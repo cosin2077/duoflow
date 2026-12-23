@@ -5118,7 +5118,7 @@ describe("AgentWorkflow", () => {
     ]);
   });
 
-  it("restores an auto-drained instruction when its queued continuation fails", async () => {
+  it("does not resurrect an auto-drained instruction into the queue when its continuation fails, while preserving later queued items", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     let releaseFirst: () => void = () => undefined;
@@ -5148,7 +5148,8 @@ describe("AgentWorkflow", () => {
 
     const started = await workflow.start({ prompt: "首轮任务", target: target() });
     await vi.waitFor(() => expect(providerCall).toBe(1));
-    await workflow.enqueueInstruction(started.run.id, "失败后仍需保留");
+    await workflow.enqueueInstruction(started.run.id, "第二条会自动运行并失败");
+    const third = await workflow.enqueueInstruction(started.run.id, "第三条应暂停保留");
     releaseFirst();
 
     await vi.waitFor(async () => {
@@ -5159,9 +5160,162 @@ describe("AgentWorkflow", () => {
     const continued = (await supervisor.listRuns()).find(({ id }) => id !== started.run.id);
     if (!continued) throw new Error("Queued continuation Run is missing");
     await workflow.waitForIdle(continued.id);
-    await expect(workflow.listQueuedInstructions(started.run.id)).resolves.toMatchObject([
-      { content: "失败后仍需保留" },
+
+    // The failed continuation prompt is already committed to chat history and must NOT resurrect
+    // back into the queue; only the unstarted third item stays paused in the queue.
+    await expect(workflow.listQueuedInstructions(continued.id)).resolves.toMatchObject([
+      { id: third.id, content: "第三条应暂停保留", position: 0 },
     ]);
+    await expect(workflow.getSnapshot(continued.id)).resolves.toMatchObject({
+      run: { status: "failed" },
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: "user", content: "第二条会自动运行并失败" }),
+      ]),
+    });
+  });
+
+  it("does not resurrect a running queued instruction when stopped by the user, and keeps later items editable/deletable/resumable", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseFirst: (() => void) | undefined;
+    let secondStarted = false;
+    let providerCall = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          const call = providerCall++;
+          if (call === 0) {
+            await new Promise<void>((resolve) => {
+              releaseFirst = resolve;
+            });
+            yield { type: "text" as const, delta: "首轮完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          if (call === 1) {
+            secondStarted = true;
+            yield { type: "text" as const, delta: "第二条执行了一半" };
+            await new Promise<void>((_resolve, reject) => {
+              signal.addEventListener(
+                "abort",
+                () => reject(new DOMException("USER_STOPPED", "AbortError")),
+                { once: true },
+              );
+            });
+            return;
+          }
+          yield { type: "text" as const, delta: `后续完成 ${call}` };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "首轮任务", target: target() });
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    await workflow.enqueueInstruction(started.run.id, "有没有同类型文章，搜索调研下呢");
+    const q2 = await workflow.enqueueInstruction(started.run.id, "队列第二条");
+    const q3 = await workflow.enqueueInstruction(started.run.id, "队列第三条");
+
+    releaseFirst?.();
+    await vi.waitFor(() => expect(secondStarted).toBe(true));
+
+    const secondRun = (await supervisor.listRuns()).find(({ id }) => id !== started.run.id);
+    if (!secondRun) throw new Error("Second run missing");
+    // While Q1 is running, the pending queue must only contain Q2 and Q3.
+    await expect(workflow.listQueuedInstructions(secondRun.id)).resolves.toMatchObject([
+      { id: q2.id, content: "队列第二条", position: 0 },
+      { id: q3.id, content: "队列第三条", position: 1 },
+    ]);
+
+    // User stops the currently running queued instruction Q1.
+    await workflow.stop(secondRun.id, { kind: "user", code: "USER_STOPPED" });
+    await workflow.waitForIdle(secondRun.id);
+
+    // Q1 MUST NOT reappear in the queue! Only Q2 and Q3 remain paused.
+    await expect(workflow.listQueuedInstructions(secondRun.id)).resolves.toMatchObject([
+      { id: q2.id, content: "队列第二条", position: 0 },
+      { id: q3.id, content: "队列第三条", position: 1 },
+    ]);
+
+    // User can reorder, edit, and idempotently delete items while stopped.
+    await workflow.reorderQueuedInstructions(secondRun.id, [q3.id, q2.id]);
+    await workflow.updateQueuedInstruction(secondRun.id, q3.id, "队列第三条（已编辑）");
+    await workflow.removeQueuedInstruction(secondRun.id, q2.id);
+    // Repeated delete (e.g. rapid double click) is an idempotent no-op.
+    await expect(workflow.removeQueuedInstruction(secondRun.id, q2.id)).resolves.toBeUndefined();
+    await expect(workflow.listQueuedInstructions(secondRun.id)).resolves.toMatchObject([
+      { id: q3.id, content: "队列第三条（已编辑）", position: 0 },
+    ]);
+
+    // Clicking "发送下一条" runs Q3 (NOT a duplicate of Q1) and leaves queue empty.
+    const resumed = await workflow.runQueuedInstruction(secondRun.id, target(), { manual: true });
+    await workflow.waitForIdle(resumed.run.id);
+    await expect(workflow.listQueuedInstructions(resumed.run.id)).resolves.toEqual([]);
+    const finalSnapshot = await workflow.getSnapshot(resumed.run.id);
+    expect(finalSnapshot?.messages.filter((m) => m.role === "user").map((m) => m.content)).toEqual([
+      "首轮任务",
+      "有没有同类型文章，搜索调研下呢",
+      "队列第三条（已编辑）",
+    ]);
+  });
+
+  it("leaves the queue completely empty when stopping the last auto-drained queued instruction", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseFirst: (() => void) | undefined;
+    let secondStarted = false;
+    let providerCall = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          const call = providerCall++;
+          if (call === 0) {
+            await new Promise<void>((resolve) => {
+              releaseFirst = resolve;
+            });
+            yield { type: "text" as const, delta: "首轮完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          secondStarted = true;
+          yield { type: "text" as const, delta: "开始检索同类型文章" };
+          await new Promise<void>((_resolve, reject) => {
+            signal.addEventListener(
+              "abort",
+              () => reject(new DOMException("USER_STOPPED", "AbortError")),
+              { once: true },
+            );
+          });
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "首轮任务", target: target() });
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    await workflow.enqueueInstruction(started.run.id, "有没有同类型文章，搜索调研下呢");
+    releaseFirst?.();
+    await vi.waitFor(() => expect(secondStarted).toBe(true));
+
+    const secondRun = (await supervisor.listRuns()).find(({ id }) => id !== started.run.id);
+    if (!secondRun) throw new Error("Second run missing");
+    await workflow.stop(secondRun.id, { kind: "user", code: "USER_STOPPED" });
+    await workflow.waitForIdle(secondRun.id);
+
+    await expect(workflow.listQueuedInstructions(secondRun.id)).resolves.toEqual([]);
+    await expect(database.queuedInstructions.toArray()).resolves.toEqual([]);
+    await expect(database.queueClaims.toArray()).resolves.toEqual([]);
   });
 
   it("retries a claimed queued instruction after the worker is recreated", async () => {

@@ -758,7 +758,7 @@ export class AgentWorkflow {
           !message.userInput.resumedRunId &&
           message.id !== interaction?.id,
       ) ||
-        (!queuedClaim && (await this.queue.list(snapshot.conversation.id)).length > 0))
+        (!queuedClaim && (await this.queue.listPending(snapshot.conversation.id)).length > 0))
     ) {
       throw domainError(
         "INVALID_CONFIGURATION",
@@ -871,19 +871,23 @@ export class AgentWorkflow {
         this.options.database.messages,
         this.options.database.runs,
         this.options.database.runEvents,
+        this.options.database.queuedInstructions,
         this.options.database.queueClaims,
         this.options.database.conversationLeases,
       ],
       async () => {
         await this.assertAdmissionRevision(snapshot.conversation);
         if (queuedClaim) {
-          const bound = await this.queue.bindClaim(
+          // Consume the queued instruction atomically alongside committing the user message and
+          // continuation run. If anything inside this transaction fails, Dexie rolls back the
+          // deletion so the instruction stays queued; once committed, it is part of the chat
+          // transcript and must never resurrect into the queue if the run is later stopped or fails.
+          const completed = await this.queue.completeClaim(
             conversation.id,
             queuedClaim.instructionId,
             queuedClaim.claimId,
-            queuedClaim.runId,
           );
-          if (!bound) {
+          if (!completed) {
             throw domainError(
               "INVALID_CONFIGURATION",
               "The queued instruction claim is no longer active",
@@ -1879,7 +1883,11 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     instructionId: QueuedInstructionId,
   ): Promise<void> {
-    const current = await this.requireQueuedInstruction(runId, instructionId);
+    const snapshot = await this.requireSnapshot(runId);
+    const current = (await this.queue.listPending(snapshot.conversation.id)).find(
+      ({ id }) => id === instructionId,
+    );
+    if (!current) return;
     await this.queue.remove(current.id);
   }
 
@@ -2539,7 +2547,8 @@ export class AgentWorkflow {
             this.setTabAutoDiscardable(releaseTabId, true);
           }
           if (terminal) {
-            await this.queue.finishClaimForRun(snapshot.run.id, terminal.status === "completed");
+            // Clean up any legacy ownerRunId claim without ever resurrecting a committed prompt.
+            await this.queue.finishClaimForRun(snapshot.run.id, true);
           }
           await this.runRequestedCompaction(snapshot.run.id);
           await this.continueQueuedInstruction(snapshot.run.id);
@@ -4311,7 +4320,7 @@ export class AgentWorkflow {
     instructionId: QueuedInstructionId,
   ): Promise<QueuedInstruction> {
     const snapshot = await this.requireSnapshot(runId);
-    const instruction = (await this.queue.list(snapshot.conversation.id)).find(
+    const instruction = (await this.queue.listPending(snapshot.conversation.id)).find(
       ({ id }) => id === instructionId,
     );
     if (!instruction) throw domainError("NOT_FOUND", "Queued instruction not found");
@@ -4348,6 +4357,7 @@ export class AgentWorkflow {
     if (!claim) return undefined;
     const { instruction: next, claimId } = claim;
     const plannedRunId = RunIdSchema.parse(createId("run"));
+    let committed = false;
     try {
       const continued = await this.continueDraft(
         runId,
@@ -4359,17 +4369,14 @@ export class AgentWorkflow {
         "user",
         next.researchMode,
       );
+      committed = true;
       if (options.waitForCompletion === false) return continued;
       await this.waitForIdle(continued.run.id);
-      const completed = await this.getSnapshot(continued.run.id);
-      if (completed?.run.status === "failed" || completed?.run.status === "aborted") {
-        await this.queue.releaseClaim(snapshot.conversation.id, next.id, claimId);
-      } else {
-        await this.queue.completeClaim(snapshot.conversation.id, next.id, claimId);
-      }
       return continued;
     } catch (error) {
-      await this.queue.releaseClaim(snapshot.conversation.id, next.id, claimId);
+      if (!committed) {
+        await this.queue.releaseClaim(snapshot.conversation.id, next.id, claimId);
+      }
       throw error;
     }
   }
