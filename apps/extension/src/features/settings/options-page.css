@@ -4056,7 +4056,7 @@
 }
 .wa-search-route-info {
   flex: 1;
-  min-width: 120px;
+  min-width: 96px;
   display: grid;
   gap: 4px;
 }
@@ -4082,4 +4082,14 @@
   min-width: 0;
   border: 0;
   border-top: 1px solid var(--wa-line-subtle);
+}
+
+@media (max-width: 440px) {
+  .wa-search-routing .wa-search-route {
+    gap: 4px;
+  }
+  .wa-search-routing .wa-search-route button {
+    padding-inline: 7px;
+    min-width: 32px;
+  }
 }

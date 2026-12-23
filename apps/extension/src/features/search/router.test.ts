@@ -153,8 +153,13 @@ describe("SearchRouter", () => {
     fetch
       .mockResolvedValueOnce(Response.json({ code: "account_disabled" }))
       .mockResolvedValueOnce(Response.json({ data: { results: [] } }));
-    expect((await router.search(query, signal)).text).toContain("0 results");
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect((await router.search(query, signal)).text).toContain("key #2");
+    fetch.mockResolvedValueOnce(Response.json({ data: { results: [] } }));
+    expect((await router.search(query, signal)).text).toContain("key #2");
+    expect(new Headers(fetch.mock.calls[2]?.[1]?.headers).get("authorization")).toBe(
+      "Bearer second",
+    );
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
   it("rejects malformed success bodies and never passes through credentialed URL errors", async () => {
     settings = switchSearchProvider(settings, "deepseek");

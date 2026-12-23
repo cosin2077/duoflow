@@ -113,10 +113,53 @@ export function createSearchProvider(s: SearchSettings, id: ProviderId): SearchP
     : new ConfigurableWebSearch({ provider: id, apiKey, endpoint: searchEndpoint(s, id) });
 }
 
+type RunSearch = (provider: SearchProvider, signal: AbortSignal) => Promise<SearchResult>;
+
+// Rotate credentials within AnySearch first. An account-level failure must
+// not poison other keys or consume the entire budget on subsequent queries.
+async function runProvider(
+  settings: SearchSettings,
+  id: ProviderId,
+  signal: AbortSignal,
+  run: RunSearch,
+  probe = false,
+) {
+  const keys = id === "anysearch" ? parseAnySearchKeys(searchKey(settings, id)).keys : [];
+  if (keys.length < 2) return run(createSearchProvider(settings, id), signal);
+  let last: unknown;
+  for (const [index, apiKey] of keys.entries()) {
+    signal.throwIfAborted();
+    const single: SearchSettings = { provider: "anysearch", apiKey, endpoint: "" };
+    const health = probe ? undefined : await readHealth(single, id);
+    if ((health?.until ?? 0) > Date.now()) continue;
+    signal.throwIfAborted();
+    const start = Date.now();
+    try {
+      const result = await run(new AnySearchProvider({ apiKey }), signal);
+      signal.throwIfAborted();
+      await recordHealth(single, id, start);
+      return { ...result, text: `[AnySearch key #${index + 1}]\n${result.text}` };
+    } catch (error) {
+      signal.throwIfAborted();
+      const failure = classify(error);
+      if (!["disabled", "credentials", "limited", "network"].includes(failure)) throw error;
+      await recordHealth(single, id, start, failure);
+      last = error;
+    }
+  }
+  throw last ?? domainError("PROVIDER_ERROR", "AnySearch keys are cooling down");
+}
+
 export async function probeSearch(s: SearchSettings, id: ProviderId, signal: AbortSignal) {
   const start = Date.now();
   try {
-    await createSearchProvider(s, id).search({ query: "web assist", maxResults: 1 }, signal);
+    await runProvider(
+      s,
+      id,
+      signal,
+      (p, attempt) => p.search({ query: "web assist", maxResults: 1 }, attempt),
+      true,
+    );
     return await recordHealth(s, id, start);
   } catch (e) {
     return await recordHealth(s, id, start, signal.aborted ? "timeout" : classify(e));
@@ -163,7 +206,7 @@ export class SearchRouter implements SearchProvider {
     settings: SearchSettings,
     tool: SearchResult["tool"],
     signal: AbortSignal,
-    run: (p: SearchProvider, s: AbortSignal) => Promise<SearchResult>,
+    run: RunSearch,
   ): Promise<SearchResult> {
     const chain = [
       ...new Set([
@@ -204,14 +247,13 @@ export class SearchRouter implements SearchProvider {
       );
       const combined = AbortSignal.any([signal, timeout]);
       try {
-        const provider = createSearchProvider(settings, id);
         let result: SearchResult;
         try {
-          result = await run(provider, combined);
+          result = await runProvider(settings, id, combined, run);
         } catch (first) {
           // Only retry a transient transport failure, never an auth or quota rejection.
           if (combined.aborted || classify(first) !== "network") throw first;
-          result = await run(provider, combined);
+          result = await runProvider(settings, id, combined, run);
         }
         combined.throwIfAborted();
         await recordHealth(settings, id, started);
@@ -232,7 +274,17 @@ export class SearchRouter implements SearchProvider {
         signal.throwIfAborted();
         const failure = timeout.aborted ? "timeout" : classify(e);
         attempts.push(id + ":" + failure);
-        if (failure !== "configuration") await recordHealth(settings, id, started, failure);
+        if (failure !== "configuration") {
+          // An exhausted pool can contain both temporarily and permanently unavailable keys.
+          const pooled =
+            id === "anysearch" && parseAnySearchKeys(searchKey(settings, id)).keys.length > 1;
+          await recordHealth(
+            settings,
+            id,
+            started,
+            pooled && ["credentials", "disabled"].includes(failure) ? "unavailable" : failure,
+          );
+        }
       }
     }
     signal.throwIfAborted();
