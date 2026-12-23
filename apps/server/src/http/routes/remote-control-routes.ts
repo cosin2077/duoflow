@@ -155,7 +155,13 @@ export async function registerRemoteControlRoutes(
     async (request, reply) => {
       const created = await context
         .getTenant(request)
-        .remote.create(request.body, "remote", request.body.notBefore);
+        .remote.create(
+          request.body,
+          "remote",
+          request.body.notBefore,
+          undefined,
+          request.body.parentTaskId,
+        );
       return reply
         .code(created.created ? 201 : 200)
         .send(RemoteTaskResponseSchema.parse({ ok: true, task: created.task }));

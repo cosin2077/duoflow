@@ -35,6 +35,10 @@ export const sendSchema = z.object({
       .object({
         clientId: z.string().trim().min(1).max(200),
         controllerId: z.string().trim().min(1).max(200).optional(),
+        parentTaskId: z
+          .string()
+          .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/)
+          .optional(),
         notBefore: z.number().int().positive().optional(),
         url: z
           .string()

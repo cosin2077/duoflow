@@ -3940,3 +3940,81 @@ textarea {
     white-space: normal;
   }
 }
+.df-flow {
+  max-width: 980px;
+  overflow-wrap: anywhere;
+}
+.df-flow-note {
+  margin: 16px;
+  color: var(--text-secondary);
+  line-height: 1.65;
+}
+.df-edge,
+.df-rule,
+.df-trace {
+  border: 0;
+  border-top: 1px solid var(--border);
+  padding: 16px;
+  margin: 0;
+  min-width: 0;
+}
+.df-edge summary {
+  display: grid;
+  grid-template-columns: 1fr minmax(68px, 20%) 1fr;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+.df-edge summary span:last-child {
+  text-align: right;
+}
+.df-edge-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+}
+.df-edge-line::before,
+.df-edge-line::after {
+  content: "";
+  height: 1px;
+  background: var(--border-strong);
+  flex: 1;
+}
+.df-edge[open],
+.df-trace.is-current {
+  background: var(--accent-soft);
+}
+.df-edge a,
+.df-trace .df-row-title,
+.df-rule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.df-trace .df-btn {
+  margin-top: 10px;
+}
+.df-rule legend {
+  padding: 4px;
+  font-weight: 600;
+  max-width: 100%;
+}
+.df-rule label {
+  display: flex;
+  gap: 6px;
+  min-height: 40px;
+  align-items: center;
+  flex: 1 0 120px;
+  cursor: pointer;
+}
+.df-rule input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+#rc-clear-parent {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

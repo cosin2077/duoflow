@@ -492,12 +492,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     corsOrigins: config.corsOrigins,
   });
   const issueRemoteWsTicket = (request: FastifyRequest) => wsGateway.issueTicket(getUser(request));
-  const callRemoteClientRpc = (
+  const callRemoteClientRpc = async (
     request: FastifyRequest,
     clientId: string,
     method: Parameters<typeof wsGateway.callClientRpc>[2],
     params: Record<string, unknown>,
-  ) => wsGateway.callClientRpc(getUser(request).username, clientId, method, params);
+  ) => {
+    await getTenant(request).remote.checkRpc(clientId);
+    return wsGateway.callClientRpc(getUser(request).username, clientId, method, params);
+  };
 
   const metricsUsers = authConfig.users.slice(0, METRICS_MAX_TENANTS);
   let metricsSnapshotCache:

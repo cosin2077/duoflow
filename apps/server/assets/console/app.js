@@ -18,6 +18,7 @@ import {
   setButtonBusy,
   showToast,
 } from "./utils.js";
+import { renderCollaboration } from "./view-collaboration.js";
 import { renderOverviewView } from "./view-overview.js";
 import {
   closeRemoteStream,
@@ -66,6 +67,7 @@ const store = {
   clients: [],
   trajectories: [],
   refreshing: false,
+  traceId: "",
   lastDataSignature: "",
   lastSyncedAt: 0,
   pollErrors: [],
@@ -201,7 +203,7 @@ function parseHashRoute() {
   const first = parts[0];
   const params = new URLSearchParams(queryPart);
 
-  if (["tasks", "agents"].includes(first))
+  if (["tasks", "agents", "collaboration", "access"].includes(first))
     return { view: first, recognized: true, taskScope: Object.fromEntries(params) };
   if (first === "overview") return { view: "overview", recognized: true };
   if (first === "remote") {
@@ -244,7 +246,13 @@ function parseHashRoute() {
 
 function syncHashFromState(replace = false) {
   let nextHash =
-    store.view === "tasks" ? taskScopeHash() : store.view === "agents" ? "#/agents" : "#/overview";
+    store.view === "tasks"
+      ? taskScopeHash()
+      : store.view === "collaboration"
+        ? "#/collaboration" + (store.traceId ? "?task=" + encodeURIComponent(store.traceId) : "")
+        : ["access", "agents"].includes(store.view)
+          ? "#/" + store.view
+          : "#/overview";
   if (store.view === "remote") {
     const cid = getSelectedRemoteClientId();
     nextHash = cid ? `#/remote/${encodeURIComponent(cid)}` : "#/remote";
@@ -346,6 +354,7 @@ function computeDataSignature(overview, clients, trajectories) {
   try {
     return JSON.stringify({
       r: overview?.remote,
+      a2a: overview?.a2a,
       t: overview?.trajectories,
       s: overview?.storage?.usageBytes,
       sa: overview?.storage?.availableBytes,
@@ -560,6 +569,7 @@ function navigate(nextView, opts = {}) {
   }
   if ((viewChanged || opts.fromHash) && ["tasks", "remote"].includes(nextView))
     selectTaskScope(opts.taskScope);
+  store.traceId = nextView === "collaboration" ? opts.taskScope?.task || "" : "";
   store.view = nextView;
   setNavOpen(false);
 
@@ -755,6 +765,7 @@ function mountLoginShell(opts = {}) {
       loginMounted = false;
       setCsrfToken(res.csrfToken || "");
       const initialRoute = parseHashRoute();
+      store.traceId = initialRoute.taskScope?.task || "";
       store.view = initialRoute.view;
       if (store.view === "tasks") selectTaskScope(initialRoute.taskScope);
       if (initialRoute.clientId) selectRemoteClient(initialRoute.clientId);
@@ -954,7 +965,7 @@ function updateLoginFields(focusTarget = null, animateHeight = false, opts = {})
 
 /* ==================== Persistent Authenticated Shell ==================== */
 function viewTitle(view) {
-  if (["tasks", "agents"].includes(view)) return t("nav." + view);
+  if (["tasks", "agents", "collaboration", "access"].includes(view)) return t("nav." + view);
   if (view === "remote") return t("nav.remote");
   if (view === "trajectories") return t("nav.trajectories");
   if (view === "sync") return t("nav.sync");
@@ -1025,7 +1036,7 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
             ${icon("overview")}
             <span>${esc(t("nav.overview"))}</span>
           </button>
-          ${["tasks", "agents"].map((view) => `<button type="button" class="df-nav-item ${store.view === view ? "is-active" : ""}" ${store.view === view ? 'aria-current="page"' : ""} data-nav="${view}">${icon(view === "tasks" ? "trajectories" : "remote")}<span>${esc(t("nav." + view))}</span></button>`).join("")}
+          ${["tasks", "agents", "collaboration", "access"].map((view) => `<button type="button" class="df-nav-item ${store.view === view ? "is-active" : ""}" ${store.view === view ? 'aria-current="page"' : ""} data-nav="${view}">${icon(view === "tasks" ? "trajectories" : view === "agents" ? "remote" : view)}<span>${esc(t("nav." + view))}</span></button>`).join("")}
           <button type="button" class="df-nav-item ${store.view === "remote" ? "is-active" : ""}" ${store.view === "remote" ? 'aria-current="page"' : ""} data-nav="remote">
             ${icon("remote")}
             <span>${esc(t("nav.remote"))}</span>
@@ -1326,6 +1337,8 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
   if (store.view === "overview") renderOverviewView(content, ctx, { isPoll });
   else if (store.view === "tasks") renderTaskCenter(content, ctx, isPoll);
   else if (store.view === "agents") renderAgents(content, ctx);
+  else if (["access", "collaboration"].includes(store.view))
+    void renderCollaboration(content, ctx, store.view, store.traceId, isPoll);
   else if (store.view === "remote") renderRemoteView(content, ctx, { isPoll });
   else if (store.view === "trajectories") renderTrajectoriesView(content, ctx, { isPoll });
   else renderSyncView(content, ctx, { isPoll });
@@ -1334,7 +1347,7 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
 /* ==================== Independent Command Palette ==================== */
 function buildCommandItems() {
   const items = [
-    ...["tasks", "agents"].map((view) => ({
+    ...["tasks", "agents", "collaboration", "access"].map((view) => ({
       group: t("cmd.groupNav"),
       iconName: "remote",
       label: t("nav." + view),
@@ -1903,6 +1916,7 @@ async function boot() {
       authGeneration += 1;
       setCsrfToken(me.csrfToken || "");
       const initialRoute = parseHashRoute();
+      store.traceId = initialRoute.taskScope?.task || "";
       store.view = initialRoute.view;
       if (store.view === "tasks") selectTaskScope(initialRoute.taskScope);
       if (initialRoute.clientId) selectRemoteClient(initialRoute.clientId);

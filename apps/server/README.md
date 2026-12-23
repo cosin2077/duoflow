@@ -65,3 +65,13 @@ systemd 单元会由脚本按实际目录和远端 `node` 路径生成，避免�
 ```
 
 配合 Docker Browser Node 使用方式见 [deploy/browser-node/README.md](../../deploy/browser-node/README.md)，外部 Agent 远控指南见 [skills/duoflow-remote-control/SKILL.md](../../skills/duoflow-remote-control/SKILL.md)。
+
+### 协作关系、设备权限与执行链（0.29.0）
+
+在控制台「协作关系」展开 A2A 发起端到目标设备的连线，选择任务查看父子分支、状态及从创建到结束的时长。发起端来自调用方声明的 `controllerId`，不得作为可信身份。关系只覆盖当前租户保留的任务，未传父任务的历史记录不推断关联。
+
+- 远控任务详情中选择「创建后续任务」，确认目标设备后派发。API 调用可在 `POST /remote-control/tasks` 请求体添加 `parentTaskId`，A2A 调用在 `metadata.duoflow.parentTaskId` 传入。父任务必须仍在当前租户中。关联不等待父任务成功，也不传递权限或取消操作。带相同幂等键重试时保持父任务不变。
+- `GET /console/collaboration` 返回当前租户的任务关系元数据及策略，不含指令、结果及执行凭据。过期父任务在链中标为不可用。
+- 「设备权限」按租户和目标设备控制远控任务、A2A 派发与实时 RPC（含页面、标签页和会话访问）。初始全部允许，任一层关闭即拒绝。限制某类派发的设备存在时，该类请求必须指定获准设备。已创建任务、取消、结果读取和设备注册不受影响。
+- 保存使用 `PUT /console/access`，要求当前租户控制台会话、CSRF 校验和匹配的 `revision`。并发修改返回 409，可放弃草稿重新加载。每租户最多 500 条设备例外，持久化到租户目录下的 `remote-control/access.json`。同一租户的登录凭据持有者可管理该租户策略，设备 ID 不是独立认证的用户角色。
+- 降级至 0.28.0 会停止执行设备策略，旧版更新任务时可能丢弃父任务字段。启用限制后如需降级，应先停用相关调用并备份租户数据。

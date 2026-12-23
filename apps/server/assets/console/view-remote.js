@@ -40,6 +40,7 @@ const state = {
   openUrl: "",
   scheduleAt: "",
   prompt: "",
+  parentTaskId: "",
   dispatchingByClient: new Set(),
   activeTask: null,
   streamText: "",
@@ -123,6 +124,7 @@ export function resetRemoteState() {
   state.openUrl = "";
   state.scheduleAt = "";
   state.prompt = "";
+  state.parentTaskId = "";
   state.dispatchingByClient.clear();
   state.activeTask = null;
   state.streamText = "";
@@ -1140,6 +1142,7 @@ function renderAgentSubTab(client, locale) {
         </select>
         <input class="df-input mono df-conv-id-input" id="rc-conv-id" style="${state.convMode === "id" ? "" : "display:none"}" aria-label="${esc(t("remote.convId"))}" placeholder="conversation_..." value="${esc(state.convIdInput)}">
       </div>
+      ${state.parentTaskId ? `<button class="df-btn df-btn-sm" id="rc-clear-parent">${esc(t("tasks.parent"))} · ${esc(state.parentTaskId)} ×</button>` : ""}
       <textarea class="df-textarea" id="rc-prompt" aria-label="${esc(t("remote.promptPlaceholder"))}" placeholder="${esc(t("remote.promptPlaceholder"))}">${esc(state.prompt)}</textarea>
       <div class="df-composer-footer">
         <span class="muted" style="font-size:12px;display:inline-flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap">
@@ -1339,6 +1342,7 @@ function renderRecentTasksCard(locale) {
                                 ? `<div class="df-task-notice ${blockInfo.isDanger ? "is-danger" : ""}">${icon("alert")}<span>${esc(blockInfo.banner)}</span></div>`
                                 : ""
                             }
+                            <div class="df-task-tools"><a class="df-btn df-btn-sm" href="#/collaboration?task=${encodeURIComponent(task.taskId)}">${esc(t("tasks.trace"))}</a><button type="button" class="df-btn df-btn-sm" data-follow="${esc(task.taskId)}">${esc(t("tasks.follow"))}</button></div>
                             ${task.result ? `<div style="margin-bottom:8px"><strong style="font-size:11.5px;color:var(--green-text)">${esc(t("remote.resultLabel"))}</strong><pre class="df-pre">${esc(task.result)}</pre></div>` : ""}
                             ${task.error ? `<div style="margin-bottom:8px"><strong style="font-size:11.5px;color:var(--red-text)">${esc(t("remote.errorLabel"))}</strong><pre class="df-pre">${esc(task.error)}</pre></div>` : ""}
                             <details class="df-details">
@@ -1429,6 +1433,16 @@ function bindRecentTasksCard(container, ctx) {
     changePage(0);
   });
 
+  for (const button of slot.querySelectorAll("[data-follow]"))
+    button.onclick = () => {
+      const task = state.tasks.find((item) => item.taskId === button.dataset.follow);
+      const target = task?.resolvedClientId || task?.target?.clientId;
+      const clientId = ctx.clients.find((client) => client.clientId === target)?.clientId;
+      state.parentTaskId = button.dataset.follow;
+      state.subTab = "agent";
+      ctx.navigate("remote", { clientId });
+      container.querySelector("#rc-prompt")?.focus();
+    };
   slot.querySelectorAll("[data-attach-task]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1554,6 +1568,10 @@ function bindAgentSubTab(container, client, ctx) {
     if (scheduleClearBtn) scheduleClearBtn.style.display = "none";
   });
 
+  container.querySelector("#rc-clear-parent")?.addEventListener("click", (e) => {
+    state.parentTaskId = "";
+    e.currentTarget.remove();
+  });
   const promptEl = container.querySelector("#rc-prompt");
   promptEl?.addEventListener("input", (e) => {
     state.prompt = e.target.value;
@@ -1588,12 +1606,28 @@ function bindAgentSubTab(container, client, ctx) {
       }
       notBefore = Math.floor(parsed);
     }
+    if (state.parentTaskId) {
+      const parent = state.parentTaskId;
+      if (
+        !(await openConfirmDialog({
+          title: t("tasks.follow"),
+          description: `${t("tasks.parent")} · ${parent} → ${client.clientName || clientId} (${clientId})`,
+          confirmLabel: t("tasks.follow"),
+        })) ||
+        state.selectedClientId !== clientId ||
+        state.parentTaskId !== parent ||
+        !promptEl?.isConnected ||
+        state.dispatchingByClient.has(clientId)
+      )
+        return;
+    }
     state.dispatchingByClient.add(clientId);
     const btn = container.querySelector("#rc-dispatch");
     setButtonBusy(btn, true, t("remote.dispatching"));
     try {
       const payload = {
         action: state.action,
+        ...(state.parentTaskId ? { parentTaskId: state.parentTaskId } : {}),
         target: {
           clientId,
           ...(state.action !== "tab.open_run" && state.tabId ? { tabId: state.tabId } : {}),
@@ -1609,6 +1643,7 @@ function bindAgentSubTab(container, client, ctx) {
         ...(notBefore !== undefined ? { notBefore } : {}),
       };
       const res = await api.createTask(payload);
+      if (state.parentTaskId === payload.parentTaskId) state.parentTaskId = "";
       if (state.prompt.trim() === text) {
         state.prompt = "";
       }

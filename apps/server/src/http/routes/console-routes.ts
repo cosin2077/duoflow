@@ -29,6 +29,7 @@ const STATIC_ASSET_TYPES: Readonly<Record<string, string>> = {
   "i18n.js": "application/javascript; charset=utf-8",
   "utils.js": "application/javascript; charset=utf-8",
   "view-overview.js": "application/javascript; charset=utf-8",
+  "view-collaboration.js": "application/javascript; charset=utf-8",
   "view-remote.js": "application/javascript; charset=utf-8",
   "view-trajectories.js": "application/javascript; charset=utf-8",
   "traj-diagnostics.js": "application/javascript; charset=utf-8",
@@ -277,6 +278,29 @@ export async function registerConsoleRoutes(
     },
   );
 
+  app.get(
+    `${apiMount}/console/collaboration`,
+    { schema: { hide: true } },
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      const remote = context.getTenant(request).remote;
+      return { nodes: await remote.collaboration(), access: await remote.access() };
+    },
+  );
+  app.put(
+    `${apiMount}/console/access`,
+    { schema: { hide: true }, bodyLimit: 256 * 1024 },
+    async (request) => {
+      const session = context.consoleSessions.resolveUser(request);
+      if (
+        request.headers.authorization ||
+        !session ||
+        !context.consoleSessions.verifyCsrf(request, session.session)
+      )
+        throw new AppError(403, "CONSOLE_REQUIRED", "请在控制台登录后管理权限");
+      return { access: await context.getTenant(request).remote.saveAccess(request.body) };
+    },
+  );
   // Authenticated Overview aggregation endpoint for fast Console rendering.
   app.get(`${apiMount}/console/overview`, { schema: { hide: true } }, async (request) => {
     const tenant = context.getTenant(request);

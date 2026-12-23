@@ -495,3 +495,105 @@ test("Console 登录会话跨服务重启持久化（30 天 Cookie），登出�
   });
   assert.equal(overviewAfterLogoutRestart.statusCode, 401);
 });
+
+test("tenant collaboration, durable access controls and explicit parent links", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-collaboration-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = loadConfig(
+    [],
+    {
+      WA_ROOT: root,
+      WA_AUTH_USERS: "admin|super-pass|admin-token\noperator|op-pass|op-token",
+      WA_A2A_ORIGIN: "https://agent.example.org",
+    },
+    { projectDir: root },
+  );
+  let app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+  const login = await app.inject({
+    method: "POST",
+    url: API + "/console/auth/login",
+    payload: { mode: "password", username: "admin", password: "super-pass" },
+  });
+  const cookie = extractCookie(login.headers["set-cookie"], "duoflow_console_sid");
+  const session = { cookie, "x-duoflow-csrf": login.json().csrfToken };
+  const admin = { authorization: "Bearer admin-token" };
+  const other = { authorization: "Bearer op-token" };
+  const get = async (headers: typeof admin) =>
+    (await app.inject({ url: API + "/console/collaboration", headers })).json();
+  const create = (clientId: string, headers = admin, parentTaskId?: string) =>
+    app.inject({
+      method: "POST",
+      url: API + "/remote-control/tasks",
+      headers,
+      payload: {
+        action: "agent.run",
+        target: { clientId },
+        input: { text: "test instruction" },
+        parentTaskId,
+      },
+    });
+  const first = (await create("desktop")).json().task;
+  const send = (messageId: string, parentTaskId: string) =>
+    app.inject({
+      method: "POST",
+      url: API + "/a2a/message:send",
+      headers: { ...admin, "a2a-version": "1.0" },
+      payload: {
+        message: { messageId, role: "ROLE_USER", parts: [{ text: "check" }] },
+        configuration: { returnImmediately: true },
+        metadata: {
+          duoflow: {
+            controllerId: "desktop",
+            clientId: "laptop",
+            url: "https://example.test",
+            parentTaskId,
+          },
+        },
+      },
+    });
+  const second = await send("m1", first.taskId);
+  assert.equal(second.statusCode, 200);
+  const child = second.json().task.id;
+  assert.equal((await send("m1", child)).statusCode, 409);
+  assert.equal((await create("desktop", other, first.taskId)).statusCode, 400);
+  assert.equal((await get(other)).nodes.length, 0);
+  const third = (await create("desktop", admin, child)).json().task;
+  const access = {
+    revision: 0,
+    remote: true,
+    a2a: true,
+    rpc: true,
+    devices: [{ clientId: "laptop", remote: false, a2a: false, rpc: false }],
+  };
+  const save = (headers: Record<string, string>) =>
+    app.inject({ method: "PUT", url: API + "/console/access", headers, payload: access });
+  assert.equal((await save({ cookie })).statusCode, 403);
+  assert.equal((await save(admin)).statusCode, 403);
+  assert.equal((await save(session)).statusCode, 200);
+  assert.equal((await save(session)).statusCode, 409);
+  assert.equal((await send("m2", first.taskId)).statusCode, 403);
+  assert.equal((await create("", admin)).statusCode, 403);
+  assert.equal((await create("laptop", other)).statusCode, 201);
+  assert.equal(
+    (
+      await app.inject({
+        url: API + "/remote-control/clients/laptop/conversations",
+        headers: admin,
+      })
+    ).statusCode,
+    403,
+  );
+  await app.close();
+  app = await buildApp({ config, logger: false });
+  const data = await get(admin);
+  assert.equal(data.access.revision, 1);
+  assert.equal(data.nodes.length, 3);
+  assert.equal(data.nodes[1].controllerId, "desktop");
+  assert.equal(data.nodes[1].parentTaskId, first.taskId);
+  assert.equal(data.nodes[2].parentTaskId, child);
+  assert.equal(data.nodes[2].taskId, third.taskId);
+  assert.equal(JSON.stringify(data).includes("test instruction"), false);
+  assert.equal((await create("laptop")).statusCode, 403);
+  assert.equal((await create("desktop")).statusCode, 201);
+});

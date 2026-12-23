@@ -146,6 +146,7 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
         "a2a",
         duoflow.notBefore,
         duoflow.controllerId,
+        duoflow.parentTaskId,
       );
       if (configuration?.returnImmediately) return { task: asTask(task) };
       const controller = new AbortController();
@@ -168,6 +169,8 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
         reply.raw.off("close", close);
       }
     } catch (error) {
+      if (error instanceof AppError && error.statusCode === 403)
+        return problem(reply, "PERMISSION_DENIED", "Dispatch disabled by tenant policy", 403);
       if (error instanceof AppError && error.statusCode === 409)
         return problem(reply, "ALREADY_EXISTS", "messageId reused with different input", 409);
       throw error;

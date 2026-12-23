@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { AppError, errorMessage } from "../shared/errors.js";
+import { type Access, createAccess } from "./access.js";
 import { createEndpointRegistry } from "./endpoint-registry.js";
 import { JsonRemoteTaskRepository } from "./json-task-repository.js";
 import type {
@@ -76,7 +77,21 @@ export interface RemoteTaskListOptions {
   readonly clientId?: string | undefined;
 }
 
+interface TraceNode {
+  taskId: string;
+  parentTaskId: string | null;
+  controllerId: string | null;
+  clientId: string;
+  status: RemoteTaskStatus;
+  createdAt: number;
+  finishedAt: number | null;
+  action: RemoteAction;
+}
 export interface RemoteTaskStore {
+  collaboration(): Promise<TraceNode[]>;
+  access(): Promise<Access>;
+  saveAccess(input: unknown): Promise<Access>;
+  checkRpc(clientId: string): Promise<void>;
   page(options?: RemoteTaskListOptions): Promise<{
     total: number;
     tasks: PublicRemoteTask[];
@@ -95,6 +110,7 @@ export interface RemoteTaskStore {
     channel?: "remote" | "a2a",
     notBefore?: number,
     controllerId?: string,
+    parentTaskId?: string,
   ): Promise<{ task: PublicRemoteTask; created: boolean }>;
   get(taskId: string): Promise<PublicRemoteTask | null>;
   list(options?: RemoteTaskListOptions): Promise<PublicRemoteTask[]>;
@@ -322,6 +338,7 @@ export function publicRemoteTask(task: RemoteTask | null): PublicRemoteTask | nu
     requestHash: _requestHash,
     notBefore: _notBefore,
     controllerId: _controllerId,
+    parentTaskId: _parentTaskId,
     runProgress: _runProgress,
     claim: rawClaim,
     execution: rawExecution,
@@ -360,6 +377,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   const keyOf = (task: RemoteTask) =>
     `${task.taskId.startsWith("a2a_") ? "a2a" : "remote"}:${task.idempotencyKey}`;
   const registry = createEndpointRegistry(now);
+  const access = createAccess(options.root, options.storagePolicy);
   let initializePromise: Promise<void> | undefined;
   let mutationQueue: Promise<unknown> = Promise.resolve();
   // null 表示还从未 sweep 过（含刚重启）：此时定时器不主动开扫，由第一个请求补做一次，
@@ -380,6 +398,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     // 只有成功才缓存：若把 rejection 缓存在 initializePromise 上，一次瞬时 IO 失败
     // 会让该租户的 remote 路由在进程余生里恒失败，且没有重试入口。
     initializePromise ??= (async () => {
+      await access.load();
       for (const task of await repository.loadAll()) {
         tasks.set(task.taskId, task);
         if (task.idempotencyKey) idempotency.set(keyOf(task), task.taskId);
@@ -647,6 +666,39 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     };
   }
   return {
+    async collaboration() {
+      await initialize();
+      await ensureFresh();
+      return [...tasks.values()]
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((t) => ({
+          taskId: t.taskId,
+          parentTaskId: t.parentTaskId ?? null,
+          controllerId: t.controllerId ?? null,
+          clientId:
+            t.resolvedClientId ||
+            t.execution?.clientId ||
+            t.target.clientId ||
+            t.claim?.clientId ||
+            "",
+          status: t.status,
+          createdAt: t.createdAt,
+          finishedAt: t.finishedAt,
+          action: t.action,
+        }));
+    },
+    async access() {
+      await initialize();
+      return access.read();
+    },
+    async saveAccess(input) {
+      await initialize();
+      return serialize(() => access.save(input));
+    },
+    async checkRpc(clientId) {
+      await initialize();
+      access.assert("rpc", clientId);
+    },
     async listHosted(controllerId) {
       await initialize();
       await ensureFresh();
@@ -664,7 +716,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       await ensureFresh();
       return [...tasks.values()].filter((task) => task.taskId.startsWith("a2a_")).map(exposeTask);
     },
-    async create(input, channel = "remote", notBefore, controllerId) {
+    async create(input, channel = "remote", notBefore, controllerId, parentTaskId) {
       await initialize();
       const outcome = await serialize(async () => {
         await sweepIfDueLocked();
@@ -686,10 +738,11 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           (channel !== "a2a" || controllerId === normalized.target.clientId)
         )
           throw new AppError(400, "REMOTE_INVALID_INPUT", "A different browser is required");
-        const requestHash =
+        const baseHash =
           notBefore === undefined && !controllerId
             ? originalHash
             : JSON.stringify([originalHash, notBefore, controllerId]);
+        const requestHash = parentTaskId ? JSON.stringify([baseHash, parentTaskId]) : baseHash;
         const existingId = normalized.idempotencyKey
           ? idempotency.get(`${channel}:${normalized.idempotencyKey}`)
           : undefined;
@@ -706,6 +759,9 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         }
         if (notBefore !== undefined && notBefore <= timestamp)
           throw new AppError(400, "REMOTE_INVALID_INPUT", "Schedule must be in the future");
+        access.assert(channel, normalized.target.clientId);
+        if (parentTaskId !== undefined && !tasks.has(parentTaskId))
+          throw new AppError(400, "INVALID_PARENT", "父任务不存在或已过期");
         const taskId = randomId(channel === "a2a" ? "a2a" : "rt");
         const task: RemoteTask = {
           taskId,
@@ -733,6 +789,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           expiresAt: notBefore === undefined ? expiresAt : notBefore + DEFAULT_TTL,
           ...(notBefore === undefined ? {} : { notBefore }),
           ...(controllerId ? { controllerId } : {}),
+          ...(parentTaskId ? { parentTaskId } : {}),
           stateDeadlineAt: null,
           finishedAt: null,
         };

@@ -40,6 +40,7 @@ const taskSchema = z.object({
   error: z.string(),
   requestHash: z.string(),
   notBefore: timestamp.optional(),
+  parentTaskId: id.optional(),
   controllerId: z.string().min(1).max(200).optional(),
   runProgress: z
     .object({

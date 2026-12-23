@@ -94,6 +94,10 @@ export const RemoteTaskCreateBodySchema = z.looseObject({
     })
     .optional(),
   input: z.looseObject({ text: NonEmptyStringSchema, url: OptionalStringSchema }),
+  parentTaskId: z
+    .string()
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/)
+    .optional(),
   notBefore: z.number().int().positive().optional(),
   expiresInMs: z
     .number()
