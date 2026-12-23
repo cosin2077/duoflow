@@ -2296,6 +2296,63 @@ textarea {
   overflow: hidden;
 }
 
+.df-timeline > .df-msg-card,
+.df-timeline > .df-run-trace-drawer,
+.df-step-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 112px;
+}
+
+.df-timeline-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-panel);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.df-timeline-pager-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.df-pre-chunks {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-input);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.df-pre-chunk {
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  max-height: none;
+  overflow: visible;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 720px;
+}
+
+.df-pre-chunk:first-child {
+  padding-top: 11px;
+}
+
+.df-pre-chunk:last-child {
+  padding-bottom: 11px;
+}
+
 .df-msg-head {
   padding: 8px 12px;
   background: var(--bg-panel);

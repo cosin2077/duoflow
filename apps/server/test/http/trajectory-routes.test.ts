@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import zlib from "node:zlib";
 import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
 
@@ -786,6 +787,100 @@ test("trajectory routes index clientId, support client/clientId filters, and ret
     assert.equal(anFiltered.json().summary.filtered, 1);
     assert.equal(anFiltered.json().summary.completedCount, 1);
     assert.equal(anFiltered.json().summary.failedCount, 0);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("GET /trajectories/:id supports ETag/304 conditional cache, br/gzip compression, and corrupted JSON detection", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-traj-perf-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+  const config = loadConfig(["--root", root, "--auth-file", authFile]);
+  const app = await buildApp({ config, logger: false });
+  const aliceHeaders = { authorization: "Bearer token-alice-1234567890" };
+
+  try {
+    // Upload a payload large enough (> 1 KB) to trigger compression
+    const largeText = "DuoFlow trajectory performance test content. ".repeat(120);
+    const up = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: aliceHeaders,
+      payload: sampleTrajectory({
+        messages: [
+          { role: "user", content: "Analyze large page" },
+          { role: "assistant", content: largeText },
+        ],
+      }),
+    });
+    assert.equal(up.statusCode, 200);
+    const id = up.json().id;
+
+    // 1. Plain fetch returns ETag, Cache-Control, Vary, and exact JSON
+    const plainRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${id}`,
+      headers: { ...aliceHeaders, "accept-encoding": "identity" },
+    });
+    assert.equal(plainRes.statusCode, 200);
+    const etag = String(plainRes.headers.etag || "");
+    assert.match(etag, /^"traj-[0-9a-z]+-[0-9a-z]+"$/);
+    assert.equal(plainRes.headers["cache-control"], "private, no-cache");
+    assert.equal(plainRes.headers.vary, "Accept-Encoding");
+    assert.equal(plainRes.headers["content-encoding"], undefined);
+    const plainJson = plainRes.json();
+    assert.equal(plainJson.messages[1].content, largeText);
+
+    // 2. Conditional GET with matching If-None-Match returns 304 Not Modified
+    const notModRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${id}`,
+      headers: { ...aliceHeaders, "if-none-match": etag },
+    });
+    assert.equal(notModRes.statusCode, 304);
+    assert.equal(notModRes.headers.etag, etag);
+    assert.equal(notModRes.rawPayload.byteLength, 0);
+
+    // 3. Brotli compression when Accept-Encoding includes br
+    const brRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${id}`,
+      headers: { ...aliceHeaders, "accept-encoding": "gzip, deflate, br" },
+    });
+    assert.equal(brRes.statusCode, 200);
+    assert.equal(brRes.headers["content-encoding"], "br");
+    assert.ok(brRes.rawPayload.byteLength < plainRes.rawPayload.byteLength);
+    const brParsed = JSON.parse(zlib.brotliDecompressSync(brRes.rawPayload).toString("utf8"));
+    assert.equal(brParsed.messages[1].content, largeText);
+
+    // 4. Gzip compression when Accept-Encoding only allows gzip
+    const gzRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${id}`,
+      headers: { ...aliceHeaders, "accept-encoding": "gzip" },
+    });
+    assert.equal(gzRes.statusCode, 200);
+    assert.equal(gzRes.headers["content-encoding"], "gzip");
+    assert.ok(gzRes.rawPayload.byteLength < plainRes.rawPayload.byteLength);
+    const gzParsed = JSON.parse(zlib.gunzipSync(gzRes.rawPayload).toString("utf8"));
+    assert.equal(gzParsed.messages[1].content, largeText);
+
+    // 5. Corrupted non-JSON file on disk returns 500 TRAJECTORY_CORRUPTED
+    const usersDir = path.join(root, "duoflow-data", "users");
+    const aliceDir = fs.readdirSync(usersDir).find((name) => name.startsWith("alice--"));
+    assert.ok(aliceDir);
+    const trajFile = path.join(usersDir, aliceDir, "trajectories", `${id}.json`);
+    fs.writeFileSync(trajFile, "not-json-at-all", "utf8");
+
+    const corruptRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${id}`,
+      headers: aliceHeaders,
+    });
+    assert.equal(corruptRes.statusCode, 500);
+    assert.equal(corruptRes.json().code, "TRAJECTORY_CORRUPTED");
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

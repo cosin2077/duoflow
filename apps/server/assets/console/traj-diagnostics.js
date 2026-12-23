@@ -69,10 +69,17 @@ export function isGhostModelCall(c) {
   );
 }
 
+const toolLookupCache = new WeakMap();
+const waterfallCache = new WeakMap();
+const contextTrendCache = new WeakMap();
+
 /**
  * Build a callId -> tool metadata lookup across messages, toolCallRecords, and runs.
  */
 export function buildToolLookup(doc) {
+  if (doc && typeof doc === "object" && toolLookupCache.has(doc)) {
+    return toolLookupCache.get(doc);
+  }
   const map = new Map();
   const put = (id, info) => {
     if (!id || typeof id !== "string") return;
@@ -122,6 +129,7 @@ export function buildToolLookup(doc) {
       });
     }
   }
+  if (doc && typeof doc === "object") toolLookupCache.set(doc, map);
   return map;
 }
 
@@ -419,6 +427,9 @@ export function buildRunCausalSteps(run, subAgentRuns = []) {
  * Build Waterfall timeline geometry for every run.
  */
 export function buildWaterfallData(doc) {
+  if (doc && typeof doc === "object" && waterfallCache.has(doc)) {
+    return waterfallCache.get(doc);
+  }
   const runs = Array.isArray(doc?.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
   const results = [];
 
@@ -523,6 +534,7 @@ export function buildWaterfallData(doc) {
     });
   }
 
+  if (doc && typeof doc === "object") waterfallCache.set(doc, results);
   return results;
 }
 
@@ -530,7 +542,12 @@ export function buildWaterfallData(doc) {
  * Extract per-step Token & Context Bloat trend + aggregated topHeavyMessages.
  */
 export function buildContextTrendData(doc) {
-  const zh = getLocale() === "zh-CN";
+  const locale = getLocale();
+  const zh = locale === "zh-CN";
+  if (doc && typeof doc === "object") {
+    const byLocale = contextTrendCache.get(doc);
+    if (byLocale?.has(locale)) return byLocale.get(locale);
+  }
   const runs = Array.isArray(doc?.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
   const steps = [];
   const heavyMap = new Map();
@@ -674,7 +691,7 @@ export function buildContextTrendData(doc) {
       ? Math.round((warmCacheReadTokens / warmInputTokens) * 10000) / 10000
       : null;
 
-  return {
+  const result = {
     steps,
     maxInput,
     maxChars,
@@ -684,6 +701,15 @@ export function buildContextTrendData(doc) {
     warmCacheReadTokens,
     cacheDropCounts,
   };
+  if (doc && typeof doc === "object") {
+    let byLocale = contextTrendCache.get(doc);
+    if (!byLocale) {
+      byLocale = new Map();
+      contextTrendCache.set(doc, byLocale);
+    }
+    byLocale.set(locale, result);
+  }
+  return result;
 }
 
 /**

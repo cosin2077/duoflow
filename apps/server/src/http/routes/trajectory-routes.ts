@@ -1,11 +1,53 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { FastifyInstance } from "fastify";
+import { promisify } from "node:util";
+import zlib from "node:zlib";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { AppError, isNodeError } from "../../shared/errors.js";
 import type { RouteContext } from "../route-context.js";
+
+const gzipAsync = promisify(zlib.gzip);
+const brotliCompressAsync = promisify(zlib.brotliCompress);
+const MIN_COMPRESS_BYTES = 1024;
+
+function matchesIfNoneMatch(headerValue: string | string[] | undefined, etag: string): boolean {
+  if (!headerValue) return false;
+  const raw = Array.isArray(headerValue) ? headerValue.join(",") : headerValue;
+  const normalizedTarget = etag.replace(/^W\//, "");
+  for (const part of raw.split(",")) {
+    const candidate = part.trim();
+    if (!candidate) continue;
+    if (
+      candidate === "*" ||
+      candidate === etag ||
+      candidate.replace(/^W\//, "") === normalizedTarget
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isPlausibleJsonObjectBuffer(buf: Buffer): boolean {
+  let start = 0;
+  let end = buf.length - 1;
+  while (
+    start <= end &&
+    (buf[start] === 0x20 || buf[start] === 0x0a || buf[start] === 0x0d || buf[start] === 0x09)
+  ) {
+    start += 1;
+  }
+  while (
+    end >= start &&
+    (buf[end] === 0x20 || buf[end] === 0x0a || buf[end] === 0x0d || buf[end] === 0x09)
+  ) {
+    end -= 1;
+  }
+  return start < end && buf[start] === 0x7b && buf[end] === 0x7d;
+}
 
 export const MAX_TRAJECTORY_BODY_BYTES = 32 * 1024 * 1024;
 export const MAX_TRAJECTORY_FILES = 500;
@@ -1327,29 +1369,62 @@ export async function registerTrajectoryRoutes(
         response: { 200: TrajectoryUploadBodySchema },
       },
     },
-    async (request) => {
+    async (request, reply) => {
       const tenant = context.getTenant(request);
       const filePath = trajectoryFilePath(tenant.paths.base, request.params.id);
-      let raw: string;
+      let stat: fs.Stats;
       try {
-        raw = await fs.promises.readFile(filePath, "utf8");
+        stat = await fs.promises.stat(filePath);
       } catch (error) {
         if (isNodeError(error) && error.code === "ENOENT") {
           throw new AppError(404, "TRAJECTORY_NOT_FOUND", "指定的运行轨迹不存在");
         }
         throw error;
       }
-      let parsedJson: unknown;
+
+      const rawReply = reply as unknown as FastifyReply;
+      const etag = `"traj-${stat.size.toString(36)}-${Math.trunc(stat.mtimeMs).toString(36)}"`;
+      rawReply.header("etag", etag);
+      rawReply.header("cache-control", "private, no-cache");
+      rawReply.header("vary", "Accept-Encoding");
+
+      if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
+        return rawReply.code(304).send();
+      }
+
+      let rawBuf: Buffer;
       try {
-        parsedJson = JSON.parse(raw);
-      } catch {
+        rawBuf = await fs.promises.readFile(filePath);
+      } catch (error) {
+        if (isNodeError(error) && error.code === "ENOENT") {
+          throw new AppError(404, "TRAJECTORY_NOT_FOUND", "指定的运行轨迹不存在");
+        }
+        throw error;
+      }
+
+      if (!isPlausibleJsonObjectBuffer(rawBuf)) {
         throw new AppError(500, "TRAJECTORY_CORRUPTED", "保存的运行轨迹 JSON 已损坏");
       }
-      const parsed = TrajectoryUploadBodySchema.safeParse(parsedJson);
-      if (!parsed.success) {
-        throw new AppError(500, "TRAJECTORY_CORRUPTED", "保存的运行轨迹格式无效");
+
+      rawReply.type("application/json; charset=utf-8");
+
+      const acceptEncoding = String(request.headers["accept-encoding"] ?? "").toLowerCase();
+      if (rawBuf.byteLength >= MIN_COMPRESS_BYTES) {
+        if (/\bbr\b/.test(acceptEncoding)) {
+          const compressed = await brotliCompressAsync(rawBuf, {
+            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+          });
+          rawReply.header("content-encoding", "br");
+          return rawReply.send(compressed);
+        }
+        if (/\bgzip\b/.test(acceptEncoding)) {
+          const compressed = await gzipAsync(rawBuf, { level: 5 });
+          rawReply.header("content-encoding", "gzip");
+          return rawReply.send(compressed);
+        }
       }
-      return parsed.data;
+
+      return rawReply.send(rawBuf);
     },
   );
 

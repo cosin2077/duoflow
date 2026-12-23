@@ -24,10 +24,8 @@ import {
   TRIAGE_TAG_PRESETS,
 } from "./traj-diagnostics.js";
 import {
-  bindAnimatedDetails,
   bindRovingListbox,
   bindTablistKeys,
-  cancelDetailsAnimations,
   captureError,
   downloadJson,
   esc,
@@ -50,6 +48,48 @@ import {
   showToast,
   statusPillClass,
 } from "./utils.js";
+
+const MAX_DETAIL_CACHE_ENTRIES = 8;
+const TIMELINE_INITIAL_ITEMS = 36;
+const TIMELINE_PAGE_SIZE = 50;
+const PRE_CHUNK_CHARS = 65_536;
+const LARGE_BLOCK_STEP_CHARS = 80_000;
+const SEARCH_DEBOUNCE_MS = 160;
+const MAX_INLINE_JSON_PARSE_CHARS = 120_000;
+
+const utf8Encoder = new TextEncoder();
+const formattedJsonCache = new WeakMap();
+
+function getCachedFormattedJson(doc, cacheKey, computeObj) {
+  let docMap = doc && typeof doc === "object" ? formattedJsonCache.get(doc) : null;
+  if (!docMap && doc && typeof doc === "object") {
+    docMap = new Map();
+    formattedJsonCache.set(doc, docMap);
+  }
+  const existing = docMap?.get(cacheKey);
+  if (existing) return existing;
+
+  const text = prettyJson(typeof computeObj === "function" ? computeObj() : computeObj);
+  let cachedLines = null;
+  let cachedBytes = null;
+  const entry = {
+    text,
+    getByteLength() {
+      if (cachedBytes === null) {
+        cachedBytes = utf8Encoder.encode(text).byteLength;
+      }
+      return cachedBytes;
+    },
+    getLines() {
+      if (cachedLines === null) {
+        cachedLines = text.split("\n");
+      }
+      return cachedLines;
+    },
+  };
+  docMap?.set(cacheKey, entry);
+  return entry;
+}
 
 const state = {
   search: "",
@@ -77,10 +117,14 @@ const state = {
   lastRenderedDocId: null,
   detailTab: "timeline", // timeline | diag | defs | payload | triage | raw
   timelineFilter: "all", // all | conv | runs | errors
+  timelineLimit: TIMELINE_INITIAL_ITEMS,
+  timelineItems: [],
+  timelineRenderedCount: 0,
   rawSearch: "",
   payloadSearch: "",
   payloadHideSystem: true,
   payloadHideTools: true,
+  searchDebounceTimer: null,
   loadingId: null,
   skeletonTimer: null,
   mobilePane: "list", // list | detail
@@ -89,23 +133,58 @@ const state = {
   inFlight: new Map(),
   revisions: new Map(),
   openDetails: new Set(),
-  expandedLargeBlocks: new Set(),
+  expandedLargeBlocks: new Map(),
   largeTextRegistry: new Map(),
+  lazyDetailRenderers: new Map(),
   copyTextRegistry: new Map(),
   copySeq: 0,
   lastContainer: null,
   lastCtx: null,
 };
 
-function registerCopyText(text) {
+function putDetailCache(id, doc) {
+  state.detailCache.delete(id);
+  state.detailCache.set(id, doc);
+  if (state.detailCache.size <= MAX_DETAIL_CACHE_ENTRIES) return;
+  for (const cachedId of state.detailCache.keys()) {
+    if (state.detailCache.size <= MAX_DETAIL_CACHE_ENTRIES) break;
+    if (cachedId === id || cachedId === state.selectedId || state.compareIds.includes(cachedId)) {
+      continue;
+    }
+    state.detailCache.delete(cachedId);
+  }
+}
+
+function registerCopyText(textOrFn) {
   const key = `cp-${++state.copySeq}`;
-  state.copyTextRegistry.set(key, String(text ?? ""));
+  state.copyTextRegistry.set(
+    key,
+    typeof textOrFn === "function" ? textOrFn : String(textOrFn ?? ""),
+  );
   return key;
+}
+
+function resolveCopyText(key) {
+  const entry = state.copyTextRegistry.get(key);
+  if (typeof entry === "function") return String(entry() ?? "");
+  return String(entry ?? "");
+}
+
+function clearInspectorRegistries() {
+  clearTimeout(state.searchDebounceTimer);
+  state.searchDebounceTimer = null;
+  state.largeTextRegistry.clear();
+  state.lazyDetailRenderers.clear();
+  state.copyTextRegistry.clear();
+  state.timelineItems = [];
+  state.timelineRenderedCount = 0;
 }
 
 export function resetTrajectoriesState() {
   clearTimeout(state.skeletonTimer);
   state.skeletonTimer = null;
+  clearTimeout(state.searchDebounceTimer);
+  state.searchDebounceTimer = null;
   state.search = "";
   state.outcome = "all";
   state.issuesOnly = false;
@@ -128,6 +207,9 @@ export function resetTrajectoriesState() {
   state.lastRenderedDocId = null;
   state.detailTab = "timeline";
   state.timelineFilter = "all";
+  state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+  state.timelineItems = [];
+  state.timelineRenderedCount = 0;
   state.rawSearch = "";
   state.payloadSearch = "";
   state.payloadHideSystem = true;
@@ -141,6 +223,7 @@ export function resetTrajectoriesState() {
   state.openDetails.clear();
   state.expandedLargeBlocks.clear();
   state.largeTextRegistry.clear();
+  state.lazyDetailRenderers.clear();
   state.copyTextRegistry.clear();
   state.copySeq = 0;
 }
@@ -150,6 +233,7 @@ export function selectTrajectoryId(id) {
   if (state.selectedId !== next) {
     state.selectedId = next;
     state.timelineFilter = "all";
+    state.timelineLimit = TIMELINE_INITIAL_ITEMS;
     state.rawSearch = "";
     state.payloadSearch = "";
     state.openDetails.clear();
@@ -269,8 +353,11 @@ export function stepTrajectorySelection(delta) {
   state.selectedId = target.id;
   state.rightMode = "inspector";
   state.timelineFilter = "all";
+  state.timelineLimit = TIMELINE_INITIAL_ITEMS;
   state.rawSearch = "";
   state.payloadSearch = "";
+  state.openDetails.clear();
+  state.expandedLargeBlocks.clear();
   state.mobilePane = "detail";
   syncMobilePaneClass(container);
   ctx.onSelectTrajectory?.(target.id);
@@ -379,7 +466,7 @@ async function loadDetail(id, force = false, summary) {
       Math.max(item?.receivedAt ?? 0, previous?.meta?.receivedAt ?? 0)
     )
       throw new Error(t("error.loadFailed"));
-    state.detailCache.set(id, doc);
+    putDetailCache(id, doc);
     if (!item?.runSources && state.lastContainer?.dataset.view === "trajectories") {
       const badge = state.lastContainer.querySelector(
         `[data-traj-id="${CSS.escape(id)}"] .df-run-count`,
@@ -458,9 +545,13 @@ function showNewRuns(pane, added, doc, item, id) {
   notice.firstElementChild.onclick = () => {
     notice.remove();
     const resetFilter = !["all", "runs"].includes(state.timelineFilter);
-    if (resetFilter) state.timelineFilter = "all";
+    if (resetFilter) {
+      state.timelineFilter = "all";
+      state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+    }
     if (state.detailTab !== "timeline") switchDetailTab(pane, doc, item, id, "timeline");
     else if (resetFilter) swapDetailBody(pane, doc, item, id);
+    ensureTimelineRenderedUpTo(pane, (entry) => entry.runId === added[0].runId);
     const target = pane.querySelector(`[data-run-id="${CSS.escape(added[0].runId)}"]`);
     if (target) {
       target.tabIndex = -1;
@@ -1241,8 +1332,11 @@ function renderListOnly(container, ctx) {
       state.rightMode = "inspector";
       if (changed) {
         state.timelineFilter = "all";
+        state.timelineLimit = TIMELINE_INITIAL_ITEMS;
         state.rawSearch = "";
         state.payloadSearch = "";
+        state.openDetails.clear();
+        state.expandedLargeBlocks.clear();
       }
       state.mobilePane = "detail";
       syncMobilePaneClass(container);
@@ -1514,15 +1608,26 @@ function renderRightPane(container, ctx, previous) {
     ? selectedDoc.runs.filter((run) => !priorIds.has(run.runId) || unread?.has(run.runId))
     : [];
 
+  if (expanded) {
+    for (const [key, isOpen] of expanded) {
+      if (isOpen) state.openDetails.add(key);
+      else state.openDetails.delete(key);
+    }
+  }
+
   state.lastRenderedDocId = selectedId;
-  state.largeTextRegistry.clear();
-  state.copyTextRegistry.clear();
+  clearInspectorRegistries();
 
   pane.innerHTML = renderDetailMarkup(selectedDoc, selectedItem, selectedId);
-  if (expanded)
+  if (expanded) {
     for (const el of pane.querySelectorAll("details[data-detail-key]")) {
-      if (expanded.has(el.dataset.detailKey)) el.open = expanded.get(el.dataset.detailKey);
+      if (expanded.has(el.dataset.detailKey)) {
+        const shouldOpen = expanded.get(el.dataset.detailKey);
+        el.open = shouldOpen;
+        if (shouldOpen) hydrateLazyDetails(el);
+      }
     }
+  }
 
   const tabsBar = pane.querySelector(".df-tabs");
   bindTablistKeys(tabsBar);
@@ -1542,8 +1647,10 @@ function renderRightPane(container, ctx, previous) {
       atBottom &&
       state.detailTab === "timeline" &&
       ["all", "runs"].includes(state.timelineFilter)
-    )
+    ) {
+      ensureTimelineRenderedUpTo(pane, (entry) => entry.runId === added[added.length - 1].runId);
       pane.scrollTop = pane.scrollHeight;
+    }
   }
 }
 
@@ -1845,7 +1952,11 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
         if (state.detailTab !== "timeline") {
           switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "timeline");
         }
-        revealAnchorElement(pane, `[data-step-anchor="${CSS.escape(ins.action.anchor)}"]`);
+        revealAnchorElement(
+          pane,
+          `[data-step-anchor="${CSS.escape(ins.action.anchor)}"]`,
+          ins.action.anchor,
+        );
       }
     });
   });
@@ -1983,8 +2094,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
 function swapDetailBody(pane, selectedDoc, selectedItem, renderedId, opts = {}) {
   const bodyEl = pane.querySelector("#tr-detail-body");
   if (!bodyEl) return;
-  state.largeTextRegistry.clear();
-  state.copyTextRegistry.clear();
+  clearInspectorRegistries();
   bodyEl.classList.remove("df-view-enter");
   bodyEl.innerHTML = renderDetailTabBody(selectedDoc, selectedItem, renderedId);
   void bodyEl.offsetWidth;
@@ -2004,181 +2114,467 @@ function swapDetailBody(pane, selectedDoc, selectedItem, renderedId, opts = {}) 
   }
 }
 
+function hydrateLazyDetails(det) {
+  if (!det || det.tagName !== "DETAILS") return;
+  const key = det.getAttribute("data-detail-key");
+  if (!key) return;
+  const renderer = state.lazyDetailRenderers.get(key);
+  if (!renderer) return;
+  const last = det.lastElementChild;
+  const body =
+    last && last.getAttribute("data-lazy-body") === key
+      ? last
+      : det.querySelector(`[data-lazy-body="${CSS.escape(key)}"]`);
+  state.lazyDetailRenderers.delete(key);
+  if (!body) return;
+  body.removeAttribute("data-lazy-body");
+  body.innerHTML = renderer();
+}
+
+function renderLazyDetails({
+  key,
+  cls = "df-details",
+  attrs = "",
+  summaryHtml,
+  renderBody,
+  bodyStyle = "",
+  defaultOpen = false,
+}) {
+  const isOpen = defaultOpen || state.openDetails.has(key);
+  const styleAttr = bodyStyle ? ` style="${esc(bodyStyle)}"` : "";
+  const extraAttrs = attrs ? ` ${attrs}` : "";
+  if (isOpen) {
+    return `
+      <details class="${cls}" data-detail-key="${esc(key)}"${extraAttrs} open>
+        <summary>${summaryHtml}</summary>
+        <div class="df-details-body"${styleAttr}>${renderBody()}</div>
+      </details>`;
+  }
+  state.lazyDetailRenderers.set(key, renderBody);
+  return `
+    <details class="${cls}" data-detail-key="${esc(key)}"${extraAttrs}>
+      <summary>${summaryHtml}</summary>
+      <div class="df-details-body" data-lazy-body="${esc(key)}"${styleAttr}></div>
+    </details>`;
+}
+
+function renderTimelinePagerHtml(rendered, total) {
+  const remaining = Math.max(0, total - rendered);
+  if (remaining <= 0) return "";
+  const nextStep = Math.min(TIMELINE_PAGE_SIZE, remaining);
+  return `
+    <div class="df-timeline-pager" id="tr-tl-pager">
+      <span>${esc(t("traj.timelineShowing"))} <strong>${formatNumber(rendered)}</strong> / ${formatNumber(total)} ${esc(t("traj.timelineItemsUnit"))}</span>
+      <div class="df-timeline-pager-actions">
+        <button type="button" class="df-btn df-btn-sm df-btn-accent-subtle" id="tr-tl-load-more">
+          ${esc(t("traj.timelineLoadMore"))} ${formatNumber(nextStep)} ${esc(t("traj.timelineItemsUnit"))}
+        </button>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-tl-jump-latest">
+          ${esc(t("traj.timelineJumpLatest"))} ↓
+        </button>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-tl-show-all">
+          ${esc(t("traj.timelineShowAll"))} (${formatNumber(total)})
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function appendTimelineItems(pane, targetCount) {
+  const total = state.timelineItems.length;
+  if (total === 0) return;
+  const clamped = Math.min(total, Math.max(state.timelineRenderedCount, targetCount));
+  if (clamped <= state.timelineRenderedCount) return;
+
+  const pager = pane.querySelector("#tr-tl-pager");
+  const container = pager?.parentElement || pane.querySelector("#tr-detail-body .df-timeline");
+  if (!container) return;
+
+  let html = "";
+  for (let i = state.timelineRenderedCount; i < clamped; i += 1) {
+    html += state.timelineItems[i].render();
+  }
+  state.timelineRenderedCount = clamped;
+  state.timelineLimit = Math.max(state.timelineLimit, clamped);
+
+  if (pager) {
+    pager.insertAdjacentHTML("beforebegin", html);
+    if (clamped >= total) {
+      pager.remove();
+    } else {
+      pager.outerHTML = renderTimelinePagerHtml(clamped, total);
+    }
+  } else {
+    container.insertAdjacentHTML("beforeend", html);
+  }
+  syncExpandAllLabel(pane);
+}
+
+function ensureTimelineRenderedUpTo(pane, matchFn) {
+  if (!Array.isArray(state.timelineItems) || state.timelineItems.length === 0) return -1;
+  const idx = state.timelineItems.findIndex(matchFn);
+  if (idx < 0) return -1;
+  if (idx >= state.timelineRenderedCount) {
+    appendTimelineItems(pane, idx + 1);
+  }
+  return idx;
+}
+
+function renderJsonSearchOrPreview(cached, blockKey, query, previewLimit) {
+  const q = String(query || "")
+    .trim()
+    .toLowerCase();
+  if (q) {
+    const lines = cached.getLines();
+    const matched = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].toLowerCase().includes(q)) {
+        matched.push(`${String(i + 1).padStart(5, " ")} │ ${lines[i]}`);
+        if (matched.length >= 400) break;
+      }
+    }
+    const matchInfo =
+      matched.length > 0
+        ? `${matched.length}${matched.length >= 400 ? "+" : ""} ${t("traj.rawMatches")}`
+        : t("traj.rawNoMatches");
+    const html =
+      matched.length > 0
+        ? `<pre class="df-pre df-pre-unbounded">${esc(matched.join("\n"))}</pre>`
+        : renderEmptyState({ iconName: "search", title: t("traj.rawNoMatches"), compact: true });
+    return { html, matchInfo };
+  }
+  return {
+    html: renderTruncatablePre(
+      cached.text,
+      blockKey,
+      previewLimit,
+      "df-pre df-pre-unbounded",
+      t("traj.showFullRawJson"),
+    ),
+    matchInfo: "",
+  };
+}
+
+function updateRawSearchResults(pane, doc, renderedId) {
+  const resultsEl = pane.querySelector("#tr-raw-results");
+  if (!resultsEl) return;
+  const cached = getCachedFormattedJson(doc, "raw-json", doc);
+  const rawKey = `${renderedId || "doc"}:raw:json`;
+  const { html, matchInfo } = renderJsonSearchOrPreview(cached, rawKey, state.rawSearch, 20000);
+  resultsEl.innerHTML = html;
+  const infoEl = pane.querySelector("#tr-raw-match-info");
+  if (infoEl) {
+    infoEl.textContent = matchInfo;
+    infoEl.style.display = matchInfo ? "" : "none";
+  }
+}
+
+function updatePayloadSearchResults(pane, doc, renderedId) {
+  const resultsEl = pane.querySelector("#tr-payload-results");
+  if (!resultsEl) return;
+  const view = projectLatestPayloadForDisplay(doc, {
+    hideSystem: state.payloadHideSystem,
+    hideTools: state.payloadHideTools,
+  });
+  if (!view) return;
+  const modeKey = `${view.hideSystem ? "hs" : "ss"}:${view.hideTools ? "ht" : "st"}`;
+  const cached = getCachedFormattedJson(doc, `payload-json:${modeKey}`, () => view.displayBody);
+  const payloadKey = `${renderedId || "doc"}:latest-payload:${modeKey}`;
+  const { html, matchInfo } = renderJsonSearchOrPreview(
+    cached,
+    payloadKey,
+    state.payloadSearch,
+    30000,
+  );
+  resultsEl.innerHTML = html;
+  const infoEl = pane.querySelector("#tr-payload-match-info");
+  if (infoEl) {
+    infoEl.textContent = matchInfo;
+    infoEl.style.display = matchInfo ? "" : "none";
+  }
+}
+
 function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
-  bindAnimatedDetails(pane);
+  const bodyEl = pane.querySelector("#tr-detail-body");
+  if (!bodyEl) return;
 
-  pane.querySelectorAll("details[data-detail-key]").forEach((det) => {
-    det.addEventListener("toggle", () => {
-      const key = det.getAttribute("data-detail-key");
-      if (!key || !det.isConnected) return;
-      if (det.open) state.openDetails.add(key);
-      else state.openDetails.delete(key);
-      syncExpandAllLabel(pane);
-    });
-  });
+  bodyEl._dfActive = { pane, ctx, selectedDoc, selectedItem, renderedId };
 
-  pane.querySelectorAll("[data-tl-filter]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = btn.getAttribute("data-tl-filter");
-      if (state.timelineFilter === next) return;
-      state.timelineFilter = next;
-      swapDetailBody(pane, selectedDoc, selectedItem, renderedId, {
-        restoreFocusSel: `[data-tl-filter="${CSS.escape(next)}"]`,
-      });
-    });
-  });
+  if (!bodyEl._dfDelegated) {
+    bodyEl._dfDelegated = true;
 
-  pane.querySelector("#tr-tl-reset")?.addEventListener("click", () => {
-    state.timelineFilter = "all";
-    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, {
-      restoreFocusSel: '[data-tl-filter="all"]',
-    });
-  });
+    // Capture-phase toggle delegation: <details> toggle does NOT bubble
+    bodyEl.addEventListener(
+      "toggle",
+      (e) => {
+        const det = e.target;
+        if (!det || det.tagName !== "DETAILS" || !det.isConnected) return;
+        const active = bodyEl._dfActive;
+        if (!active) return;
+        const key = det.getAttribute("data-detail-key");
+        if (det.open) {
+          hydrateLazyDetails(det);
+          if (key) state.openDetails.add(key);
+        } else if (key) {
+          state.openDetails.delete(key);
+        }
+        syncExpandAllLabel(active.pane);
+      },
+      true,
+    );
 
-  pane.querySelector("#tr-expand-all")?.addEventListener("click", () => {
-    cancelDetailsAnimations(pane);
-    const details = pane.querySelectorAll("details[data-detail-key]");
-    const anyClosed = Array.from(details).some((d) => !d.open);
-    details.forEach((d) => {
-      d.open = anyClosed;
-      const key = d.getAttribute("data-detail-key");
-      if (key) {
-        if (anyClosed) state.openDetails.add(key);
-        else state.openDetails.delete(key);
+    bodyEl.addEventListener("click", async (e) => {
+      const target = e.target;
+      if (!target || typeof target.closest !== "function") return;
+      const active = bodyEl._dfActive;
+      if (!active) return;
+      const { pane: activePane, selectedDoc: doc, selectedItem: item, renderedId: docId } = active;
+
+      // 1. Copy button (inside summary or body)
+      const copyBtn = target.closest("[data-copy-key]");
+      if (copyBtn) {
+        e.stopPropagation();
+        const key = copyBtn.getAttribute("data-copy-key") || "";
+        await safeCopy(resolveCopyText(key), copyBtn);
+        return;
       }
-    });
-    syncExpandAllLabel(pane);
-  });
 
-  // Jump from LLM Call prompt/tools hash directly to Context Definitions tab
-  pane.querySelectorAll("[data-jump-def]").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const targetKey = btn.getAttribute("data-jump-def") || "";
-      switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "defs");
-      const det = pane.querySelector(`[data-def-anchor="${CSS.escape(targetKey)}"]`);
-      if (det) {
-        if (det.tagName === "DETAILS") det.open = true;
-        det.scrollIntoView({
-          block: "center",
-          behavior: prefersReducedMotion() ? "auto" : "smooth",
+      // 2. Jump from LLM Call / Payload drawer to Context Definitions tab
+      const jumpDefBtn = target.closest("[data-jump-def]");
+      if (jumpDefBtn) {
+        e.stopPropagation();
+        const targetKey = jumpDefBtn.getAttribute("data-jump-def") || "";
+        switchDetailTab(activePane, doc, item, docId, "defs");
+        const det = activePane.querySelector(`[data-def-anchor="${CSS.escape(targetKey)}"]`);
+        if (det) {
+          if (det.tagName === "DETAILS") {
+            det.open = true;
+            hydrateLazyDetails(det);
+            const dKey = det.getAttribute("data-detail-key");
+            if (dKey) state.openDetails.add(dKey);
+          }
+          det.scrollIntoView({
+            block: "center",
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          });
+          det.classList.add("is-flash-highlight");
+          setTimeout(() => det.classList.remove("is-flash-highlight"), 1400);
+        }
+        return;
+      }
+
+      // 3. Timeline filter chips & reset
+      const tlFilterBtn = target.closest("[data-tl-filter]");
+      if (tlFilterBtn) {
+        const next = tlFilterBtn.getAttribute("data-tl-filter");
+        if (state.timelineFilter === next) return;
+        state.timelineFilter = next;
+        state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+        swapDetailBody(activePane, doc, item, docId, {
+          restoreFocusSel: `[data-tl-filter="${CSS.escape(next)}"]`,
         });
-        det.classList.add("is-flash-highlight");
-        setTimeout(() => det.classList.remove("is-flash-highlight"), 1400);
+        return;
+      }
+
+      if (target.closest("#tr-tl-reset")) {
+        state.timelineFilter = "all";
+        state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+        swapDetailBody(activePane, doc, item, docId, {
+          restoreFocusSel: '[data-tl-filter="all"]',
+        });
+        return;
+      }
+
+      // 4. Timeline windowed pager actions
+      if (target.closest("#tr-tl-load-more")) {
+        appendTimelineItems(activePane, state.timelineRenderedCount + TIMELINE_PAGE_SIZE);
+        return;
+      }
+
+      if (target.closest("#tr-tl-show-all")) {
+        appendTimelineItems(activePane, state.timelineItems.length);
+        return;
+      }
+
+      if (target.closest("#tr-tl-jump-latest")) {
+        appendTimelineItems(activePane, state.timelineItems.length);
+        const timeline = activePane.querySelector("#tr-detail-body .df-timeline");
+        const lastCard = timeline?.lastElementChild;
+        if (lastCard) {
+          lastCard.scrollIntoView({
+            block: "end",
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          });
+        }
+        return;
+      }
+
+      // 5. Expand / Collapse All rendered <details>
+      if (target.closest("#tr-expand-all")) {
+        const details = activePane.querySelectorAll("details[data-detail-key]");
+        const anyClosed = Array.from(details).some((d) => !d.open);
+        details.forEach((d) => {
+          d.open = anyClosed;
+          const key = d.getAttribute("data-detail-key");
+          if (anyClosed) {
+            hydrateLazyDetails(d);
+            if (key) state.openDetails.add(key);
+          } else if (key) {
+            state.openDetails.delete(key);
+          }
+        });
+        syncExpandAllLabel(activePane);
+        return;
+      }
+
+      // 6. Jump from Waterfall / Context Trend / Heavy Message row to Timeline step
+      const jumpStepEl = target.closest("[data-jump-step]");
+      if (jumpStepEl) {
+        const anchor = jumpStepEl.getAttribute("data-jump-step") || "";
+        if (!anchor) return;
+        state.timelineFilter = "all";
+        switchDetailTab(activePane, doc, item, docId, "timeline");
+        revealAnchorElement(activePane, `[data-step-anchor="${CSS.escape(anchor)}"]`, anchor);
+        return;
+      }
+
+      // 7. Incremental expand (+80 KB) for large text/JSON blocks
+      const expandMoreBtn = target.closest("[data-expand-more]");
+      if (expandMoreBtn) {
+        const key = expandMoreBtn.getAttribute("data-expand-more");
+        if (!key) return;
+        const entry = state.largeTextRegistry.get(key);
+        const wrap = expandMoreBtn.closest("[data-large-wrap]");
+        if (wrap && entry) {
+          const nextLimit = entry.limit + LARGE_BLOCK_STEP_CHARS;
+          state.expandedLargeBlocks.set(key, nextLimit);
+          if (nextLimit >= entry.text.length) {
+            state.expandedLargeBlocks.set(key, Number.POSITIVE_INFINITY);
+            state.largeTextRegistry.delete(key);
+            wrap.innerHTML = renderPreChunks(entry.text, entry.preClass);
+          } else {
+            wrap.outerHTML = renderTruncatablePre(
+              entry.text,
+              key,
+              nextLimit,
+              entry.preClass,
+              entry.expandLabel,
+            );
+          }
+        } else {
+          swapDetailBody(activePane, doc, item, docId, { skipScrollClamp: true });
+        }
+        return;
+      }
+
+      // 8. Full expand for large text/JSON blocks (rendered as chunked <pre>s)
+      const expandFullBtn = target.closest("[data-expand-large]");
+      if (expandFullBtn) {
+        const key = expandFullBtn.getAttribute("data-expand-large");
+        if (!key) return;
+        state.expandedLargeBlocks.set(key, Number.POSITIVE_INFINITY);
+        const entry = state.largeTextRegistry.get(key);
+        state.largeTextRegistry.delete(key);
+        const wrap = expandFullBtn.closest("[data-large-wrap]");
+        if (wrap && entry && typeof entry.text === "string") {
+          wrap.innerHTML = renderPreChunks(entry.text, entry.preClass || "df-pre");
+          const focusTarget = wrap.firstElementChild;
+          if (focusTarget) {
+            focusTarget.tabIndex = 0;
+            focusTarget.focus({ preventScroll: true });
+          }
+        } else {
+          swapDetailBody(activePane, doc, item, docId, { skipScrollClamp: true });
+        }
+        return;
+      }
+
+      // 9. Raw JSON actions
+      const copyRawBtn = target.closest("#tr-copy-raw");
+      if (copyRawBtn) {
+        const cached = getCachedFormattedJson(doc, "raw-json", doc);
+        await safeCopy(cached.text, copyRawBtn);
+        return;
+      }
+
+      if (target.closest("#tr-download-raw")) {
+        downloadJson(`${docId}.json`, doc);
+        return;
+      }
+
+      // 10. Latest Payload toggles & actions
+      if (target.closest("#tr-payload-hide-system")) {
+        state.payloadHideSystem = !state.payloadHideSystem;
+        swapDetailBody(activePane, doc, item, docId, {
+          skipScrollClamp: true,
+          restoreFocusSel: "#tr-payload-hide-system",
+        });
+        return;
+      }
+
+      if (target.closest("#tr-payload-hide-tools")) {
+        state.payloadHideTools = !state.payloadHideTools;
+        swapDetailBody(activePane, doc, item, docId, {
+          skipScrollClamp: true,
+          restoreFocusSel: "#tr-payload-hide-tools",
+        });
+        return;
+      }
+
+      const copyPayloadBtn = target.closest("#tr-copy-payload");
+      if (copyPayloadBtn) {
+        const view = projectLatestPayloadForDisplay(doc, {
+          hideSystem: state.payloadHideSystem,
+          hideTools: state.payloadHideTools,
+        });
+        if (!view) return;
+        const modeKey = `${view.hideSystem ? "hs" : "ss"}:${view.hideTools ? "ht" : "st"}`;
+        const cached = getCachedFormattedJson(
+          doc,
+          `payload-json:${modeKey}`,
+          () => view.displayBody,
+        );
+        await safeCopy(cached.text, copyPayloadBtn);
+        return;
+      }
+
+      if (target.closest("#tr-download-payload")) {
+        const view = projectLatestPayloadForDisplay(doc, {
+          hideSystem: state.payloadHideSystem,
+          hideTools: state.payloadHideTools,
+        });
+        if (!view) return;
+        downloadJson(`${docId}-latest-payload.json`, view.displayBody);
       }
     });
-  });
 
-  // Jump from Waterfall / Context Trend row to Timeline step
-  pane.querySelectorAll("[data-jump-step]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const anchor = btn.getAttribute("data-jump-step") || "";
-      if (!anchor) return;
-      state.timelineFilter = "all";
-      switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "timeline");
-      revealAnchorElement(pane, `[data-step-anchor="${CSS.escape(anchor)}"]`);
-    });
-  });
+    // Debounced in-place search for Raw JSON & Latest Payload tabs
+    bodyEl.addEventListener("input", (e) => {
+      const el = e.target;
+      if (!el || (el.id !== "tr-raw-search" && el.id !== "tr-payload-search")) return;
+      const active = bodyEl._dfActive;
+      if (!active) return;
 
-  pane.querySelectorAll("[data-copy-key]").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const key = btn.getAttribute("data-copy-key") || "";
-      const raw = state.copyTextRegistry.get(key) ?? "";
-      await safeCopy(raw, btn);
-    });
-  });
-
-  pane.querySelectorAll("[data-expand-large]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const key = btn.getAttribute("data-expand-large");
-      if (!key) return;
-      state.expandedLargeBlocks.add(key);
-      const fullText = state.largeTextRegistry.get(key);
-      state.largeTextRegistry.delete(key);
-      const wrap = btn.closest("[data-large-wrap]");
-      if (wrap && typeof fullText === "string") {
-        const pre = document.createElement("pre");
-        pre.className = wrap.dataset.preClass || "df-pre";
-        pre.tabIndex = 0;
-        pre.textContent = fullText;
-        wrap.replaceChildren(pre);
-        pre.focus({ preventScroll: true });
+      if (el.id === "tr-raw-search") {
+        state.rawSearch = el.value;
       } else {
-        swapDetailBody(pane, selectedDoc, selectedItem, renderedId);
+        state.payloadSearch = el.value;
       }
+
+      clearTimeout(state.searchDebounceTimer);
+      state.searchDebounceTimer = setTimeout(() => {
+        state.searchDebounceTimer = null;
+        if (!bodyEl.isConnected || bodyEl._dfActive !== active) return;
+        if (el.id === "tr-raw-search") {
+          updateRawSearchResults(active.pane, active.selectedDoc, active.renderedId);
+        } else {
+          updatePayloadSearchResults(active.pane, active.selectedDoc, active.renderedId);
+        }
+      }, SEARCH_DEBOUNCE_MS);
     });
-  });
+  }
 
-  // Raw JSON search filter
-  const rawSearchEl = pane.querySelector("#tr-raw-search");
-  rawSearchEl?.addEventListener("input", (e) => {
-    state.rawSearch = e.target.value;
-    const pos = e.target.selectionStart;
-    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, { skipScrollClamp: true });
-    const nextInput = pane.querySelector("#tr-raw-search");
-    if (nextInput) {
-      nextInput.focus({ preventScroll: true });
-      if (typeof pos === "number") nextInput.setSelectionRange(pos, pos);
-    }
-  });
-
-  pane.querySelector("#tr-copy-raw")?.addEventListener("click", async (e) => {
-    await safeCopy(prettyJson(selectedDoc), e.currentTarget);
-  });
-
-  pane.querySelector("#tr-download-raw")?.addEventListener("click", () => {
-    downloadJson(`${renderedId}.json`, selectedDoc);
-  });
-
-  // Latest Payload tab events
-  const payloadSearchEl = pane.querySelector("#tr-payload-search");
-  payloadSearchEl?.addEventListener("input", (e) => {
-    state.payloadSearch = e.target.value;
-    const pos = e.target.selectionStart;
-    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, { skipScrollClamp: true });
-    const nextInput = pane.querySelector("#tr-payload-search");
-    if (nextInput) {
-      nextInput.focus({ preventScroll: true });
-      if (typeof pos === "number") nextInput.setSelectionRange(pos, pos);
-    }
-  });
-
-  pane.querySelector("#tr-payload-hide-system")?.addEventListener("click", () => {
-    state.payloadHideSystem = !state.payloadHideSystem;
-    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, {
-      skipScrollClamp: true,
-      restoreFocusSel: "#tr-payload-hide-system",
-    });
-  });
-
-  pane.querySelector("#tr-payload-hide-tools")?.addEventListener("click", () => {
-    state.payloadHideTools = !state.payloadHideTools;
-    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, {
-      skipScrollClamp: true,
-      restoreFocusSel: "#tr-payload-hide-tools",
-    });
-  });
-
-  pane.querySelector("#tr-copy-payload")?.addEventListener("click", async (e) => {
-    const view = projectLatestPayloadForDisplay(selectedDoc, {
-      hideSystem: state.payloadHideSystem,
-      hideTools: state.payloadHideTools,
-    });
-    if (!view) return;
-    await safeCopy(prettyJson(view.displayBody), e.currentTarget);
-  });
-
-  pane.querySelector("#tr-download-payload")?.addEventListener("click", () => {
-    const view = projectLatestPayloadForDisplay(selectedDoc, {
-      hideSystem: state.payloadHideSystem,
-      hideTools: state.payloadHideTools,
-    });
-    if (!view) return;
-    downloadJson(`${renderedId}-latest-payload.json`, view.displayBody);
-  });
-
-  // Triage & Eval tab events
+  // Triage & Eval tab events (only attaches when triage form is rendered)
   bindTriageTabEvents(pane, ctx, selectedDoc, selectedItem, renderedId);
 
   syncExpandAllLabel(pane);
@@ -2291,13 +2687,28 @@ function bindTriageTabEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
   });
 }
 
-function revealAnchorElement(pane, selector) {
+function revealAnchorElement(pane, selector, anchorStr = "") {
+  const stepRunMatch = /^step-run-(\d+)-/.exec(String(anchorStr || ""));
+  if (stepRunMatch) {
+    const targetRunIdx = Number(stepRunMatch[1]);
+    ensureTimelineRenderedUpTo(pane, (entry) => entry.runIdx === targetRunIdx);
+    const owningDrawer = pane.querySelector(
+      `details.df-run-trace-drawer[data-run-idx="${targetRunIdx}"]`,
+    );
+    if (owningDrawer) {
+      owningDrawer.open = true;
+      hydrateLazyDetails(owningDrawer);
+      const dKey = owningDrawer.getAttribute("data-detail-key");
+      if (dKey) state.openDetails.add(dKey);
+    }
+  }
   const target = pane.querySelector(selector);
   if (!target) return;
   let ancestor = target.parentElement;
   while (ancestor && ancestor !== pane) {
     if (ancestor.tagName === "DETAILS") {
       ancestor.open = true;
+      hydrateLazyDetails(ancestor);
       const key = ancestor.getAttribute("data-detail-key");
       if (key) state.openDetails.add(key);
     }
@@ -2305,6 +2716,7 @@ function revealAnchorElement(pane, selector) {
   }
   if (target.tagName === "DETAILS") {
     target.open = true;
+    hydrateLazyDetails(target);
     const key = target.getAttribute("data-detail-key");
     if (key) state.openDetails.add(key);
   }
@@ -2330,6 +2742,27 @@ function syncExpandAllLabel(pane) {
   btn.textContent = anyClosed ? t("common.expandAll") : t("common.collapseAll");
 }
 
+function renderPreChunks(text, preClass = "df-pre") {
+  if (text.length <= PRE_CHUNK_CHARS) {
+    return `<pre class="${preClass}">${esc(text)}</pre>`;
+  }
+  const chunks = [];
+  let pos = 0;
+  const len = text.length;
+  while (pos < len) {
+    let end = Math.min(len, pos + PRE_CHUNK_CHARS);
+    if (end < len) {
+      const nl = text.lastIndexOf("\n", end);
+      if (nl > pos + PRE_CHUNK_CHARS - 8192) {
+        end = nl + 1;
+      }
+    }
+    chunks.push(`<pre class="${preClass} df-pre-chunk">${esc(text.slice(pos, end))}</pre>`);
+    pos = end;
+  }
+  return `<div class="df-pre-chunks">${chunks.join("")}</div>`;
+}
+
 function renderTruncatablePre(
   text,
   blockKey,
@@ -2337,17 +2770,34 @@ function renderTruncatablePre(
   preClass = "df-pre",
   expandLabel = t("common.showFull"),
 ) {
-  if (text.length <= limit || state.expandedLargeBlocks.has(blockKey)) {
-    return `<pre class="${preClass}">${esc(text)}</pre>`;
+  const expandedLimit = state.expandedLargeBlocks.get(blockKey);
+  const curLimit = typeof expandedLimit === "number" ? expandedLimit : limit;
+  if (text.length <= curLimit) {
+    return renderPreChunks(text, preClass);
   }
-  state.largeTextRegistry.set(blockKey, text);
-  const preview = `${text.slice(0, limit)}\n… (+${formatNumber(text.length - limit)} ${t("traj.charsUnit")})`;
+  state.largeTextRegistry.set(blockKey, {
+    text,
+    limit: curLimit,
+    preClass,
+    expandLabel,
+  });
+  const remaining = text.length - curLimit;
+  const preview = `${text.slice(0, curLimit)}\n… (+${formatNumber(remaining)} ${t("traj.charsUnit")})`;
+  const showMoreBtn =
+    remaining > LARGE_BLOCK_STEP_CHARS
+      ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-more="${esc(blockKey)}">
+          ${esc(t("traj.showMoreChars"))} +${Math.round(LARGE_BLOCK_STEP_CHARS / 1000)}k
+        </button>`
+      : "";
   return `
     <div data-large-wrap="${esc(blockKey)}" data-pre-class="${esc(preClass)}">
-      <pre class="${preClass}">${esc(preview)}</pre>
-      <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-large="${esc(blockKey)}" style="margin-top:6px">
-        ${esc(expandLabel)} (${formatNumber(text.length)} ${esc(t("traj.charsUnit"))})
-      </button>
+      ${renderPreChunks(preview, preClass)}
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px">
+        ${showMoreBtn}
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-large="${esc(blockKey)}">
+          ${esc(expandLabel)} (${formatNumber(text.length)} ${esc(t("traj.charsUnit"))})
+        </button>
+      </div>
     </div>
   `;
 }
@@ -2359,15 +2809,6 @@ function renderLlmCallDetails(c, rIdx, cIdx, docKey) {
   const callErr = isModelCallError(c);
   const truncated = Boolean(c.response?.truncated || c.response?.finishReason === "length");
   const cs = c.contextStats && typeof c.contextStats === "object" ? c.contextStats : null;
-  const respText = typeof c.response?.text === "string" ? c.response.text.trim() : "";
-  const respReason = typeof c.response?.reasoning === "string" ? c.response.reasoning.trim() : "";
-  const toolCalls = Array.isArray(c.response?.toolCalls) ? c.response.toolCalls : [];
-  const reqParams =
-    c.requestParams &&
-    typeof c.requestParams === "object" &&
-    Object.keys(c.requestParams).length > 0
-      ? c.requestParams
-      : null;
 
   const cacheHitPct =
     typeof cs?.cacheHitRatio === "number" && Number.isFinite(cs.cacheHitRatio)
@@ -2376,48 +2817,65 @@ function renderLlmCallDetails(c, rIdx, cIdx, docKey) {
         ? Math.round((usage.cacheReadTokens / usage.inputTokens) * 100)
         : null;
 
-  const totalChars = Number(cs?.totalRequestChars || 0);
-  const csBar =
-    totalChars > 0
-      ? (() => {
-          const pSys = Math.round(((cs.systemChars || 0) / totalChars) * 100);
-          const pTools = Math.round(((cs.toolsChars || 0) / totalChars) * 100);
-          const pObs = Math.round(((cs.toolObservationChars || 0) / totalChars) * 100);
-          const pHist = Math.max(0, 100 - pSys - pTools - pObs);
-          return `
-            <div class="df-ctx-bar-wrap">
-              <div class="df-ctx-stacked-bar" title="${esc(`System ${pSys}% · Tools ${pTools}% · Observation ${pObs}% · History ${pHist}%`)}">
-                <span class="is-sys" style="width:${pSys}%"></span>
-                <span class="is-tools" style="width:${pTools}%"></span>
-                <span class="is-obs" style="width:${pObs}%"></span>
-                <span class="is-hist" style="width:${pHist}%"></span>
-              </div>
-              <div class="df-row-meta" style="margin-top:4px;font-size:11px">
-                <span>Sys ${formatNumber(cs.systemChars || 0)}</span>
-                <span>Tools ${formatNumber(cs.toolsChars || 0)}</span>
-                <span>Obs ${formatNumber(cs.toolObservationChars || 0)}</span>
-                <span>Hist ${formatNumber(cs.historyChars || 0)}</span>
-                ${cs.imageCount ? `<span>Img ${cs.imageCount}</span>` : ""}
-                <span>Msgs ${cs.messageCount ?? "—"}</span>
-              </div>
-            </div>`;
-        })()
-      : "";
+  const summaryHtml = `
+    ${icon("chevron")}
+    <span class="df-pill ${callErr ? "df-pill-red" : "df-pill-blue"}">LLM #${esc(c.ordinal ?? cIdx + 1)}</span>
+    <span class="mono truncate">${esc(c.model || "model")}</span>
+    ${c.attempt && c.attempt > 1 ? `<span class="df-pill df-pill-amber">${esc(t("traj.attemptBadge"))} #${esc(c.attempt)}</span>` : ""}
+    ${truncated ? `<span class="df-pill df-pill-red">${esc(t("traj.truncatedBadge"))}</span>` : ""}
+    ${cacheHitPct !== null ? `<span class="df-pill ${cacheHitPct < 25 ? "df-pill-amber" : "df-pill-green"} mono">cache ${cacheHitPct}%</span>` : ""}
+    <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+      ${usage.hasData ? `${formatNumber(usage.totalTokens)} ${esc(t("overview.tokUnit"))} · ` : ""}${esc(formatDuration(c.durationMs))}
+    </span>
+  `;
 
-  return `
-    <details class="df-details df-step-card is-llm" data-detail-key="${esc(callKey)}" data-step-anchor="${esc(anchor)}" ${state.openDetails.has(callKey) ? "open" : ""}>
-      <summary>
-        ${icon("chevron")}
-        <span class="df-pill ${callErr ? "df-pill-red" : "df-pill-blue"}">LLM #${esc(c.ordinal ?? cIdx + 1)}</span>
-        <span class="mono truncate">${esc(c.model || "model")}</span>
-        ${c.attempt && c.attempt > 1 ? `<span class="df-pill df-pill-amber">${esc(t("traj.attemptBadge"))} #${esc(c.attempt)}</span>` : ""}
-        ${truncated ? `<span class="df-pill df-pill-red">${esc(t("traj.truncatedBadge"))}</span>` : ""}
-        ${cacheHitPct !== null ? `<span class="df-pill ${cacheHitPct < 25 ? "df-pill-amber" : "df-pill-green"} mono">cache ${cacheHitPct}%</span>` : ""}
-        <span class="muted mono" style="margin-left:auto;flex-shrink:0">
-          ${usage.hasData ? `${formatNumber(usage.totalTokens)} ${esc(t("overview.tokUnit"))} · ` : ""}${esc(formatDuration(c.durationMs))}
-        </span>
-      </summary>
-      <div class="df-details-body" style="display:flex;flex-direction:column;gap:8px">
+  return renderLazyDetails({
+    key: callKey,
+    cls: "df-details df-step-card is-llm",
+    attrs: `data-step-anchor="${esc(anchor)}"`,
+    summaryHtml,
+    bodyStyle: "display:flex;flex-direction:column;gap:8px",
+    renderBody: () => {
+      const respText = typeof c.response?.text === "string" ? c.response.text.trim() : "";
+      const respReason =
+        typeof c.response?.reasoning === "string" ? c.response.reasoning.trim() : "";
+      const toolCalls = Array.isArray(c.response?.toolCalls) ? c.response.toolCalls : [];
+      const reqParams =
+        c.requestParams &&
+        typeof c.requestParams === "object" &&
+        Object.keys(c.requestParams).length > 0
+          ? c.requestParams
+          : null;
+
+      const totalChars = Number(cs?.totalRequestChars || 0);
+      const csBar =
+        totalChars > 0
+          ? (() => {
+              const pSys = Math.round(((cs.systemChars || 0) / totalChars) * 100);
+              const pTools = Math.round(((cs.toolsChars || 0) / totalChars) * 100);
+              const pObs = Math.round(((cs.toolObservationChars || 0) / totalChars) * 100);
+              const pHist = Math.max(0, 100 - pSys - pTools - pObs);
+              return `
+                <div class="df-ctx-bar-wrap">
+                  <div class="df-ctx-stacked-bar" title="${esc(`System ${pSys}% · Tools ${pTools}% · Observation ${pObs}% · History ${pHist}%`)}">
+                    <span class="is-sys" style="width:${pSys}%"></span>
+                    <span class="is-tools" style="width:${pTools}%"></span>
+                    <span class="is-obs" style="width:${pObs}%"></span>
+                    <span class="is-hist" style="width:${pHist}%"></span>
+                  </div>
+                  <div class="df-row-meta" style="margin-top:4px;font-size:11px">
+                    <span>Sys ${formatNumber(cs.systemChars || 0)}</span>
+                    <span>Tools ${formatNumber(cs.toolsChars || 0)}</span>
+                    <span>Obs ${formatNumber(cs.toolObservationChars || 0)}</span>
+                    <span>Hist ${formatNumber(cs.historyChars || 0)}</span>
+                    ${cs.imageCount ? `<span>Img ${cs.imageCount}</span>` : ""}
+                    <span>Msgs ${cs.messageCount ?? "—"}</span>
+                  </div>
+                </div>`;
+            })()
+          : "";
+
+      return `
         <div class="df-row-meta" style="font-size:11.5px">
           <span>status: <strong class="mono">${esc(c.status || "—")}</strong></span>
           ${c.response?.finishReason ? `<span>finish: <strong class="mono">${esc(c.response.finishReason)}</strong></span>` : ""}
@@ -2440,10 +2898,11 @@ function renderLlmCallDetails(c, rIdx, cIdx, docKey) {
 
         ${
           respReason
-            ? `<details class="df-details" data-detail-key="${esc(`${callKey}:reason`)}" ${state.openDetails.has(`${callKey}:reason`) ? "open" : ""}>
-                <summary>${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(respReason.length)} ${esc(t("traj.charsUnit"))})</span></summary>
-                <div class="df-details-body">${renderTruncatablePre(respReason, `${callKey}:reason:pre`)}</div>
-              </details>`
+            ? renderLazyDetails({
+                key: `${callKey}:reason`,
+                summaryHtml: `${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(respReason.length)} ${esc(t("traj.charsUnit"))})</span>`,
+                renderBody: () => renderTruncatablePre(respReason, `${callKey}:reason:pre`),
+              })
             : ""
         }
 
@@ -2477,57 +2936,73 @@ function renderLlmCallDetails(c, rIdx, cIdx, docKey) {
 
         ${
           reqParams
-            ? `<details class="df-details" data-detail-key="${esc(`${callKey}:params`)}" ${state.openDetails.has(`${callKey}:params`) ? "open" : ""}>
-                <summary>${icon("chevron")}<span>${esc(t("traj.requestParams"))}</span></summary>
-                <div class="df-details-body"><pre class="df-pre">${esc(prettyJson(reqParams))}</pre></div>
-              </details>`
+            ? renderLazyDetails({
+                key: `${callKey}:params`,
+                summaryHtml: `${icon("chevron")}<span>${esc(t("traj.requestParams"))}</span>`,
+                renderBody: () => `<pre class="df-pre">${esc(prettyJson(reqParams))}</pre>`,
+              })
             : ""
         }
 
         ${
           c.request
-            ? `<details class="df-details" data-detail-key="${esc(`${callKey}:req`)}" ${state.openDetails.has(`${callKey}:req`) ? "open" : ""}>
-                <summary>${icon("chevron")}<span>${esc(t("traj.requestMessages"))}</span></summary>
-                <div class="df-details-body">${renderTruncatablePre(prettyJson(c.request), `${callKey}:req:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}</div>
-              </details>`
+            ? renderLazyDetails({
+                key: `${callKey}:req`,
+                summaryHtml: `${icon("chevron")}<span>${esc(t("traj.requestMessages"))}</span>`,
+                renderBody: () =>
+                  renderTruncatablePre(
+                    prettyJson(c.request),
+                    `${callKey}:req:pre`,
+                    6000,
+                    "df-pre",
+                    t("traj.showFullRawJson"),
+                  ),
+              })
             : ""
         }
-      </div>
-    </details>
-  `;
+      `;
+    },
+  });
 }
 
 function renderToolCallDetails(tc, rIdx, origIdx, docKey, subAgents = []) {
   const toolKey = `${docKey}:run:${rIdx}:tool:${origIdx}`;
   const anchor = `step-run-${rIdx}-tool-${origIdx}`;
   const isErr = isToolCallError(tc);
-  const argsVal = tc.arguments ?? tc.args ?? tc.input ?? {};
-  const argsStr = prettyJson(argsVal);
-  const resultVal = tc.result ?? tc.output;
-  const resultStr = resultVal !== undefined && resultVal !== null ? prettyJson(resultVal) : "";
-  const errVal = getToolCallErrorValue(tc);
-  const errStr = errVal ? prettyJson(errVal) : "";
-  const fullCopy = prettyJson({
-    args: argsVal,
-    result: resultVal,
-    error: errVal || undefined,
-  });
-  const argsCopyKey = registerCopyText(argsStr);
-  const fullCopyKey = registerCopyText(fullCopy);
-  const errCopyKey = errStr ? registerCopyText(errStr) : "";
-  const resCopyKey = resultStr ? registerCopyText(resultStr) : "";
 
-  return `
-    <details class="df-details df-step-card is-tool ${isErr ? "is-err" : ""}" data-detail-key="${esc(toolKey)}" data-step-anchor="${esc(anchor)}" ${state.openDetails.has(toolKey) ? "open" : ""}>
-      <summary>
-        ${icon("chevron")}
-        <span class="df-pill ${isErr ? "df-pill-red" : "df-pill-green"}">${isErr ? "ERR" : "OK"}</span>
-        <span class="mono truncate">${esc(tc.name || tc.toolName || "tool")}</span>
-        ${tc.callId ? `<span class="muted mono df-desktop-hint" style="font-size:10.5px">${esc(String(tc.callId).slice(0, 12))}</span>` : ""}
-        ${subAgents.length > 0 ? `<span class="df-pill df-pill-accent">${esc(t("traj.subAgents"))} ×${subAgents.length}</span>` : ""}
-        <span class="muted mono" style="margin-left:auto;flex-shrink:0">${esc(formatDuration(tc.durationMs))}</span>
-      </summary>
-      <div class="df-details-body">
+  const summaryHtml = `
+    ${icon("chevron")}
+    <span class="df-pill ${isErr ? "df-pill-red" : "df-pill-green"}">${isErr ? "ERR" : "OK"}</span>
+    <span class="mono truncate">${esc(tc.name || tc.toolName || "tool")}</span>
+    ${tc.callId ? `<span class="muted mono df-desktop-hint" style="font-size:10.5px">${esc(String(tc.callId).slice(0, 12))}</span>` : ""}
+    ${subAgents.length > 0 ? `<span class="df-pill df-pill-accent">${esc(t("traj.subAgents"))} ×${subAgents.length}</span>` : ""}
+    <span class="muted mono" style="margin-left:auto;flex-shrink:0">${esc(formatDuration(tc.durationMs))}</span>
+  `;
+
+  return renderLazyDetails({
+    key: toolKey,
+    cls: `df-details df-step-card is-tool ${isErr ? "is-err" : ""}`,
+    attrs: `data-step-anchor="${esc(anchor)}"`,
+    summaryHtml,
+    renderBody: () => {
+      const argsVal = tc.arguments ?? tc.args ?? tc.input ?? {};
+      const argsStr = prettyJson(argsVal);
+      const resultVal = tc.result ?? tc.output;
+      const resultStr = resultVal !== undefined && resultVal !== null ? prettyJson(resultVal) : "";
+      const errVal = getToolCallErrorValue(tc);
+      const errStr = errVal ? prettyJson(errVal) : "";
+      const argsCopyKey = registerCopyText(argsStr);
+      const fullCopyKey = registerCopyText(() =>
+        prettyJson({
+          args: argsVal,
+          result: resultVal,
+          error: errVal || undefined,
+        }),
+      );
+      const errCopyKey = errStr ? registerCopyText(errStr) : "";
+      const resCopyKey = resultStr ? registerCopyText(resultStr) : "";
+
+      return `
         <div class="df-tool-section-head">
           <span>${esc(t("traj.argsLabel"))}</span>
           <div style="display:flex;gap:4px">
@@ -2561,9 +3036,9 @@ function renderToolCallDetails(tc, rIdx, origIdx, docKey, subAgents = []) {
               </div>`
             : ""
         }
-      </div>
-    </details>
-  `;
+      `;
+    },
+  });
 }
 
 function renderSubAgentCard(sub, key) {
@@ -2613,6 +3088,7 @@ function renderMessageCard(m, i, docKey, toolLookup) {
   const looksLikeJson =
     role === "tool" &&
     contentText.length > 0 &&
+    contentText.length <= MAX_INLINE_JSON_PARSE_CHARS &&
     ((contentText.startsWith("{") && contentText.endsWith("}")) ||
       (contentText.startsWith("[") && contentText.endsWith("]")));
   let formattedToolContent = contentText;
@@ -2671,33 +3147,60 @@ function renderMessageCard(m, i, docKey, toolLookup) {
                     const tcName = String(tc.name || tc.function?.name || tcLookup?.name || "tool");
                     const tcArgs =
                       tc.arguments ?? tc.function?.arguments ?? tcLookup?.arguments ?? {};
-                    const tcArgsStr = typeof tcArgs === "string" ? tcArgs : prettyJson(tcArgs);
                     const tcKey = `${docKey}:msg:${i}:tc:${tcIdx}`;
-                    const tcCopyKey = registerCopyText(tcArgsStr);
-                    const inlinePreview = tcArgsStr.replace(/\s+/g, " ").trim();
-                    const shortPreview =
-                      inlinePreview.length > 0 && inlinePreview !== "{}"
-                        ? inlinePreview.length > 72
-                          ? `${inlinePreview.slice(0, 72)}…`
-                          : inlinePreview
-                        : "";
-                    return `
-                      <details class="df-details df-msg-toolcall-item" data-detail-key="${esc(tcKey)}" ${state.openDetails.has(tcKey) ? "open" : ""}>
-                        <summary>
-                          ${icon("chevron")}
-                          <span class="df-pill df-pill-accent">${esc(t("traj.toolCallsInMsg"))}</span>
-                          <span class="mono" style="font-weight:600">${esc(tcName)}</span>
-                          ${shortPreview ? `<span class="muted mono truncate df-desktop-hint" style="font-size:11px;min-width:0">${esc(shortPreview)}</span>` : ""}
-                          ${tcId ? `<span class="muted mono df-desktop-hint" style="margin-left:auto;flex-shrink:0;font-size:10.5px">${esc(tcId.slice(0, 12))}</span>` : ""}
-                        </summary>
-                        <div class="df-details-body">
+                    let shortPreview = "";
+                    if (typeof tcArgs === "string") {
+                      const trimmed = tcArgs.slice(0, 140).replace(/\s+/g, " ").trim();
+                      if (trimmed && trimmed !== "{}") {
+                        shortPreview = trimmed.length > 72 ? `${trimmed.slice(0, 72)}…` : trimmed;
+                      }
+                    } else if (tcArgs && typeof tcArgs === "object") {
+                      const keys = Object.keys(tcArgs);
+                      if (keys.length > 0) {
+                        const rawPreview = keys
+                          .slice(0, 3)
+                          .map((k) => {
+                            const v = tcArgs[k];
+                            const vStr =
+                              typeof v === "string"
+                                ? JSON.stringify(v.slice(0, 28))
+                                : typeof v === "number" || typeof v === "boolean"
+                                  ? String(v)
+                                  : Array.isArray(v)
+                                    ? `[${v.length}]`
+                                    : v && typeof v === "object"
+                                      ? "{…}"
+                                      : String(v);
+                            return `${k}: ${vStr}`;
+                          })
+                          .join(", ");
+                        const combined = `{ ${rawPreview}${keys.length > 3 ? ", …" : ""} }`;
+                        shortPreview =
+                          combined.length > 72 ? `${combined.slice(0, 72)}…` : combined;
+                      }
+                    }
+                    return renderLazyDetails({
+                      key: tcKey,
+                      cls: "df-details df-msg-toolcall-item",
+                      summaryHtml: `
+                        ${icon("chevron")}
+                        <span class="df-pill df-pill-accent">${esc(t("traj.toolCallsInMsg"))}</span>
+                        <span class="mono" style="font-weight:600">${esc(tcName)}</span>
+                        ${shortPreview ? `<span class="muted mono truncate df-desktop-hint" style="font-size:11px;min-width:0">${esc(shortPreview)}</span>` : ""}
+                        ${tcId ? `<span class="muted mono df-desktop-hint" style="margin-left:auto;flex-shrink:0;font-size:10.5px">${esc(tcId.slice(0, 12))}</span>` : ""}
+                      `,
+                      renderBody: () => {
+                        const tcArgsStr = typeof tcArgs === "string" ? tcArgs : prettyJson(tcArgs);
+                        const tcCopyKey = registerCopyText(tcArgsStr);
+                        return `
                           <div class="df-tool-section-head">
                             <span>${esc(t("traj.argsLabel"))}</span>
                             <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(tcCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
                           </div>
                           ${renderTruncatablePre(tcArgsStr, `${tcKey}:args`, 2400)}
-                        </div>
-                      </details>`;
+                        `;
+                      },
+                    });
                   })
                   .join("")}
               </div>`
@@ -2723,10 +3226,12 @@ function renderMessageCard(m, i, docKey, toolLookup) {
         }
         ${
           m.reasoning
-            ? `<details class="df-details" data-detail-key="${esc(reasonKey)}" ${state.openDetails.has(reasonKey) ? "open" : ""}>
-                <summary>${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(String(m.reasoning).length)} ${esc(t("traj.charsUnit"))})</span></summary>
-                <div class="df-details-body">${renderTruncatablePre(String(m.reasoning).trim(), `${reasonKey}:pre`)}</div>
-              </details>`
+            ? renderLazyDetails({
+                key: reasonKey,
+                summaryHtml: `${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(String(m.reasoning).length)} ${esc(t("traj.charsUnit"))})</span>`,
+                renderBody: () =>
+                  renderTruncatablePre(String(m.reasoning).trim(), `${reasonKey}:pre`),
+              })
             : ""
         }
       </div>
@@ -2776,14 +3281,19 @@ function renderTimelineTab(doc, renderedId) {
       </div>`
       : "";
 
-  const contentParts = [];
+  const timelineItems = [];
 
   if (state.timelineFilter === "conv") {
     for (let i = 0; i < messages.length; i += 1) {
-      contentParts.push(renderMessageCard(messages[i], i, docKey, toolLookup));
+      const m = messages[i];
+      timelineItems.push({
+        kind: "msg",
+        msgIndex: i,
+        render: () => renderMessageCard(m, i, docKey, toolLookup),
+      });
     }
   } else {
-    // Build run cards with causally interleaved LLM + Tool + SubAgent steps
+    // Build lightweight run descriptors; heavy step HTML is generated lazily on render/open
     const runCards = [];
     for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
       const run = runs[rIdx];
@@ -2806,94 +3316,102 @@ function renderTimelineTab(doc, renderedId) {
       }
 
       const runId = run.runId || `run-${rIdx + 1}`;
-      const promptCopyKey = run.input?.prompt ? registerCopyText(String(run.input.prompt)) : "";
       const errToolCount = visibleSteps.filter((s) => s.kind === "tool").length;
       const toolsMeta =
         state.timelineFilter === "errors"
           ? `${errToolCount} ${esc(t("traj.errOfTools"))} ${allToolsCount} ${esc(t("traj.toolsShort"))}`
           : `${allToolsCount} ${esc(t("traj.toolsShort"))}`;
 
-      const stepsHtml =
-        visibleSteps.length === 0
-          ? state.timelineFilter === "errors"
-            ? ""
-            : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
-          : visibleSteps
-              .map((step) => {
-                if (step.kind === "llm") {
-                  return renderLlmCallDetails(step.call, rIdx, step.idx, docKey);
-                }
-                if (step.kind === "tool") {
-                  return renderToolCallDetails(step.tool, rIdx, step.idx, docKey, step.subAgents);
-                }
-                return renderSubAgentCard(step.sub, `${docKey}:run:${rIdx}:sub:${step.idx}`);
-              })
-              .join("");
+      const renderRunInnerBody = (showPrompt) => {
+        const promptCopyKey =
+          showPrompt && run.input?.prompt ? registerCopyText(String(run.input.prompt)) : "";
+        const stepsHtml =
+          visibleSteps.length === 0
+            ? state.timelineFilter === "errors"
+              ? ""
+              : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
+            : visibleSteps
+                .map((step) => {
+                  if (step.kind === "llm") {
+                    return renderLlmCallDetails(step.call, rIdx, step.idx, docKey);
+                  }
+                  if (step.kind === "tool") {
+                    return renderToolCallDetails(step.tool, rIdx, step.idx, docKey, step.subAgents);
+                  }
+                  return renderSubAgentCard(step.sub, `${docKey}:run:${rIdx}:sub:${step.idx}`);
+                })
+                .join("");
 
-      const runInnerBody = (showPrompt) => `
-        ${
-          showPrompt && run.input?.prompt
-            ? `<div class="df-prompt-box">
-                <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
-                <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
-              </div>`
-            : ""
-        }
-        ${
-          runRec?.compactionRequestedReason
-            ? `<div class="df-compaction-banner"><strong>${esc(t("traj.compactionEvent"))}</strong>: ${esc(runRec.compactionRequestedMode || "")} (${esc(runRec.compactionRequestedReason)})</div>`
-            : ""
-        }
-        ${
-          runErrors.length > 0 || runRec?.taskError
-            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))}</span></div>
-               ${renderTruncatablePre(prettyJson(runErrors.length > 0 ? runErrors : runRec.taskError), `${docKey}:run:${rIdx}:errors`)}`
-            : ""
-        }
-        ${stepsHtml}
-      `;
+        return `
+          ${
+            showPrompt && run.input?.prompt
+              ? `<div class="df-prompt-box">
+                  <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
+                </div>`
+              : ""
+          }
+          ${
+            runRec?.compactionRequestedReason
+              ? `<div class="df-compaction-banner"><strong>${esc(t("traj.compactionEvent"))}</strong>: ${esc(runRec.compactionRequestedMode || "")} (${esc(runRec.compactionRequestedReason)})</div>`
+              : ""
+          }
+          ${
+            runErrors.length > 0 || runRec?.taskError
+              ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))}</span></div>
+                 ${renderTruncatablePre(prettyJson(runErrors.length > 0 ? runErrors : runRec.taskError), `${docKey}:run:${rIdx}:errors`)}`
+              : ""
+          }
+          ${stepsHtml}
+        `;
+      };
 
       const drawerKey = `${docKey}:run-drawer:${rIdx}`;
       runCards.push({
         run,
+        runId,
+        runIdx: rIdx,
         startedAt: typeof run.startedAt === "number" ? run.startedAt : Number.MAX_SAFE_INTEGER,
-        html: `
-          <div class="df-msg-card" data-run-id="${esc(runId)}">
-            <div class="df-msg-head">
-              <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
-              <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
-              ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
-              ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
-              ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
-              ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
-              <span class="muted" style="margin-left:auto">
-                ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
-              </span>
-            </div>
-            <div class="df-msg-body">
-              ${runInnerBody(true)}
-            </div>
-          </div>`,
-        renderDrawer(defaultOpen, hasTurnPrompt) {
-          const isOpen = state.openDetails.has(drawerKey) || defaultOpen;
+        renderCard() {
           return `
-            <details class="df-details df-run-trace-drawer" data-run-id="${esc(runId)}" data-detail-key="${esc(drawerKey)}" ${isOpen ? "open" : ""}>
-              <summary>
-                ${icon("chevron")}
+            <div class="df-msg-card" data-run-id="${esc(runId)}" data-run-idx="${rIdx}">
+              <div class="df-msg-head">
                 <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
-                <span class="mono" style="font-weight:600">${esc(t("traj.runTraceDrawer"))} · ${esc(runId)}</span>
+                <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
                 ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
                 ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
                 ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
                 ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
-                <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+                <span class="muted" style="margin-left:auto">
                   ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
                 </span>
-              </summary>
-              <div class="df-details-body" style="display:flex;flex-direction:column;gap:8px">
-                ${runInnerBody(!hasTurnPrompt)}
               </div>
-            </details>`;
+              <div class="df-msg-body">
+                ${renderRunInnerBody(true)}
+              </div>
+            </div>`;
+        },
+        renderDrawer(defaultOpen, hasTurnPrompt) {
+          return renderLazyDetails({
+            key: drawerKey,
+            cls: "df-details df-run-trace-drawer",
+            attrs: `data-run-id="${esc(runId)}" data-run-idx="${rIdx}"`,
+            defaultOpen,
+            bodyStyle: "display:flex;flex-direction:column;gap:8px",
+            summaryHtml: `
+              ${icon("chevron")}
+              <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
+              <span class="mono" style="font-weight:600">${esc(t("traj.runTraceDrawer"))} · ${esc(runId)}</span>
+              ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
+              ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
+              ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
+              ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
+              <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+                ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+              </span>
+            `,
+            renderBody: () => renderRunInnerBody(!hasTurnPrompt),
+          });
         },
       });
     }
@@ -2961,11 +3479,21 @@ function renderTimelineTab(doc, renderedId) {
 
       const autoOpenDrawer = turns.length <= 2 && runCards.length <= 2;
       for (const tr of turns) {
+        const hasTurnPrompt = Boolean(tr.userPrompt);
         for (const { m, i } of tr.items) {
-          contentParts.push(renderMessageCard(m, i, docKey, toolLookup));
+          timelineItems.push({
+            kind: "msg",
+            msgIndex: i,
+            render: () => renderMessageCard(m, i, docKey, toolLookup),
+          });
         }
         for (const rc of tr.runs) {
-          contentParts.push(rc.renderDrawer(autoOpenDrawer, Boolean(tr.userPrompt)));
+          timelineItems.push({
+            kind: "run",
+            runId: rc.runId,
+            runIdx: rc.runIdx,
+            render: () => rc.renderDrawer(autoOpenDrawer, hasTurnPrompt),
+          });
         }
       }
     } else {
@@ -2977,15 +3505,29 @@ function renderTimelineTab(doc, renderedId) {
             m.incompleteReason ||
             (Array.isArray(m.unexecutedToolCalls) && m.unexecutedToolCalls.length > 0)
           ) {
-            contentParts.push(renderMessageCard(m, i, docKey, toolLookup));
+            timelineItems.push({
+              kind: "msg",
+              msgIndex: i,
+              render: () => renderMessageCard(m, i, docKey, toolLookup),
+            });
           }
         });
       }
-      contentParts.push(...runCards.map((rc) => rc.html));
+      for (const rc of runCards) {
+        timelineItems.push({
+          kind: "run",
+          runId: rc.runId,
+          runIdx: rc.runIdx,
+          render: () => rc.renderCard(),
+        });
+      }
     }
   }
 
-  if (contentParts.length === 0) {
+  state.timelineItems = timelineItems;
+
+  if (timelineItems.length === 0) {
+    state.timelineRenderedCount = 0;
     const emptyTitle =
       state.timelineFilter === "errors"
         ? t("traj.emptyErrors")
@@ -2999,7 +3541,15 @@ function renderTimelineTab(doc, renderedId) {
     return `<div class="df-timeline">${toolbarHtml}${renderEmptyState({ title: emptyTitle, actionHtml: resetAction, compact: true })}</div>`;
   }
 
-  return `<div class="df-timeline">${toolbarHtml}${contentParts.join("")}</div>`;
+  const initialCount = Math.min(timelineItems.length, Math.max(1, state.timelineLimit));
+  const initialHtml = [];
+  for (let i = 0; i < initialCount; i += 1) {
+    initialHtml.push(timelineItems[i].render());
+  }
+  state.timelineRenderedCount = initialCount;
+  const pagerHtml = renderTimelinePagerHtml(initialCount, timelineItems.length);
+
+  return `<div class="df-timeline">${toolbarHtml}${initialHtml.join("")}${pagerHtml}</div>`;
 }
 
 function renderDiagnosticsTab(doc, renderedId) {
@@ -3231,22 +3781,30 @@ function renderDiagnosticsTab(doc, renderedId) {
           </div>
           ${
             settingsEntries.length > 0
-              ? `<details class="df-details" data-detail-key="${esc(`${docKey}:diag:settings`)}" ${state.openDetails.has(`${docKey}:diag:settings`) ? "open" : ""}>
-                  <summary>${icon("chevron")}<span>settingsSummary (${settingsEntries.length})</span></summary>
-                  <div class="df-details-body">
+              ? renderLazyDetails({
+                  key: `${docKey}:diag:settings`,
+                  summaryHtml: `${icon("chevron")}<span>settingsSummary (${settingsEntries.length})</span>`,
+                  renderBody: () => `
                     <div class="df-kv-grid">
                       ${settingsEntries.map(([k, v]) => `<div class="df-kv-item"><span class="muted">${esc(k)}</span><span class="mono">${esc(String(v))}</span></div>`).join("")}
-                    </div>
-                  </div>
-                </details>`
+                    </div>`,
+                })
               : ""
           }
           ${
             runRecords.length > 0
-              ? `<details class="df-details" data-detail-key="${esc(`${docKey}:diag:runrecs`)}" ${state.openDetails.has(`${docKey}:diag:runrecs`) ? "open" : ""}>
-                  <summary>${icon("chevron")}<span>${esc(t("traj.runRecordsTitle"))} (${runRecords.length})</span></summary>
-                  <div class="df-details-body">${renderTruncatablePre(prettyJson(runRecords), `${docKey}:diag:runrecs:pre`, 4000, "df-pre", t("traj.showFullRawJson"))}</div>
-                </details>`
+              ? renderLazyDetails({
+                  key: `${docKey}:diag:runrecs`,
+                  summaryHtml: `${icon("chevron")}<span>${esc(t("traj.runRecordsTitle"))} (${runRecords.length})</span>`,
+                  renderBody: () =>
+                    renderTruncatablePre(
+                      prettyJson(runRecords),
+                      `${docKey}:diag:runrecs:pre`,
+                      4000,
+                      "df-pre",
+                      t("traj.showFullRawJson"),
+                    ),
+                })
               : ""
           }
         </div>
@@ -3334,21 +3892,24 @@ function renderDefsTab(doc, renderedId) {
               : promptEntries
                   .map((entry, idx) => {
                     const detKey = `${docKey}:defs:prompt:${idx}`;
-                    const copyKey = registerCopyText(entry.text);
-                    return `
-                      <details class="df-details" data-detail-key="${esc(detKey)}" data-def-anchor="prompt:${esc(entry.hash)}" ${state.openDetails.has(detKey) ? "open" : ""}>
-                        <summary>
-                          ${icon("chevron")}
-                          <span class="mono truncate">${esc(entry.hash)}</span>
-                          <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(entry.chars)} ${esc(t("traj.charsUnit"))}</span>
-                        </summary>
-                        <div class="df-details-body">
+                    return renderLazyDetails({
+                      key: detKey,
+                      attrs: `data-def-anchor="prompt:${esc(entry.hash)}"`,
+                      summaryHtml: `
+                        ${icon("chevron")}
+                        <span class="mono truncate">${esc(entry.hash)}</span>
+                        <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(entry.chars)} ${esc(t("traj.charsUnit"))}</span>
+                      `,
+                      renderBody: () => {
+                        const copyKey = registerCopyText(entry.text);
+                        return `
                           <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
                             <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
                           </div>
                           ${renderTruncatablePre(entry.text, `${detKey}:pre`, 6000)}
-                        </div>
-                      </details>`;
+                        `;
+                      },
+                    });
                   })
                   .join("")
           }
@@ -3366,16 +3927,18 @@ function renderDefsTab(doc, renderedId) {
               ? `<div class="muted" style="font-size:12px">${esc(t("common.noData"))}</div>`
               : toolSetEntries
                   .map((entry, idx) => {
-                    const text = prettyJson(entry.tools);
                     const detKey = `${docKey}:defs:toolset:${idx}`;
-                    return `
-                      <details class="df-details" data-detail-key="${esc(detKey)}" data-def-anchor="tools:${esc(entry.hash)}" ${state.openDetails.has(detKey) ? "open" : ""}>
-                        <summary>
-                          ${icon("chevron")}
-                          <span class="mono truncate">${esc(entry.hash)}</span>
-                          <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(entry.count)} ${esc(t("traj.toolsCountUnit"))} · ${formatNumber(entry.chars)} ${esc(t("traj.charsUnit"))}</span>
-                        </summary>
-                        <div class="df-details-body">
+                    return renderLazyDetails({
+                      key: detKey,
+                      attrs: `data-def-anchor="tools:${esc(entry.hash)}"`,
+                      summaryHtml: `
+                        ${icon("chevron")}
+                        <span class="mono truncate">${esc(entry.hash)}</span>
+                        <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(entry.count)} ${esc(t("traj.toolsCountUnit"))} · ${formatNumber(entry.chars)} ${esc(t("traj.charsUnit"))}</span>
+                      `,
+                      renderBody: () => {
+                        const text = prettyJson(entry.tools);
+                        return `
                           ${
                             entry.names.length > 0
                               ? `<div class="df-signal-row" style="margin:0 0 8px">
@@ -3384,8 +3947,9 @@ function renderDefsTab(doc, renderedId) {
                               : ""
                           }
                           ${renderTruncatablePre(text, `${detKey}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
-                        </div>
-                      </details>`;
+                        `;
+                      },
+                    });
                   })
                   .join("")
           }
@@ -3432,38 +3996,15 @@ function renderLatestPayloadTab(doc, renderedId) {
 
   const { context, systemSummary, toolsSummary } = view;
   const docKey = renderedId || "doc";
-  const formattedJson = prettyJson(view.displayBody);
-  const query = state.payloadSearch.trim().toLowerCase();
-  const payloadKey = `${docKey}:latest-payload:${view.hideSystem ? "hs" : "ss"}:${view.hideTools ? "ht" : "st"}`;
-
-  let jsonBodyHtml = "";
-  let matchInfo = "";
-  if (query) {
-    const lines = formattedJson.split("\n");
-    const matched = [];
-    for (let i = 0; i < lines.length; i += 1) {
-      if (lines[i].toLowerCase().includes(query)) {
-        matched.push(`${String(i + 1).padStart(5, " ")} │ ${lines[i]}`);
-        if (matched.length >= 400) break;
-      }
-    }
-    matchInfo =
-      matched.length > 0
-        ? `${matched.length}${matched.length >= 400 ? "+" : ""} ${t("traj.rawMatches")}`
-        : t("traj.rawNoMatches");
-    jsonBodyHtml =
-      matched.length > 0
-        ? `<pre class="df-pre df-pre-unbounded">${esc(matched.join("\n"))}</pre>`
-        : renderEmptyState({ iconName: "search", title: t("traj.rawNoMatches"), compact: true });
-  } else {
-    jsonBodyHtml = renderTruncatablePre(
-      formattedJson,
-      payloadKey,
-      30000,
-      "df-pre df-pre-unbounded",
-      t("traj.showFullRawJson"),
-    );
-  }
+  const modeKey = `${view.hideSystem ? "hs" : "ss"}:${view.hideTools ? "ht" : "st"}`;
+  const cached = getCachedFormattedJson(doc, `payload-json:${modeKey}`, () => view.displayBody);
+  const payloadKey = `${docKey}:latest-payload:${modeKey}`;
+  const { html: jsonBodyHtml, matchInfo } = renderJsonSearchOrPreview(
+    cached,
+    payloadKey,
+    state.payloadSearch,
+    30000,
+  );
 
   const callPosLabel =
     context.callPosition !== null && context.totalCalls > 0
@@ -3487,32 +4028,35 @@ function renderLatestPayloadTab(doc, renderedId) {
     view.hideSystem && systemSummary.present
       ? (() => {
           const detKey = `${docKey}:payload:hidden-sys`;
-          const combinedText = systemSummary.entries
-            .map((entry) =>
-              typeof entry.value === "string" ? entry.value : prettyJson(entry.value),
-            )
-            .join("\n\n");
-          const copyKey = registerCopyText(combinedText);
-          return `
-            <details class="df-details" data-detail-key="${esc(detKey)}" ${state.openDetails.has(detKey) ? "open" : ""}>
-              <summary>
-                ${icon("chevron")}
-                <span class="df-pill">${esc(t("traj.payloadHiddenSystemSummary"))}</span>
-                <span class="muted mono" style="font-size:11.5px">${systemSummary.count} · ${formatNumber(systemSummary.chars)} ${esc(t("traj.charsUnit"))}</span>
-                ${
-                  systemSummary.hash
-                    ? `<button type="button" class="df-pill df-pill-action mono" style="margin-left:auto" data-jump-def="prompt:${esc(systemSummary.hash)}">${esc(t("traj.payloadViewInDefs"))}</button>`
-                    : ""
-                }
-              </summary>
-              <div class="df-details-body" style="display:flex;flex-direction:column;gap:8px">
+          return renderLazyDetails({
+            key: detKey,
+            bodyStyle: "display:flex;flex-direction:column;gap:8px",
+            summaryHtml: `
+              ${icon("chevron")}
+              <span class="df-pill">${esc(t("traj.payloadHiddenSystemSummary"))}</span>
+              <span class="muted mono" style="font-size:11.5px">${systemSummary.count} · ${formatNumber(systemSummary.chars)} ${esc(t("traj.charsUnit"))}</span>
+              ${
+                systemSummary.hash
+                  ? `<button type="button" class="df-pill df-pill-action mono" style="margin-left:auto" data-jump-def="prompt:${esc(systemSummary.hash)}">${esc(t("traj.payloadViewInDefs"))}</button>`
+                  : ""
+              }
+            `,
+            renderBody: () => {
+              const combinedText = systemSummary.entries
+                .map((entry) =>
+                  typeof entry.value === "string" ? entry.value : prettyJson(entry.value),
+                )
+                .join("\n\n");
+              const copyKey = registerCopyText(combinedText);
+              return `
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
                   <span class="muted mono" style="font-size:11px">${esc(systemSummary.entries.map((e) => e.source).join(" · "))}</span>
                   <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
                 </div>
                 ${renderTruncatablePre(combinedText, `${detKey}:pre`, 6000)}
-              </div>
-            </details>`;
+              `;
+            },
+          });
         })()
       : "";
 
@@ -3520,21 +4064,23 @@ function renderLatestPayloadTab(doc, renderedId) {
     view.hideTools && toolsSummary.present
       ? (() => {
           const detKey = `${docKey}:payload:hidden-tools`;
-          const toolsJson = prettyJson(toolsSummary.tools);
-          const copyKey = registerCopyText(toolsJson);
-          return `
-            <details class="df-details" data-detail-key="${esc(detKey)}" ${state.openDetails.has(detKey) ? "open" : ""}>
-              <summary>
-                ${icon("chevron")}
-                <span class="df-pill">${esc(t("traj.payloadHiddenToolsSummary"))}</span>
-                <span class="muted mono" style="font-size:11.5px">${formatNumber(toolsSummary.count)} ${esc(t("traj.toolsCountUnit"))} · ${formatNumber(toolsSummary.chars)} ${esc(t("traj.charsUnit"))}</span>
-                ${
-                  toolsSummary.hash
-                    ? `<button type="button" class="df-pill df-pill-action mono" style="margin-left:auto" data-jump-def="tools:${esc(toolsSummary.hash)}">${esc(t("traj.payloadViewInDefs"))}</button>`
-                    : ""
-                }
-              </summary>
-              <div class="df-details-body" style="display:flex;flex-direction:column;gap:8px">
+          return renderLazyDetails({
+            key: detKey,
+            bodyStyle: "display:flex;flex-direction:column;gap:8px",
+            summaryHtml: `
+              ${icon("chevron")}
+              <span class="df-pill">${esc(t("traj.payloadHiddenToolsSummary"))}</span>
+              <span class="muted mono" style="font-size:11.5px">${formatNumber(toolsSummary.count)} ${esc(t("traj.toolsCountUnit"))} · ${formatNumber(toolsSummary.chars)} ${esc(t("traj.charsUnit"))}</span>
+              ${
+                toolsSummary.hash
+                  ? `<button type="button" class="df-pill df-pill-action mono" style="margin-left:auto" data-jump-def="tools:${esc(toolsSummary.hash)}">${esc(t("traj.payloadViewInDefs"))}</button>`
+                  : ""
+              }
+            `,
+            renderBody: () => {
+              const toolsJson = prettyJson(toolsSummary.tools);
+              const copyKey = registerCopyText(toolsJson);
+              return `
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
                   ${
                     toolsSummary.names.length > 0
@@ -3546,8 +4092,9 @@ function renderLatestPayloadTab(doc, renderedId) {
                   <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}" style="flex-shrink:0">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
                 </div>
                 ${renderTruncatablePre(toolsJson, `${detKey}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
-              </div>
-            </details>`;
+              `;
+            },
+          });
         })()
       : "";
 
@@ -3565,7 +4112,7 @@ function renderLatestPayloadTab(doc, renderedId) {
               : ""
           }
           ${msgSummaryText ? `<span class="muted mono" style="font-size:11.5px">${esc(msgSummaryText)}</span>` : ""}
-          <span class="muted mono" style="margin-left:auto;font-size:11.5px">${esc(t("traj.payloadDisplayedSize"))} ${esc(formatBytes(new TextEncoder().encode(formattedJson).byteLength))}</span>
+          <span class="muted mono" style="margin-left:auto;font-size:11.5px">${esc(t("traj.payloadDisplayedSize"))} ${esc(formatBytes(cached.getByteLength()))}</span>
         </div>
         ${
           context.providerEndpoint || context.capturedAt
@@ -3590,14 +4137,14 @@ function renderLatestPayloadTab(doc, renderedId) {
             ${esc(t("traj.payloadHideTools"))}${toolsSummary.present ? ` (${toolsSummary.count})` : ""}
           </button>
         </div>
-        ${matchInfo ? `<span class="muted mono" style="font-size:11.5px">${esc(matchInfo)}</span>` : ""}
+        <span class="muted mono" id="tr-payload-match-info" style="font-size:11.5px;${matchInfo ? "" : "display:none"}">${esc(matchInfo)}</span>
         <button type="button" class="df-btn df-btn-sm" id="tr-copy-payload">${icon("copy")}<span>${esc(t("common.copy"))} JSON</span></button>
         <button type="button" class="df-btn df-btn-sm" id="tr-download-payload">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
       </div>
 
       ${hiddenSystemDrawer}
       ${hiddenToolsDrawer}
-      ${jsonBodyHtml}
+      <div id="tr-payload-results">${jsonBodyHtml}</div>
     </div>
   `;
 }
@@ -3667,38 +4214,14 @@ function renderTriageTab(_doc, indexItem) {
 }
 
 function renderRawTab(doc, renderedId) {
-  const fullJson = prettyJson(doc);
+  const cached = getCachedFormattedJson(doc, "raw-json", doc);
   const rawKey = `${renderedId || "doc"}:raw:json`;
-  const query = state.rawSearch.trim().toLowerCase();
-
-  let bodyHtml = "";
-  let matchInfo = "";
-  if (query) {
-    const lines = fullJson.split("\n");
-    const matched = [];
-    for (let i = 0; i < lines.length; i += 1) {
-      if (lines[i].toLowerCase().includes(query)) {
-        matched.push(`${String(i + 1).padStart(5, " ")} │ ${lines[i]}`);
-        if (matched.length >= 400) break;
-      }
-    }
-    matchInfo =
-      matched.length > 0
-        ? `${matched.length}${matched.length >= 400 ? "+" : ""} ${t("traj.rawMatches")}`
-        : t("traj.rawNoMatches");
-    bodyHtml =
-      matched.length > 0
-        ? `<pre class="df-pre df-pre-unbounded">${esc(matched.join("\n"))}</pre>`
-        : renderEmptyState({ iconName: "search", title: t("traj.rawNoMatches"), compact: true });
-  } else {
-    bodyHtml = renderTruncatablePre(
-      fullJson,
-      rawKey,
-      20000,
-      "df-pre df-pre-unbounded",
-      t("traj.showFullRawJson"),
-    );
-  }
+  const { html: bodyHtml, matchInfo } = renderJsonSearchOrPreview(
+    cached,
+    rawKey,
+    state.rawSearch,
+    20000,
+  );
 
   return `
     <div class="df-timeline">
@@ -3707,11 +4230,11 @@ function renderRawTab(doc, renderedId) {
           <span class="df-search-icon">${icon("search")}</span>
           <input class="df-input" id="tr-raw-search" value="${esc(state.rawSearch)}" placeholder="${esc(t("traj.rawSearchPlaceholder"))}" aria-label="${esc(t("traj.rawSearchPlaceholder"))}">
         </div>
-        ${matchInfo ? `<span class="muted mono" style="font-size:11.5px">${esc(matchInfo)}</span>` : ""}
+        <span class="muted mono" id="tr-raw-match-info" style="font-size:11.5px;${matchInfo ? "" : "display:none"}">${esc(matchInfo)}</span>
         <button type="button" class="df-btn df-btn-sm" id="tr-copy-raw">${icon("copy")}<span>${esc(t("common.copy"))} JSON</span></button>
         <button type="button" class="df-btn df-btn-sm" id="tr-download-raw">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
       </div>
-      ${bodyHtml}
+      <div id="tr-raw-results">${bodyHtml}</div>
     </div>
   `;
 }

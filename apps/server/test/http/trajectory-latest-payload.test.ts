@@ -6,6 +6,9 @@ async function loadDiagnostics() {
     new URL("../../assets/console/traj-diagnostics.js", import.meta.url).href
   );
   return mod as {
+    buildToolLookup: (doc: unknown) => Map<string, unknown>;
+    buildWaterfallData: (doc: unknown) => unknown[];
+    buildContextTrendData: (doc: unknown) => { steps: unknown[]; maxInput: number };
     projectLatestPayloadForDisplay: (
       doc: unknown,
       options?: { hideSystem?: boolean; hideTools?: boolean },
@@ -243,4 +246,55 @@ test("projectLatestPayloadForDisplay hides top-level system fields across OpenAI
   assert.equal(gemHidden.messageField, "contents");
   assert.equal(gemHidden.visibleMessages, 1);
   assert.equal(gemHidden.systemSummary.count, 1);
+});
+
+test("diagnostics builders memoize per trajectory document object", async () => {
+  const { buildToolLookup, buildWaterfallData, buildContextTrendData } = await loadDiagnostics();
+  const doc = {
+    runs: [
+      {
+        runId: "run_memo_1",
+        outcome: "completed",
+        startedAt: 1000,
+        endedAt: 2500,
+        durationMs: 1500,
+        calls: [
+          {
+            ordinal: 1,
+            model: "dsv4",
+            startedAt: 1050,
+            endedAt: 1800,
+            durationMs: 750,
+            response: {
+              usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 600 },
+            },
+          },
+        ],
+        tools: [
+          {
+            callId: "call_memo_1",
+            name: "page_snapshot",
+            startedAt: 1850,
+            endedAt: 2200,
+            durationMs: 350,
+          },
+        ],
+      },
+    ],
+  };
+
+  const lookup1 = buildToolLookup(doc);
+  const lookup2 = buildToolLookup(doc);
+  assert.strictEqual(lookup1, lookup2);
+  assert.equal(lookup1.has("call_memo_1"), true);
+
+  const wf1 = buildWaterfallData(doc);
+  const wf2 = buildWaterfallData(doc);
+  assert.strictEqual(wf1, wf2);
+  assert.equal(wf1.length, 1);
+
+  const trend1 = buildContextTrendData(doc);
+  const trend2 = buildContextTrendData(doc);
+  assert.strictEqual(trend1, trend2);
+  assert.equal(trend1.steps.length, 1);
 });
