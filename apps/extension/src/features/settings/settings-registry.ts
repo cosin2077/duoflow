@@ -3,6 +3,7 @@ import { LOCALE_METADATA, type Translator } from "@duoflow/i18n";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { COMPOSER_SLASH_COMMANDS } from "../chat/slash-commands";
 import { parseAnySearchKeys } from "../search/anysearch";
+import { searchEndpoint, searchKey } from "../search/config";
 import { extensionVersion } from "./model";
 import type { OptionsSearchItem, OptionsSummaryRow } from "./OptionsSettingsLayout";
 
@@ -157,17 +158,17 @@ export function summarizeWebSearch(
     ? ` · ${t("settings.status.configured")}`
     : "";
   if (search.provider === "anysearch") {
-    const count = parseAnySearchKeys(search.apiKey).keys.length;
+    const count = parseAnySearchKeys(searchKey(search)).keys.length;
     return count > 0
       ? { text: `AnySearch · ${count} Key`, configured: true }
       : { text: t("settings.summaryUnconfigured"), configured: false };
   }
   if (search.provider === "searxng") {
-    return search.endpoint.trim()
+    return searchEndpoint(search).trim()
       ? { text: `SearXNG${configuredSuffix}`, configured: true }
       : { text: t("settings.summaryUnconfigured"), configured: false };
   }
-  if (search.apiKey.trim()) {
+  if (searchKey(search).trim()) {
     const name =
       search.provider === "deepseek"
         ? "DeepSeek"

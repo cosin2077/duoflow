@@ -1104,9 +1104,9 @@ export const zhCN = {
   "settings.provider.webSearchOpt": "联网搜索（可选）",
   "settings.provider.searchService": "搜索服务",
   "settings.provider.searchHelpAria": "搜索配置说明",
-  "settings.provider.searchHelp":
-    "任选一种搜索服务。AnySearch 可填多个 Key，限流时轮换。密钥仅保存在本地。",
-  "settings.provider.searchDesc": "任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。",
+  "settings.provider.searchHelp": "选择主服务并按需启用备用服务。AnySearch 支持多密钥轮换。",
+  "settings.provider.searchDesc":
+    "选择主搜索服务。每个服务单独保存密钥和地址，AnySearch 支持多密钥轮换。",
   "settings.provider.searxngEndpoint": "SearXNG 地址",
   "settings.provider.defaultEndpoint": "默认 {endpoint}",
   "settings.provider.searchApiKey": "搜索 API Key",

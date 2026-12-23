@@ -307,6 +307,11 @@ export class AnySearchProvider implements SearchProvider {
         lastError = error;
         const status = errorHttpStatus(error);
         const network = isAnySearchNetworkError(error);
+        if (
+          /account[_ ]disabled/i.test(String((error as Error)?.message)) &&
+          index + 1 < this.apiKeys.length
+        )
+          continue;
         if ((!rotatesKey(status) && !network) || index === this.apiKeys.length - 1) {
           if (network) {
             throw keyFailure(
@@ -360,7 +365,30 @@ export class AnySearchProvider implements SearchProvider {
           this.apiKeys.length > 1,
         );
       }
-      if (response.ok) return response;
+      if (response.ok) {
+        const body = await response
+          .clone()
+          .json()
+          .catch(() => null);
+        if (
+          /account[_ ]disabled/i.test(
+            String(body?.error?.code ?? "") +
+              " " +
+              String(body?.code ?? "") +
+              " " +
+              String(body?.message ?? "") +
+              " " +
+              String(body?.error?.message ?? ""),
+          )
+        ) {
+          if (index + 1 < this.apiKeys.length) continue;
+          throw domainError("PROVIDER_ERROR", "account_disabled", false, {
+            keyIndex: index + 1,
+            keyCount: this.apiKeys.length,
+          });
+        }
+        return response;
+      }
       if (!rotatesKey(response.status)) {
         throw keyFailure(response.status, index + 1, this.apiKeys.length);
       }

@@ -9,7 +9,6 @@ import {
   SettingsSnapshotSchema,
 } from "@duoflow/contracts";
 import { z } from "zod";
-
 import {
   type DuoFlowDatabase,
   type GlobalStateRecord,
@@ -20,6 +19,7 @@ import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
 import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
 import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
+import { mergeSearchSettings } from "../search/config";
 import type { ServerClient } from "./client";
 import type { ServerRouteSettings } from "./routes";
 import { ServerHttpError } from "./types";
@@ -538,18 +538,6 @@ function buildRestoredSettings(
       ...override,
     };
   }
-  const mergedSearchApiKeys =
-    current.services.search.apiKeys || incoming.services.search.apiKeys
-      ? {
-          ...current.services.search.apiKeys,
-          ...Object.fromEntries(
-            Object.entries(incoming.services.search.apiKeys ?? {}).filter(([, value]) =>
-              Boolean(value),
-            ),
-          ),
-        }
-      : undefined;
-
   const mergedRemoteControl = mergePermissionDomain(
     current.permissions.remoteControl,
     incoming.permissions.remoteControl,
@@ -576,13 +564,7 @@ function buildRestoredSettings(
     },
     services: {
       ...current.services,
-      search: {
-        ...current.services.search,
-        ...incoming.services.search,
-        apiKey: incoming.services.search.apiKey || current.services.search.apiKey,
-        endpoint: incoming.services.search.endpoint || current.services.search.endpoint,
-        ...(mergedSearchApiKeys === undefined ? {} : { apiKeys: mergedSearchApiKeys }),
-      },
+      search: mergeSearchSettings(current.services.search, incoming.services.search),
       companion: {
         ...current.services.companion,
         ...incoming.services.companion,

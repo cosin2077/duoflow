@@ -12,6 +12,7 @@ import type {
   SubAgentRunRecord,
 } from "../../platform/storage/database";
 import { DUOFLOW_VERSION } from "../../version";
+import { parseAnySearchKeys } from "../search/anysearch";
 import type { ServerClient } from "../server/client";
 import {
   buildTrajectoryReport,
@@ -152,6 +153,12 @@ function collectSettingsSecrets(settings: SettingsSnapshot): string[] {
   for (const key of Object.values(settings.services.search.apiKeys ?? {})) {
     if (key?.trim()) candidates.push(key.trim());
   }
+  candidates.push(
+    ...parseAnySearchKeys(settings.services.search.apiKeys?.anysearch).keys,
+    ...(settings.services.search.provider === "anysearch"
+      ? parseAnySearchKeys(settings.services.search.apiKey).keys
+      : []),
+  );
   const duplexKey = settings.capabilities.visionStream?.duplexModel?.apiKey?.trim();
   if (duplexKey) candidates.push(duplexKey);
   return [...new Set(candidates)]

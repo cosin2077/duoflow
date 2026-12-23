@@ -318,6 +318,17 @@ export const ServiceSettingsSchema = z
           .enum(["anysearch", "tavily", "brave", "deepseek", "searxng"])
           .default("anysearch"),
         apiKey: z.string().max(10_000).default(""),
+        fallbackEnabled: z.boolean().optional(),
+        fallbackProviders: z
+          .array(z.enum(["anysearch", "tavily", "brave", "deepseek", "searxng"]))
+          .max(5)
+          .optional(),
+        endpoints: z
+          .partialRecord(
+            z.enum(["anysearch", "tavily", "brave", "deepseek", "searxng"]),
+            z.string().max(2000),
+          )
+          .optional(),
         apiKeys: z
           .object({
             anysearch: z.string().max(10_000).optional(),

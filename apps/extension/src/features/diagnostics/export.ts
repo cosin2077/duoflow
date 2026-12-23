@@ -1,4 +1,6 @@
 import type { SettingsSnapshot } from "@duoflow/contracts";
+import { parseAnySearchKeys } from "../search/anysearch";
+import { searchEndpoint, searchKey } from "../search/config";
 
 const REDACTED = "[REDACTED]";
 const TRUNCATED = "[TRUNCATED]";
@@ -89,6 +91,10 @@ function collectSecrets(settings: SettingsSnapshot): string[] {
       override.apiKey ? [override.apiKey] : [],
     ),
     ...(settings.services.search.apiKey ? [settings.services.search.apiKey] : []),
+    ...parseAnySearchKeys(settings.services.search.apiKeys?.anysearch).keys,
+    ...(settings.services.search.provider === "anysearch"
+      ? parseAnySearchKeys(settings.services.search.apiKey).keys
+      : []),
     ...Object.values(settings.services.search.apiKeys ?? {}).filter((value): value is string =>
       Boolean(value),
     ),
@@ -177,7 +183,12 @@ function diagnosticSettings(settings: SettingsSnapshot): DiagnosticSettings {
       siteMemoryCount: Object.keys(extensions.siteMemory).length,
     },
     services: {
-      search: { configured: services.search.apiKey.length > 0 },
+      search: {
+        configured:
+          services.search.provider === "searxng"
+            ? !!searchEndpoint(services.search)
+            : !!searchKey(services.search).trim(),
+      },
       server: {
         configured: services.server.url.length > 0,
         authMode: services.server.authMode,

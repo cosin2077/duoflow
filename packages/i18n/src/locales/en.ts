@@ -1165,9 +1165,9 @@ export const en = {
   "settings.provider.searchService": "Search provider",
   "settings.provider.searchHelpAria": "Web search configuration help",
   "settings.provider.searchHelp":
-    "Pick one search provider. AnySearch supports multiple keys with automatic rotation on rate limits. Stored locally only.",
+    "Choose a primary provider and optional backups. AnySearch supports key rotation.",
   "settings.provider.searchDesc":
-    "Pick one provider. AnySearch supports multiple keys with rotation on rate limits. Stored locally only.",
+    "Choose the primary search provider. Keys and endpoints are saved per provider. AnySearch supports key rotation.",
   "settings.provider.searxngEndpoint": "SearXNG URL",
   "settings.provider.defaultEndpoint": "Default {endpoint}",
   "settings.provider.searchApiKey": "Search API Key",
