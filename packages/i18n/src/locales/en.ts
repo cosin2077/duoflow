@@ -689,9 +689,9 @@ export const en = {
   // Starter templates (built-in + management)
   "starter.iconForm": "Form",
   "starter.builtin.explain.label": "Learn step by step",
-  "starter.builtin.explain.desc": "Build intuition first, then master step by step",
+  "starter.builtin.explain.desc": "Break down step by step, check understanding before moving on",
   "starter.builtin.explain.prompt":
-    "Help me genuinely understand and learn the content of the current page. Act as a cognitive scaffold and guide me through four stages:\n1. Big-picture intuition: In 1-2 plain sentences, explain what problem this addresses and its core idea.\n2. Step-by-step breakdown: Unpack key concepts and reasoning from simple to deep, using relatable analogies or concrete examples for technical terms.\n3. Systematic framework: Connect the core ideas into a clear mental model (relationships, boundaries, and common misconceptions).\n4. Check & next steps: Finish with 2-3 brief self-check questions or follow-up directions to confirm real mastery.",
+    "Help me genuinely understand and learn the content of the current page. Act as a cognitive scaffold: do not dump everything at once. Break complex ideas into digestible steps and guide me progressively one step at a time. After each step, check my understanding with a brief interactive question and wait for my confirmation before moving on. Follow these four stages:\n1. Big-picture intuition: In 1-2 plain sentences, explain what problem this addresses and its core idea, then share a brief learning roadmap.\n2. Step-by-step breakdown: Unpack key concepts and reasoning from simple to deep (one core point per step), using relatable analogies or concrete examples for technical terms, and check that I follow before continuing.\n3. Systematic framework: Once the key concepts are clear, connect them into a cohesive mental model (relationships, boundaries, and common misconceptions).\n4. Check & next steps: Finish with 2-3 brief self-check questions or follow-up directions to confirm real mastery.\nStart with Step 1 now.",
   "starter.builtin.conciseSummary.label": "Summarize this page",
   "starter.builtin.conciseSummary.desc": "Distill core points and key takeaways concisely",
   "starter.builtin.conciseSummary.prompt":

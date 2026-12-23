@@ -18,6 +18,8 @@ apps/extension/output/
 
 # local secrets, credentials & deployment notes
 .deploy-info.md
+.build-in-public.md
+.build-in-public-drafts/
 *-LLM-key.md
 *.pem
 *.key

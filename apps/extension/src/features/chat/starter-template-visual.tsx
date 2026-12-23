@@ -42,6 +42,16 @@ type TemplateIcon = ComponentType<LucideProps>;
  * 其它模板不臆造描述，回退为提示词本身，图标按 label 近似选择。
  */
 const EXPLAIN_STARTER = DEFAULT_STARTER_TEMPLATES.find((item) => item.label === "认知脚手架精学");
+const LEGACY_EXPLAIN_STARTER_PROMPT =
+  "帮我真正学懂当前页面的内容。请你作为我的“认知脚手架”，按以下层次引导我：\n1. 全局直觉：先用 1～2 句大白话说清它在解决什么问题、最核心的思路是什么；\n2. 由浅入深：按从易到难的顺序逐步拆解关键概念和推理链，遇到专业术语请用通俗类比或具体例子说明；\n3. 系统框架：将核心要点串成清晰的知识结构（指出各部分关系、适用边界或易混淆点）；\n4. 巩固检验：最后给出 2～3 个简短思考题或下一步追问方向，帮我确认是否真正掌握。";
+
+const EXPLAIN_STARTER_VISUAL = {
+  icon: BookOpen,
+  labelKey: "starter.builtin.explain.label" as StaticMessageKey,
+  descKey: "starter.builtin.explain.desc" as StaticMessageKey,
+  promptKey: "starter.builtin.explain.prompt" as StaticMessageKey,
+  desc: "分步拆解互动引导，确认掌握再推进",
+};
 
 const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
   Record<
@@ -57,13 +67,8 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
 > = {
   ...(EXPLAIN_STARTER
     ? {
-        [`${EXPLAIN_STARTER.label}|${EXPLAIN_STARTER.prompt}`]: {
-          icon: BookOpen,
-          labelKey: "starter.builtin.explain.label",
-          descKey: "starter.builtin.explain.desc",
-          promptKey: "starter.builtin.explain.prompt",
-          desc: "先搭全局直觉，再由浅入深系统掌握",
-        },
+        [`${EXPLAIN_STARTER.label}|${EXPLAIN_STARTER.prompt}`]: EXPLAIN_STARTER_VISUAL,
+        [`${EXPLAIN_STARTER.label}|${LEGACY_EXPLAIN_STARTER_PROMPT}`]: EXPLAIN_STARTER_VISUAL,
       }
     : {}),
   "精炼总结当前页面|帮我总结当前页面的内容，用精炼、有条理的语言提炼核心观点和关键结论。": {
