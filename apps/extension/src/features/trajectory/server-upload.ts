@@ -583,6 +583,34 @@ function truncateLongText(value: string, maxChars: number): string {
   return `${value.slice(0, head)}\n...[truncated ${value.length - maxChars} chars]...\n${value.slice(value.length - tail)}`;
 }
 
+function trimOversizedStringsInPlace(value: unknown, maxChars: number, depth = 0): number {
+  if (depth > 24 || value === null || value === undefined || typeof value !== "object") return 0;
+  let trimmed = 0;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      if (typeof item === "string" && item.length > maxChars) {
+        value[i] = truncateLongText(item, maxChars);
+        trimmed += 1;
+      } else {
+        trimmed += trimOversizedStringsInPlace(item, maxChars, depth + 1);
+      }
+    }
+    return trimmed;
+  }
+  const rec = value as Record<string, unknown>;
+  for (const [key, child] of Object.entries(rec)) {
+    if (key === "$ref" || key === "hash") continue;
+    if (typeof child === "string" && child.length > maxChars) {
+      rec[key] = truncateLongText(child, maxChars);
+      trimmed += 1;
+    } else {
+      trimmed += trimOversizedStringsInPlace(child, maxChars, depth + 1);
+    }
+  }
+  return trimmed;
+}
+
 function enforcePayloadSizeBudget(
   payload: ServerTrajectoryUploadPayload,
   maxBytes = SAFE_TRAJECTORY_UPLOAD_BYTES,
@@ -634,6 +662,9 @@ function enforcePayloadSizeBudget(
           }
         }
       }
+    }
+    if (payload.latestRequestPayload?.body) {
+      truncatedFields += trimOversizedStringsInPlace(payload.latestRequestPayload.body, cap * 2);
     }
     serializedBytes = encoder.encode(JSON.stringify(payload)).byteLength;
   }
@@ -736,6 +767,7 @@ export function buildServerTrajectoryPayload(input: {
       taskOutcome,
       runs,
       ...(report.contextDefinitions ? { contextDefinitions: report.contextDefinitions } : {}),
+      ...(report.latestRequestPayload ? { latestRequestPayload: report.latestRequestPayload } : {}),
     },
     secrets,
     0,

@@ -50,6 +50,21 @@ export type TrajectoryContextDefinitions = {
   toolDefinitions: Record<string, TrajectoryToolDefinitionSet>;
 };
 
+export type TrajectoryLatestRequestPayload = {
+  runId: string;
+  requestId: string;
+  logicalRequestId?: string;
+  callOrdinal: number;
+  attempt?: number;
+  model: string | null;
+  providerEndpoint?: string;
+  capturedAt: number | null;
+  incomplete: boolean;
+  systemPromptHash?: string;
+  toolDefinitionsHash?: string;
+  body: Record<string, unknown>;
+};
+
 export type TrajectoryReportCall = {
   requestId: string;
   logicalRequestId?: string;
@@ -124,6 +139,7 @@ export type TrajectoryReport = {
   taskOutcome: TaskOutcomeStatus;
   runs: TrajectoryReportRun[];
   contextDefinitions?: TrajectoryContextDefinitions;
+  latestRequestPayload?: TrajectoryLatestRequestPayload;
 };
 
 type EventData = Record<string, unknown>;
@@ -529,6 +545,22 @@ function extractHttpRequestContext(body: unknown): ExtractedHttpRequestContext |
   };
 }
 
+function buildLatestRequestPayloadBody(
+  resolvedBody: Record<string, unknown>,
+  toolDef?: TrajectoryToolDefinitionSet,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = { ...resolvedBody };
+  if (toolDef && body.tools !== undefined) {
+    body.tools = {
+      $ref: "contextDefinitions.toolDefinitions",
+      hash: toolDef.hash,
+      count: toolDef.count,
+      chars: toolDef.chars,
+    };
+  }
+  return body;
+}
+
 export function buildTrajectoryReport(
   snapshots: TrajectorySnapshot | readonly TrajectorySnapshot[],
 ): TrajectoryReport {
@@ -538,6 +570,7 @@ export function buildTrajectoryReport(
   const runs: TrajectoryReportRun[] = [];
   const systemPrompts: Record<string, TrajectorySystemPromptDefinition> = {};
   const toolDefinitions: Record<string, TrajectoryToolDefinitionSet> = {};
+  const latestPayloadByRun = new Map<string, TrajectoryLatestRequestPayload>();
 
   const registerSystemPrompt = (text: string): string => {
     const hash = `sys_${fnv1a64Hex(text)}`;
@@ -586,6 +619,7 @@ export function buildTrajectoryReport(
       const tools = new Map<string, TrajectoryReportTool>();
       const errors: unknown[] = [];
       let recordingComplete = snapshot.manifest.complete;
+      let runLatestPayload: TrajectoryLatestRequestPayload | null = null;
 
       const findOrCreateCall = (input: {
         requestId?: string | null;
@@ -680,6 +714,33 @@ export function buildTrajectoryReport(
             if (extracted.requestParams) call.requestParams = extracted.requestParams;
             call.contextStats = extracted.contextStats;
           }
+          if (
+            resolvedBody &&
+            typeof resolvedBody === "object" &&
+            !Array.isArray(resolvedBody) &&
+            (resolvedBody as Record<string, unknown>).$missing !== true
+          ) {
+            const bodyRec = resolvedBody as Record<string, unknown>;
+            const toolDef = call.toolDefinitionsHash
+              ? toolDefinitions[call.toolDefinitionsHash]
+              : undefined;
+            runLatestPayload = {
+              runId,
+              requestId: call.requestId,
+              ...(call.logicalRequestId ? { logicalRequestId: call.logicalRequestId } : {}),
+              callOrdinal: call.ordinal,
+              ...(call.attempt !== undefined ? { attempt: call.attempt } : {}),
+              model: call.model,
+              ...(call.providerEndpoint ? { providerEndpoint: call.providerEndpoint } : {}),
+              capturedAt: asFiniteNumber(data.startedAt) ?? event.timestamp ?? call.startedAt,
+              incomplete: hasMissingMarker(bodyRec) || event.missing === true,
+              ...(call.systemPromptHash ? { systemPromptHash: call.systemPromptHash } : {}),
+              ...(call.toolDefinitionsHash
+                ? { toolDefinitionsHash: call.toolDefinitionsHash }
+                : {}),
+              body: buildLatestRequestPayloadBody(bodyRec, toolDef),
+            };
+          }
         } else if (event.type === "model.response" || event.type === "model.failure") {
           const call = findOrCreateCall({
             requestId: asString(data.requestId),
@@ -773,6 +834,9 @@ export function buildTrajectoryReport(
       const durationMs =
         asFiniteNumber(endedData.durationMs) ??
         (runStart && runEnd ? Math.max(0, runEnd.timestamp - runStart.timestamp) : null);
+      if (runLatestPayload) {
+        latestPayloadByRun.set(runId, runLatestPayload);
+      }
       runs.push({
         runId,
         traceId: events[0]?.traceId ?? snapshot.manifest.traceId,
@@ -812,6 +876,17 @@ export function buildTrajectoryReport(
       (left.startedAt ?? Number.MAX_SAFE_INTEGER) - (right.startedAt ?? Number.MAX_SAFE_INTEGER),
   );
 
+  let latestRequestPayload: TrajectoryLatestRequestPayload | undefined;
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    const run = runs[i];
+    if (!run) continue;
+    const candidate = latestPayloadByRun.get(run.runId);
+    if (candidate) {
+      latestRequestPayload = candidate;
+      break;
+    }
+  }
+
   const hasContextDefinitions =
     Object.keys(systemPrompts).length > 0 || Object.keys(toolDefinitions).length > 0;
 
@@ -831,6 +906,7 @@ export function buildTrajectoryReport(
           },
         }
       : {}),
+    ...(latestRequestPayload ? { latestRequestPayload } : {}),
   };
 }
 

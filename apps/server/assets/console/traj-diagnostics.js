@@ -1075,3 +1075,233 @@ export function buildTrajectoryComparison(docA, itemA, docB, itemB) {
 
   return { a, b, toolRows, promptDiff };
 }
+
+function serializedLength(val) {
+  if (typeof val === "string") return val.length;
+  try {
+    return JSON.stringify(val)?.length ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+function isSystemRole(item) {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+  const role = typeof item.role === "string" ? item.role.toLowerCase() : "";
+  return role === "system" || role === "developer";
+}
+
+/**
+ * Resolve metadata and call position/usage for doc.latestRequestPayload.
+ */
+export function resolveLatestPayloadContext(doc) {
+  const payload = doc?.latestRequestPayload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  if (!payload.body || typeof payload.body !== "object" || Array.isArray(payload.body)) {
+    return null;
+  }
+
+  const runs = Array.isArray(doc?.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
+  let totalCalls = 0;
+  let matchedCall = null;
+  let matchedPosition = null;
+  let matchedRunIndex = null;
+  let lastNonGhostCall = null;
+  let lastNonGhostRunIndex = null;
+
+  for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
+    const run = runs[rIdx];
+    const calls = Array.isArray(run.calls) ? run.calls : [];
+    for (let cIdx = 0; cIdx < calls.length; cIdx += 1) {
+      const c = calls[cIdx];
+      if (!c || typeof c !== "object" || isGhostModelCall(c)) continue;
+      totalCalls += 1;
+      lastNonGhostCall = c;
+      lastNonGhostRunIndex = rIdx + 1;
+      const sameRun = !payload.runId || run.runId === payload.runId;
+      const sameReq = Boolean(payload.requestId && c.requestId === payload.requestId);
+      const sameOrdinal =
+        typeof payload.callOrdinal === "number" &&
+        c.ordinal === payload.callOrdinal &&
+        Boolean(payload.runId && run.runId === payload.runId);
+      if (sameRun && (sameReq || sameOrdinal)) {
+        matchedCall = c;
+        matchedPosition = totalCalls;
+        matchedRunIndex = rIdx + 1;
+      }
+    }
+  }
+
+  const effectiveCall = matchedCall ?? lastNonGhostCall;
+  const usage = normalizeUsage(effectiveCall?.response?.usage || effectiveCall?.usage);
+
+  return {
+    payload,
+    runId: payload.runId || "",
+    requestId: payload.requestId || "",
+    model: payload.model || effectiveCall?.model || doc?.meta?.provider?.model || "",
+    providerEndpoint: payload.providerEndpoint || effectiveCall?.providerEndpoint || "",
+    capturedAt: typeof payload.capturedAt === "number" ? payload.capturedAt : null,
+    attempt: typeof payload.attempt === "number" ? payload.attempt : null,
+    incomplete: payload.incomplete === true,
+    callOrdinal: typeof payload.callOrdinal === "number" ? payload.callOrdinal : null,
+    callPosition: matchedPosition ?? (totalCalls > 0 ? totalCalls : null),
+    totalCalls,
+    runIndex: matchedRunIndex ?? lastNonGhostRunIndex,
+    totalRuns: runs.length,
+    usage,
+    systemPromptHash: payload.systemPromptHash || effectiveCall?.systemPromptHash || "",
+    toolDefinitionsHash: payload.toolDefinitionsHash || effectiveCall?.toolDefinitionsHash || "",
+  };
+}
+
+/**
+ * Project doc.latestRequestPayload.body for UI display, hydrating $ref tools when shown
+ * and cleanly hiding/extracting System Prompt & Tools across OpenAI Chat, OpenAI Responses,
+ * Anthropic, and Gemini wire formats.
+ */
+export function projectLatestPayloadForDisplay(doc, options = {}) {
+  const ctx = resolveLatestPayloadContext(doc);
+  if (!ctx) return null;
+
+  const hideSystem = options.hideSystem !== false;
+  const hideTools = options.hideTools !== false;
+  const rawBody = ctx.payload.body;
+  const displayBody = { ...rawBody };
+
+  // 1. Resolve & optionally hide Tools
+  const rawTools = rawBody.tools;
+  const isToolsRef =
+    Boolean(rawTools) &&
+    typeof rawTools === "object" &&
+    !Array.isArray(rawTools) &&
+    rawTools.$ref === "contextDefinitions.toolDefinitions";
+  const toolHash =
+    (isToolsRef && typeof rawTools.hash === "string" ? rawTools.hash : "") ||
+    ctx.toolDefinitionsHash ||
+    "";
+  const defsToolsMap =
+    doc?.contextDefinitions?.toolDefinitions || doc?.contextDefinitions?.toolSets;
+  const rawDefEntry = toolHash && defsToolsMap ? defsToolsMap[toolHash] : null;
+  const defEntry = rawDefEntry ? extractToolSetEntry(toolHash, rawDefEntry) : null;
+
+  let resolvedTools = null;
+  let toolsCount = 0;
+  let toolsChars = 0;
+  let toolsNames = [];
+  if (isToolsRef) {
+    resolvedTools = defEntry && Array.isArray(defEntry.tools) ? defEntry.tools : rawTools;
+    toolsCount = defEntry?.count ?? (typeof rawTools.count === "number" ? rawTools.count : 0);
+    toolsChars =
+      defEntry?.chars ??
+      (typeof rawTools.chars === "number" ? rawTools.chars : serializedLength(resolvedTools));
+    toolsNames = defEntry?.names ?? [];
+  } else if (Array.isArray(rawTools) && rawTools.length > 0) {
+    resolvedTools = rawTools;
+    const extracted = extractToolSetEntry(toolHash || "inline", rawTools);
+    toolsCount = extracted.count;
+    toolsChars = extracted.chars;
+    toolsNames = extracted.names;
+  }
+
+  const hasTools = resolvedTools !== null && toolsCount > 0;
+  if (hasTools || isToolsRef) {
+    if (hideTools) {
+      delete displayBody.tools;
+    } else if (isToolsRef && defEntry && Array.isArray(defEntry.tools)) {
+      displayBody.tools = defEntry.tools;
+    }
+  }
+
+  // 2. Extract & optionally hide System Prompt across all LLM wire formats
+  const extractedSystems = [];
+  for (const key of ["instructions", "system", "systemInstruction", "system_instruction"]) {
+    if (rawBody[key] !== undefined && rawBody[key] !== null && rawBody[key] !== "") {
+      extractedSystems.push({
+        source: key,
+        chars: serializedLength(rawBody[key]),
+        value: rawBody[key],
+      });
+      if (hideSystem) {
+        delete displayBody[key];
+      }
+    }
+  }
+
+  let messageField = null;
+  let totalMessages = 0;
+  let visibleMessages = 0;
+  if (Array.isArray(rawBody.messages)) {
+    messageField = "messages";
+    totalMessages = rawBody.messages.length;
+    const filtered = [];
+    for (let i = 0; i < rawBody.messages.length; i += 1) {
+      const msg = rawBody.messages[i];
+      if (isSystemRole(msg)) {
+        extractedSystems.push({
+          source: `messages[${i}] (${msg.role})`,
+          role: String(msg.role),
+          chars: serializedLength(msg),
+          value: msg,
+        });
+        if (!hideSystem) filtered.push(msg);
+      } else {
+        filtered.push(msg);
+      }
+    }
+    if (hideSystem) displayBody.messages = filtered;
+    visibleMessages = hideSystem ? filtered.length : totalMessages;
+  } else if (Array.isArray(rawBody.input)) {
+    messageField = "input";
+    totalMessages = rawBody.input.length;
+    const filtered = [];
+    for (let i = 0; i < rawBody.input.length; i += 1) {
+      const item = rawBody.input[i];
+      if (isSystemRole(item)) {
+        extractedSystems.push({
+          source: `input[${i}] (${item.role})`,
+          role: String(item.role),
+          chars: serializedLength(item),
+          value: item,
+        });
+        if (!hideSystem) filtered.push(item);
+      } else {
+        filtered.push(item);
+      }
+    }
+    if (hideSystem) displayBody.input = filtered;
+    visibleMessages = hideSystem ? filtered.length : totalMessages;
+  } else if (Array.isArray(rawBody.contents)) {
+    messageField = "contents";
+    totalMessages = rawBody.contents.length;
+    visibleMessages = totalMessages;
+  }
+
+  const systemChars = extractedSystems.reduce((sum, item) => sum + item.chars, 0);
+
+  return {
+    context: ctx,
+    hideSystem,
+    hideTools,
+    displayBody,
+    messageField,
+    totalMessages,
+    visibleMessages,
+    hiddenSystemMessages: Math.max(0, totalMessages - visibleMessages),
+    systemSummary: {
+      present: extractedSystems.length > 0,
+      count: extractedSystems.length,
+      chars: systemChars,
+      hash: ctx.systemPromptHash,
+      entries: extractedSystems,
+    },
+    toolsSummary: {
+      present: hasTools,
+      count: toolsCount,
+      chars: toolsChars,
+      hash: toolHash,
+      names: toolsNames,
+      tools: resolvedTools,
+    },
+  };
+}

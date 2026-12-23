@@ -20,6 +20,7 @@ import {
   isModelCallError,
   isToolCallError,
   normalizeUsage,
+  projectLatestPayloadForDisplay,
   TRIAGE_TAG_PRESETS,
 } from "./traj-diagnostics.js";
 import {
@@ -73,9 +74,12 @@ const state = {
   // Inspector state
   selectedId: null,
   lastRenderedDocId: null,
-  detailTab: "timeline", // timeline | diag | defs | triage | raw
+  detailTab: "timeline", // timeline | diag | defs | payload | triage | raw
   timelineFilter: "all", // all | conv | runs | errors
   rawSearch: "",
+  payloadSearch: "",
+  payloadHideSystem: true,
+  payloadHideTools: true,
   loadingId: null,
   skeletonTimer: null,
   mobilePane: "list", // list | detail
@@ -123,6 +127,9 @@ export function resetTrajectoriesState() {
   state.detailTab = "timeline";
   state.timelineFilter = "all";
   state.rawSearch = "";
+  state.payloadSearch = "";
+  state.payloadHideSystem = true;
+  state.payloadHideTools = true;
   state.loadingId = null;
   state.mobilePane = "list";
   state.detailCache.clear();
@@ -142,6 +149,7 @@ export function selectTrajectoryId(id) {
     state.selectedId = next;
     state.timelineFilter = "all";
     state.rawSearch = "";
+    state.payloadSearch = "";
     state.openDetails.clear();
     state.expandedLargeBlocks.clear();
   }
@@ -255,6 +263,7 @@ export function stepTrajectorySelection(delta) {
   state.rightMode = "inspector";
   state.timelineFilter = "all";
   state.rawSearch = "";
+  state.payloadSearch = "";
   state.mobilePane = "detail";
   syncMobilePaneClass(container);
   ctx.onSelectTrajectory?.(target.id);
@@ -1094,6 +1103,7 @@ function renderListOnly(container, ctx) {
       if (changed) {
         state.timelineFilter = "all";
         state.rawSearch = "";
+        state.payloadSearch = "";
       }
       state.mobilePane = "detail";
       syncMobilePaneClass(container);
@@ -1622,6 +1632,7 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
       <button type="button" class="df-tab ${state.detailTab === "timeline" ? "is-active" : ""}" role="tab" id="tr-tab-timeline" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "timeline"}" data-dtab="timeline">${esc(t("traj.tabTimeline"))}</button>
       <button type="button" class="df-tab ${state.detailTab === "diag" ? "is-active" : ""}" role="tab" id="tr-tab-diag" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "diag"}" data-dtab="diag">${esc(t("traj.tabDiag"))}</button>
       <button type="button" class="df-tab ${state.detailTab === "defs" ? "is-active" : ""}" role="tab" id="tr-tab-defs" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "defs"}" data-dtab="defs">${esc(t("traj.tabDefs"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "payload" ? "is-active" : ""}" role="tab" id="tr-tab-payload" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "payload"}" data-dtab="payload">${esc(t("traj.tabPayload"))}</button>
       <button type="button" class="df-tab ${state.detailTab === "triage" ? "is-active" : ""}" role="tab" id="tr-tab-triage" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "triage"}" data-dtab="triage">${esc(t("traj.tabTriage"))}</button>
       <button type="button" class="df-tab ${state.detailTab === "raw" ? "is-active" : ""}" role="tab" id="tr-tab-raw" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "raw"}" data-dtab="raw">${esc(t("traj.tabRaw"))}</button>
     </div>
@@ -1636,6 +1647,7 @@ function renderDetailTabBody(doc, indexItem, renderedId) {
   if (state.detailTab === "timeline") return renderTimelineTab(doc, renderedId);
   if (state.detailTab === "diag") return renderDiagnosticsTab(doc, renderedId);
   if (state.detailTab === "defs") return renderDefsTab(doc, renderedId);
+  if (state.detailTab === "payload") return renderLatestPayloadTab(doc, renderedId);
   if (state.detailTab === "triage") return renderTriageTab(doc, indexItem, renderedId);
   return renderRawTab(doc, renderedId);
 }
@@ -1949,6 +1961,53 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
 
   pane.querySelector("#tr-download-raw")?.addEventListener("click", () => {
     downloadJson(`${renderedId}.json`, selectedDoc);
+  });
+
+  // Latest Payload tab events
+  const payloadSearchEl = pane.querySelector("#tr-payload-search");
+  payloadSearchEl?.addEventListener("input", (e) => {
+    state.payloadSearch = e.target.value;
+    const pos = e.target.selectionStart;
+    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, { skipScrollClamp: true });
+    const nextInput = pane.querySelector("#tr-payload-search");
+    if (nextInput) {
+      nextInput.focus({ preventScroll: true });
+      if (typeof pos === "number") nextInput.setSelectionRange(pos, pos);
+    }
+  });
+
+  pane.querySelector("#tr-payload-hide-system")?.addEventListener("click", () => {
+    state.payloadHideSystem = !state.payloadHideSystem;
+    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, {
+      skipScrollClamp: true,
+      restoreFocusSel: "#tr-payload-hide-system",
+    });
+  });
+
+  pane.querySelector("#tr-payload-hide-tools")?.addEventListener("click", () => {
+    state.payloadHideTools = !state.payloadHideTools;
+    swapDetailBody(pane, selectedDoc, selectedItem, renderedId, {
+      skipScrollClamp: true,
+      restoreFocusSel: "#tr-payload-hide-tools",
+    });
+  });
+
+  pane.querySelector("#tr-copy-payload")?.addEventListener("click", async (e) => {
+    const view = projectLatestPayloadForDisplay(selectedDoc, {
+      hideSystem: state.payloadHideSystem,
+      hideTools: state.payloadHideTools,
+    });
+    if (!view) return;
+    await safeCopy(prettyJson(view.displayBody), e.currentTarget);
+  });
+
+  pane.querySelector("#tr-download-payload")?.addEventListener("click", () => {
+    const view = projectLatestPayloadForDisplay(selectedDoc, {
+      hideSystem: state.payloadHideSystem,
+      hideTools: state.payloadHideTools,
+    });
+    if (!view) return;
+    downloadJson(`${renderedId}-latest-payload.json`, view.displayBody);
   });
 
   // Triage & Eval tab events
@@ -3164,6 +3223,213 @@ function renderDefsTab(doc, renderedId) {
           }
         </div>
       </div>
+    </div>
+  `;
+}
+
+function formatCompactChars(chars) {
+  const n = Number(chars || 0);
+  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  return String(n);
+}
+
+function renderLatestPayloadTab(doc, renderedId) {
+  const view = projectLatestPayloadForDisplay(doc, {
+    hideSystem: state.payloadHideSystem,
+    hideTools: state.payloadHideTools,
+  });
+
+  if (!view) {
+    const reqRecordingDisabled =
+      doc.meta?.settingsSummary?.llmRequestRecordingEnabled === false ||
+      doc.meta?.settingsSummary?.trajectoryRecordingMode === "lite";
+    const extVer = String(doc.meta?.extensionVersion || "");
+    const anyIncomplete = (Array.isArray(doc.runs) ? doc.runs : []).some(
+      (r) => r?.recordingComplete === false,
+    );
+    const hint = reqRecordingDisabled
+      ? t("traj.payloadMissingDisabledHint")
+      : anyIncomplete &&
+          extVer &&
+          extVer.localeCompare("0.101.2", undefined, { numeric: true }) >= 0
+        ? t("traj.payloadMissingIncompleteHint")
+        : t("traj.payloadMissingLegacyHint");
+    return renderEmptyState({
+      iconName: "docs",
+      title: t("traj.payloadMissingTitle"),
+      hint,
+      compact: true,
+    });
+  }
+
+  const { context, systemSummary, toolsSummary } = view;
+  const docKey = renderedId || "doc";
+  const formattedJson = prettyJson(view.displayBody);
+  const query = state.payloadSearch.trim().toLowerCase();
+  const payloadKey = `${docKey}:latest-payload:${view.hideSystem ? "hs" : "ss"}:${view.hideTools ? "ht" : "st"}`;
+
+  let jsonBodyHtml = "";
+  let matchInfo = "";
+  if (query) {
+    const lines = formattedJson.split("\n");
+    const matched = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].toLowerCase().includes(query)) {
+        matched.push(`${String(i + 1).padStart(5, " ")} │ ${lines[i]}`);
+        if (matched.length >= 400) break;
+      }
+    }
+    matchInfo =
+      matched.length > 0
+        ? `${matched.length}${matched.length >= 400 ? "+" : ""} ${t("traj.rawMatches")}`
+        : t("traj.rawNoMatches");
+    jsonBodyHtml =
+      matched.length > 0
+        ? `<pre class="df-pre df-pre-unbounded">${esc(matched.join("\n"))}</pre>`
+        : renderEmptyState({ iconName: "search", title: t("traj.rawNoMatches"), compact: true });
+  } else {
+    jsonBodyHtml = renderTruncatablePre(
+      formattedJson,
+      payloadKey,
+      30000,
+      "df-pre df-pre-unbounded",
+      t("traj.showFullRawJson"),
+    );
+  }
+
+  const callPosLabel =
+    context.callPosition !== null && context.totalCalls > 0
+      ? `#${context.callPosition} / ${context.totalCalls}`
+      : context.callOrdinal !== null
+        ? `#${context.callOrdinal}`
+        : "";
+  const cachePct =
+    context.usage.inputTokens > 0 && context.usage.cacheReadTokens > 0
+      ? Math.round((context.usage.cacheReadTokens / context.usage.inputTokens) * 100)
+      : null;
+
+  const msgSummaryText =
+    view.totalMessages > 0
+      ? view.hiddenSystemMessages > 0
+        ? `${view.visibleMessages} / ${view.totalMessages} ${t("traj.payloadMessagesUnit")} (${view.hiddenSystemMessages} ${t("traj.payloadHiddenMsgsSuffix")})`
+        : `${view.totalMessages} ${t("traj.payloadMessagesUnit")}`
+      : "";
+
+  const hiddenSystemDrawer =
+    view.hideSystem && systemSummary.present
+      ? (() => {
+          const detKey = `${docKey}:payload:hidden-sys`;
+          const combinedText = systemSummary.entries
+            .map((entry) =>
+              typeof entry.value === "string" ? entry.value : prettyJson(entry.value),
+            )
+            .join("\n\n");
+          const copyKey = registerCopyText(combinedText);
+          return `
+            <details class="df-details" data-detail-key="${esc(detKey)}" ${state.openDetails.has(detKey) ? "open" : ""}>
+              <summary>
+                ${icon("chevron")}
+                <span class="df-pill">${esc(t("traj.payloadHiddenSystemSummary"))}</span>
+                <span class="muted mono" style="font-size:11.5px">${systemSummary.count} · ${formatNumber(systemSummary.chars)} ${esc(t("traj.charsUnit"))}</span>
+                ${
+                  systemSummary.hash
+                    ? `<button type="button" class="df-pill df-pill-action mono" style="margin-left:auto" data-jump-def="prompt:${esc(systemSummary.hash)}">${esc(t("traj.payloadViewInDefs"))}</button>`
+                    : ""
+                }
+              </summary>
+              <div class="df-details-body" style="display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <span class="muted mono" style="font-size:11px">${esc(systemSummary.entries.map((e) => e.source).join(" · "))}</span>
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                </div>
+                ${renderTruncatablePre(combinedText, `${detKey}:pre`, 6000)}
+              </div>
+            </details>`;
+        })()
+      : "";
+
+  const hiddenToolsDrawer =
+    view.hideTools && toolsSummary.present
+      ? (() => {
+          const detKey = `${docKey}:payload:hidden-tools`;
+          const toolsJson = prettyJson(toolsSummary.tools);
+          const copyKey = registerCopyText(toolsJson);
+          return `
+            <details class="df-details" data-detail-key="${esc(detKey)}" ${state.openDetails.has(detKey) ? "open" : ""}>
+              <summary>
+                ${icon("chevron")}
+                <span class="df-pill">${esc(t("traj.payloadHiddenToolsSummary"))}</span>
+                <span class="muted mono" style="font-size:11.5px">${formatNumber(toolsSummary.count)} ${esc(t("traj.toolsCountUnit"))} · ${formatNumber(toolsSummary.chars)} ${esc(t("traj.charsUnit"))}</span>
+                ${
+                  toolsSummary.hash
+                    ? `<button type="button" class="df-pill df-pill-action mono" style="margin-left:auto" data-jump-def="tools:${esc(toolsSummary.hash)}">${esc(t("traj.payloadViewInDefs"))}</button>`
+                    : ""
+                }
+              </summary>
+              <div class="df-details-body" style="display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                  ${
+                    toolsSummary.names.length > 0
+                      ? `<div class="df-signal-row" style="margin:0;flex:1">
+                          ${toolsSummary.names.map((n) => `<span class="df-pill mono">${esc(n)}</span>`).join("")}
+                        </div>`
+                      : `<span></span>`
+                  }
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}" style="flex-shrink:0">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                </div>
+                ${renderTruncatablePre(toolsJson, `${detKey}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
+              </div>
+            </details>`;
+        })()
+      : "";
+
+  return `
+    <div class="df-timeline">
+      <div class="df-msg-card">
+        <div class="df-msg-head" style="flex-wrap:wrap;gap:6px">
+          <span class="df-pill df-pill-blue">${esc(t("traj.payloadCallBadge"))}${callPosLabel ? ` ${esc(callPosLabel)}` : ""}</span>
+          ${context.model ? `<span class="df-pill mono">${esc(context.model)}</span>` : ""}
+          ${context.attempt && context.attempt > 1 ? `<span class="df-pill df-pill-amber">${esc(t("traj.attemptBadge"))} #${context.attempt}</span>` : ""}
+          ${context.incomplete ? `<span class="df-pill df-pill-amber">${esc(t("traj.payloadIncompleteBadge"))}</span>` : ""}
+          ${
+            context.usage.hasData
+              ? `<span class="muted mono" style="font-size:11.5px">In ${formatNumber(context.usage.inputTokens)}${context.usage.cacheReadTokens ? ` · Cache ${formatNumber(context.usage.cacheReadTokens)}${cachePct !== null ? ` (${cachePct}%)` : ""}` : ""}</span>`
+              : ""
+          }
+          ${msgSummaryText ? `<span class="muted mono" style="font-size:11.5px">${esc(msgSummaryText)}</span>` : ""}
+          <span class="muted mono" style="margin-left:auto;font-size:11.5px">${esc(t("traj.payloadDisplayedSize"))} ${esc(formatBytes(new TextEncoder().encode(formattedJson).byteLength))}</span>
+        </div>
+        ${
+          context.providerEndpoint || context.capturedAt
+            ? `<div class="df-row-meta" style="padding:6px 12px;border-top:1px solid var(--border);font-size:11px">
+                ${context.providerEndpoint ? `<span class="mono truncate" title="${esc(context.providerEndpoint)}">${esc(context.providerEndpoint)}</span>` : ""}
+                ${context.capturedAt ? `<span class="muted" style="margin-left:auto">${esc(formatTime(context.capturedAt))}</span>` : ""}
+              </div>`
+            : ""
+        }
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="df-search-wrap" style="flex:1 1 220px">
+          <span class="df-search-icon">${icon("search")}</span>
+          <input class="df-input" id="tr-payload-search" value="${esc(state.payloadSearch)}" placeholder="${esc(t("traj.payloadSearchPlaceholder"))}" aria-label="${esc(t("traj.payloadSearchPlaceholder"))}">
+        </div>
+        <div class="df-filter-chips" style="margin:0">
+          <button type="button" class="df-filter-chip ${view.hideSystem ? "is-active" : ""}" id="tr-payload-hide-system" aria-pressed="${view.hideSystem}">
+            ${esc(t("traj.payloadHideSystem"))}${systemSummary.present ? ` (${esc(formatCompactChars(systemSummary.chars))})` : ""}
+          </button>
+          <button type="button" class="df-filter-chip ${view.hideTools ? "is-active" : ""}" id="tr-payload-hide-tools" aria-pressed="${view.hideTools}">
+            ${esc(t("traj.payloadHideTools"))}${toolsSummary.present ? ` (${toolsSummary.count})` : ""}
+          </button>
+        </div>
+        ${matchInfo ? `<span class="muted mono" style="font-size:11.5px">${esc(matchInfo)}</span>` : ""}
+        <button type="button" class="df-btn df-btn-sm" id="tr-copy-payload">${icon("copy")}<span>${esc(t("common.copy"))} JSON</span></button>
+        <button type="button" class="df-btn df-btn-sm" id="tr-download-payload">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
+      </div>
+
+      ${hiddenSystemDrawer}
+      ${hiddenToolsDrawer}
+      ${jsonBodyHtml}
     </div>
   `;
 }
