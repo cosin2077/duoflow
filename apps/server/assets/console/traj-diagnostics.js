@@ -530,9 +530,20 @@ export function buildWaterfallData(doc) {
  * Extract per-step Token & Context Bloat trend + aggregated topHeavyMessages.
  */
 export function buildContextTrendData(doc) {
+  const zh = getLocale() === "zh-CN";
   const runs = Array.isArray(doc?.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
   const steps = [];
   const heavyMap = new Map();
+  const cacheDropCounts = {
+    sys_changed: 0,
+    tools_changed: 0,
+    history_folded: 0,
+    cold_miss: 0,
+    cache_lag: 0,
+  };
+  let warmInputTokens = 0;
+  let warmCacheReadTokens = 0;
+  let prevMeasuredStep = null;
 
   let seq = 0;
   for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
@@ -543,14 +554,80 @@ export function buildContextTrendData(doc) {
       seq += 1;
       const usage = normalizeUsage(c.response?.usage);
       const cs = c.contextStats && typeof c.contextStats === "object" ? c.contextStats : null;
+      const hasCacheField =
+        c.response?.usage &&
+        typeof c.response.usage === "object" &&
+        ("cacheReadTokens" in c.response.usage || "cachedTokens" in c.response.usage);
       const cacheHitRatio =
         typeof cs?.cacheHitRatio === "number" && Number.isFinite(cs.cacheHitRatio)
           ? cs.cacheHitRatio
-          : usage.inputTokens > 0 && usage.cacheReadTokens > 0
+          : usage.inputTokens > 0 && (usage.cacheReadTokens > 0 || hasCacheField)
             ? usage.cacheReadTokens / usage.inputTokens
             : null;
 
-      steps.push({
+      let cacheDropReason = null;
+      if (usage.inputTokens > 0) {
+        if (prevMeasuredStep) {
+          warmInputTokens += usage.inputTokens;
+          warmCacheReadTokens += usage.cacheReadTokens;
+          const prevSys = prevMeasuredStep.systemPromptHash;
+          const curSys = c.systemPromptHash || "";
+          const prevTools = prevMeasuredStep.toolDefinitionsHash;
+          const curTools = c.toolDefinitionsHash || "";
+          const prevObs = Number(prevMeasuredStep.contextStats?.toolObservationChars || 0);
+          const curObs = Number(cs?.toolObservationChars || 0);
+          const prevIn = prevMeasuredStep.usage.inputTokens;
+          const prevCr = prevMeasuredStep.usage.cacheReadTokens;
+
+          if (prevSys && curSys && curSys !== prevSys) {
+            cacheDropReason = {
+              code: "sys_changed",
+              label: zh ? "系统提示词变更" : "Prompt changed",
+              tone: "red",
+            };
+          } else if (prevTools && curTools && curTools !== prevTools) {
+            cacheDropReason = {
+              code: "tools_changed",
+              label: zh ? "工具定义变更" : "Tools changed",
+              tone: "red",
+            };
+          } else if (
+            prevObs > 0 &&
+            curObs > 0 &&
+            curObs < prevObs - 500 &&
+            usage.cacheReadTokens < prevIn * 0.85
+          ) {
+            cacheDropReason = {
+              code: "history_folded",
+              label: zh ? "历史观测折叠" : "History folded",
+              tone: "amber",
+            };
+          } else if (usage.cacheReadTokens === 0 && (hasCacheField || prevCr > 0)) {
+            cacheDropReason = {
+              code: "cold_miss",
+              label: zh ? "路由/节点未命中" : "Routing miss",
+              tone: "amber",
+            };
+          } else if (
+            prevCr > 0 &&
+            usage.cacheReadTokens === prevCr &&
+            usage.inputTokens > prevIn + 256 &&
+            usage.cacheReadTokens < prevIn * 0.9
+          ) {
+            cacheDropReason = {
+              code: "cache_lag",
+              label: zh ? "缓存滞后(未增长)" : "Cache lag",
+              tone: "amber",
+            };
+          }
+          if (cacheDropReason) {
+            cacheDropCounts[cacheDropReason.code] =
+              (cacheDropCounts[cacheDropReason.code] || 0) + 1;
+          }
+        }
+      }
+
+      const step = {
         seq,
         runIndex: rIdx,
         ordinal: c.ordinal ?? cIdx + 1,
@@ -560,11 +637,14 @@ export function buildContextTrendData(doc) {
         toolDefinitionsHash: c.toolDefinitionsHash || "",
         usage,
         cacheHitRatio,
+        cacheDropReason,
         contextStats: cs,
         isError: isModelCallError(c),
         truncated: Boolean(c.response?.truncated || c.response?.finishReason === "length"),
         stepAnchor: `step-run-${rIdx}-llm-${c.ordinal ?? cIdx}`,
-      });
+      };
+      steps.push(step);
+      if (usage.inputTokens > 0) prevMeasuredStep = step;
 
       if (Array.isArray(cs?.topHeavyMessages)) {
         for (const msg of cs.topHeavyMessages) {
@@ -589,8 +669,21 @@ export function buildContextTrendData(doc) {
   const maxInput = Math.max(1, ...steps.map((s) => s.usage.inputTokens));
   const maxChars = Math.max(1, ...steps.map((s) => Number(s.contextStats?.totalRequestChars || 0)));
   const heavyMessages = [...heavyMap.values()].sort((a, b) => b.chars - a.chars).slice(0, 12);
+  const warmCacheHitRatio =
+    warmInputTokens > 0
+      ? Math.round((warmCacheReadTokens / warmInputTokens) * 10000) / 10000
+      : null;
 
-  return { steps, maxInput, maxChars, heavyMessages };
+  return {
+    steps,
+    maxInput,
+    maxChars,
+    heavyMessages,
+    warmCacheHitRatio,
+    warmInputTokens,
+    warmCacheReadTokens,
+    cacheDropCounts,
+  };
 }
 
 /**
@@ -602,40 +695,71 @@ export function buildTrajectoryInsights(doc, indexItem) {
   const meta = doc?.meta || {};
   const runs = Array.isArray(doc?.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
   const defs = doc?.contextDefinitions || {};
+  const ctxTrend = buildContextTrendData(doc);
   const insights = [];
 
   // 1. Prompt Cache bust due to System Prompt drift
   const promptHashes = Object.keys(defs.systemPrompts || {});
   const distinctPrompts = diag.distinctSystemPrompts ?? promptHashes.length;
   const cacheHit = diag.avgCacheHitRatio ?? indexItem?.avgCacheHitRatio ?? null;
+  const warmCacheHit =
+    diag.warmCacheHitRatio ?? indexItem?.warmCacheHitRatio ?? ctxTrend.warmCacheHitRatio ?? null;
+  const effectiveCacheHit = warmCacheHit ?? cacheHit;
   if (distinctPrompts > 1) {
     insights.push({
-      severity: cacheHit !== null && cacheHit < 0.35 ? "error" : "warn",
+      severity: effectiveCacheHit !== null && effectiveCacheHit < 0.35 ? "error" : "warn",
       title: zh
         ? `检测到 ${distinctPrompts} 个不同的 System Prompt`
         : `${distinctPrompts} distinct System Prompts detected`,
       detail: zh
         ? cacheHit !== null
-          ? `会话中途提示词发生漂移，平均缓存命中率仅 ${Math.round(cacheHit * 100)}%，建议对比 Prompt Diff 消除动态前缀。`
+          ? `会话中途提示词发生漂移，总命中率 ${Math.round(cacheHit * 100)}%${warmCacheHit !== null ? `（热阶段 ${Math.round(warmCacheHit * 100)}%）` : ""}，建议对比 Prompt Diff 消除动态前缀。`
           : "会话中途 System Prompt 发生变化，容易触发 KV Cache 失效，可查看 Diff 排查动态内容。"
         : cacheHit !== null
-          ? `Mid-session prompt drift likely degraded KV Cache hit rate (${Math.round(cacheHit * 100)}%). Inspect the Prompt Diff to remove dynamic prefixes.`
+          ? `Mid-session prompt drift likely degraded KV Cache hit rate (${Math.round(cacheHit * 100)}% overall${warmCacheHit !== null ? `, ${Math.round(warmCacheHit * 100)}% warm` : ""}). Inspect the Prompt Diff to remove dynamic prefixes.`
           : "Mid-session System Prompt drift detected; inspect the Prompt Diff to keep prefix stable for prompt caching.",
       action: { type: "defs-diff", label: zh ? "查看 Diff" : "View Diff" },
     });
   } else if (
-    cacheHit !== null &&
+    effectiveCacheHit !== null &&
     (diag.modelCalls ?? indexItem?.modelCalls ?? 0) >= 3 &&
-    cacheHit < 0.25
+    effectiveCacheHit < 0.25
   ) {
     insights.push({
       severity: "warn",
       title: zh
-        ? `KV Cache 命中率偏低 (${Math.round(cacheHit * 100)}%)`
-        : `Low KV Cache hit rate (${Math.round(cacheHit * 100)}%)`,
+        ? `KV Cache 热阶段命中率偏低 (${Math.round(effectiveCacheHit * 100)}%)`
+        : `Low warm KV Cache hit rate (${Math.round(effectiveCacheHit * 100)}%)`,
       detail: zh
-        ? "多次模型调用但缓存复用率低于 25%，请检查是否存在高频压缩、工具定义变化或提供商未开启前缀缓存。"
-        : "Cache reuse stayed under 25% across multiple LLM calls; check for frequent compaction, changing tool schemas, or provider caching support.",
+        ? "排除首轮冷启动后缓存复用率仍低于 25%，请检查是否存在高频压缩、工具定义变化或网关路由未开启粘性缓存。"
+        : "Warm cache reuse stayed under 25% across multiple LLM calls; check for frequent compaction, changing tool schemas, or sticky routing.",
+      action: { type: "tab-diag", label: zh ? "查看步进缓存" : "Inspect steps" },
+    });
+  }
+
+  if (ctxTrend.cacheDropCounts.history_folded > 0) {
+    insights.push({
+      severity: "warn",
+      title: zh
+        ? `检测到 ${ctxTrend.cacheDropCounts.history_folded} 次历史观测折叠导致的缓存断崖`
+        : `${ctxTrend.cacheDropCounts.history_folded} cache drop(s) caused by mid-history observation folding`,
+      detail: zh
+        ? "历史工具输出在上下文中段被就地折叠或裁剪，导致其后的 KV Cache 失效并触发重算。"
+        : "Historical tool outputs were folded in-place mid-conversation, invalidating downstream KV Cache blocks.",
+      action: { type: "tab-diag", label: zh ? "查看步进缓存" : "Inspect steps" },
+    });
+  }
+
+  const routingIssues = ctxTrend.cacheDropCounts.cold_miss + ctxTrend.cacheDropCounts.cache_lag;
+  if (routingIssues >= 2 && distinctPrompts <= 1) {
+    insights.push({
+      severity: "info",
+      title: zh
+        ? `检测到 ${routingIssues} 次网关路由未命中或缓存写入滞后`
+        : `${routingIssues} upstream cache miss / lag step(s) detected`,
+      detail: zh
+        ? "System Prompt 与工具定义未发生变化，但热阶段仍出现缓存清零或未随历史增长，通常源于上游多节点路由漂移或异步 KV 写入延迟。"
+        : "System Prompt and tool schemas remained stable, yet warm calls missed or stalled — typically caused by upstream multi-node routing drift or async KV write lag.",
       action: { type: "tab-diag", label: zh ? "查看步进缓存" : "Inspect steps" },
     });
   }

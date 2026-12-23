@@ -687,4 +687,84 @@ describe("trajectory server auto-upload", () => {
     expect(serialized).not.toContain("arg-secret-777");
     expect(serialized).not.toContain("obs-query-888");
   });
+
+  it("computes warmCacheHitRatio excluding cold-start call #1 so short runs reflect true warm cache reuse", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    const msg = makeMessages(run.conversationId, "Analyze paper")[0]!;
+    const ctx = recorder.startRun({ run, messages: [msg] });
+    if (!ctx) throw new Error("expected context");
+
+    // Call 1: cold start (0 cached out of 50,000)
+    recorder.record(ctx, "model.http_request", {
+      requestId: "req-cold-1",
+      model: "dsv4",
+      startedAt: 1_764_000_000_100,
+      body: { model: "dsv4", messages: [{ role: "user", content: "Analyze paper" }] },
+    });
+    recorder.record(ctx, "model.response", {
+      requestId: "req-cold-1",
+      model: "dsv4",
+      text: "",
+      toolCalls: [],
+      usage: { inputTokens: 50_000, outputTokens: 500, totalTokens: 50_500, cacheReadTokens: 0 },
+      finishReason: "tool_calls",
+      durationMs: 1200,
+    });
+
+    // Call 2: warm call (44,000 cached out of 52,000 = 84.62%)
+    recorder.record(ctx, "model.http_request", {
+      requestId: "req-warm-2",
+      model: "dsv4",
+      startedAt: 1_764_000_005_100,
+      body: { model: "dsv4", messages: [{ role: "user", content: "Analyze paper" }] },
+    });
+    recorder.record(ctx, "model.response", {
+      requestId: "req-warm-2",
+      model: "dsv4",
+      text: "Done",
+      toolCalls: [],
+      usage: {
+        inputTokens: 52_000,
+        outputTokens: 600,
+        totalTokens: 52_600,
+        cacheReadTokens: 44_000,
+      },
+      finishReason: "stop",
+      durationMs: 900,
+    });
+
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    const trace = (await recorder.list())[0]!;
+    const snapshot = await recorder.snapshot(trace.id);
+    const payload = buildServerTrajectoryPayload({
+      snapshot,
+      event: {
+        runId: run.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: run.conversationId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      settings,
+      conversationData: {
+        messages: [msg],
+        runRecords: [run],
+        toolCallRecords: [],
+        subAgentRuns: [],
+        artifacts: [],
+      },
+    });
+    if (!payload) throw new Error("expected payload");
+    expect(payload.diagnostics?.avgCacheHitRatio).toBeCloseTo(44_000 / 102_000, 3);
+    expect(payload.diagnostics?.warmCacheHitRatio).toBeCloseTo(44_000 / 52_000, 3);
+    expect(payload.diagnostics?.signals).not.toContain("low_cache_hit");
+  });
 });

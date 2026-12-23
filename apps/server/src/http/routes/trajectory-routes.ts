@@ -51,6 +51,7 @@ export const TrajectoryDiagnosticsSchema = z
     totalReasoningTokens: z.number().int().nonnegative().optional(),
     peakInputTokens: z.number().int().nonnegative().optional(),
     avgCacheHitRatio: z.number().nullable().optional(),
+    warmCacheHitRatio: z.number().nullable().optional(),
     totalDurationMs: z.number().nonnegative().optional(),
     totalModelWorkMs: z.number().nonnegative().optional(),
     toolFailureCount: z.number().int().nonnegative().optional(),
@@ -192,6 +193,7 @@ export const TrajectoryIndexItemSchema = z
     totalReasoningTokens: z.number().int().nonnegative().optional(),
     peakInputTokens: z.number().int().nonnegative().optional(),
     avgCacheHitRatio: z.number().nullable().optional(),
+    warmCacheHitRatio: z.number().nullable().optional(),
     totalModelWorkMs: z.number().nonnegative().optional(),
     toolFailures: z.number().int().nonnegative().optional(),
     modelErrors: z.number().int().nonnegative().optional(),
@@ -461,6 +463,9 @@ function summarizeTrajectory(
     ...(body.diagnostics?.avgCacheHitRatio !== undefined
       ? { avgCacheHitRatio: body.diagnostics.avgCacheHitRatio }
       : {}),
+    ...(body.diagnostics?.warmCacheHitRatio !== undefined
+      ? { warmCacheHitRatio: body.diagnostics.warmCacheHitRatio }
+      : {}),
     ...(totalModelWorkMs > 0 ? { totalModelWorkMs: Math.round(totalModelWorkMs) } : {}),
     ...(toolFailures > 0 || body.diagnostics?.toolFailureCount !== undefined
       ? { toolFailures }
@@ -660,6 +665,8 @@ export function computeTrajectoryAnalytics(
   let modelWorkCount = 0;
   let cacheRatioSum = 0;
   let cacheRatioCount = 0;
+  let warmCacheRatioSum = 0;
+  let warmCacheRatioCount = 0;
   const durations: number[] = [];
 
   const trendMap = new Map<
@@ -759,6 +766,10 @@ export function computeTrajectoryAnalytics(
     if (typeof item.avgCacheHitRatio === "number" && Number.isFinite(item.avgCacheHitRatio)) {
       cacheRatioSum += item.avgCacheHitRatio;
       cacheRatioCount += 1;
+    }
+    if (typeof item.warmCacheHitRatio === "number" && Number.isFinite(item.warmCacheHitRatio)) {
+      warmCacheRatioSum += item.warmCacheHitRatio;
+      warmCacheRatioCount += 1;
     }
     const dur =
       typeof item.durationMs === "number" &&
@@ -908,6 +919,8 @@ export function computeTrajectoryAnalytics(
       totalCacheReadTokens,
       totalReasoningTokens,
       avgCacheHitRatio: cacheRatioCount > 0 ? cacheRatioSum / cacheRatioCount : null,
+      avgWarmCacheHitRatio:
+        warmCacheRatioCount > 0 ? warmCacheRatioSum / warmCacheRatioCount : null,
       totalToolCalls,
       totalToolFailures,
       toolFailureRate: totalToolCalls > 0 ? totalToolFailures / totalToolCalls : 0,

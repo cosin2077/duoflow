@@ -59,6 +59,7 @@ export interface ServerTrajectoryDiagnostics {
   totalReasoningTokens: number;
   peakInputTokens: number;
   avgCacheHitRatio: number | null;
+  warmCacheHitRatio: number | null;
   totalDurationMs: number;
   totalModelWorkMs: number;
   toolFailureCount: number;
@@ -307,6 +308,9 @@ function computeDiagnostics(input: {
   let repeatedToolCallCount = 0;
   let incompleteRecording = false;
   let cacheDenominator = 0;
+  let cacheScoredCalls = 0;
+  let warmCacheDenominator = 0;
+  let warmCacheReadTokens = 0;
 
   for (const run of runs) {
     if (!run.recordingComplete) incompleteRecording = true;
@@ -331,7 +335,14 @@ function computeDiagnostics(input: {
       totalCacheReadTokens += cacheTok;
       totalReasoningTokens += reasonTok;
       if (inTok > peakInputTokens) peakInputTokens = inTok;
-      if (inTok > 0 && usage && "cacheReadTokens" in usage) cacheDenominator += inTok;
+      if (inTok > 0 && usage && "cacheReadTokens" in usage) {
+        cacheDenominator += inTok;
+        cacheScoredCalls += 1;
+        if (cacheScoredCalls > 1) {
+          warmCacheDenominator += inTok;
+          warmCacheReadTokens += cacheTok;
+        }
+      }
     }
 
     const seenToolSignatures = new Set<string>();
@@ -372,6 +383,10 @@ function computeDiagnostics(input: {
     cacheDenominator > 0
       ? Math.round((totalCacheReadTokens / cacheDenominator) * 10_000) / 10_000
       : null;
+  const warmCacheHitRatio =
+    warmCacheDenominator > 0
+      ? Math.round((warmCacheReadTokens / warmCacheDenominator) * 10_000) / 10_000
+      : null;
 
   const signals: string[] = [];
   if (toolFailureCount > 0) signals.push("tool_failures");
@@ -384,7 +399,8 @@ function computeDiagnostics(input: {
   if (incompleteMessageCount > 0) signals.push("incomplete_messages");
   if (incompleteRecording) signals.push("incomplete_recording");
   if (peakInputTokens >= 64_000) signals.push("high_input_tokens");
-  if (avgCacheHitRatio !== null && modelCalls >= 3 && avgCacheHitRatio < 0.25) {
+  const effectiveCacheHitRatio = warmCacheHitRatio ?? avgCacheHitRatio;
+  if (effectiveCacheHitRatio !== null && modelCalls >= 3 && effectiveCacheHitRatio < 0.25) {
     signals.push("low_cache_hit");
   }
 
@@ -401,6 +417,7 @@ function computeDiagnostics(input: {
     totalReasoningTokens,
     peakInputTokens,
     avgCacheHitRatio,
+    warmCacheHitRatio,
     totalDurationMs,
     totalModelWorkMs,
     toolFailureCount,

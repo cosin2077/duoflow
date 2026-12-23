@@ -998,13 +998,17 @@ it("injects published and enabled site skill guides into contextMessages while o
   ]);
 });
 
-it("includes current local date context and structured UI filtering guidance in base system prompt", () => {
+it("includes current local date context at the end of base system prompt for cross-day prefix caching", () => {
   const settings = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   const runtime = buildAgentRuntimeCustomization(settings, "https://example.test", new Set());
   expect(runtime.systemPrompt).toMatch(
     /当前日期：\d{4}-\d{2}-\d{2}（[A-Za-z]+，UTC[+-]\d{2}:\d{2}）/,
   );
   expect(runtime.systemPrompt).toContain("结构化筛选与站内 UI 优先");
+  const dateIndex = runtime.systemPrompt.indexOf("当前日期：");
+  const boundaryIndex = runtime.systemPrompt.indexOf("## 运行与安全边界");
+  expect(boundaryIndex).toBeGreaterThan(0);
+  expect(dateIndex).toBeGreaterThan(boundaryIndex);
 });
 
 it("keeps prefix memory byte-identical across queries and places per-turn recall in transient tail messages", () => {

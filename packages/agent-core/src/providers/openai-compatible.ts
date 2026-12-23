@@ -249,7 +249,11 @@ export function buildOpenAiRequestBody(
   profile: { model: string },
   request: ModelRequest,
   outputTokenParameter: "max_completion_tokens" | "max_tokens" = "max_completion_tokens",
-  options: { includeThinkingParam?: boolean; includeReasoningEffort?: boolean } = {},
+  options: {
+    includeThinkingParam?: boolean;
+    includeReasoningEffort?: boolean;
+    includePromptCacheKey?: boolean;
+  } = {},
 ): Record<string, unknown> {
   const disableThinking = request.thinking === false || request.reasoningEffort === "off";
   const minimalEffort = disableThinking
@@ -259,6 +263,9 @@ export function buildOpenAiRequestBody(
     model: profile.model,
     stream: true,
     stream_options: { include_usage: true },
+    ...(options.includePromptCacheKey !== false && request.sessionId?.trim()
+      ? { prompt_cache_key: request.sessionId.trim() }
+      : {}),
     ...(disableThinking
       ? {
           ...(options.includeThinkingParam !== false ? { thinking: { type: "disabled" } } : {}),
@@ -295,6 +302,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
   private outputTokenParameter: "max_completion_tokens" | "max_tokens" = "max_completion_tokens";
   private supportsThinkingParam = true;
   private supportsReasoningEffortParam = true;
+  private supportsPromptCacheKeyParam = true;
 
   constructor(
     profile: unknown,
@@ -320,6 +328,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
       outputTokenParameter: "max_completion_tokens" | "max_tokens",
       includeThinkingParam: boolean,
       includeReasoningEffort: boolean,
+      includePromptCacheKey: boolean,
     ) =>
       fetchProviderStream(
         this.fetchImplementation,
@@ -335,6 +344,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             buildOpenAiRequestBody(this.profile, request, outputTokenParameter, {
               includeThinkingParam,
               includeReasoningEffort,
+              includePromptCacheKey,
             }),
           ),
         },
@@ -344,14 +354,17 @@ export class OpenAiCompatibleProvider implements ModelProvider {
 
     let response: Response | undefined;
     let currentOutputParam = this.outputTokenParameter;
+    let flippedOutputParam = false;
     let currentThinkingParam = this.supportsThinkingParam;
     let currentReasoningParam = this.supportsReasoningEffortParam;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    let currentPromptCacheKeyParam = this.supportsPromptCacheKeyParam;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         response = await fetchStream(
           currentOutputParam,
           currentThinkingParam,
           currentReasoningParam,
+          currentPromptCacheKeyParam,
         );
         break;
       } catch (error) {
@@ -359,6 +372,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           throw error;
         }
         const rejectsOutputParam =
+          !flippedOutputParam &&
           request.maxOutputTokens !== undefined &&
           new RegExp(
             `(?:unsupported|unknown|unrecognized|unexpected)\\s+(?:request\\s+|keyword\\s+)?(?:parameter|argument|field)(?:\\s+supplied)?\\s*:?\\s*["']?${currentOutputParam}\\b|\\b${currentOutputParam}\\b["']?\\s*(?::|is|was)?\\s*(?:not supported|unsupported)|(?:does not support|doesn't support)\\s*["']?${currentOutputParam}\\b`,
@@ -366,6 +380,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           ).test(error.message);
         if (rejectsOutputParam) {
           signal.throwIfAborted();
+          flippedOutputParam = true;
           currentOutputParam =
             currentOutputParam === "max_completion_tokens" ? "max_tokens" : "max_completion_tokens";
           this.outputTokenParameter = currentOutputParam;
@@ -387,6 +402,16 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           signal.throwIfAborted();
           currentReasoningParam = false;
           this.supportsReasoningEffortParam = false;
+          continue;
+        }
+        const rejectsPromptCacheKeyParam =
+          currentPromptCacheKeyParam &&
+          Boolean(request.sessionId?.trim()) &&
+          /\bprompt_cache_key\b/iu.test(error.message);
+        if (rejectsPromptCacheKeyParam) {
+          signal.throwIfAborted();
+          currentPromptCacheKeyParam = false;
+          this.supportsPromptCacheKeyParam = false;
           continue;
         }
         throw error;

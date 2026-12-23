@@ -13,12 +13,28 @@ import { stringifyPromptEnvelope } from "./prompt-envelope";
 
 const PAGE_STATE_TOOLS = new Set(["page_snapshot", "get_page_text", "resolve_text"]);
 const STALE_PAGE_STATE_RESULT = "[历史页面状态已过期，如需最新状态请重新调用 page_snapshot]";
-const SNAPSHOT_FOLD_TRIGGER_COUNT = 4;
+// Quantized batch folding keeps older page snapshots / HTML dumps bounded without mutating the
+// mid-history prefix on every single snapshot call (which would invalidate KV Prompt Cache on
+// every round). Folding only triggers once at 10, then stays byte-identical until 18, 26, ...
+const SNAPSHOT_FOLD_TRIGGER_COUNT = 10;
 const SNAPSHOT_FOLD_KEEP_RECENT = 2;
+const SNAPSHOT_FOLD_BATCH_SIZE = 8;
 const SNAPSHOT_FOLD_MIN_CHARS = 400;
-const HTML_FOLD_TRIGGER_COUNT = 4;
+const HTML_FOLD_TRIGGER_COUNT = 10;
 const HTML_FOLD_KEEP_RECENT = 2;
+const HTML_FOLD_BATCH_SIZE = 8;
 const HTML_FOLD_MIN_CHARS = 600;
+
+function computeQuantizedFoldCount(
+  totalCount: number,
+  triggerCount: number,
+  keepRecent: number,
+  batchSize: number,
+): number {
+  if (totalCount < triggerCount) return 0;
+  const foldable = Math.max(0, totalCount - keepRecent);
+  return Math.floor(foldable / batchSize) * batchSize;
+}
 
 function foldHistoricalPageSnapshot(raw: string): string {
   try {
@@ -434,16 +450,28 @@ export function projectModelContext(
       completedHtmlReads.push(message);
     }
   }
-  if (completedSnapshots.length >= SNAPSHOT_FOLD_TRIGGER_COUNT) {
-    for (const message of completedSnapshots.slice(0, -SNAPSHOT_FOLD_KEEP_RECENT)) {
+  const snapshotFoldCount = computeQuantizedFoldCount(
+    completedSnapshots.length,
+    SNAPSHOT_FOLD_TRIGGER_COUNT,
+    SNAPSHOT_FOLD_KEEP_RECENT,
+    SNAPSHOT_FOLD_BATCH_SIZE,
+  );
+  if (snapshotFoldCount > 0) {
+    for (const message of completedSnapshots.slice(0, snapshotFoldCount)) {
       const raw = message.toolResult?.result ?? message.content;
       if (raw.length > SNAPSHOT_FOLD_MIN_CHARS) {
         foldedToolResults.set(message.id, foldHistoricalPageSnapshot(raw));
       }
     }
   }
-  if (completedHtmlReads.length >= HTML_FOLD_TRIGGER_COUNT) {
-    for (const message of completedHtmlReads.slice(0, -HTML_FOLD_KEEP_RECENT)) {
+  const htmlFoldCount = computeQuantizedFoldCount(
+    completedHtmlReads.length,
+    HTML_FOLD_TRIGGER_COUNT,
+    HTML_FOLD_KEEP_RECENT,
+    HTML_FOLD_BATCH_SIZE,
+  );
+  if (htmlFoldCount > 0) {
+    for (const message of completedHtmlReads.slice(0, htmlFoldCount)) {
       const raw = message.toolResult?.result ?? message.content;
       if (raw.length > HTML_FOLD_MIN_CHARS) {
         foldedToolResults.set(message.id, foldHistoricalPageHtml(raw));

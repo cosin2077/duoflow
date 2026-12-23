@@ -1474,10 +1474,17 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
     indexItem?.durationMs ??
     runs.reduce((s, r) => s + Number(r.durationMs || 0), 0);
   const modelWorkMs = diag.totalModelWorkMs ?? indexItem?.totalModelWorkMs ?? 0;
+  const ctxTrendSummary = buildContextTrendData(doc);
   const rawCacheHitVal = diag.avgCacheHitRatio ?? diag.cacheHitRate ?? indexItem?.avgCacheHitRatio;
   const rawCacheHit =
     rawCacheHitVal !== undefined && rawCacheHitVal !== null ? Number(rawCacheHitVal) : NaN;
   const cacheRate = Number.isFinite(rawCacheHit) ? `${Math.round(rawCacheHit * 100)}%` : "—";
+  const rawWarmCacheVal =
+    diag.warmCacheHitRatio ?? indexItem?.warmCacheHitRatio ?? ctxTrendSummary.warmCacheHitRatio;
+  const rawWarmCache =
+    rawWarmCacheVal !== undefined && rawWarmCacheVal !== null ? Number(rawWarmCacheVal) : NaN;
+  const warmCacheRate = Number.isFinite(rawWarmCache) ? `${Math.round(rawWarmCache * 100)}%` : "";
+  const isZh = getLocale() === "zh-CN";
   const compactions = diag.compactionCount ?? indexItem?.compactionCount ?? 0;
   const autoSteer = diag.autoSteeringCount ?? indexItem?.autoSteeringCount ?? 0;
   const subAgents = Array.isArray(doc.subAgentRuns) ? doc.subAgentRuns.length : 0;
@@ -1575,10 +1582,19 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
         <div class="df-mini-stat-val" style="${peakPct !== null && peakPct >= 85 ? "color:var(--red-text)" : ""}">${formatNumber(peakInput)}</div>
         ${peakPct !== null ? `<div class="df-mini-stat-sub">${peakPct}% / ${formatNumber(ctxWindow)}</div>` : ""}
       </div>
-      <div class="df-mini-stat">
+      <div class="df-mini-stat" title="${esc(warmCacheRate ? (isZh ? `总命中率 ${cacheRate}（含首轮冷启动）；热阶段命中率 ${warmCacheRate}（剔除首轮冷启动）` : `Overall ${cacheRate} (incl. cold start #1); Warm ${warmCacheRate} (excl. #1)`) : cacheRate)}">
         <div class="df-mini-stat-label">${esc(t("traj.cacheHit"))}</div>
         <div class="df-mini-stat-val">${esc(cacheRate)}</div>
-        ${diag.totalCacheReadTokens ? `<div class="df-mini-stat-sub">${formatNumber(diag.totalCacheReadTokens)} read</div>` : ""}
+        ${
+          warmCacheRate || diag.totalCacheReadTokens
+            ? `<div class="df-mini-stat-sub">${[
+                warmCacheRate ? `${isZh ? "热态" : "Warm"} ${warmCacheRate}` : "",
+                diag.totalCacheReadTokens ? `${formatNumber(diag.totalCacheReadTokens)} read` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}</div>`
+            : ""
+        }
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.modelCalls"))}</div>
@@ -2856,7 +2872,10 @@ function renderDiagnosticsTab(doc, renderedId) {
                           <div class="muted mono" style="font-size:10.5px;margin-top:2px">${formatNumber(st.usage.inputTokens)}${st.usage.cacheReadTokens ? ` (${formatNumber(st.usage.cacheReadTokens)} cached)` : ""}</div>
                         </td>
                         <td class="num mono">${formatNumber(st.usage.outputTokens)}${st.usage.reasoningTokens ? ` / ${formatNumber(st.usage.reasoningTokens)}` : ""}</td>
-                        <td class="num mono" style="${st.cacheHitRatio !== null && st.cacheHitRatio < 0.25 ? "color:var(--amber-text)" : ""}">${st.cacheHitRatio !== null ? `${Math.round(st.cacheHitRatio * 100)}%` : "—"}</td>
+                        <td class="num mono" style="${st.cacheHitRatio !== null && st.cacheHitRatio < 0.25 ? "color:var(--amber-text)" : ""}">
+                          <div>${st.cacheHitRatio !== null ? `${Math.round(st.cacheHitRatio * 100)}%` : "—"}</div>
+                          ${st.cacheDropReason ? `<div style="margin-top:2px"><span class="df-pill ${st.cacheDropReason.tone === "red" ? "df-pill-red" : "df-pill-amber"}" style="font-size:10px;padding:1px 5px">${esc(st.cacheDropReason.label)}</span></div>` : ""}
+                        </td>
                         <td class="num mono">${st.contextStats?.totalRequestChars ? formatNumber(st.contextStats.totalRequestChars) : "—"}</td>
                         <td class="num mono">${st.systemPromptHash ? esc(String(st.systemPromptHash).slice(0, 8)) : "—"}</td>
                       </tr>`;

@@ -5754,6 +5754,7 @@ describe("AgentWorkflow", () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const seenMessages: string[][] = [];
+    const seenRoles: Array<Array<{ role: string; content: string }>> = [];
     let prevTabOpen = true;
 
     const workflow = new AgentWorkflow({
@@ -5769,6 +5770,12 @@ describe("AgentWorkflow", () => {
             request.messages.map((m) =>
               typeof m.content === "string" ? m.content : JSON.stringify(m.content),
             ),
+          );
+          seenRoles.push(
+            request.messages.map((m) => ({
+              role: m.role,
+              content: typeof m.content === "string" ? m.content : JSON.stringify(m.content),
+            })),
           );
           yield { type: "text" as const, delta: "收到" };
           yield { type: "finish" as const, reason: "stop" };
@@ -5786,7 +5793,7 @@ describe("AgentWorkflow", () => {
     const turn1 = await workflow.start({ prompt: "分析原帖", target: tab10 });
     await workflow.waitForIdle(turn1.run.id);
 
-    // Turn 2 on tab 20 while tab 10 is still open -> injects open-tab transition fact
+    // Turn 2 on tab 20 while tab 10 is still open -> injects open-tab transition fact as tail user control (never system)
     const turn2 = await workflow.continueDraft(turn1.run.id, "总结当前页", tab20);
     await workflow.waitForIdle(turn2.run.id);
     expect(
@@ -5798,8 +5805,19 @@ describe("AgentWorkflow", () => {
           m.includes("标签页 20"),
       ),
     ).toBe(true);
+    expect(
+      seenRoles[1]?.some((m) => m.role === "system" && m.content.includes("[页面上下文变更]")),
+    ).toBe(false);
+    expect(
+      seenRoles[1]?.some(
+        (m) =>
+          m.role === "user" &&
+          m.content.includes('<wa_control source="page-transition"') &&
+          m.content.includes("[页面上下文变更]"),
+      ),
+    ).toBe(true);
 
-    // Turn 3 on tab 30 after tab 20 was closed -> injects closed-tab transition fact
+    // Turn 3 on tab 30 after tab 20 was closed -> injects closed-tab transition fact as tail user control
     prevTabOpen = false;
     const turn3 = await workflow.continueDraft(turn2.run.id, "继续", tab30);
     await workflow.waitForIdle(turn3.run.id);
@@ -5812,6 +5830,98 @@ describe("AgentWorkflow", () => {
           m.includes("标签页 30"),
       ),
     ).toBe(true);
+    expect(
+      seenRoles[2]?.some((m) => m.role === "system" && m.content.includes("[页面上下文变更]")),
+    ).toBe(false);
+  });
+
+  it("pins initial system and context prefix across normal cross-site navigation and appends new site context at the tail", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const seenRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const navTool = ToolDefinitionSchema.parse({
+      name: "navigate",
+      description: "Navigate active tab",
+      parameters: { type: "object", properties: { url: { type: "string" } } },
+      capability: {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+    let round = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadRuntimeContext: async (url) => {
+        const host = new URL(url).hostname;
+        return {
+          systemPrompt: `Base instructions\n\n[用户自定义要求，优先于默认行为]\nSite prompt for ${host}`,
+          contextMessages: [`<wa_context source="memory">Memory for ${host}</wa_context>`],
+          transientContextMessages: [],
+          tools: [],
+        };
+      },
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          seenRequests.push(request);
+          round += 1;
+          if (round === 1) {
+            yield {
+              type: "tool-call" as const,
+              id: "nav-1",
+              name: "navigate",
+              arguments: { url: "https://site-b.test/page" },
+            };
+            yield { type: "finish" as const, reason: "tool_calls" };
+            return;
+          }
+          yield { type: "text" as const, delta: "已跳转完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [navTool],
+      dispatchTool: async (call) => {
+        const nextTarget = {
+          ...target(),
+          documentId: "doc-site-b",
+          url: "https://site-b.test/page",
+        };
+        await supervisor.transitionWith(
+          call.runId,
+          "document_rebound",
+          { target: nextTarget },
+          (next) => AgentRunSchema.parse({ ...next, target: nextTarget }),
+        );
+        return {
+          ok: true,
+          observation: "已导航到 https://site-b.test/page",
+          outputTrust: "trusted-status",
+        };
+      },
+    });
+
+    const started = await workflow.start({
+      prompt: "帮我打开 site-b",
+      target: { ...target(), documentId: "doc-site-a", url: "https://site-a.test/home" },
+    });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(seenRequests).toHaveLength(2);
+    // System prompt and initial memory prefix MUST stay byte-identical across normal cross-site navigate
+    expect(seenRequests[1]?.messages[0]).toEqual(seenRequests[0]?.messages[0]);
+    expect(seenRequests[1]?.messages[1]).toEqual(seenRequests[0]?.messages[1]);
+    // Destination site-b prompt & memory are delivered as a tail transient envelope
+    const tailContent = String(seenRequests[1]?.messages.at(-1)?.content ?? "");
+    expect(tailContent).toContain('<wa_context source="site-navigation"');
+    expect(tailContent).toContain("Site prompt for site-b.test");
+    expect(tailContent).toContain("Memory for site-b.test");
   });
 
   it("disables tab auto-discard while a run is active and restores it on completion", async () => {

@@ -2,7 +2,7 @@
  * Trajectory Analytics Overview & Side-by-Side Compare View renderers.
  */
 
-import { formatOutcomeLabel, formatSignalLabel, formatTriageStatus, t } from "./i18n.js";
+import { formatOutcomeLabel, formatSignalLabel, formatTriageStatus, getLocale, t } from "./i18n.js";
 import { buildTrajectoryComparison } from "./traj-diagnostics.js";
 import {
   esc,
@@ -30,6 +30,7 @@ function fmtDelta(valA, valB, { lowerIsBetter = true, unit = "", format = null }
 }
 
 export function renderAnalyticsDashboard(analytics, opts = {}) {
+  const zh = getLocale() === "zh-CN";
   const days = opts.days ?? 0;
   if (!analytics?.summary) {
     return renderEmptyState({
@@ -99,7 +100,7 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
         <div class="df-mini-stat">
           <div class="df-mini-stat-label">${esc(t("traj.analyticsAvgCache"))}</div>
           <div class="df-mini-stat-val">${esc(fmtPct(s.avgCacheHitRatio))}</div>
-          <div class="df-mini-stat-sub">In ${formatNumber(s.totalInputTokens)} · Out ${formatNumber(s.totalOutputTokens)}</div>
+          <div class="df-mini-stat-sub">${s.avgWarmCacheHitRatio !== null && s.avgWarmCacheHitRatio !== undefined ? `${zh ? "热态" : "Warm"} ${esc(fmtPct(s.avgWarmCacheHitRatio))} · ` : ""}In ${formatNumber(s.totalInputTokens)} · Out ${formatNumber(s.totalOutputTokens)}</div>
         </div>
         <div class="df-mini-stat">
           <div class="df-mini-stat-label">${esc(t("traj.analyticsToolFailRate"))}</div>
