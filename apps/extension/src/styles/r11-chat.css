@@ -1543,6 +1543,13 @@
   font-weight: 500;
   color: inherit;
   flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-trace-inline-head.is-error .wa-trace-inline-main,
+.wa-trace-inline-main:only-child {
+  flex-shrink: 1;
 }
 .wa-trace-inline-sub {
   color: var(--wa-ink-muted, var(--wa-ink-soft));
@@ -1550,6 +1557,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.wa-trace-inline-note {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.wa-trace-inline-note.is-recovered {
+  color: var(--wa-warning-ink);
+  opacity: 0.92;
+  font-weight: 450;
 }
 .wa-trace-inline-chevron {
   flex: none;
@@ -1636,6 +1652,13 @@
 }
 .wa-execution-trace-step.is-reasoning .wa-execution-trace-icon {
   color: var(--wa-ink-soft);
+}
+.wa-execution-trace-step.is-reasoning.is-thinking .wa-execution-trace-icon,
+.wa-execution-trace-step.is-reasoning.is-thinking .wa-execution-trace-time {
+  color: var(--wa-accent);
+}
+.wa-execution-trace-step.is-tool + .wa-execution-trace-step.is-reasoning {
+  margin-top: 4px;
 }
 .wa-execution-trace-step.is-reasoning .wa-execution-trace-summary {
   color: var(--wa-ink-soft);
