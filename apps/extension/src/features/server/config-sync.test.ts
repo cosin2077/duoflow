@@ -555,6 +555,7 @@ describe("ServerConfigSyncService", () => {
       apiKey: "tvly-active-key",
       apiKeys: { tavily: "tvly-active-key", brave: "bsa-backup-key" },
       endpoint: "https://search.example.com",
+      endpoints: { tavily: "https://search.example.com" },
     });
     expect(afterMerge.services.companion.hostName).toBe("com.custom.companion");
     expect(afterMerge.services.drive).toEqual({ clientId: "google-client-123", autoBackup: true });

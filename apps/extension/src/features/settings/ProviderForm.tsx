@@ -20,19 +20,20 @@ import { sameProviderOrigin } from "../../platform/storage/provider-secrets";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { NumberInput } from "../../platform/ui/NumberInput";
 import { Select } from "../../platform/ui/Select";
+import { parseAnySearchKeys } from "../search/anysearch";
 import {
-  AnySearchProvider,
-  describeAnySearchFailure,
-  parseAnySearchKeys,
-} from "../search/anysearch";
-import {
-  ConfigurableWebSearch,
-  defaultSearchEndpoint,
-  type WebSearchProviderId,
-} from "../search/web-search";
+  searchEndpoint,
+  searchKey,
+  setSearchEndpoint,
+  switchSearchProvider,
+  updateSearchApiKey,
+} from "../search/config";
+import { configured, probeSearch } from "../search/router";
+import { defaultSearchEndpoint } from "../search/web-search";
 import { HistoryDisplayField } from "./ChatPreferenceFields";
 import type { ProviderConnectionResult } from "./contracts";
 import { presentProviderConnectionError } from "./provider-connection";
+import { SearchRouting } from "./SearchRouting";
 import { SecretInput } from "./SecretInput";
 import { SecretTextarea } from "./SecretTextarea";
 import { SettingsField } from "./SettingsDesign";
@@ -184,42 +185,6 @@ export function isPlausibleBaseUrl(value: string): boolean {
   }
 }
 
-function hasSearchKey(search: ServiceSettings["search"]): boolean {
-  if (search.provider === "searxng") return true;
-  if (search.provider === "anysearch") return parseAnySearchKeys(search.apiKey).keys.length > 0;
-  return Boolean(search.apiKey.trim());
-}
-
-function switchSearchProvider(
-  current: ServiceSettings["search"],
-  nextProvider: ServiceSettings["search"]["provider"],
-): ServiceSettings["search"] {
-  const apiKeys: NonNullable<ServiceSettings["search"]["apiKeys"]> = {
-    ...(current.apiKeys ?? {}),
-    [current.provider]: current.apiKey,
-  };
-  return {
-    ...current,
-    provider: nextProvider,
-    apiKey: apiKeys[nextProvider] ?? "",
-    apiKeys,
-  };
-}
-
-function updateSearchApiKey(
-  current: ServiceSettings["search"],
-  apiKey: string,
-): ServiceSettings["search"] {
-  return {
-    ...current,
-    apiKey,
-    apiKeys: {
-      ...(current.apiKeys ?? {}),
-      [current.provider]: apiKey,
-    },
-  };
-}
-
 export function ProviderForm({
   profile,
   agent,
@@ -292,10 +257,19 @@ export function ProviderForm({
     [],
   );
   const {
-    draft: searchDraft,
+    draft: rawSearchDraft,
+    commitNow: commitSearch,
     setDraft: setSearchDraft,
     flush: flushSearch,
   } = useDebouncedCommit({ value: search, onCommit: onSearchSave, resetSignal });
+  const searchDraft = useMemo(
+    () => ({
+      ...rawSearchDraft,
+      apiKey: searchKey(rawSearchDraft),
+      endpoint: searchEndpoint(rawSearchDraft),
+    }),
+    [rawSearchDraft],
+  );
   const parsedAnySearchKeys = useMemo(
     () => parseAnySearchKeys(searchDraft.apiKey),
     [searchDraft.apiKey],
@@ -359,21 +333,25 @@ export function ProviderForm({
     }
   }, [customHeadersText, isZhLocale, t]);
   const customHeadersError = customHeadersIssue ?? errors.customHeaders?.message;
+  const lastSearch = useRef(searchDraft);
+  lastSearch.current = searchDraft;
   const testSearch = async () => {
     setTestingSearch(true);
     setSearchStatus(undefined);
     try {
-      const tester =
-        searchDraft.provider === "anysearch"
-          ? new AnySearchProvider({ apiKey: searchDraft.apiKey })
-          : new ConfigurableWebSearch(searchDraft);
-      const result = await tester.test();
-      setSearchStatus(`搜索可用 · ${result.latencyMs} ms`);
-    } catch (error) {
+      const result = await probeSearch(
+        searchDraft,
+        searchDraft.provider,
+        AbortSignal.timeout(12000),
+      );
+      if (
+        lastSearch.current.provider !== searchDraft.provider ||
+        lastSearch.current.apiKey !== searchDraft.apiKey ||
+        lastSearch.current.endpoint !== searchDraft.endpoint
+      )
+        return;
       setSearchStatus(
-        searchDraft.provider === "anysearch"
-          ? (describeAnySearchFailure(error) ?? "搜索测试失败，请检查服务状态")
-          : "搜索测试失败，请检查地址和密钥",
+        result.failure ? `搜索测试失败 · ${result.failure}` : `搜索可用 · ${result.latencyMs} ms`,
       );
     } finally {
       setTestingSearch(false);
@@ -1627,8 +1605,7 @@ export function ProviderForm({
                     onChange={() => {
                       const next = switchSearchProvider(searchDraft, value);
                       setSearchStatus(undefined);
-                      setSearchDraft(next);
-                      onSearchSave(next);
+                      commitSearch(next);
                     }}
                   />
                   <span>{label}</span>
@@ -1636,22 +1613,34 @@ export function ProviderForm({
               ))}
             </div>
             <div className="wa-search-details">
-              {searchDraft.provider === "searxng" ? (
-                <input
-                  aria-label={t("settings.provider.searxngEndpoint")}
-                  value={searchDraft.endpoint}
-                  placeholder="https://searx.example"
-                  onChange={(event) =>
-                    setSearchDraft({ ...searchDraft, endpoint: event.currentTarget.value })
-                  }
-                  onBlur={() => flushSearch()}
-                />
+              {searchDraft.provider === "anysearch" ? (
+                <small className="wa-search-endpoint">{defaultSearchEndpoint("anysearch")}</small>
               ) : (
-                <small className="wa-search-endpoint">
-                  {t("settings.provider.defaultEndpoint", {
-                    endpoint: defaultSearchEndpoint(searchDraft.provider as WebSearchProviderId),
-                  })}
-                </small>
+                <>
+                  <input
+                    aria-label={
+                      searchDraft.provider === "searxng"
+                        ? t("settings.provider.searxngEndpoint")
+                        : isZhLocale
+                          ? "搜索服务地址"
+                          : "Search endpoint"
+                    }
+                    value={searchDraft.endpoint}
+                    placeholder={
+                      defaultSearchEndpoint(searchDraft.provider) || "https://searx.example"
+                    }
+                    onChange={(event) => {
+                      setSearchStatus(undefined);
+                      setSearchDraft(setSearchEndpoint(searchDraft, event.currentTarget.value));
+                    }}
+                    onBlur={() => flushSearch()}
+                  />
+                  <small className="wa-search-endpoint">
+                    {isZhLocale
+                      ? "仅使用可信地址，密钥会发送至该地址。"
+                      : "Use a trusted endpoint. It receives your API key."}
+                  </small>
+                </>
               )}
               {searchDraft.provider === "anysearch" ? (
                 <SecretTextarea
@@ -1662,9 +1651,10 @@ export function ProviderForm({
                   spellCheck={false}
                   value={searchDraft.apiKey}
                   placeholder={t("settings.provider.searchKeyAnySearchPlaceholder")}
-                  onChange={(event) =>
-                    setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
-                  }
+                  onChange={(event) => {
+                    setSearchStatus(undefined);
+                    setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value));
+                  }}
                   onBlur={() => flushSearch()}
                 />
               ) : (
@@ -1675,9 +1665,10 @@ export function ProviderForm({
                   configured={Boolean(searchDraft.apiKey)}
                   value={searchDraft.apiKey}
                   placeholder={t("settings.field.notConfigured")}
-                  onChange={(event) =>
-                    setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value))
-                  }
+                  onChange={(event) => {
+                    setSearchStatus(undefined);
+                    setSearchDraft(updateSearchApiKey(searchDraft, event.currentTarget.value));
+                  }}
                   onBlur={() => flushSearch()}
                 />
               )}
@@ -1690,7 +1681,7 @@ export function ProviderForm({
                 <button
                   type="button"
                   className="wa-outline-command"
-                  disabled={testingSearch || !hasSearchKey(searchDraft)}
+                  disabled={testingSearch || !configured(searchDraft, searchDraft.provider)}
                   onClick={() => void testSearch()}
                 >
                   {testingSearch
@@ -1704,6 +1695,7 @@ export function ProviderForm({
                 ) : null}
               </div>
             </div>
+            <SearchRouting search={searchDraft} save={commitSearch} zh={isZhLocale} />
           </div>
         </fieldset>
         {advancedFields}

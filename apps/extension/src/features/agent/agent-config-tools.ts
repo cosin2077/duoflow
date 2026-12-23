@@ -15,6 +15,13 @@ import { LOCALE_PREFERENCES } from "@duoflow/i18n";
 import { z } from "zod";
 import { AnySearchProvider, parseAnySearchKeys } from "../search/anysearch";
 import {
+  searchKey as rawSearchKeyForProvider,
+  searchEndpoint,
+  setSearchEndpoint,
+  switchSearchProvider,
+} from "../search/config";
+import { recordHealth } from "../search/router";
+import {
   ConfigurableWebSearch,
   WEB_SEARCH_PROVIDERS,
   type WebSearchProviderId,
@@ -239,16 +246,6 @@ function sanitizeEndpoint(rawUrl: string | undefined): string {
   }
 }
 
-function rawSearchKeyForProvider(
-  search: SettingsSnapshot["services"]["search"],
-  provider: WebSearchProviderId,
-): string {
-  if (search.provider === provider) {
-    return search.apiKey || search.apiKeys?.[provider] || "";
-  }
-  return search.apiKeys?.[provider] || "";
-}
-
 function anySearchKeyMetadata(search: SettingsSnapshot["services"]["search"]) {
   const parsed = parseAnySearchKeys(rawSearchKeyForProvider(search, "anysearch"));
   return {
@@ -268,7 +265,8 @@ function buildServicesSummary(snapshot: SettingsSnapshot) {
   return {
     search: {
       provider: search.provider,
-      endpoint: sanitizeEndpoint(search.endpoint),
+      endpoint: sanitizeEndpoint(searchEndpoint(search, search.provider)),
+      fallbackProviders: search.fallbackEnabled ? (search.fallbackProviders ?? []) : [],
       providers: {
         anysearch: {
           configured: anysearch.keys.length > 0,
@@ -280,7 +278,7 @@ function buildServicesSummary(snapshot: SettingsSnapshot) {
         brave: { configured: Boolean(rawSearchKeyForProvider(search, "brave").trim()) },
         deepseek: { configured: Boolean(rawSearchKeyForProvider(search, "deepseek").trim()) },
         searxng: {
-          configured: Boolean(search.endpoint.trim()),
+          configured: Boolean(searchEndpoint(search, "searxng")),
           hasApiKey: Boolean(rawSearchKeyForProvider(search, "searxng").trim()),
         },
       },
@@ -484,7 +482,7 @@ async function probeSearchService(
   }
 
   const apiKey = rawSearchKeyForProvider(search, provider);
-  const endpoint = search.endpoint;
+  const endpoint = searchEndpoint(search, provider);
   const started = performance.now();
   try {
     const tested = await new ConfigurableWebSearch(
@@ -528,23 +526,11 @@ function patchSearchService(
 
   if (typeof changes.searchProvider === "string") {
     const targetProvider = SearchProviderSchema.parse(changes.searchProvider);
-    const apiKeys: NonNullable<SettingsSnapshot["services"]["search"]["apiKeys"]> = {
-      ...(next.apiKeys ?? {}),
-      [next.provider]: next.apiKey,
-    };
-    next = {
-      ...next,
-      provider: targetProvider,
-      apiKey: apiKeys[targetProvider] ?? "",
-      apiKeys,
-    };
+    next = switchSearchProvider(next, targetProvider);
   }
 
   if (typeof changes.searchEndpoint === "string") {
-    next = {
-      ...next,
-      endpoint: changes.searchEndpoint.trim(),
-    };
+    next = setSearchEndpoint(next, changes.searchEndpoint.trim());
   }
 
   if (rawRestoreAnySearchKey !== undefined) {
@@ -1150,6 +1136,13 @@ export function registerAgentConfigTool(
           adapter.fetch,
           context.signal,
         );
+        const id = input.searchProvider ?? snapshot.services.search.provider;
+        if (result.healthy === true || Number(result.healthyCount) > 0)
+          await recordHealth(
+            snapshot.services.search,
+            id,
+            Date.now() - Number(result.latencyMs ?? 0),
+          );
         return { observation: JSON.stringify(result) };
       }
       const beforeCommit = async () => {

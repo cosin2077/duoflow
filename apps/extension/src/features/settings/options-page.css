@@ -4024,3 +4024,72 @@
   border-radius: var(--wa-radius-sm, 8px);
   animation: wa-settings-search-pulse 1.8s ease-out;
 }
+
+.wa-search-routing {
+  display: grid;
+  width: 100%;
+  gap: var(--wa-space-8);
+  border-top: 1px solid var(--wa-line-subtle);
+  padding-top: var(--wa-space-12);
+  min-width: 0;
+}
+.wa-search-routing small {
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.wa-search-routing small[data-failed="true"] {
+  color: var(--wa-danger, #c2413b);
+}
+.wa-search-route,
+.wa-search-routing label {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-8);
+  font-size: var(--wa-font-sm);
+}
+.wa-search-route {
+  padding: 6px 0;
+  border-top: 1px solid var(--wa-line-subtle);
+  flex-wrap: wrap;
+}
+.wa-search-route-info {
+  flex: 1;
+  min-width: 96px;
+  display: grid;
+  gap: 4px;
+}
+.wa-search-routing label {
+  min-height: 26px;
+  cursor: pointer;
+}
+.wa-search-routing input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin: 0;
+}
+.wa-search-route[draggable="true"] {
+  cursor: grab;
+}
+.wa-search-route button {
+  min-width: 32px;
+  min-height: 32px;
+}
+.wa-search-routing fieldset.wa-search-route {
+  margin: 0;
+  min-width: 0;
+  border: 0;
+  border-top: 1px solid var(--wa-line-subtle);
+}
+
+@media (max-width: 440px) {
+  .wa-search-routing .wa-search-route {
+    gap: 4px;
+  }
+  .wa-search-routing .wa-search-route button {
+    padding-inline: 7px;
+    min-width: 32px;
+  }
+}

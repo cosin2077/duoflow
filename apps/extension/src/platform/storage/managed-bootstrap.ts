@@ -1,5 +1,10 @@
 import { ProviderKindSchema, RunModeSchema } from "@duoflow/contracts";
 import { z } from "zod";
+import {
+  setSearchEndpoint,
+  switchSearchProvider,
+  updateSearchApiKey,
+} from "../../features/search/config";
 import type { SettingsStore } from "./settings";
 
 export const MANAGED_BOOTSTRAP_REVISION_KEY = "managedBootstrapRevision.v1";
@@ -172,16 +177,11 @@ export async function applyManagedBootstrap(
       };
     }
     if (policy.search) {
-      nextServices.search = {
-        ...current.services.search,
-        provider: policy.search.provider,
-        apiKey: policy.search.apiKey,
-        endpoint: policy.search.endpoint,
-        apiKeys: {
-          ...current.services.search.apiKeys,
-          [policy.search.provider]: policy.search.apiKey,
-        },
-      };
+      const selected = switchSearchProvider(current.services.search, policy.search.provider);
+      nextServices.search = updateSearchApiKey(
+        setSearchEndpoint(selected, policy.search.endpoint),
+        policy.search.apiKey,
+      );
     }
     await settings.saveDomain("services", nextServices);
   }

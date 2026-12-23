@@ -250,7 +250,7 @@ import { RuntimePluginManager } from "../src/features/runtime/plugins";
 import { RuntimeStartupGate } from "../src/features/runtime/runtime-startup";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/scheduler";
 import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
-import { DynamicWebSearch } from "../src/features/search/web-search";
+import { SearchRouter } from "../src/features/search/router";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
 import { ServerConfigSyncService } from "../src/features/server/config-sync";
 import { registerServerRoutes } from "../src/features/server/routes";
@@ -2436,14 +2436,9 @@ export default defineBackground(() => {
     },
   });
   const readingAidCache = createReadingAidCache();
-  const researchSearch = new DynamicWebSearch(async () => {
-    const search = (await settings.getSnapshot()).services.search;
-    return {
-      provider: search.provider,
-      apiKey: search.apiKey,
-      endpoint: search.endpoint,
-    };
-  });
+  const researchSearch = new SearchRouter(
+    async () => (await settings.getSnapshot()).services.search,
+  );
   const observedMonitorDocuments = new WeakMap<
     object,
     { tabId: number; documentId: string; url: string }

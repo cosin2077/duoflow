@@ -16,6 +16,7 @@ import {
   type TaskOutcomeStatus,
   taskOutcomeConversationPrefix,
 } from "../agent/task-outcome";
+import { parseAnySearchKeys } from "../search/anysearch";
 import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
 import {
   encodeRequestBody,
@@ -219,6 +220,10 @@ function textSecrets(settings: SettingsSnapshot): string[] {
   }
   for (const value of [
     settings.services.search.apiKey,
+    ...parseAnySearchKeys(settings.services.search.apiKeys?.anysearch).keys,
+    ...(settings.services.search.provider === "anysearch"
+      ? parseAnySearchKeys(settings.services.search.apiKey).keys
+      : []),
     ...Object.values(settings.services.search.apiKeys ?? {}),
     settings.services.server.token,
     settings.services.server.password,
