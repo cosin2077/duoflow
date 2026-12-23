@@ -955,6 +955,12 @@ export const BatchActionStepSchema = z.discriminatedUnion("action", [
     .strict(),
   z
     .object({
+      action: z.literal("wait"),
+      ms: z.number().int().min(0).max(5_000).default(300),
+    })
+    .strict(),
+  z
+    .object({
       action: z.literal("waitFor"),
       selector: z.string().min(1).max(4_000),
       state: z.enum(["present", "visible", "hidden", "gone", "clickable"]).default("visible"),
@@ -1013,7 +1019,7 @@ export const BatchActionsCommandSchema = z
   .object({
     type: z.literal("batchActions"),
     revision: z.number().int().positive().optional(),
-    steps: z.array(BatchActionStepSchema).min(1).max(12),
+    steps: z.array(BatchActionStepSchema).min(1).max(16),
     onError: z.enum(["abort", "skip"]).default("abort"),
     stopOnUrlChange: z.boolean().default(true),
     settleMs: z.number().int().min(0).max(2_000).default(320),

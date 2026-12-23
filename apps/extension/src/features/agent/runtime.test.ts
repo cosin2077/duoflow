@@ -1344,6 +1344,103 @@ describe("page tool registry", () => {
     expect(waitForDocument).toHaveBeenLastCalledWith(runId, controller.signal);
   });
 
+  it("embeds a compact snapshot on navigate and page_batch_actions when requested on a live target", async () => {
+    const liveBinding = {
+      tabId: 11,
+      frameId: 0,
+      documentId: "doc-live-2",
+      url: "https://next.example/results",
+    };
+    const send = vi.fn(async (_t, command: { type: string }) => {
+      if (command.type === "snapshot") {
+        return {
+          url: "https://next.example/results",
+          title: "Results",
+          revision: 3,
+          outline: "## Results\n[1] button Apply",
+          nodes: [{ index: 1, role: "button", name: "Apply" }],
+        };
+      }
+      if (command.type === "batchActions") {
+        return {
+          ok: true,
+          completedCount: 2,
+          totalSteps: 2,
+          steps: [
+            { index: 0, action: "click", ok: true },
+            { index: 1, action: "wait", ok: true, elapsed: 200 },
+          ],
+          causalDelta: { elapsedMs: 210, added: [], removed: [] },
+        };
+      }
+      return {};
+    });
+    const registry = createPageToolRegistry(
+      send,
+      {
+        navigateRun: vi.fn(async () => undefined),
+        openRunTab: vi.fn(async () => undefined),
+        goBack: vi.fn(async () => undefined),
+        waitForDocument: vi.fn(async () => liveBinding),
+      },
+      async () => true,
+    );
+
+    const navTool = registry.get("navigate");
+    const batchTool = registry.get("page_batch_actions");
+    if (!navTool || !batchTool) throw new Error("missing tools");
+    const runId = createId("run");
+
+    const navRes = await navTool.execute(
+      ToolCallSchema.parse({
+        id: createId("tool"),
+        runId,
+        name: "navigate",
+        arguments: { url: "https://next.example/results" },
+        capability: navTool.definition.capability,
+        definitionDigest: "0".repeat(64),
+        status: "planned",
+        idempotencyKey: "provider-call-nav-snap",
+        createdAt: 10,
+        updatedAt: 10,
+      }),
+      { site: target.url, target },
+    );
+    const navParsed = JSON.parse(navRes.observation) as Record<string, unknown>;
+    expect(navParsed.navigatedTo).toBe("https://next.example/results");
+    expect(navParsed.snapshot).toMatchObject({
+      title: "Results",
+      revision: 3,
+      nodeCount: 1,
+      outline: "## Results\n[1] button Apply",
+    });
+
+    const batchRes = await batchTool.execute(
+      ToolCallSchema.parse({
+        id: createId("tool"),
+        runId,
+        name: "page_batch_actions",
+        arguments: {
+          steps: [
+            { action: "click", idx: 1 },
+            { action: "wait", ms: 200 },
+          ],
+          includeSnapshot: true,
+        },
+        capability: batchTool.definition.capability,
+        definitionDigest: "0".repeat(64),
+        status: "planned",
+        idempotencyKey: "provider-call-batch-snap",
+        createdAt: 11,
+        updatedAt: 11,
+      }),
+      { site: liveBinding.url, target: liveBinding },
+    );
+    const batchParsed = JSON.parse(batchRes.observation) as Record<string, unknown>;
+    expect(batchParsed.ok).toBe(true);
+    expect(batchParsed.snapshot).toMatchObject({ title: "Results", nodeCount: 1 });
+  });
+
   it("refuses page modification execution when the DOM tool capability is disabled", async () => {
     const send = vi.fn(async () => ({}));
     const registry = createPageToolRegistry(send, navigation(), async () => false);

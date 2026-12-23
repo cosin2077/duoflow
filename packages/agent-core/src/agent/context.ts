@@ -48,16 +48,30 @@ function foldHistoricalPageSnapshot(raw: string): string {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const nodes = Array.isArray(parsed.nodes) ? parsed.nodes : undefined;
-      const alerts = Array.isArray(parsed.alerts)
-        ? parsed.alerts.filter((item): item is string => typeof item === "string").slice(0, 3)
+      const snap =
+        parsed.snapshot && typeof parsed.snapshot === "object" && !Array.isArray(parsed.snapshot)
+          ? (parsed.snapshot as Record<string, unknown>)
+          : parsed;
+      const nodes = Array.isArray(snap.nodes) ? snap.nodes : undefined;
+      const nodeCount =
+        nodes !== undefined
+          ? nodes.length
+          : typeof snap.nodeCount === "number"
+            ? snap.nodeCount
+            : undefined;
+      const alerts = Array.isArray(snap.alerts)
+        ? snap.alerts.filter((item): item is string => typeof item === "string").slice(0, 3)
         : undefined;
       return JSON.stringify({
         folded: true,
-        ...(typeof parsed.url === "string" ? { url: parsed.url.slice(0, 300) } : {}),
-        ...(typeof parsed.title === "string" ? { title: parsed.title.slice(0, 120) } : {}),
-        ...(typeof parsed.revision === "number" ? { revision: parsed.revision } : {}),
-        ...(nodes === undefined ? {} : { nodeCount: nodes.length }),
+        ...(typeof parsed.navigatedTo === "string"
+          ? { navigatedTo: parsed.navigatedTo.slice(0, 300) }
+          : {}),
+        ...(parsed.navigatedBack === true ? { navigatedBack: true } : {}),
+        ...(typeof snap.url === "string" ? { url: snap.url.slice(0, 300) } : {}),
+        ...(typeof snap.title === "string" ? { title: snap.title.slice(0, 120) } : {}),
+        ...(typeof snap.revision === "number" ? { revision: snap.revision } : {}),
+        ...(nodeCount === undefined ? {} : { nodeCount }),
         ...(alerts && alerts.length > 0 ? { alerts } : {}),
         note: "历史页面快照节点已折叠，如需操作或获取最新编号请重新调用 page_snapshot",
       });
@@ -128,13 +142,17 @@ function foldHistoricalBatchActions(raw: string): string {
       const toasts = Array.isArray(delta?.toasts)
         ? delta.toasts.filter((item): item is string => typeof item === "string").slice(0, 2)
         : undefined;
+      const completedSteps =
+        typeof parsed.completedSteps === "number"
+          ? parsed.completedSteps
+          : typeof parsed.completedCount === "number"
+            ? parsed.completedCount
+            : undefined;
       return JSON.stringify({
         folded: true,
         tool: "page_batch_actions",
         ...(typeof parsed.ok === "boolean" ? { ok: parsed.ok } : {}),
-        ...(typeof parsed.completedSteps === "number"
-          ? { completedSteps: parsed.completedSteps }
-          : {}),
+        ...(completedSteps !== undefined ? { completedSteps } : {}),
         ...(delta?.urlChanged ? { urlChanged: delta.urlChanged } : {}),
         ...(validationErrors && validationErrors.length > 0 ? { validationErrors } : {}),
         ...(toasts && toasts.length > 0 ? { toasts } : {}),
@@ -539,7 +557,7 @@ export function projectModelContext(
       continue;
     }
     const toolName = message.toolResult.name;
-    if (toolName === "page_snapshot") {
+    if (toolName === "page_snapshot" || toolName === "navigate" || toolName === "go_back") {
       completedSnapshots.push(message);
     } else if (toolName === "get_page_html") {
       completedHtmlReads.push(message);

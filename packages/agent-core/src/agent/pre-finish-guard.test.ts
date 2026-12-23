@@ -78,6 +78,17 @@ describe("pre-finish-guard", () => {
       nodes: [],
     });
     expect(detectEnvironmentBlockSignal(localhostSnap)).toBeUndefined();
+
+    const embeddedNavigateBlock = JSON.stringify({
+      navigatedTo: "https://www.cars.com/shopping/",
+      snapshot: {
+        url: "https://www.cars.com/shopping/",
+        title: "Just a moment...",
+        outline: "Verify you are human by completing the action below.",
+        nodeCount: 1,
+      },
+    });
+    expect(detectEnvironmentBlockSignal(embeddedNavigateBlock)?.kind).toBe("captcha");
   });
 
   it("extracts validation errors and failed mutation HTTP calls from causalDelta", () => {

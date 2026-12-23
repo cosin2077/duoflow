@@ -1969,7 +1969,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             toolErrorStreakCount = 0;
             countedErrorStreakKeyThisTurn = "";
           }
-          if (call.name === "page_snapshot") {
+          const hasEmbeddedSnapshot =
+            call.name === "page_snapshot" ||
+            ((call.name === "navigate" ||
+              call.name === "go_back" ||
+              call.name === "page_batch_actions") &&
+              typeof result.observation === "string" &&
+              result.observation.includes('"snapshot":{'));
+          if (hasEmbeddedSnapshot) {
             const blockSignal = detectEnvironmentBlockSignal(result.observation);
             if (blockSignal) {
               const hostKey = blockSignal.host ?? "__unknown__";
@@ -1989,6 +1996,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
               envBlockHost = "";
               envBlockWarned = false;
             }
+          }
+          if (call.name === "page_snapshot") {
             const snapPath = extractSnapshotUrlPath(result.observation);
             const snapReloadKey = extractSnapshotReloadKey(result.observation);
             if (snapReloadKey) {

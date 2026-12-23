@@ -21,6 +21,15 @@ export function isLoopbackBaseUrl(baseUrl: string): boolean {
   }
 }
 
+export function isOpenCodeBaseUrl(baseUrl: string): boolean {
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    return hostname === "opencode.ai" || hostname.endsWith(".opencode.ai");
+  } catch {
+    return false;
+  }
+}
+
 export function requireApiKey(profile: ProviderProfile): string {
   if (!profile.apiKey) {
     throw new ProviderStreamError("PROVIDER_ERROR", "The provider API key is not configured");
@@ -84,11 +93,17 @@ export function commonHeaders(
   profile: ProviderProfile,
   sessionId: string = createId("session"),
 ): Record<string, string> {
-  const customHeaders = mergeLlmHeaders({ "x-session-id": sessionId }, profile.customHeaders);
-  const disabledSessionHeader = Object.entries(customHeaders).find(
-    ([name, value]) => name.toLowerCase() === "x-session-id" && value === "",
-  )?.[0];
-  if (disabledSessionHeader) delete customHeaders[disabledSessionHeader];
+  const defaultSessionHeaders: Record<string, string> = {
+    "x-session-id": sessionId,
+    ...(isOpenCodeBaseUrl(profile.baseUrl) ? { "x-opencode-session": sessionId } : {}),
+  };
+  const customHeaders = mergeLlmHeaders(defaultSessionHeaders, profile.customHeaders);
+  for (const headerName of ["x-session-id", "x-opencode-session"]) {
+    const disabled = Object.entries(customHeaders).find(
+      ([name, value]) => name.toLowerCase() === headerName && value === "",
+    )?.[0];
+    if (disabled) delete customHeaders[disabled];
+  }
   return { "content-type": "application/json", ...customHeaders };
 }
 

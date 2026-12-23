@@ -111,19 +111,23 @@ export function detectEnvironmentBlockSignal(
   } catch {
     return undefined;
   }
-  const url = typeof parsed.url === "string" ? parsed.url : "";
+  const snapshotObj =
+    parsed.snapshot && typeof parsed.snapshot === "object" && !Array.isArray(parsed.snapshot)
+      ? (parsed.snapshot as Record<string, unknown>)
+      : parsed;
+  const url = typeof snapshotObj.url === "string" ? snapshotObj.url : "";
   const host = extractHostFromUrl(url);
   if (host === "localhost" || host === "127.0.0.1" || host === "::1") return undefined;
 
-  const title = typeof parsed.title === "string" ? parsed.title : "";
-  const outline = typeof parsed.outline === "string" ? parsed.outline : "";
-  const alerts = Array.isArray(parsed.alerts)
-    ? parsed.alerts.filter((a): a is string => typeof a === "string").join(" ")
+  const title = typeof snapshotObj.title === "string" ? snapshotObj.title : "";
+  const outline = typeof snapshotObj.outline === "string" ? snapshotObj.outline : "";
+  const alerts = Array.isArray(snapshotObj.alerts)
+    ? snapshotObj.alerts.filter((a): a is string => typeof a === "string").join(" ")
     : "";
-  const nodesCount = Array.isArray(parsed.nodes)
-    ? parsed.nodes.length
-    : typeof parsed.nodeCount === "number"
-      ? parsed.nodeCount
+  const nodesCount = Array.isArray(snapshotObj.nodes)
+    ? snapshotObj.nodes.length
+    : typeof snapshotObj.nodeCount === "number"
+      ? snapshotObj.nodeCount
       : undefined;
 
   const headText = `${title}\n${alerts}\n${outline.slice(0, 1200)}`;

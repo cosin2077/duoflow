@@ -1677,4 +1677,28 @@ describe("model provider adapters", () => {
       }),
     );
   });
+
+  it("sends x-opencode-session automatically for OpenCode endpoints using the conversation sessionId", async () => {
+    let capturedHeaders: Record<string, string> | undefined;
+    const provider = new OpenAiCompatibleProvider(
+      {
+        ...profile("openai-compatible"),
+        baseUrl: "https://opencode.ai/zen/go/v1",
+      },
+      async (_u, init) => {
+        capturedHeaders = init?.headers as Record<string, string>;
+        return fragmentedResponse(
+          'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        );
+      },
+    );
+    for await (const _ev of provider.stream(
+      { ...request(), sessionId: "conv_opencode_123" },
+      new AbortController().signal,
+    )) {
+      // drain
+    }
+    expect(capturedHeaders?.["x-session-id"]).toBe("conv_opencode_123");
+    expect(capturedHeaders?.["x-opencode-session"]).toBe("conv_opencode_123");
+  });
 });

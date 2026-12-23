@@ -246,11 +246,12 @@ const BatchStepInputSchema = z.preprocess((raw) => {
 }, BatchActionStepSchema);
 const BatchActionsArgumentsSchema = z
   .object({
-    steps: z.array(BatchStepInputSchema).min(1).max(12),
+    steps: z.array(BatchStepInputSchema).min(1).max(16),
     revision: z.number().int().positive().optional(),
     onError: z.enum(["abort", "skip"]).default("abort"),
     stopOnUrlChange: z.boolean().default(true),
     settleMs: z.number().int().min(0).max(2_000).default(320),
+    includeSnapshot: z.boolean().default(false),
     confirmed: z.boolean().optional(),
   })
   .strict();
@@ -551,7 +552,15 @@ const StorageSchema = z
     }
   });
 const UrlSchema = z
-  .object({ url: z.url().refine((value) => /^https?:\/\//i.test(value), "HTTP(S) required") })
+  .object({
+    url: z.url().refine((value) => /^https?:\/\//i.test(value), "HTTP(S) required"),
+    includeSnapshot: z.boolean().default(true),
+  })
+  .strict();
+const GoBackSchema = z
+  .object({
+    includeSnapshot: z.boolean().default(true),
+  })
   .strict();
 
 const indexedParameters = objectParameters(
@@ -707,6 +716,31 @@ function pageFileSystemWorkspaceId(context: {
   );
 }
 
+function compactSnapshotObject(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const parsed = value as Record<string, unknown>;
+  if (typeof parsed.outline === "string" && parsed.outline.length > 0) {
+    const nodeCount = Array.isArray(parsed.nodes)
+      ? parsed.nodes.length
+      : typeof parsed.nodeCount === "number"
+        ? parsed.nodeCount
+        : 0;
+    const { nodes: _omittedNodes, ...compact } = parsed;
+    return { ...compact, nodeCount };
+  }
+  return value;
+}
+
+function isLivePageTarget(value: unknown): value is PageTarget & { documentId: string } {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    typeof (value as { tabId?: unknown }).tabId === "number" &&
+    typeof (value as { documentId?: unknown }).documentId === "string" &&
+    (value as { documentId: string }).documentId.length > 0
+  );
+}
+
 export function registerPageTools(
   registry: ToolRegistry,
   send: PageCommandSender,
@@ -720,6 +754,20 @@ export function registerPageTools(
   ): Promise<{ observation: string }> => {
     const value = await send(requireTarget(context.target), command, context.signal);
     return { observation: observation(hideUndelegatedResourceRefs(value, context)) };
+  };
+  const captureCompactSnapshot = async (
+    target: PageTarget & { documentId: string },
+    context: ToolExecutionContext,
+  ): Promise<unknown | undefined> => {
+    try {
+      const value = await retryTransientPageRead(
+        () => send(target, { type: "snapshot" }, context.signal),
+        context.signal,
+      );
+      return compactSnapshotObject(hideUndelegatedResourceRefs(value, context));
+    } catch {
+      return undefined;
+    }
   };
   let skillRecordingCancelPromise: Promise<{ observation: string }> | undefined;
   let skillRecordingCancelConversationId = "";
@@ -1551,13 +1599,13 @@ export function registerPageTools(
     .register(
       defineTool(
         "page_batch_actions",
-        "在当前页面一次顺序执行 1–12 步微事务操作（如批量填表、勾选筛选、点击并等待 DOM/网络请求完成），并在结尾返回统一因果增量回执（DOM 新增、Toast 提示、表单校验报错、触发的 XHR/Fetch 响应与 URL/焦点变化）。遇到错误或 URL 跳转时默认自动中止并返回已完成步骤与现场增量；适合多字段填表、连续筛选与“点击→等待请求完成”场景，显著减少多轮往返。",
+        "在当前页面一次顺序执行 1–16 步微事务操作（如批量填表、勾选筛选、点击并等待 DOM/网络请求/延时完成），并在结尾返回统一因果增量回执（DOM 新增、Toast 提示、表单校验报错、触发的 XHR/Fetch 响应与 URL/焦点变化）；传 includeSnapshot=true 时还会自动附带操作后的最新紧凑 page_snapshot，一步完成“执行→等待→再观察”。遇到错误或 URL 跳转时默认自动中止并返回已完成步骤与现场增量，显著减少多轮往返。",
         objectParameters(
           {
             steps: {
               type: "array",
               minItems: 1,
-              maxItems: 12,
+              maxItems: 16,
               items: {
                 type: "object",
                 properties: {
@@ -1571,6 +1619,7 @@ export function registerPageTools(
                       "pressKey",
                       "hover",
                       "scroll",
+                      "wait",
                       "waitFor",
                       "waitNetwork",
                     ],
@@ -1594,6 +1643,7 @@ export function registerPageTools(
                   direction: { type: "string", enum: ["up", "down", "top", "bottom"] },
                   x: { type: "number" },
                   y: { type: "number" },
+                  ms: { type: "integer", minimum: 0, maximum: 5_000 },
                   selector: { type: "string" },
                   state: {
                     type: "string",
@@ -1612,6 +1662,12 @@ export function registerPageTools(
             onError: { type: "string", enum: ["abort", "skip"], default: "abort" },
             stopOnUrlChange: { type: "boolean", default: true },
             settleMs: { type: "integer", minimum: 0, maximum: 2_000, default: 320 },
+            includeSnapshot: {
+              type: "boolean",
+              default: false,
+              description:
+                "为 true 时在批量操作完成后自动附带最新紧凑 page_snapshot（同页更新或局部刷新场景可省去紧接着再调一轮 page_snapshot）",
+            },
             confirmed: { type: "boolean" },
           },
           ["steps"],
@@ -1620,7 +1676,7 @@ export function registerPageTools(
       ),
       async (call, context) => {
         const input = BatchActionsArgumentsSchema.parse(call.arguments);
-        return execute(context, {
+        const batchResult = await execute(context, {
           type: "batchActions",
           steps: input.steps,
           ...(input.revision === undefined ? {} : { revision: input.revision }),
@@ -1629,6 +1685,24 @@ export function registerPageTools(
           settleMs: input.settleMs,
           commitApproved: context.approvalGranted === true,
         });
+        if (!input.includeSnapshot || !isLivePageTarget(context.target)) {
+          return batchResult;
+        }
+        try {
+          const parsed = JSON.parse(batchResult.observation) as Record<string, unknown>;
+          const snapshot = await captureCompactSnapshot(context.target, context);
+          if (snapshot !== undefined) {
+            return { observation: observation({ ...parsed, snapshot }) };
+          }
+          return {
+            observation: observation({
+              ...parsed,
+              snapshotNote: "页面可能已发生整页跳转，如需新元素编号请调用 page_snapshot",
+            }),
+          };
+        } catch {
+          return batchResult;
+        }
       },
     )
     .register(
@@ -2380,26 +2454,60 @@ export function registerPageTools(
     .register(
       defineTool(
         "navigate",
-        "在当前运行标签页导航到 HTTP(S) 地址并等待新文档",
-        objectParameters({ url: { type: "string" } }, ["url"]),
+        "在当前运行标签页导航到 HTTP(S) 地址并等待新文档；默认自动附带新页面紧凑 page_snapshot（可直接读页与定位，无需紧接着再调一轮 page_snapshot）",
+        objectParameters(
+          {
+            url: { type: "string" },
+            includeSnapshot: {
+              type: "boolean",
+              default: true,
+              description: "导航完成后是否自动附带新页面紧凑 page_snapshot（默认 true）",
+            },
+          },
+          ["url"],
+        ),
         browserWrite,
       ),
       async (call, context) => {
-        const { url } = UrlSchema.parse(call.arguments);
+        const { url, includeSnapshot } = UrlSchema.parse(call.arguments);
         await navigation.navigateRun(call.runId, url);
-        await (context.signal
+        const binding = await (context.signal
           ? navigation.waitForDocument(call.runId, context.signal)
           : navigation.waitForDocument(call.runId));
+        if (includeSnapshot && isLivePageTarget(binding)) {
+          const snapshot = await captureCompactSnapshot(binding, context);
+          if (snapshot !== undefined) {
+            return { observation: observation({ navigatedTo: url, snapshot }) };
+          }
+        }
         return { observation: `已导航到 ${url}` };
       },
     )
     .register(
-      defineTool("go_back", "返回当前运行标签页的上一页并等待文档", emptyParameters, browserWrite),
+      defineTool(
+        "go_back",
+        "返回当前运行标签页的上一页并等待文档；默认自动附带新页面紧凑 page_snapshot",
+        objectParameters({
+          includeSnapshot: {
+            type: "boolean",
+            default: true,
+            description: "返回后是否自动附带页面紧凑 page_snapshot（默认 true）",
+          },
+        }),
+        browserWrite,
+      ),
       async (call, context) => {
+        const { includeSnapshot } = GoBackSchema.parse(call.arguments ?? {});
         await navigation.goBack(call.runId);
-        await (context.signal
+        const binding = await (context.signal
           ? navigation.waitForDocument(call.runId, context.signal)
           : navigation.waitForDocument(call.runId));
+        if (includeSnapshot && isLivePageTarget(binding)) {
+          const snapshot = await captureCompactSnapshot(binding, context);
+          if (snapshot !== undefined) {
+            return { observation: observation({ navigatedBack: true, snapshot }) };
+          }
+        }
         return { observation: "已返回上一页" };
       },
     );

@@ -228,6 +228,10 @@ export async function runBatchActions(
             operationSignal,
           );
           steps.push({ index, action: "scroll", ok: true });
+        } else if (step.action === "wait") {
+          sawSettlingAction = true;
+          await host.execute({ type: "wait", ms: step.ms }, operationSignal);
+          steps.push({ index, action: "wait", ok: true, elapsed: step.ms });
         } else if (step.action === "waitFor") {
           const waited = (await host.execute(
             {
