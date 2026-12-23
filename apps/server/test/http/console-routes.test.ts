@@ -597,3 +597,259 @@ test("tenant collaboration, durable access controls and explicit parent links", 
   assert.equal((await create("laptop")).statusCode, 403);
   assert.equal((await create("desktop")).statusCode, 201);
 });
+
+test("GET /console/clients merges online, persistent offline, and legacy trajectories, and supports CSRF-protected archival", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-console-clients-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = loadConfig(
+    [],
+    { WA_ROOT: root, WA_AUTH_USERS: "admin|super-pass|admin-token" },
+    { projectDir: root },
+  );
+  let app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  const loginRes = await app.inject({
+    method: "POST",
+    url: `${API}/console/auth/login`,
+    payload: { mode: "password", username: "admin", password: "super-pass" },
+  });
+  assert.equal(loginRes.statusCode, 200);
+  const csrfToken = loginRes.json().csrfToken as string;
+  const cookie = extractCookie(loginRes.headers["set-cookie"], "duoflow_console_sid");
+  const bearer = { authorization: "Bearer admin-token" };
+  const session = { cookie, "x-duoflow-csrf": csrfToken };
+
+  // 1. Register an online client "Mac Chrome"
+  const regOnline = await app.inject({
+    method: "POST",
+    url: `${API}/remote-control/pull`,
+    headers: bearer,
+    payload: {
+      registerOnly: true,
+      endpoint: {
+        a2aVersion: "1.0",
+        clientId: "ext:mac-live",
+        clientName: "Mac Chrome",
+        documentId: "doc-mac-1",
+        documentSequence: 1,
+        tab: {
+          tabId: "tab-1",
+          host: "example.com",
+          url: "https://example.com/",
+          title: "Example",
+          state: "ready",
+        },
+      },
+    },
+  });
+  assert.equal(regOnline.statusCode, 200);
+
+  // 2. Register and then disconnect a second client "Linux Laptop"
+  const regOffline = await app.inject({
+    method: "POST",
+    url: `${API}/remote-control/pull`,
+    headers: bearer,
+    payload: {
+      registerOnly: true,
+      endpoint: {
+        clientId: "ext:linux-off",
+        clientName: "Linux Laptop",
+        documentId: "doc-lin-1",
+        documentSequence: 1,
+        tab: {
+          tabId: "tab-2",
+          host: "news.ycombinator.com",
+          url: "https://news.ycombinator.com/",
+          title: "HN",
+          state: "ready",
+        },
+      },
+    },
+  });
+  assert.equal(regOffline.statusCode, 200);
+  const discOffline = await app.inject({
+    method: "POST",
+    url: `${API}/remote-control/clients/disconnect`,
+    headers: bearer,
+    payload: { clientId: "ext:linux-off" },
+  });
+  assert.equal(discOffline.statusCode, 200);
+
+  // 3. Upload a legacy name-only trajectory matching "Mac Chrome" (should merge into ext:mac-live)
+  //    and another legacy name-only trajectory for "Legacy Helium" (should become synthetic name:Legacy Helium)
+  const makeTrace = (runId: string, clientName: string) => ({
+    format: "duoflow-trajectory-report",
+    version: 1,
+    taskOutcome: "completed",
+    runs: [
+      {
+        runId,
+        traceId: `trace_${runId}`,
+        scriptVersion: "0.100.5",
+        origin: "https://example.com",
+        mode: "guarded",
+        source: "user",
+        input: { prompt: "hi" },
+        startedAt: 1_764_000_000_000,
+        endedAt: 1_764_000_001_000,
+        durationMs: 1000,
+        outcome: "completed",
+        taskOutcome: "completed",
+        taskOutcomes: [],
+        recordingComplete: true,
+        calls: [],
+        tools: [],
+        errors: [],
+        metrics: {
+          durationMs: 1000,
+          modelWorkMs: 500,
+          modelCalls: 1,
+          toolCalls: 0,
+          inputTokens: 100,
+          outputTokens: 20,
+          totalTokens: 120,
+        },
+      },
+    ],
+    meta: {
+      runId,
+      traceId: `trace_${runId}`,
+      conversationId: `conv_${runId}`,
+      title: `Run ${runId}`,
+      origin: "https://example.com",
+      clientName,
+      extensionVersion: "0.100.5",
+    },
+  });
+
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: `${API}/trajectories`,
+        headers: bearer,
+        payload: makeTrace("r1", "Mac Chrome"),
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: `${API}/trajectories`,
+        headers: bearer,
+        payload: makeTrace("r2", "Legacy Helium"),
+      })
+    ).statusCode,
+    200,
+  );
+
+  // 4. GET /console/clients returns all 3 devices (1 online + 2 offline, with legacy Mac merged)
+  const listRes = await app.inject({
+    method: "GET",
+    url: `${API}/console/clients`,
+    headers: { cookie },
+  });
+  assert.equal(listRes.statusCode, 200);
+  const listBody = listRes.json();
+  assert.equal(listBody.onlineCount, 1);
+  assert.equal(listBody.offlineCount, 2);
+  assert.equal(listBody.totalCount, 3);
+  assert.equal(listBody.archivedCount, 0);
+
+  const mac = listBody.clients.find((c: { clientId: string }) => c.clientId === "ext:mac-live");
+  const linux = listBody.clients.find((c: { clientId: string }) => c.clientId === "ext:linux-off");
+  const helium = listBody.clients.find(
+    (c: { clientId: string }) => c.clientId === "name:Legacy Helium",
+  );
+  assert.ok(mac);
+  assert.equal(mac.online, true);
+  assert.equal(mac.synthetic, false);
+  assert.equal(mac.trajectoryCount, 1);
+  assert.equal(mac.extensionVersion, "0.100.5");
+
+  assert.ok(linux);
+  assert.equal(linux.online, false);
+  assert.equal(linux.synthetic, false);
+  assert.ok(linux.lastDisconnectedAt > 0);
+
+  assert.ok(helium);
+  assert.equal(helium.online, false);
+  assert.equal(helium.synthetic, true);
+  assert.equal(helium.trajectoryCount, 1);
+
+  // Overview includes onlineClients / offlineClients / totalClients / archivedClients
+  const ovRes = await app.inject({
+    method: "GET",
+    url: `${API}/console/overview`,
+    headers: { cookie },
+  });
+  assert.equal(ovRes.statusCode, 200);
+  assert.equal(ovRes.json().remote.onlineClients, 1);
+  assert.equal(ovRes.json().remote.offlineClients, 2);
+  assert.equal(ovRes.json().remote.totalClients, 3);
+  assert.equal(ovRes.json().remote.archivedClients, 0);
+
+  // 5. Archiving requires CSRF, rejects online device with 409, and succeeds for offline device
+  const noCsrf = await app.inject({
+    method: "POST",
+    url: `${API}/console/clients/ext:linux-off/archive`,
+    headers: { cookie },
+    payload: { archived: true },
+  });
+  assert.equal(noCsrf.statusCode, 403);
+
+  const archiveOnline = await app.inject({
+    method: "POST",
+    url: `${API}/console/clients/ext:mac-live/archive`,
+    headers: session,
+    payload: { archived: true },
+  });
+  assert.equal(archiveOnline.statusCode, 409);
+
+  const archiveOffline = await app.inject({
+    method: "POST",
+    url: `${API}/console/clients/ext:linux-off/archive`,
+    headers: session,
+    payload: { archived: true },
+  });
+  assert.equal(archiveOffline.statusCode, 200);
+  assert.equal(archiveOffline.json().client.archived, true);
+
+  // 6. Restart server — persistent directory & archive state survive restart
+  await app.close();
+  app = await buildApp({ config, logger: false });
+
+  const afterRestart = await app.inject({
+    method: "GET",
+    url: `${API}/console/clients`,
+    headers: bearer,
+  });
+  assert.equal(afterRestart.statusCode, 200);
+  const bodyAfter = afterRestart.json();
+  assert.equal(bodyAfter.onlineCount, 0);
+  assert.equal(bodyAfter.offlineCount, 2); // mac-live (now offline) + name:Legacy Helium
+  assert.equal(bodyAfter.archivedCount, 1); // linux-off
+  const linuxAfter = bodyAfter.clients.find(
+    (c: { clientId: string }) => c.clientId === "ext:linux-off",
+  );
+  assert.equal(linuxAfter.archived, true);
+
+  // Restore linux-off
+  const relogin = await app.inject({
+    method: "POST",
+    url: `${API}/console/auth/login`,
+    payload: { mode: "password", username: "admin", password: "super-pass" },
+  });
+  const cookie2 = extractCookie(relogin.headers["set-cookie"], "duoflow_console_sid");
+  const restoreRes = await app.inject({
+    method: "POST",
+    url: `${API}/console/clients/ext:linux-off/archive`,
+    headers: { cookie: cookie2, "x-duoflow-csrf": relogin.json().csrfToken },
+    payload: { archived: false },
+  });
+  assert.equal(restoreRes.statusCode, 200);
+  assert.equal(restoreRes.json().client.archived, undefined);
+});

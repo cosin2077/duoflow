@@ -662,3 +662,132 @@ test("trajectory annotations, enriched v2 index, analytics aggregation, and new 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("trajectory routes index clientId, support client/clientId filters, and return clientBreakdown analytics", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-trajectories-clients-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+  const config = loadConfig(["--root", root, "--auth-file", authFile], {
+    WA_ROOT_API_ALIAS: "true",
+  });
+  const app = await buildApp({ config, logger: false });
+  const headers = {
+    authorization: "Bearer token-alice-1234567890",
+    "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0",
+  };
+
+  try {
+    // 1. Trajectory with explicit clientId
+    const up1 = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers,
+      payload: sampleTrajectory({
+        meta: {
+          runId: "run_c1",
+          traceId: "trace_c1",
+          conversationId: "conv_c1",
+          title: "Mac Run",
+          origin: "https://mac.example",
+          clientId: "ext:mac-001",
+          clientName: "Mac Chrome",
+          extensionVersion: "0.100.6",
+        },
+      }),
+    });
+    assert.equal(up1.statusCode, 200);
+
+    // 2. Legacy trajectory without clientId (name-only)
+    const up2 = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers,
+      payload: sampleTrajectory({
+        taskOutcome: "failed",
+        runs: [
+          {
+            ...sampleTrajectory().runs[0],
+            runId: "run_c2",
+            outcome: "failed",
+            taskOutcome: "failed",
+          },
+        ],
+        meta: {
+          runId: "run_c2",
+          traceId: "trace_c2",
+          conversationId: "conv_c2",
+          title: "Legacy Helium Run",
+          origin: "https://helium.example",
+          clientName: "DuoFlow Browser helium",
+          extensionVersion: "0.100.4",
+        },
+      }),
+    });
+    assert.equal(up2.statusCode, 200);
+
+    // Filter by clientId
+    const byClientId = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories?clientId=ext:mac-001",
+      headers,
+    });
+    assert.equal(byClientId.statusCode, 200);
+    assert.equal(byClientId.json().total, 1);
+    assert.equal(byClientId.json().items[0].clientId, "ext:mac-001");
+    assert.equal(byClientId.json().items[0].clientName, "Mac Chrome");
+
+    // Filter by synthetic name: key via ?client=
+    const bySynthetic = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories?client=${encodeURIComponent("name:DuoFlow Browser helium")}`,
+      headers,
+    });
+    assert.equal(bySynthetic.statusCode, 200);
+    assert.equal(bySynthetic.json().total, 1);
+    assert.equal(bySynthetic.json().items[0].clientName, "DuoFlow Browser helium");
+
+    // Analytics includes clientBreakdown and supports ?client= filter
+    const anAll = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/console/trajectories/analytics",
+      headers,
+    });
+    assert.equal(anAll.statusCode, 200);
+    const breakdown = anAll.json().clientBreakdown as Array<{
+      clientKey: string;
+      clientId: string | null;
+      clientName: string;
+      count: number;
+      completedCount: number;
+      issueCount: number;
+    }>;
+    assert.equal(breakdown.length, 2);
+    const macRow = breakdown.find((r) => r.clientKey === "ext:mac-001");
+    const heliumRow = breakdown.find((r) => r.clientKey === "name:DuoFlow Browser helium");
+    assert.ok(macRow);
+    assert.equal(macRow.clientId, "ext:mac-001");
+    assert.equal(macRow.clientName, "Mac Chrome");
+    assert.equal(macRow.count, 1);
+    assert.equal(macRow.completedCount, 1);
+    assert.equal(macRow.issueCount, 0);
+    assert.ok(heliumRow);
+    assert.equal(heliumRow.clientId, null);
+    assert.equal(heliumRow.count, 1);
+    assert.equal(heliumRow.completedCount, 0);
+    assert.equal(heliumRow.issueCount, 1);
+
+    const anFiltered = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/console/trajectories/analytics?client=${encodeURIComponent("ext:mac-001")}`,
+      headers,
+    });
+    assert.equal(anFiltered.statusCode, 200);
+    assert.equal(anFiltered.json().summary.total, 2);
+    assert.equal(anFiltered.json().summary.filtered, 1);
+    assert.equal(anFiltered.json().summary.completedCount, 1);
+    assert.equal(anFiltered.json().summary.failedCount, 0);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

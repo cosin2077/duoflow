@@ -931,4 +931,63 @@ describe("trajectory server auto-upload", () => {
     expect(bodyMessages[4]?.content).toMatch(/\[omitted data URI: image\/png, ~\d+ KB\]/);
     expect(payload.meta.payloadStats.omittedDataUris).toBeGreaterThanOrEqual(1);
   });
+
+  it("includes persistent clientId in uploaded trajectory meta when getClientId is provided", async () => {
+    const database = createDatabase();
+    const configured = makeSettings({
+      serverUrl: "https://server.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const finalizedEvents: TrajectoryRunFinalizedEvent[] = [];
+    const recorder = new TrajectoryRecorder(
+      database,
+      configured,
+      () => 1_764_000_000_000,
+      undefined,
+      (event) => {
+        finalizedEvents.push(event);
+      },
+    );
+
+    const run = makeRun();
+    const context = recorder.startRun({
+      run,
+      messages: makeMessages(run.conversationId, "Inspect clientId"),
+    });
+    if (!context) throw new Error("expected context");
+
+    recorder.record(context, "model.response", {
+      requestId: "req-cid-1",
+      status: "completed",
+      response: {
+        choices: [{ message: { role: "assistant", content: "Done." } }],
+        capture: { complete: true },
+      },
+    });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    await Promise.resolve();
+
+    const finalized = finalizedEvents[0];
+    if (!finalized) throw new Error("expected finalized event");
+
+    const jsonSpy = vi.fn().mockResolvedValue({ ok: true, id: "20261220T060000Z-conv-cid" });
+    const result = await uploadFinalizedTrajectoryToServer({
+      event: finalized,
+      recorder,
+      getSettings: async () => configured,
+      serverClient: { json: jsonSpy },
+      extensionVersion: "0.101.3",
+      getClientId: async () => "ext-id:client-uuid-001",
+    });
+
+    expect(result.uploaded).toBe(true);
+    const [, , payload] = jsonSpy.mock.calls[0] as [unknown, string, Record<string, unknown>];
+    expect(payload.meta).toMatchObject({
+      clientId: "ext-id:client-uuid-001",
+      clientName: "Test Chrome",
+      extensionVersion: "0.101.3",
+    });
+  });
 });

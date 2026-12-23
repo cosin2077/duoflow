@@ -47,7 +47,16 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
   const models = Array.isArray(analytics.modelBreakdown) ? analytics.modelBreakdown : [];
   const versions = Array.isArray(analytics.versionBreakdown) ? analytics.versionBreakdown : [];
   const origins = Array.isArray(analytics.originBreakdown) ? analytics.originBreakdown : [];
+  const clientRows = Array.isArray(analytics.clientBreakdown) ? analytics.clientBreakdown : [];
+  const knownClients = Array.isArray(opts.clients) ? opts.clients : [];
   const triage = analytics.triageBreakdown || {};
+
+  const resolveClientOnline = (row) => {
+    if (row.clientId) {
+      return knownClients.some((c) => c.clientId === row.clientId && c.online);
+    }
+    return knownClients.some((c) => c.clientName === row.clientName && c.online);
+  };
 
   const maxDayTotal = Math.max(1, ...trend.map((d) => d.total));
   const maxSignalCount = Math.max(1, ...signals.map((item) => item.count));
@@ -314,6 +323,56 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
           }
         </div>
       </div>
+
+      ${
+        clientRows.length > 0
+          ? `<div class="df-card df-card-tight">
+              <div class="df-card-header">
+                <div class="df-card-title">${esc(t("traj.analyticsClientsTitle"))}</div>
+                <span class="df-nav-badge">${clientRows.length}</span>
+              </div>
+              <div class="df-table-wrap">
+                <table class="df-table">
+                  <thead>
+                    <tr>
+                      <th>${esc(t("traj.colClient"))}</th>
+                      <th class="num">${esc(t("traj.colSamples"))}</th>
+                      <th class="num">${esc(t("traj.colSuccess"))}</th>
+                      <th class="num">${esc(t("traj.colIssues"))}</th>
+                      <th class="num">${esc(t("traj.colWarmCache"))}</th>
+                      <th class="num">${esc(t("traj.colAvgDur"))}</th>
+                      <th class="num">${esc(t("traj.colVersion"))}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${clientRows
+                      .slice(0, 15)
+                      .map((c) => {
+                        const isOnline = resolveClientOnline(c);
+                        const canDrill = c.clientKey && c.clientKey !== "(unknown)";
+                        return `
+                      <tr class="${canDrill ? "is-clickable" : ""}" ${canDrill ? `data-an-drill-client="${esc(c.clientKey)}"` : ""}>
+                        <td>
+                          <span class="df-inline-client-cell">
+                            <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
+                            <span class="truncate" style="max-width:220px" title="${esc(c.clientId ? `${c.clientName} (${c.clientId})` : c.clientName)}">${esc(c.clientName)}</span>
+                          </span>
+                        </td>
+                        <td class="num mono">${formatNumber(c.count)}</td>
+                        <td class="num mono">${esc(fmtPct(c.successRate))}</td>
+                        <td class="num mono" style="${c.issueCount > 0 ? "color:var(--amber-text)" : ""}">${formatNumber(c.issueCount)}</td>
+                        <td class="num mono">${esc(fmtPct(c.avgWarmCacheHitRatio ?? c.avgCacheHitRatio))}</td>
+                        <td class="num mono">${esc(formatDuration(c.avgDurationMs))}</td>
+                        <td class="num mono">${c.extensionVersion ? esc(`v${c.extensionVersion}`) : "—"}</td>
+                      </tr>`;
+                      })
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          : ""
+      }
 
       ${
         origins.length > 0

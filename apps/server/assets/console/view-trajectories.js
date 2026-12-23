@@ -55,6 +55,7 @@ const state = {
   search: "",
   outcome: "all",
   issuesOnly: false,
+  client: "",
   signal: "",
   model: "",
   origin: "",
@@ -108,6 +109,7 @@ export function resetTrajectoriesState() {
   state.search = "";
   state.outcome = "all";
   state.issuesOnly = false;
+  state.client = "";
   state.signal = "";
   state.model = "";
   state.origin = "";
@@ -168,6 +170,7 @@ export function getSelectedTrajectoryId() {
 
 export function getTrajectoryFilters() {
   return {
+    client: state.client,
     model: state.model,
     origin: state.origin,
     version: state.version,
@@ -189,6 +192,7 @@ export function setTrajectoryFilters(partial) {
   if ("search" in partial) state.search = partial.search || "";
   if ("outcome" in partial) state.outcome = partial.outcome || "all";
   if ("issuesOnly" in partial) state.issuesOnly = Boolean(partial.issuesOnly);
+  if ("client" in partial) state.client = partial.client || "";
   if ("signal" in partial) state.signal = partial.signal || "";
   if ("model" in partial) state.model = partial.model || "";
   if ("origin" in partial) state.origin = partial.origin || "";
@@ -226,7 +230,10 @@ async function loadAnalytics(force = false) {
   state.analyticsLoading = true;
   state.analyticsError = null;
   try {
-    const res = await api.trajectoryAnalytics({ days: state.analyticsDays });
+    const res = await api.trajectoryAnalytics({
+      days: state.analyticsDays,
+      ...(state.client ? { client: state.client } : {}),
+    });
     if (reqId !== state.analyticsReqSeq) return;
     state.analyticsData = res;
   } catch (err) {
@@ -464,8 +471,95 @@ function showNewRuns(pane, added, doc, item, id) {
   pane.append(notice);
 }
 
+function trajectoryClientKey(item) {
+  if (item?.clientId) return item.clientId;
+  if (item?.clientName) return `name:${item.clientName}`;
+  return "";
+}
+
+function resolveClientForTrajectory(item, clients) {
+  if (!item) return null;
+  const list = Array.isArray(clients) ? clients : [];
+  if (item.clientId) {
+    return list.find((c) => c.clientId === item.clientId) || null;
+  }
+  if (item.clientName) {
+    const exactSynth = list.find((c) => c.clientId === `name:${item.clientName}`);
+    if (exactSynth) return exactSynth;
+    const byName = list.filter((c) => c.clientName === item.clientName);
+    if (byName.length === 1) return byName[0];
+  }
+  return null;
+}
+
+function matchesClientFilter(item, filterKey, clients) {
+  if (!filterKey) return true;
+  if (filterKey.startsWith("name:")) {
+    return item.clientName === filterKey.slice(5);
+  }
+  if (item.clientId === filterKey || item.clientName === filterKey) return true;
+  if (!item.clientId && item.clientName) {
+    const targetClient = (clients || []).find((c) => c.clientId === filterKey);
+    if (targetClient?.clientName && targetClient.clientName === item.clientName) {
+      const sameNameReal = (clients || []).filter(
+        (c) => !c.synthetic && c.clientName === targetClient.clientName,
+      );
+      if (sameNameReal.length === 1) return true;
+    }
+  }
+  return false;
+}
+
+function buildClientFilterOptions(items, clients) {
+  const byKey = new Map();
+  const knownList = Array.isArray(clients) ? clients : [];
+  for (const c of knownList) {
+    if (!c?.clientId) continue;
+    if ((c.trajectoryCount || 0) <= 0 && !c.online && c.clientId !== state.client) continue;
+    byKey.set(c.clientId, {
+      key: c.clientId,
+      label: c.clientName || c.clientId,
+      online: Boolean(c.online),
+      count: 0,
+    });
+  }
+  for (const item of items || []) {
+    if (!item || typeof item !== "object") continue;
+    const matched = resolveClientForTrajectory(item, knownList);
+    const key = matched?.clientId || trajectoryClientKey(item);
+    if (!key) continue;
+    const existing = byKey.get(key) ?? {
+      key,
+      label: matched?.clientName || item.clientName || item.clientId || key,
+      online: Boolean(matched?.online),
+      count: 0,
+    };
+    existing.count += 1;
+    byKey.set(key, existing);
+  }
+  if (state.client && !byKey.has(state.client)) {
+    byKey.set(state.client, {
+      key: state.client,
+      label: state.client.startsWith("name:") ? state.client.slice(5) : state.client,
+      online: false,
+      count: 0,
+    });
+  }
+  const entries = [...byKey.values()].sort(
+    (a, b) =>
+      Number(b.online) - Number(a.online) || b.count - a.count || a.label.localeCompare(b.label),
+  );
+  return `<option value="">${esc(t("traj.allClients"))} (${entries.length})</option>${entries
+    .map(
+      (entry) =>
+        `<option value="${esc(entry.key)}" ${state.client === entry.key ? "selected" : ""}>${entry.online ? "● " : "○ "}${esc(entry.label)} (${entry.count})</option>`,
+    )
+    .join("")}`;
+}
+
 function filterItems(items) {
   const q = state.search.trim().toLowerCase();
+  const clients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
   return (items || []).filter((item) => {
     if (!item || typeof item !== "object") return false;
     const outcome = String(item.outcome || "").toLowerCase();
@@ -473,6 +567,7 @@ function filterItems(items) {
     if (state.issuesOnly && !item.hasIssues && outcome !== "failed" && outcome !== "aborted") {
       return false;
     }
+    if (state.client && !matchesClientFilter(item, state.client, clients)) return false;
     if (state.signal && !(Array.isArray(item.signals) && item.signals.includes(state.signal))) {
       return false;
     }
@@ -490,6 +585,7 @@ function filterItems(items) {
       item.origin,
       item.model,
       item.extensionVersion,
+      item.clientId,
       item.clientName,
       item.conversationId,
       item.runId,
@@ -561,6 +657,11 @@ function buildSelectOptions(values, selected, allLabel, formatter = null) {
 
 function syncFacetSelects(container, items) {
   const f = collectFacets(items);
+  const clients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
+  const clientEl = container.querySelector("#tr-client-select");
+  if (clientEl && document.activeElement !== clientEl) {
+    clientEl.innerHTML = buildClientFilterOptions(items, clients);
+  }
   const patch = (selId, values, current, label, formatter) => {
     const el = container.querySelector(selId);
     if (!el || document.activeElement === el) return;
@@ -585,6 +686,7 @@ function hasAnyActiveFilter() {
     state.search.trim() ||
       state.outcome !== "all" ||
       state.issuesOnly ||
+      state.client ||
       state.signal ||
       state.model ||
       state.origin ||
@@ -662,6 +764,12 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
             <span class="df-search-icon">${icon("search")}</span>
             <input class="df-input" id="tr-search" placeholder="${esc(t("traj.searchPlaceholder"))}" value="${esc(state.search)}" aria-label="${esc(t("traj.searchPlaceholder"))}">
             <button type="button" class="df-search-clear" id="tr-search-clear" aria-label="${esc(t("common.close"))}" style="${state.search ? "" : "display:none"}">${icon("close")}</button>
+          </div>
+
+          <div class="df-client-filter-row">
+            <select class="df-select" id="tr-client-select" aria-label="${esc(t("traj.allClients"))}">
+              ${buildClientFilterOptions(allItems, ctx.allClients || ctx.clients || [])}
+            </select>
           </div>
 
           <div class="df-filter-chips" id="tr-filter-chips">
@@ -886,6 +994,14 @@ function bindFilterChrome(container, ctx) {
       renderListOnly(container, activeCtx);
     });
   };
+  container.querySelector("#tr-client-select")?.addEventListener("change", (e) => {
+    const activeCtx = getCtx();
+    state.client = e.target.value || "";
+    activeCtx.onFilterChange?.();
+    renderListOnly(container, activeCtx);
+    if (state.rightMode === "analytics") void loadAnalytics(true);
+  });
+
   bindSelectFilter("#tr-signal-select", "signal", () => syncInspectorSignalPills(container));
   bindSelectFilter("#tr-triage-select", "triageStatus");
   bindSelectFilter("#tr-model-select", "model");
@@ -898,6 +1014,7 @@ function resetFilters(container, ctx) {
   state.search = "";
   state.outcome = "all";
   state.issuesOnly = false;
+  state.client = "";
   state.signal = "";
   state.model = "";
   state.origin = "";
@@ -917,6 +1034,7 @@ function resetFilters(container, ctx) {
   issuesBtn?.setAttribute("aria-pressed", "false");
   syncFacetSelects(container, activeCtx.trajectories || []);
   for (const id of [
+    "#tr-client-select",
     "#tr-signal-select",
     "#tr-triage-select",
     "#tr-model-select",
@@ -930,17 +1048,27 @@ function resetFilters(container, ctx) {
   syncInspectorSignalPills(container);
   activeCtx.onFilterChange?.();
   renderListOnly(container, activeCtx);
+  if (state.rightMode === "analytics") void loadAnalytics(true);
 }
 
 function applyDrillDownFilter(container, ctx, partial) {
   const activeCtx = state.lastCtx || ctx;
   setTrajectoryFilters(partial);
-  state.filtersExpanded = true;
+  if (
+    "signal" in partial ||
+    "model" in partial ||
+    "origin" in partial ||
+    "version" in partial ||
+    "triageStatus" in partial
+  ) {
+    state.filtersExpanded = true;
+  }
   syncFacetSelects(container, activeCtx.trajectories || []);
   const setVal = (sel, v) => {
     const el = container.querySelector(sel);
     if (el) el.value = v || "";
   };
+  if ("client" in partial) setVal("#tr-client-select", partial.client);
   if ("signal" in partial) setVal("#tr-signal-select", partial.signal);
   if ("model" in partial) setVal("#tr-model-select", partial.model);
   if ("origin" in partial) setVal("#tr-origin-select", partial.origin);
@@ -950,6 +1078,9 @@ function applyDrillDownFilter(container, ctx, partial) {
   syncInspectorSignalPills(container);
   activeCtx.onFilterChange?.();
   renderListOnly(container, activeCtx);
+  if ("client" in partial && state.rightMode === "analytics") {
+    void loadAnalytics(true);
+  }
   if (window.innerWidth <= 960) {
     state.mobilePane = "list";
     syncMobilePaneClass(container);
@@ -1015,6 +1146,7 @@ function renderListOnly(container, ctx) {
     : "";
 
   const inCompare = state.rightMode === "compare";
+  const knownClients = ctx.allClients || ctx.clients || [];
 
   listEl.innerHTML =
     bannerHtml +
@@ -1027,6 +1159,8 @@ function renderListOnly(container, ctx) {
         const isSelected = inCompare ? cmpIdx >= 0 : item.id === state.selectedId;
         const triage =
           item.triageStatus && item.triageStatus !== "untriaged" ? item.triageStatus : "";
+        const matchedClient = resolveClientForTrajectory(item, knownClients);
+        const clientLabel = matchedClient?.clientName || item.clientName || item.clientId || "";
         return `
     <div class="df-row is-clickable ${isSelected ? "is-selected" : ""}" role="option" aria-selected="${isSelected}" tabindex="-1" data-traj-id="${esc(item.id)}">
       <div class="df-row-main">
@@ -1038,6 +1172,11 @@ function renderListOnly(container, ctx) {
           ${runBadge(item)}
         </div>
         <div class="df-row-meta">
+          ${
+            clientLabel
+              ? `<span class="df-client-badge-inline" title="${esc(clientLabel)}"><span class="df-live-dot ${matchedClient?.online ? "" : "is-off"}"></span><span class="truncate">${esc(clientLabel)}</span></span>`
+              : ""
+          }
           <span class="truncate" style="max-width:150px" title="${esc(item.origin || "")}">${esc(item.origin || "—")}</span>
           ${item.model ? `<span class="mono truncate" style="max-width:130px" title="${esc(item.model)}">${esc(item.model)}</span>` : ""}
           ${item.durationMs ? `<span class="mono">${esc(formatDuration(item.durationMs))}</span>` : ""}
@@ -1281,7 +1420,10 @@ function renderRightPane(container, ctx, previous) {
     }
     pane.innerHTML =
       renderMobileBackBar(t("traj.analyticsTitle")) +
-      renderAnalyticsDashboard(state.analyticsData, { days: state.analyticsDays });
+      renderAnalyticsDashboard(state.analyticsData, {
+        days: state.analyticsDays,
+        clients: ctx.allClients || ctx.clients || [],
+      });
     bindBackBtn();
     bindAnalyticsEvents(pane, container, ctx);
     return;
@@ -1449,6 +1591,14 @@ function bindAnalyticsEvents(pane, container, ctx) {
       });
     });
   });
+  pane.querySelectorAll("[data-an-drill-client]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const nextKey = row.getAttribute("data-an-drill-client") || "";
+      applyDrillDownFilter(container, ctx, {
+        client: state.client === nextKey ? "" : nextKey,
+      });
+    });
+  });
 }
 
 function renderDetailMarkup(doc, indexItem, renderedId) {
@@ -1513,7 +1663,11 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
   const titleText = meta.title || indexItem?.title || renderedId;
   const triageStatus = indexItem?.triageStatus || "untriaged";
   const extVer = meta.extensionVersion || indexItem?.extensionVersion || "";
+  const clientId = meta.clientId || indexItem?.clientId || "";
   const clientName = meta.clientName || indexItem?.clientName || "";
+  const knownClients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
+  const matchedClient = resolveClientForTrajectory({ clientId, clientName }, knownClients);
+  const clientFilterKey = matchedClient?.clientId || trajectoryClientKey({ clientId, clientName });
   const insights = buildTrajectoryInsights(doc, indexItem);
 
   return `
@@ -1528,7 +1682,11 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
           ${meta.origin ? `<span>${esc(meta.origin)}</span>` : ""}
           ${meta.provider?.model ? `<span class="mono">${esc(meta.provider.model)}</span>` : ""}
           ${extVer ? `<span class="mono">v${esc(extVer)}</span>` : ""}
-          ${clientName ? `<span>${esc(clientName)}</span>` : ""}
+          ${
+            clientName || clientId
+              ? `<button type="button" class="df-pill df-pill-action ${state.client === clientFilterKey && clientFilterKey ? "is-active" : ""}" data-filter-client="${esc(clientFilterKey)}" title="${esc(clientId || clientName)}"><span class="df-client-badge-inline"><span class="df-live-dot ${matchedClient?.online ? "" : "is-off"}"></span><span class="truncate">${esc(clientName || clientId)}</span></span></button>`
+              : ""
+          }
           ${indexItem?.receivedAt ? `<span>${esc(formatTime(indexItem.receivedAt))}</span>` : ""}
         </div>
         ${
@@ -1704,6 +1862,16 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
     updateModeButtons(container);
     renderListOnly(container, state.lastCtx || ctx);
     renderRightPane(container, state.lastCtx || ctx);
+  });
+
+  pane.querySelectorAll("[data-filter-client]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const container = state.lastContainer;
+      const key = btn.getAttribute("data-filter-client") || "";
+      if (!container || !key) return;
+      applyDrillDownFilter(container, ctx, { client: state.client === key ? "" : key });
+      btn.classList.toggle("is-active", state.client === key);
+    });
   });
 
   pane.querySelectorAll("[data-filter-signal]").forEach((btn) => {

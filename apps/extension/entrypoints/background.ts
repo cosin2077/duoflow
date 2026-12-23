@@ -213,6 +213,7 @@ import {
 } from "../src/features/pdf/offscreen-client";
 import { createPdfAwarePageCommandSender } from "../src/features/pdf/page-adapter";
 import { isPdfViewerUrl } from "../src/features/pdf/url";
+import { getOrCreateRemoteClientId } from "../src/features/remote-control/client";
 import { ensurePersistentClientName } from "../src/features/remote-control/client-name";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
 import { clearRemovedResearchAnchors } from "../src/features/research/anchor-page-cleanup";
@@ -762,6 +763,10 @@ export default defineBackground(() => {
             recorder,
             database,
             getSettings: () => settings.getSnapshot(),
+            getClientId: () =>
+              getOrCreateRemoteClientId(chrome.storage.local, chrome.runtime.id).catch(
+                () => undefined,
+              ),
             serverClient: server,
           });
         },

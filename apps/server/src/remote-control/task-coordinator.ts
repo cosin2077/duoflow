@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import { AppError, errorMessage } from "../shared/errors.js";
 import { type Access, createAccess } from "./access.js";
+import {
+  type ClientDirectoryPatch,
+  createClientDirectory,
+  type KnownClientRecord,
+} from "./client-directory.js";
 import { createEndpointRegistry } from "./endpoint-registry.js";
 import { JsonRemoteTaskRepository } from "./json-task-repository.js";
 import type {
@@ -123,8 +128,19 @@ export interface RemoteTaskStore {
     cancelCommands: Array<{ taskId: string; executionToken: string; tabId: string }>;
   }>;
   upsertEndpoint(rawEndpoint: unknown): Promise<void>;
-  replaceClientEndpoints(clientId: string, rawEndpoints: unknown[]): Promise<void>;
+  replaceClientEndpoints(
+    clientId: string,
+    rawEndpoints: unknown[],
+    clientName?: string,
+  ): Promise<void>;
   touchClient(clientId: string): void;
+  knownClients(): Promise<KnownClientRecord[]>;
+  recordClient(patch: ClientDirectoryPatch): Promise<KnownClientRecord | null>;
+  setClientArchived(
+    clientId: string,
+    archived: boolean,
+    fallbackName?: string,
+  ): Promise<KnownClientRecord>;
   claimForClient(clientId: string): Promise<Array<{ task: PublicRemoteTask; claimToken: string }>>;
   cancelCommandsForClient(
     clientId: string,
@@ -378,6 +394,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     `${task.taskId.startsWith("a2a_") ? "a2a" : "remote"}:${task.idempotencyKey}`;
   const registry = createEndpointRegistry(now);
   const access = createAccess(options.root, options.storagePolicy);
+  const clientDirectory = createClientDirectory(options.root, options.storagePolicy, now, warn);
   let initializePromise: Promise<void> | undefined;
   let mutationQueue: Promise<unknown> = Promise.resolve();
   // null 表示还从未 sweep 过（含刚重启）：此时定时器不主动开扫，由第一个请求补做一次，
@@ -399,6 +416,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     // 会让该租户的 remote 路由在进程余生里恒失败，且没有重试入口。
     initializePromise ??= (async () => {
       await access.load();
+      await clientDirectory.load();
       for (const task of await repository.loadAll()) {
         tasks.set(task.taskId, task);
         if (task.idempotencyKey) idempotency.set(keyOf(task), task.taskId);
@@ -809,6 +827,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async claim(rawEndpoint, { signal, registerOnly = false } = {}) {
       await initialize();
       const endpoint = normalizeEndpoint(rawEndpoint, now());
+      void clientDirectory.record({
+        clientId: endpoint.clientId,
+        clientName: endpoint.clientName,
+        ...(endpoint.a2aVersion ? { a2aVersion: endpoint.a2aVersion } : {}),
+        seenAt: endpoint.updatedAt,
+        reconnect: true,
+      });
       const poll = registry.begin(endpoint, signal);
       try {
         if (!registry.closed() && !poll.signal.aborted) {
@@ -1291,6 +1316,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         )
           return { disconnected: true, changed: 0 };
         registry.disconnect(id, tabId, documentId);
+        if (!tabId) {
+          await clientDirectory.record({
+            clientId: id,
+            seenAt: now(),
+            disconnectedAt: now(),
+          });
+        }
         let changed = 0;
         for (const task of tasks.values()) {
           const next = cloneTask(task);
@@ -1322,6 +1354,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       const endpoint = normalizeEndpoint(rawEndpoint, now());
       await serialize(async () => {
         registry.upsert(endpoint);
+        await clientDirectory.record({
+          clientId: endpoint.clientId,
+          clientName: endpoint.clientName,
+          ...(endpoint.a2aVersion ? { a2aVersion: endpoint.a2aVersion } : {}),
+          seenAt: endpoint.updatedAt,
+          reconnect: true,
+        });
         await sweepIfDueLocked();
         for (const queued of [...tasks.values()].filter(
           (candidate) => candidate.status === "queued",
@@ -1340,14 +1379,27 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         }
       });
     },
-    async replaceClientEndpoints(clientId, rawEndpoints) {
+    async replaceClientEndpoints(clientId, rawEndpoints, clientName) {
       await initialize();
       const timestamp = now();
       const normalized = rawEndpoints
         .map((raw) => normalizeEndpoint(raw, timestamp))
         .filter((ep) => ep.clientId === clientId);
+      const resolvedName =
+        normalized.find((ep) => ep.clientName)?.clientName ||
+        String(clientName ?? "")
+          .trim()
+          .slice(0, 200);
+      const a2aVersion = normalized.some((ep) => ep.a2aVersion === "1.0") ? "1.0" : undefined;
       await serialize(async () => {
         registry.replaceClient(clientId, normalized);
+        await clientDirectory.record({
+          clientId,
+          ...(resolvedName ? { clientName: resolvedName } : {}),
+          ...(a2aVersion ? { a2aVersion } : {}),
+          seenAt: timestamp,
+          reconnect: true,
+        });
         await sweepIfDueLocked();
         for (const queued of [...tasks.values()].filter(
           (candidate) => candidate.status === "queued",
@@ -1368,6 +1420,23 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     },
     touchClient(clientId) {
       registry.touchClient(clientId);
+      void clientDirectory.record({
+        clientId,
+        seenAt: now(),
+        heartbeatOnly: true,
+      });
+    },
+    async knownClients() {
+      await initialize();
+      return clientDirectory.list();
+    },
+    async recordClient(patch) {
+      await initialize();
+      return clientDirectory.record(patch);
+    },
+    async setClientArchived(clientId, archived, fallbackName) {
+      await initialize();
+      return serialize(() => clientDirectory.setArchived(clientId, archived, fallbackName));
     },
     async claimForClient(clientId) {
       await initialize();
@@ -1487,6 +1556,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       clearInterval(sweepTimer);
       registry.shutdown();
       await mutationQueue;
+      await clientDirectory.flush();
     },
     async ready() {
       await repository.ready();

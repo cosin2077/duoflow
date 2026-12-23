@@ -403,7 +403,11 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
             }
             case "client.hello": {
               bindClient(conn, user.username, msg.clientId);
-              await tenant.remote.replaceClientEndpoints(msg.clientId, msg.endpoints);
+              await tenant.remote.replaceClientEndpoints(
+                msg.clientId,
+                msg.endpoints,
+                msg.clientName,
+              );
               replyOk(msg.requestId, { clientId: msg.clientId, count: msg.endpoints.length });
               await dispatchPending(conn, msg.clientId);
               return;

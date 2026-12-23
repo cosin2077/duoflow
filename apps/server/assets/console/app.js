@@ -66,6 +66,7 @@ const store = {
   shortcutsOpen: false,
   overview: null,
   clients: [],
+  allClients: [],
   trajectories: [],
   refreshing: false,
   traceId: "",
@@ -230,6 +231,7 @@ function parseHashRoute() {
       recognized: !(parts[1] && decoded === null) && rawOutcome === outcome,
       trajectoryId: decoded,
       filters: {
+        client: params.get("client") || "",
         model: params.get("model"),
         origin: params.get("origin"),
         version: params.get("version"),
@@ -266,7 +268,7 @@ function syncHashFromState(replace = false) {
     if (f.search.trim()) qs.set("q", f.search.trim());
     if (f.outcome && f.outcome !== "all") qs.set("outcome", f.outcome);
     if (f.issuesOnly) qs.set("issues", "1");
-    for (const key of ["model", "origin", "version", "triageStatus", "sortBy"])
+    for (const key of ["client", "model", "origin", "version", "triageStatus", "sortBy"])
       if (f[key] && !(key === "sortBy" && f[key] === "newest")) qs.set(key, f[key]);
     if (f.signal) qs.set("signal", f.signal);
     const qstr = qs.toString();
@@ -369,7 +371,15 @@ function computeDataSignature(overview, clients, trajectories) {
       caps: overview?.server?.capabilities,
       c: (clients || []).map((c) => [
         c.clientId,
+        c.clientName || "",
+        Boolean(c.online),
+        Boolean(c.archived),
         c.updatedAt,
+        c.lastSeenAt || 0,
+        c.extensionVersion || "",
+        c.trajectoryCount || 0,
+        c.trajectoryIssueCount || 0,
+        c.taskCount || 0,
         (c.tabs || []).map((tb) => [tb.tabId, tb.state, tb.url, tb.title, tb.activeConvId]),
       ]),
       tr: (trajectories || []).map((it) => [
@@ -400,7 +410,7 @@ async function refreshLiveData(manual = true) {
   try {
     const [ovRes, cliRes, trajRes, taskRes] = await Promise.allSettled([
       api.overview(),
-      api.listClients(),
+      api.listConsoleClients(),
       api.listTrajectories({ limit: 500 }),
       ["remote", "tasks"].includes(store.view) ? refreshTasks() : null,
     ]);
@@ -422,9 +432,11 @@ async function refreshLiveData(manual = true) {
     }
 
     if (cliRes.status === "fulfilled") {
-      store.clients = Array.isArray(cliRes.value?.clients)
+      const rawClients = Array.isArray(cliRes.value?.clients)
         ? cliRes.value.clients.filter((c) => c && typeof c === "object")
         : [];
+      store.allClients = rawClients;
+      store.clients = rawClients.filter((c) => !c.archived);
       anyFulfilled = true;
     } else {
       if (cliRes.reason?.status === 401) saw401 = true;
@@ -451,7 +463,7 @@ async function refreshLiveData(manual = true) {
     );
     if (seq !== refreshSeq || gen !== authGeneration || !store.auth?.authenticated) return;
     errors.push(...detailErrors);
-    const nextSig = computeDataSignature(store.overview, store.clients, store.trajectories);
+    const nextSig = computeDataSignature(store.overview, store.allClients, store.trajectories);
     const changed = nextSig !== store.lastDataSignature;
     if (anyFulfilled) {
       store.lastDataSignature = nextSig;
@@ -501,7 +513,7 @@ async function reloadTrajectories() {
       : [];
     store.lastDataSignature = computeDataSignature(
       store.overview,
-      store.clients,
+      store.allClients,
       store.trajectories,
     );
     store.lastSyncedAt = Date.now();
@@ -589,11 +601,21 @@ function navigate(nextView, opts = {}) {
 
   if (opts.clientId) selectRemoteClient(opts.clientId);
   if (opts.trajectoryId) selectTrajectoryId(opts.trajectoryId);
+  if (opts.client !== undefined) {
+    selectTrajectoryId(null);
+    setTrajectoryFilters({ client: opts.client || "" });
+  }
   if (opts.issuesOnly) {
     setTrajectoryFilters({ issuesOnly: true, outcome: "all", search: "", signal: "" });
   }
   if (opts.resetFilters) {
-    setTrajectoryFilters({ issuesOnly: false, outcome: "all", search: "", signal: "" });
+    setTrajectoryFilters({
+      client: "",
+      issuesOnly: false,
+      outcome: "all",
+      search: "",
+      signal: "",
+    });
   }
   if (opts.resetIssues) setTrajectoryFilters({ issuesOnly: false });
 
@@ -624,6 +646,7 @@ function resetAuthenticatedSessionState({ loginError = "", loginErrorKey = "" } 
   store.auth = { ...(store.auth || {}), authenticated: false };
   store.overview = null;
   store.clients = [];
+  store.allClients = [];
   store.trajectories = [];
   store.lastDataSignature = "";
   store.lastSyncedAt = 0;
@@ -1219,12 +1242,16 @@ function patchShellNavState(animate = true) {
 }
 
 function patchShellBadges() {
-  const onlineCount = store.clients.length;
+  const onlineCount = store.clients.filter((c) => c.online).length;
+  const totalCount = store.clients.length;
   const trajTotal = store.overview?.trajectories?.total ?? store.trajectories.length;
 
   const remoteBadge = document.getElementById("df-badge-remote");
   if (remoteBadge) {
-    remoteBadge.textContent = String(onlineCount);
+    remoteBadge.textContent =
+      totalCount > 0 && onlineCount !== totalCount
+        ? `${onlineCount}/${totalCount}`
+        : String(onlineCount);
     remoteBadge.className = `df-nav-badge ${onlineCount > 0 ? "is-live" : ""}`;
   }
   const trajBadge = document.getElementById("df-badge-traj");
@@ -1237,11 +1264,16 @@ function patchShellBadges() {
   }
   const liveCount = document.getElementById("df-live-count");
   if (liveCount) {
-    liveCount.textContent = String(onlineCount);
+    liveCount.textContent = totalCount > 0 ? `${onlineCount}/${totalCount}` : "0";
   }
   const livePill = document.getElementById("df-live-pill");
   if (livePill) {
-    livePill.setAttribute("aria-label", `${onlineCount} ${t("common.online")}`);
+    livePill.setAttribute(
+      "aria-label",
+      totalCount > 0
+        ? `${onlineCount} ${t("common.online")} / ${totalCount}`
+        : `0 ${t("common.online")}`,
+    );
   }
 }
 
@@ -1297,6 +1329,9 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
     get clients() {
       return store.clients;
     },
+    get allClients() {
+      return store.allClients;
+    },
     get trajectories() {
       return store.trajectories;
     },
@@ -1326,7 +1361,7 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
       );
       store.lastDataSignature = computeDataSignature(
         store.overview,
-        store.clients,
+        store.allClients,
         store.trajectories,
       );
     },
@@ -1436,11 +1471,18 @@ function buildCommandItems() {
     },
   ];
   for (const c of store.clients) {
+    const subParts = c.online
+      ? [t("common.online"), formatTabCount(c.tabs?.length || 0)]
+      : [
+          t("common.offline"),
+          c.trajectoryCount ? `${c.trajectoryCount} ${t("fleet.trajUnit")}` : "",
+        ].filter(Boolean);
     items.push({
       group: t("cmd.groupClients"),
       iconName: "remote",
       label: c.clientName || c.clientId,
-      sub: formatTabCount(c.tabs?.length || 0),
+      sub: subParts.join(" · "),
+      searchExtra: `${c.clientId} ${c.extensionVersion || ""} ${c.online ? "online 在线" : "offline 离线"}`,
       run: () => navigate("remote", { clientId: c.clientId }),
     });
   }

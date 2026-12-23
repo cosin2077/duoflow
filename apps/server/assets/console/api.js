@@ -118,8 +118,14 @@ export const api = {
   logout: () => apiRequest("/console/auth/logout", { method: "POST", skipAuthRedirect: true }),
   overview: () => apiRequest("/console/overview"),
 
-  // Remote Control
+  // Remote Control & Fleet
   listClients: () => apiRequest("/remote-control/clients"),
+  listConsoleClients: () => apiRequest("/console/clients"),
+  archiveClient: (clientId, archived, clientName) =>
+    apiRequest(`/console/clients/${encodeURIComponent(clientId)}/archive`, {
+      method: "POST",
+      body: { archived: Boolean(archived), ...(clientName ? { clientName } : {}) },
+    }),
   listTasks: (params = {}) => {
     const qs = new URLSearchParams();
     if (params.limit) qs.set("limit", String(params.limit));
@@ -223,6 +229,7 @@ export const api = {
     if (params.model) qs.set("model", params.model);
     if (params.origin) qs.set("origin", params.origin);
     if (params.extensionVersion) qs.set("extensionVersion", params.extensionVersion);
+    if (params.client) qs.set("client", params.client);
     if (params.signal) qs.set("signal", params.signal);
     if (params.triageStatus) qs.set("triageStatus", params.triageStatus);
     return apiRequest(`/trajectories?${qs}`);
@@ -241,6 +248,7 @@ export const api = {
     if (params.model) qs.set("model", params.model);
     if (params.origin) qs.set("origin", params.origin);
     if (params.extensionVersion) qs.set("extensionVersion", params.extensionVersion);
+    if (params.client) qs.set("client", params.client);
     if (params.outcome) qs.set("outcome", params.outcome);
     if (params.hasIssues) qs.set("hasIssues", "true");
     const suffix = qs.toString() ? `?${qs}` : "";

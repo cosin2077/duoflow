@@ -15,6 +15,8 @@ function computeOverviewData(ctx) {
   const ov = ctx.overview || {};
   const remote = ov.remote || {
     onlineClients: 0,
+    offlineClients: 0,
+    totalClients: 0,
     a2aNodeCount: 0,
     totalTabs: 0,
     activePulls: 0,
@@ -22,6 +24,14 @@ function computeOverviewData(ctx) {
     scheduledCount: 0,
     attentionCount: 0,
   };
+  const clientsList = Array.isArray(ctx.clients) ? ctx.clients : [];
+  const onlineClientsCount = Number(
+    remote.onlineClients ?? clientsList.filter((c) => c.online).length,
+  );
+  const totalClientsCount = Number(remote.totalClients ?? clientsList.length);
+  const offlineClientsCount = Number(
+    remote.offlineClients ?? Math.max(0, totalClientsCount - onlineClientsCount),
+  );
   const a2a = ov.a2a || {
     enabled: false,
     origin: null,
@@ -51,6 +61,9 @@ function computeOverviewData(ctx) {
       : 0;
   return {
     remote,
+    onlineClientsCount,
+    offlineClientsCount,
+    totalClientsCount,
     a2a,
     traj,
     storage,
@@ -107,12 +120,27 @@ function patchOverviewInPlace(container, ctx) {
     const el = container.querySelector(sel);
     if (el && el.textContent !== text) el.textContent = text;
   };
-  setText("#ov-val-clients", formatNumber(d.remote.onlineClients));
-  setText("#ov-sub-clients", `${formatNumber(d.remote.totalTabs)} ${t("overview.openTabs")}`);
+  setText(
+    "#ov-val-clients",
+    d.totalClientsCount > 0
+      ? `${formatNumber(d.onlineClientsCount)} / ${formatNumber(d.totalClientsCount)}`
+      : "0",
+  );
+  setText(
+    "#ov-sub-clients",
+    d.offlineClientsCount > 0
+      ? `${formatNumber(d.remote.totalTabs)} ${t("overview.openTabs")} · ${formatNumber(d.offlineClientsCount)} ${t("overview.offlineDevices")}`
+      : `${formatNumber(d.remote.totalTabs)} ${t("overview.openTabs")}`,
+  );
   const clientPill = container.querySelector("#ov-pill-clients");
   if (clientPill) {
-    clientPill.className = `df-pill ${d.remote.onlineClients > 0 ? "df-pill-green" : ""}`;
-    clientPill.textContent = d.remote.onlineClients > 0 ? t("common.online") : t("common.offline");
+    clientPill.className = `df-pill ${d.onlineClientsCount > 0 ? "df-pill-green" : ""}`;
+    clientPill.textContent =
+      d.onlineClientsCount > 0
+        ? t("common.online")
+        : d.offlineClientsCount > 0
+          ? `${formatNumber(d.offlineClientsCount)} ${t("common.offline")}`
+          : t("common.offline");
   }
 
   setText("#ov-val-traj", formatNumber(d.traj.total));
@@ -151,8 +179,13 @@ function patchOverviewInPlace(container, ctx) {
 
   const fleetBadge = container.querySelector("#ov-fleet-badge");
   if (fleetBadge) {
-    fleetBadge.textContent = String((ctx.clients || []).length);
-    fleetBadge.className = `df-nav-badge ${(ctx.clients || []).length > 0 ? "is-live" : ""}`;
+    const activeList = ctx.clients || [];
+    const onCnt = activeList.filter((c) => c.online).length;
+    fleetBadge.textContent =
+      activeList.length > 0 && onCnt !== activeList.length
+        ? `${onCnt}/${activeList.length}`
+        : String(activeList.length);
+    fleetBadge.className = `df-nav-badge ${onCnt > 0 ? "is-live" : ""}`;
   }
 
   const verEl = container.querySelector("#ov-server-ver");
@@ -211,26 +244,38 @@ function renderFleetCardBody(clients, locale) {
   }
   return `<div class="df-list">
     ${clients
-      .map(
-        (c) => `
-      <div class="df-row is-clickable" role="button" tabindex="0" data-open-client="${esc(c.clientId)}">
+      .slice(0, 8)
+      .map((c) => {
+        const isOnline = Boolean(c.online);
+        const trajCnt = Number(c.trajectoryCount || 0);
+        const lastTs = isOnline ? c.updatedAt : c.lastSeenAt || c.updatedAt;
+        return `
+      <div class="df-row is-clickable ${isOnline ? "" : "is-muted-row"}" role="button" tabindex="0" data-open-client="${esc(c.clientId)}">
         <div class="df-row-main">
           <div class="df-row-title">
-            <span class="df-live-dot"></span>
+            <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
             <span class="truncate">${esc(c.clientName || c.clientId)}</span>
             ${c.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
+            ${c.extensionVersion ? `<span class="df-pill mono">v${esc(c.extensionVersion)}</span>` : ""}
+            ${!isOnline ? `<span class="df-pill">${esc(t("common.offline"))}</span>` : ""}
           </div>
           <div class="df-row-meta">
-            <span class="mono truncate" style="max-width:168px">${esc(c.clientId)}</span>
-            <span>${esc(formatTabCount((c.tabs || []).length))}</span>
-            <span>${esc(formatRelativeTime(c.updatedAt, locale))}</span>
+            ${isOnline ? `<span>${esc(formatTabCount((c.tabs || []).length))}</span>` : ""}
+            ${trajCnt > 0 ? `<span>${formatNumber(trajCnt)} ${esc(t("fleet.trajUnit"))}</span>` : ""}
+            ${c.taskCount > 0 ? `<span>${formatNumber(c.taskCount)} ${esc(t("fleet.taskUnit"))}</span>` : ""}
+            ${lastTs ? `<span>${esc(formatRelativeTime(lastTs, locale))}</span>` : ""}
           </div>
         </div>
         <div class="df-row-right">
-          <span class="df-btn df-btn-sm">${esc(t("overview.openConsole"))}</span>
+          ${
+            !isOnline && trajCnt > 0
+              ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-open-client-traj="${esc(c.clientId)}">${esc(t("fleet.viewTrajectories"))}</button>`
+              : ""
+          }
+          <span class="df-btn df-btn-sm">${esc(isOnline ? t("overview.openConsole") : t("fleet.viewDetails"))}</span>
         </div>
-      </div>`,
-      )
+      </div>`;
+      })
       .join("")}
   </div>`;
 }
@@ -284,6 +329,12 @@ function bindRowActivate(el, handler) {
 }
 
 function bindFleetRows(root, navigate) {
+  root.querySelectorAll("[data-open-client-traj]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      navigate("trajectories", { client: btn.getAttribute("data-open-client-traj") });
+    });
+  });
   root.querySelectorAll("[data-open-client]").forEach((el) => {
     bindRowActivate(el, () =>
       navigate("remote", { clientId: el.getAttribute("data-open-client") }),
@@ -313,17 +364,17 @@ export function renderOverviewView(container, ctx, opts = {}) {
   container.innerHTML = `
     <div class="df-page" id="ov-page-root">
       <div class="df-kpi-grid">
-        <button type="button" class="df-card df-kpi-card" data-kpi-nav="remote">
+        <button type="button" class="df-card df-kpi-card" data-kpi-nav="agents">
           <div>
             <div class="df-kpi-label">
               <span>${esc(t("overview.onlineClients"))}</span>
-              <span class="df-pill ${d.remote.onlineClients > 0 ? "df-pill-green" : ""}" id="ov-pill-clients">
-                ${esc(d.remote.onlineClients > 0 ? t("common.online") : t("common.offline"))}
+              <span class="df-pill ${d.onlineClientsCount > 0 ? "df-pill-green" : ""}" id="ov-pill-clients">
+                ${esc(d.onlineClientsCount > 0 ? t("common.online") : d.offlineClientsCount > 0 ? `${formatNumber(d.offlineClientsCount)} ${t("common.offline")}` : t("common.offline"))}
               </span>
             </div>
-            <div class="df-kpi-value" id="ov-val-clients">${formatNumber(d.remote.onlineClients)}</div>
+            <div class="df-kpi-value" id="ov-val-clients">${d.totalClientsCount > 0 ? `${formatNumber(d.onlineClientsCount)} / ${formatNumber(d.totalClientsCount)}` : "0"}</div>
           </div>
-          <div class="df-kpi-sub" id="ov-sub-clients">${formatNumber(d.remote.totalTabs)} ${esc(t("overview.openTabs"))}</div>
+          <div class="df-kpi-sub" id="ov-sub-clients">${formatNumber(d.remote.totalTabs)} ${esc(t("overview.openTabs"))}${d.offlineClientsCount > 0 ? ` · ${formatNumber(d.offlineClientsCount)} ${esc(t("overview.offlineDevices"))}` : ""}</div>
         </button>
 
         <div class="df-card df-kpi-card df-kpi-card-composite">
@@ -371,7 +422,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
             <div class="df-card-title">
               ${icon("remote")}
               <span>${esc(t("overview.fleetTitle"))}</span>
-              <span class="df-nav-badge ${clients.length > 0 ? "is-live" : ""}" id="ov-fleet-badge">${clients.length}</span>
+              <span class="df-nav-badge ${d.onlineClientsCount > 0 ? "is-live" : ""}" id="ov-fleet-badge">${clients.length > 0 && d.onlineClientsCount !== clients.length ? `${d.onlineClientsCount}/${clients.length}` : clients.length}</span>
             </div>
             <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="remote">
               ${esc(t("overview.openConsole"))} →

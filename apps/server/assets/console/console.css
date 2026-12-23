@@ -4045,3 +4045,168 @@ textarea {
     min-width: 44px;
   }
 }
+
+/* ==================== Multi-Client Fleet & Offline UX ==================== */
+.df-row.is-muted-row {
+  opacity: 0.9;
+}
+.df-row.is-muted-row:hover {
+  opacity: 1;
+}
+
+.df-fleet-group-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.df-fleet-group {
+  border-top: 1px solid var(--border);
+}
+
+.df-fleet-group:first-child {
+  border-top: 0;
+}
+
+.df-fleet-group-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  user-select: none;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.df-fleet-group-summary::-webkit-details-marker {
+  display: none;
+}
+
+.df-fleet-group-summary:hover {
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+}
+
+.df-fleet-group-summary svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.df-fleet-group[open] > .df-fleet-group-summary svg {
+  transform: rotate(90deg);
+}
+
+.df-fleet-item.is-offline {
+  opacity: 0.82;
+}
+
+.df-fleet-item.is-offline:hover,
+.df-fleet-item.is-offline.is-selected {
+  opacity: 1;
+}
+
+.df-offline-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.df-offline-banner.is-amber {
+  border-color: rgba(245, 158, 11, 0.32);
+  background: var(--amber-soft);
+}
+
+.df-offline-banner-icon {
+  margin-top: 2px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  display: inline-flex;
+}
+
+.df-offline-banner.is-amber .df-offline-banner-icon {
+  color: var(--amber-text);
+}
+
+.df-offline-banner-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.df-offline-banner-title {
+  font-weight: 600;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.df-offline-banner-desc {
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.df-agents-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 15px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.df-client-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.df-client-filter-row .df-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.df-inline-client-cell,
+.df-rule-legend-inner,
+.df-client-badge-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.df-client-badge-inline {
+  max-width: 170px;
+  flex-wrap: nowrap;
+}
+
+.df-client-badge-inline .df-live-dot {
+  width: 6px;
+  height: 6px;
+}

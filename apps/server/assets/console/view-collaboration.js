@@ -1,16 +1,35 @@
 import { apiRequest } from "./api.js";
 import { formatTaskStatus, getLocale, t } from "./i18n.js";
-import { esc, formatTime, openConfirmDialog, showToast, statusPillClass } from "./utils.js";
+import {
+  esc,
+  formatRelativeTime,
+  formatTime,
+  openConfirmDialog,
+  showToast,
+  statusPillClass,
+} from "./utils.js";
 
 const tr = (zh, en) => (getLocale() === "zh-CN" ? zh : en);
 const channels = ["remote", "a2a", "rpc"];
 const traceLink = (id) => "#/collaboration?task=" + encodeURIComponent(id);
 const taskLink = (id) => "#/tasks?taskId=" + encodeURIComponent(id);
-const label = (id) => esc(id || tr("未指定", "Unspecified"));
+const shortClientId = (id) => {
+  const s = String(id || "");
+  if (s.length <= 18) return s;
+  return `${s.slice(0, 8)}…${s.slice(-6)}`;
+};
+const formatClientRef = (id, clientMap) => {
+  if (!id) return esc(tr("未指定", "Unspecified"));
+  const c = clientMap?.get(id);
+  if (c?.clientName) {
+    return `<span title="${esc(id)}">${esc(c.clientName)}</span>`;
+  }
+  return `<span class="mono" title="${esc(id)}">${esc(shortClientId(id))}</span>`;
+};
 const status = (node) =>
   `<span class="df-pill ${statusPillClass(node.status)}">${esc(formatTaskStatus(node.status))}</span>`;
 
-function graph(nodes) {
+function graph(nodes, clientMap) {
   const edges = new Map();
   for (const node of nodes) {
     if (!node.taskId.startsWith("a2a_")) continue;
@@ -24,7 +43,7 @@ function graph(nodes) {
    [...edges.values()]
      .map((group) => {
        const last = group.at(-1);
-       return `<details class="df-edge" data-edge="${esc(JSON.stringify([last.controllerId, last.clientId]))}"><summary><span>${label(last.controllerId)}</span><span class="df-edge-line"><b>${group.length}</b> →</span><span>${label(last.clientId)}</span></summary>
+       return `<details class="df-edge" data-edge="${esc(JSON.stringify([last.controllerId, last.clientId]))}"><summary><span>${formatClientRef(last.controllerId, clientMap)}</span><span class="df-edge-line"><b>${group.length}</b> →</span><span>${formatClientRef(last.clientId, clientMap)}</span></summary>
  ${group
    .reverse()
    .map(
@@ -37,7 +56,7 @@ function graph(nodes) {
 }</section>`;
 }
 
-function trace(nodes, id) {
+function trace(nodes, id, clientMap) {
   const index = new Map(nodes.map((n) => [n.taskId, n]));
   let root = index.get(id);
   if (!root) return `<p>${tr("任务不存在或已过期", "Task unavailable or expired")}</p>`;
@@ -63,7 +82,7 @@ function trace(nodes, id) {
         ? ""
         : ` · ${((node.finishedAt - node.createdAt) / 1000).toFixed(1)}s`;
     rows.push(`<article class="df-trace ${id === node.taskId ? "is-current" : ""}" style="margin-inline-start:${Math.min(depth, 5) * 12}px">
- <div class="df-row-title">${depth ? "↳" : ""} ${status(node)} <b>${esc(node.action)}</b> · ${label(node.clientId)}</div>
+ <div class="df-row-title">${depth ? "↳" : ""} ${status(node)} <b>${esc(node.action)}</b> · ${formatClientRef(node.clientId, clientMap)}</div>
  <div class="df-row-meta">${esc(formatTime(node.createdAt))}${elapsed} · ${esc(node.taskId)}</div>
  ${node.parentTaskId ? `<div class="df-row-meta">${tr("父任务", "Parent")} · ${index.has(node.parentTaskId) ? `<a href="${traceLink(node.parentTaskId)}">${esc(node.parentTaskId)}</a>` : tr("已不在保留范围", "No longer retained")}</div>` : ""}
  <a class="df-btn df-btn-sm" href="${taskLink(node.taskId)}">${tr("查看任务", "View task")}</a></article>`);
@@ -73,21 +92,41 @@ function trace(nodes, id) {
   return `<section class="df-card"><div class="df-card-header"><strong>${tr("执行链", "Execution chain")} · ${rows.length}</strong><a href="#/collaboration">${t("nav.collaboration")}</a></div>${rows.join("")}</section>`;
 }
 
-function permissions(access, clients, nodes) {
+function permissions(access, clients, nodes, clientMap) {
+  const realClients = (clients || []).filter((c) => c && !c.synthetic);
   const devices = new Set([
     ...access.devices.map((d) => d.clientId),
-    ...clients.map((c) => c.clientId),
+    ...realClients.map((c) => c.clientId),
     ...nodes.map((n) => n.clientId).filter(Boolean),
   ]);
+  const sortedDevices = [...devices].sort((a, b) => {
+    const ca = clientMap.get(a);
+    const cb = clientMap.get(b);
+    return (
+      Number(Boolean(cb?.online)) - Number(Boolean(ca?.online)) ||
+      Number(cb?.lastSeenAt || 0) - Number(ca?.lastSeenAt || 0) ||
+      a.localeCompare(b)
+    );
+  });
+  const locale = getLocale();
   const titles = [tr("远控派发", "Remote tasks"), "A2A", tr("实时操作", "Live RPC")];
-  const row = (
-    id,
-    rule,
-  ) => `<fieldset class="df-rule" data-device="${esc(id)}"><legend>${id ? esc(id) : tr("租户总开关", "Tenant controls")}</legend>
+  const row = (id, rule) => {
+    const info = id ? clientMap.get(id) : null;
+    const legendHtml = id
+      ? `<span class="df-rule-legend-inner">
+          <span class="df-live-dot ${info?.online ? "" : "is-off"}"></span>
+          <span>${esc(info?.clientName || shortClientId(id))}</span>
+          <span class="df-pill ${info?.online ? "df-pill-green" : ""}">${esc(info?.online ? t("common.online") : t("common.offline"))}</span>
+          ${info?.clientName ? `<span class="muted mono" style="font-size:11px" title="${esc(id)}">${esc(shortClientId(id))}</span>` : ""}
+          ${info?.lastSeenAt ? `<span class="muted" style="font-size:11px">${esc(formatRelativeTime(info.lastSeenAt, locale))}</span>` : ""}
+        </span>`
+      : esc(tr("租户总开关", "Tenant controls"));
+    return `<fieldset class="df-rule" data-device="${esc(id)}"><legend>${legendHtml}</legend>
  ${channels.map((key, i) => `<label><input type="checkbox" name="${key}" ${rule?.[key] === false ? "" : "checked"}> ${titles[i]}</label>`).join("")}</fieldset>`;
+  };
   return `<form class="df-card" id="df-access"><div class="df-card-header"><strong>${t("nav.access")}</strong><button class="df-btn df-btn-primary" disabled>${t("common.save")}</button></div>
  <p class="df-flow-note">${tr("总开关关闭后，设备无法单独开启。实时操作包括读取页面、脚本和会话。限制某设备派发后，须明确指定获准的目标。已创建任务不受影响。", "Tenant restrictions override devices. Live RPC includes page reads, scripts and conversations. With restricted devices, specify an allowed target. Existing tasks are unaffected.")}</p>
- ${row("", access)}${[...devices]
+ ${row("", access)}${sortedDevices
    .map((id) =>
      row(
        id,
@@ -126,12 +165,14 @@ export async function renderCollaboration(container, ctx, view, id, isPoll) {
     if (background ? !previous.isConnected : !slot.isConnected) return;
     if (background && previous.snapshot === JSON.stringify(nodes)) return;
     if (view === "collaboration") slot.snapshot = JSON.stringify(nodes);
+    const allClients = ctx.allClients || ctx.clients || [];
+    const clientMap = new Map(allClients.map((c) => [c.clientId, c]));
     slot.innerHTML =
       view === "access"
-        ? permissions(access, ctx.clients, nodes)
+        ? permissions(access, allClients, nodes, clientMap)
         : id
-          ? trace(nodes, id)
-          : graph(nodes);
+          ? trace(nodes, id, clientMap)
+          : graph(nodes, clientMap);
     if (background) {
       const open = new Set(
         [...previous.querySelectorAll("details[open]")].map((el) => el.dataset.edge),

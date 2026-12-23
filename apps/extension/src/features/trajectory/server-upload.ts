@@ -108,6 +108,7 @@ export interface ServerTrajectoryUploadPayload extends TrajectoryReport {
     origin: string;
     siteUrl?: string;
     extensionVersion: string;
+    clientId?: string;
     clientName?: string;
     uploadedAt: number;
     provider?: ServerTrajectoryProviderMeta;
@@ -748,6 +749,7 @@ export function buildServerTrajectoryPayload(input: {
   event: TrajectoryRunFinalizedEvent;
   settings: SettingsSnapshot;
   conversationData?: ServerTrajectoryConversationData;
+  clientId?: string;
   extensionVersion?: string;
 }): ServerTrajectoryUploadPayload | null {
   const report = buildTrajectoryReport(input.snapshot);
@@ -832,6 +834,7 @@ export function buildServerTrajectoryPayload(input: {
     ...(convData ? { conversationData: convData } : {}),
   });
 
+  const clientId = input.clientId?.trim().slice(0, 200) || "";
   const clientName = input.settings.permissions.remoteControl.clientName.trim();
   const preferredTitle =
     convData?.conversation?.title?.trim() || input.snapshot.manifest.title || "";
@@ -868,6 +871,7 @@ export function buildServerTrajectoryPayload(input: {
         ? { siteUrl: sanitizeString(latestTargetUrl, secrets, sanitizeCounters).slice(0, 1000) }
         : {}),
       extensionVersion: input.extensionVersion ?? DUOFLOW_VERSION,
+      ...(clientId ? { clientId } : {}),
       ...(clientName ? { clientName } : {}),
       uploadedAt: Date.now(),
       ...(providerMeta ? { provider: providerMeta } : {}),
@@ -892,6 +896,7 @@ export async function uploadFinalizedTrajectoryToServer(input: {
   recorder: Pick<TrajectoryRecorder, "snapshot">;
   database?: DuoFlowDatabase;
   getSettings: () => Promise<SettingsSnapshot>;
+  getClientId?: () => Promise<string | undefined>;
   serverClient: Pick<ServerClient, "json">;
   extensionVersion?: string;
   logger?: Pick<Console, "warn">;
@@ -901,17 +906,19 @@ export async function uploadFinalizedTrajectoryToServer(input: {
     if (!isServerTrajectoryUploadActive(currentSettings)) {
       return { uploaded: false, reason: "disabled" };
     }
-    const [snapshot, conversationData] = await Promise.all([
+    const [snapshot, conversationData, clientId] = await Promise.all([
       input.recorder.snapshot(input.event.traceRecordId),
       input.database
         ? loadConversationDataFromDatabase(input.database, input.event.conversationId)
         : Promise.resolve(undefined),
+      input.getClientId ? input.getClientId().catch(() => undefined) : Promise.resolve(undefined),
     ]);
     const payload = buildServerTrajectoryPayload({
       snapshot,
       event: input.event,
       settings: currentSettings,
       ...(conversationData ? { conversationData } : {}),
+      ...(clientId ? { clientId } : {}),
       ...(input.extensionVersion === undefined ? {} : { extensionVersion: input.extensionVersion }),
     });
     if (!payload) {

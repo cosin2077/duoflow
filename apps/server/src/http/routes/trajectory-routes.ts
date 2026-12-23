@@ -25,6 +25,7 @@ export const TrajectoryUploadMetaSchema = z
     title: z.string().max(300).optional(),
     origin: z.string().max(300).optional(),
     siteUrl: z.string().max(1000).optional(),
+    clientId: z.string().trim().min(1).max(200).optional(),
     clientName: z.string().trim().max(120).optional(),
     extensionVersion: z.string().trim().max(40).optional(),
     provider: z
@@ -206,6 +207,7 @@ export const TrajectoryIndexItemSchema = z
     hasIssues: z.boolean().optional(),
     signals: z.array(z.string().max(64)).max(32).optional(),
     durationMs: z.number().nullable().optional(),
+    clientId: z.string().max(200).optional(),
     clientName: z.string().max(120).optional(),
     extensionVersion: z.string().max(40).optional(),
     sizeBytes: z.number().int().nonnegative(),
@@ -245,6 +247,8 @@ const TrajectoryListQuerySchema = z.object({
   model: z.string().trim().min(1).max(200).optional(),
   origin: z.string().trim().min(1).max(300).optional(),
   extensionVersion: z.string().trim().min(1).max(40).optional(),
+  clientId: z.string().trim().min(1).max(200).optional(),
+  client: z.string().trim().min(1).max(200).optional(),
   signal: z.string().trim().min(1).max(64).optional(),
   triageStatus: TrajectoryTriageStatusSchema.optional(),
 });
@@ -488,6 +492,7 @@ function summarizeTrajectory(
     ...(body.diagnostics?.hasIssues !== undefined ? { hasIssues: body.diagnostics.hasIssues } : {}),
     ...(body.diagnostics?.signals?.length ? { signals: body.diagnostics.signals } : {}),
     durationMs,
+    ...(body.meta?.clientId ? { clientId: body.meta.clientId } : {}),
     ...(body.meta?.clientName ? { clientName: body.meta.clientName } : {}),
     ...(extensionVersion ? { extensionVersion } : {}),
     sizeBytes,
@@ -604,6 +609,37 @@ function percentile(sortedAsc: readonly number[], p: number): number | null {
   return sortedAsc[idx] ?? null;
 }
 
+export function parsePlatformFromUserAgent(ua: string | undefined): string | undefined {
+  if (!ua) return undefined;
+  const s = ua.toLowerCase();
+  if (s.includes("mac os x") || s.includes("macintosh")) return "macOS";
+  if (s.includes("windows")) return "Windows";
+  if (s.includes("cros")) return "ChromeOS";
+  if (s.includes("linux")) return "Linux";
+  return undefined;
+}
+
+export function trajectoryClientKey(
+  item: Pick<TrajectoryIndexItem, "clientId" | "clientName">,
+): string {
+  if (item.clientId) return item.clientId;
+  if (item.clientName) return `name:${item.clientName}`;
+  return "";
+}
+
+export function trajectoryMatchesClientFilter(
+  item: Pick<TrajectoryIndexItem, "clientId" | "clientName">,
+  filter: string,
+): boolean {
+  const f = filter.trim();
+  if (!f) return true;
+  if (f.startsWith("name:")) {
+    const expectedName = f.slice(5);
+    return item.clientName === expectedName;
+  }
+  return item.clientId === f || item.clientName === f;
+}
+
 export function computeTrajectoryAnalytics(
   allItems: readonly TrajectoryIndexItem[],
   filters: {
@@ -611,6 +647,7 @@ export function computeTrajectoryAnalytics(
     model?: string;
     origin?: string;
     extensionVersion?: string;
+    client?: string;
     outcome?: string;
     hasIssues?: boolean;
   } = {},
@@ -638,6 +675,7 @@ export function computeTrajectoryAnalytics(
     if (filters.origin && item.origin !== filters.origin) return false;
     if (filters.extensionVersion && item.extensionVersion !== filters.extensionVersion)
       return false;
+    if (filters.client && !trajectoryMatchesClientFilter(item, filters.client)) return false;
     if (filters.outcome && item.outcome !== filters.outcome) return false;
     if (filters.hasIssues !== undefined) {
       const hasIss =
@@ -726,6 +764,26 @@ export function computeTrajectoryAnalytics(
       durationSum: number;
       durationCount: number;
       totalTokens: number;
+    }
+  >();
+  const clientMap = new Map<
+    string,
+    {
+      clientKey: string;
+      clientId: string | null;
+      clientName: string;
+      count: number;
+      completedCount: number;
+      issueCount: number;
+      durationSum: number;
+      durationCount: number;
+      tokenSum: number;
+      cacheSum: number;
+      cacheCount: number;
+      warmCacheSum: number;
+      warmCacheCount: number;
+      extensionVersion: string;
+      latestReceivedAt: number;
     }
   >();
   const triageBreakdown: Record<TrajectoryTriageStatus, number> = {
@@ -890,6 +948,47 @@ export function computeTrajectoryAnalytics(
     }
     oAgg.totalTokens += tok;
     originMap.set(originKey, oAgg);
+
+    const cKey = trajectoryClientKey(item) || "(unknown)";
+    const cAgg = clientMap.get(cKey) ?? {
+      clientKey: cKey,
+      clientId: item.clientId ?? null,
+      clientName: item.clientName || item.clientId || "(unknown)",
+      count: 0,
+      completedCount: 0,
+      issueCount: 0,
+      durationSum: 0,
+      durationCount: 0,
+      tokenSum: 0,
+      cacheSum: 0,
+      cacheCount: 0,
+      warmCacheSum: 0,
+      warmCacheCount: 0,
+      extensionVersion: item.extensionVersion || "",
+      latestReceivedAt: 0,
+    };
+    cAgg.count += 1;
+    if (out === "completed") cAgg.completedCount += 1;
+    if (isIssue) cAgg.issueCount += 1;
+    if (dur !== null) {
+      cAgg.durationSum += dur;
+      cAgg.durationCount += 1;
+    }
+    cAgg.tokenSum += tok;
+    if (typeof item.avgCacheHitRatio === "number" && Number.isFinite(item.avgCacheHitRatio)) {
+      cAgg.cacheSum += item.avgCacheHitRatio;
+      cAgg.cacheCount += 1;
+    }
+    if (typeof item.warmCacheHitRatio === "number" && Number.isFinite(item.warmCacheHitRatio)) {
+      cAgg.warmCacheSum += item.warmCacheHitRatio;
+      cAgg.warmCacheCount += 1;
+    }
+    if (item.receivedAt >= cAgg.latestReceivedAt) {
+      cAgg.latestReceivedAt = item.receivedAt;
+      if (item.clientName) cAgg.clientName = item.clientName;
+      if (item.extensionVersion) cAgg.extensionVersion = item.extensionVersion;
+    }
+    clientMap.set(cKey, cAgg);
   }
 
   durations.sort((a, b) => a - b);
@@ -993,6 +1092,28 @@ export function computeTrajectoryAnalytics(
           b.issueCount - a.issueCount || b.count - a.count || a.origin.localeCompare(b.origin),
       )
       .slice(0, 15),
+    clientBreakdown: [...clientMap.values()]
+      .map((c) => ({
+        clientKey: c.clientKey,
+        clientId: c.clientId,
+        clientName: c.clientName,
+        count: c.count,
+        completedCount: c.completedCount,
+        issueCount: c.issueCount,
+        successRate: c.count > 0 ? c.completedCount / c.count : 0,
+        avgDurationMs: c.durationCount > 0 ? Math.round(c.durationSum / c.durationCount) : null,
+        avgTokens: c.count > 0 ? Math.round(c.tokenSum / c.count) : 0,
+        avgCacheHitRatio: c.cacheCount > 0 ? c.cacheSum / c.cacheCount : null,
+        avgWarmCacheHitRatio: c.warmCacheCount > 0 ? c.warmCacheSum / c.warmCacheCount : null,
+        extensionVersion: c.extensionVersion || null,
+        latestReceivedAt: c.latestReceivedAt || null,
+      }))
+      .sort(
+        (a, b) =>
+          b.count - a.count ||
+          (b.latestReceivedAt ?? 0) - (a.latestReceivedAt ?? 0) ||
+          a.clientName.localeCompare(b.clientName),
+      ),
     triageBreakdown,
     facets: {
       models: [...modelsSet].sort(),
@@ -1095,6 +1216,23 @@ export async function registerTrajectoryRoutes(
         },
       );
 
+      if (summary.clientId) {
+        const metaEnv = (body.meta as { environment?: { userAgent?: unknown } } | undefined)
+          ?.environment;
+        const platform = parsePlatformFromUserAgent(
+          typeof metaEnv?.userAgent === "string" ? metaEnv.userAgent : undefined,
+        );
+        await tenant.remote
+          .recordClient({
+            clientId: summary.clientId,
+            ...(summary.clientName ? { clientName: summary.clientName } : {}),
+            ...(summary.extensionVersion ? { extensionVersion: summary.extensionVersion } : {}),
+            ...(platform ? { platform } : {}),
+            seenAt: receivedAt,
+          })
+          .catch(() => undefined);
+      }
+
       request.log.info(
         {
           trajectoryId: id,
@@ -1156,6 +1294,12 @@ export async function registerTrajectoryRoutes(
           request.query.extensionVersion &&
           item.extensionVersion !== request.query.extensionVersion
         ) {
+          return false;
+        }
+        if (request.query.clientId && item.clientId !== request.query.clientId) {
+          return false;
+        }
+        if (request.query.client && !trajectoryMatchesClientFilter(item, request.query.client)) {
           return false;
         }
         if (request.query.signal && !(item.signals ?? []).includes(request.query.signal)) {
