@@ -1,9 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import type { CanonicalToolCall } from "@duoflow/contracts";
+import type { CanonicalMessage, CanonicalToolCall } from "@duoflow/contracts";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 
+import { groupCompactDisplayMessages, mergeCompactTraceEntries } from "./message-list-projection";
 import { Trace } from "./Trace";
 
 afterEach(cleanup);
@@ -253,4 +254,274 @@ it("combines thinking and multi-category tool calls into one concise summary lin
   await userEvent.click(toggle);
   expect(screen.getByText("读取 a.md")).toBeVisible();
   expect(screen.getByText("提取正文 docs.sglang.io/cookbook/autoregres…")).toBeVisible();
+});
+
+function makeToolResultMessage(
+  id: string,
+  toolCallId: string,
+  status: "completed" | "failed",
+  result: string,
+): CanonicalMessage {
+  return {
+    id,
+    conversationId: "conv-1",
+    runId: "run-1",
+    role: "tool",
+    kind: "tool",
+    status: status === "failed" ? "error" : "complete",
+    content: result,
+    artifactIds: [],
+    createdAt: 1,
+    updatedAt: 1,
+    toolResult: {
+      toolCallId,
+      name: "tool",
+      status,
+      outputTrust: "page",
+      result,
+      durationMs: 100,
+    },
+  } as unknown as CanonicalMessage;
+}
+
+function makeAssistantRound(
+  id: string,
+  opts: {
+    reasoning?: string;
+    toolCalls?: CanonicalToolCall[];
+    traceDurationMs?: number;
+    content?: string;
+    runOutcome?: CanonicalMessage["runOutcome"];
+  },
+): CanonicalMessage {
+  return {
+    id,
+    conversationId: "conv-1",
+    runId: "run-1",
+    role: "assistant",
+    kind: "message",
+    status: "complete",
+    content: opts.content ?? "",
+    reasoning: opts.reasoning,
+    toolCalls: opts.toolCalls,
+    traceDurationMs: opts.traceDurationMs,
+    runOutcome: opts.runOutcome,
+    artifactIds: [],
+    createdAt: 1,
+    updatedAt: 1,
+  } as unknown as CanonicalMessage;
+}
+
+it("preserves interleaved multi-round thinking and tool calls in chronological order", async () => {
+  const r1Call: CanonicalToolCall = {
+    id: "c1",
+    name: "page_snapshot",
+    arguments: {},
+    status: "committed",
+  };
+  const r2Call: CanonicalToolCall = {
+    id: "c2",
+    name: "file_system",
+    arguments: { action: "read", path: "tool-results/call_1.txt" },
+    status: "committed",
+  };
+  const r1 = makeAssistantRound("m1", {
+    reasoning: "First round: read the current page snapshot.",
+    toolCalls: [r1Call],
+    traceDurationMs: 2_300,
+  });
+  const r2 = makeAssistantRound("m2", {
+    reasoning: "Second round: inspect the saved tool output file.",
+    toolCalls: [r2Call],
+    traceDurationMs: 4_100,
+  });
+  const r3 = makeAssistantRound("m3", {
+    reasoning: "Third round: synthesize the final answer for the user.",
+    traceDurationMs: 1_800,
+    content: "这是最终答复。",
+    runOutcome: "success",
+  });
+
+  const grouped = groupCompactDisplayMessages(
+    [
+      { message: r1, toolResults: [makeToolResultMessage("tr1", "c1", "completed", "ok")] },
+      { message: r2, toolResults: [makeToolResultMessage("tr2", "c2", "completed", "ok")] },
+      { message: r3, toolResults: [] },
+    ],
+    true,
+    undefined,
+    false,
+  );
+
+  expect(grouped).toHaveLength(1);
+  const merged = grouped[0]?.mergedTrace;
+  expect(merged?.segments).toHaveLength(3);
+
+  const { container } = render(
+    <Trace
+      compact
+      reasoning={merged?.reasoning}
+      toolCalls={merged?.toolCalls}
+      toolResults={merged?.toolResults}
+      segments={merged?.segments}
+      traceDurationMs={merged?.traceDurationMs}
+      runOutcome={merged?.runOutcome}
+    />,
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "展开执行过程" }));
+
+  const steps = [...container.querySelectorAll(".wa-execution-trace-step")];
+  expect(steps.map((el) => (el.classList.contains("is-reasoning") ? "thinking" : "tool"))).toEqual([
+    "thinking",
+    "tool",
+    "thinking",
+    "tool",
+    "thinking",
+  ]);
+  expect(steps[0]).toHaveTextContent("First round: read the current page snapshot.");
+  expect(steps[0]).toHaveTextContent("2.3s");
+  expect(steps[1]).toHaveTextContent("page_snapshot");
+  expect(steps[2]).toHaveTextContent("Second round: inspect the saved tool output file.");
+  expect(steps[2]).toHaveTextContent("4.1s");
+  expect(steps[3]).toHaveTextContent("file_system");
+  expect(steps[4]).toHaveTextContent("Third round: synthesize the final answer for the user.");
+  expect(steps[4]).toHaveTextContent("1.8s");
+
+  // Expanding round 2 reasoning does not expand round 1 reasoning.
+  const reasoningToggles = screen.getAllByRole("button", { name: "展开思考详情" });
+  expect(reasoningToggles).toHaveLength(3);
+  const secondToggle = reasoningToggles[1];
+  expect(secondToggle).toBeDefined();
+  if (secondToggle) await userEvent.click(secondToggle);
+  expect(steps[2]).toHaveClass("is-open");
+  expect(steps[0]).not.toHaveClass("is-open");
+});
+
+it("keeps streaming header calm and shows 1-line amber concise reason for retried tool errors", async () => {
+  const fsFail: CanonicalToolCall = {
+    id: "fs-fail",
+    name: "file_system",
+    arguments: { action: "read", path: "tool-results/call_76.txt", cursor: "bad" },
+    status: "failed",
+  };
+  const fsRetry: CanonicalToolCall = {
+    id: "fs-retry",
+    name: "file_system",
+    arguments: { action: "read", path: "tool-results/call_76.txt" },
+    status: "committed",
+  };
+  const runJs: CanonicalToolCall = {
+    id: "js-1",
+    name: "run_js",
+    arguments: { code: "document.title" },
+    status: "committed",
+  };
+  const merged = mergeCompactTraceEntries(
+    [
+      {
+        message: makeAssistantRound("m1", {
+          reasoning: "Read saved file.",
+          toolCalls: [fsFail, fsRetry],
+          traceDurationMs: 3_000,
+        }),
+        toolResults: [
+          makeToolResultMessage(
+            "tr-fail",
+            "fs-fail",
+            "failed",
+            "file_system 失败（cursor_invalid）：FileSystem cursor 无效",
+          ),
+          makeToolResultMessage("tr-retry", "fs-retry", "completed", '{"ok":true}'),
+        ],
+      },
+      {
+        message: makeAssistantRound("m2", {
+          reasoning: "Now inspect the DOM.",
+          toolCalls: [runJs],
+          traceDurationMs: 1_200,
+        }),
+        toolResults: [makeToolResultMessage("tr-js", "js-1", "completed", "ok")],
+      },
+    ],
+    "m2",
+  );
+
+  const { container } = render(
+    <Trace
+      compact
+      reasoning={merged.reasoning}
+      toolCalls={merged.toolCalls}
+      toolResults={merged.toolResults}
+      segments={merged.segments}
+      traceDurationMs={merged.traceDurationMs}
+      streaming
+    />,
+  );
+
+  // Header while streaming stays active (spinner, not red partial-failure alert).
+  const head = container.querySelector(".wa-trace-inline-head");
+  expect(head).not.toHaveClass("is-error");
+  expect(head?.textContent).not.toContain("部分失败");
+  expect(head?.textContent).toContain("1 步已重试");
+  expect(container.querySelector(".wa-trace-inline-head .wa-trace-spinner")).not.toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "展开执行过程" }));
+  const retriedStep = container.querySelector('[data-status="retried"]');
+  expect(retriedStep).not.toBeNull();
+  expect(retriedStep).toHaveTextContent("已重试");
+
+  // Concise single-line amber error strips redundant tool/code prefix.
+  const errorLine = retriedStep?.querySelector(".wa-execution-trace-error.is-recovered");
+  expect(errorLine).not.toBeNull();
+  expect(errorLine).toHaveTextContent("文件读取游标无效");
+  expect(errorLine?.textContent).not.toContain("file_system 失败");
+  expect(errorLine?.textContent).not.toContain("cursor_invalid");
+
+  // Expanding the retried step still reveals the full raw error payload.
+  const stepToggle = retriedStep?.querySelector(".wa-execution-trace-step-toggle");
+  await userEvent.click(stepToggle as HTMLElement);
+  expect(retriedStep).toHaveTextContent("cursor_invalid");
+});
+
+it("keeps completed trace non-error when a transient step recovered via another tool", async () => {
+  const webFail: CanonicalToolCall = {
+    id: "w-fail",
+    name: "web_extract",
+    arguments: { url: "https://example.com" },
+    status: "failed",
+  };
+  const searchOk: CanonicalToolCall = {
+    id: "s-ok",
+    name: "web_search",
+    arguments: { query: "example" },
+    status: "committed",
+  };
+  const { container } = render(
+    <Trace
+      compact
+      reasoning="先抓取网页，失败则回退搜索。"
+      traceDurationMs={5_000}
+      runOutcome="success"
+      toolCalls={[webFail, searchOk]}
+      toolResults={[
+        makeToolResultMessage("tr-1", "w-fail", "failed", "目标站点拒绝访问"),
+        makeToolResultMessage("tr-2", "s-ok", "completed", "ok"),
+      ]}
+    />,
+  );
+
+  const head = container.querySelector(".wa-trace-inline-head");
+  expect(head).not.toHaveClass("is-error");
+  expect(head?.textContent).toContain("已思考 5 秒");
+  expect(head?.textContent).toContain("1 步已恢复");
+  expect(head?.textContent).not.toContain("部分失败");
+
+  await userEvent.click(screen.getByRole("button", { name: "展开执行过程" }));
+  const recoveredStep = container.querySelector('[data-status="recovered"]');
+  expect(recoveredStep).not.toBeNull();
+  expect(recoveredStep).toHaveTextContent("已恢复");
+  expect(recoveredStep?.querySelector(".wa-execution-trace-error.is-recovered")).toHaveTextContent(
+    "目标站点拒绝访问",
+  );
 });

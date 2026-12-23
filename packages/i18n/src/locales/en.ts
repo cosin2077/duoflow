@@ -392,6 +392,13 @@ export const en = {
   "chat.exportRequestError": "Failed to export LLM request",
   "chat.dropNeedEditHere": "Continue editing here before adding attachments",
   "chat.starterSendError": "Failed to send starter prompt",
+  "chat.background.detach": "Continue in background",
+  "chat.background.window": "Move to work window",
+  "chat.background.workWindow": "Window · ",
+  "chat.background.unbound": "Chat only",
+  "chat.background.back": "Resume chat",
+  "chat.background.detachError":
+    "Check the target page. Moving requires an unpinned tab and another tab in the window.",
   "chat.background.tasks": "Background tabs",
   "chat.background.remote": "Remote · ",
   "chat.background.preparing": "Opening",
@@ -682,9 +689,9 @@ export const en = {
   // Starter templates (built-in + management)
   "starter.iconForm": "Form",
   "starter.builtin.explain.label": "Learn step by step",
-  "starter.builtin.explain.desc": "Build intuition first, then master step by step",
+  "starter.builtin.explain.desc": "Break down step by step, check understanding before moving on",
   "starter.builtin.explain.prompt":
-    "Help me genuinely understand and learn the content of the current page. Act as a cognitive scaffold and guide me through four stages:\n1. Big-picture intuition: In 1-2 plain sentences, explain what problem this addresses and its core idea.\n2. Step-by-step breakdown: Unpack key concepts and reasoning from simple to deep, using relatable analogies or concrete examples for technical terms.\n3. Systematic framework: Connect the core ideas into a clear mental model (relationships, boundaries, and common misconceptions).\n4. Check & next steps: Finish with 2-3 brief self-check questions or follow-up directions to confirm real mastery.",
+    "Help me genuinely understand and learn the content of the current page. Act as a cognitive scaffold: do not dump everything at once. Break complex ideas into digestible steps and guide me progressively one step at a time. After each step, check my understanding with a brief interactive question and wait for my confirmation before moving on. Follow these four stages:\n1. Big-picture intuition: In 1-2 plain sentences, explain what problem this addresses and its core idea, then share a brief learning roadmap.\n2. Step-by-step breakdown: Unpack key concepts and reasoning from simple to deep (one core point per step), using relatable analogies or concrete examples for technical terms, and check that I follow before continuing.\n3. Systematic framework: Once the key concepts are clear, connect them into a cohesive mental model (relationships, boundaries, and common misconceptions).\n4. Check & next steps: Finish with 2-3 brief self-check questions or follow-up directions to confirm real mastery.\nStart with Step 1 now.",
   "starter.builtin.conciseSummary.label": "Summarize this page",
   "starter.builtin.conciseSummary.desc": "Distill core points and key takeaways concisely",
   "starter.builtin.conciseSummary.prompt":
@@ -1158,9 +1165,9 @@ export const en = {
   "settings.provider.searchService": "Search provider",
   "settings.provider.searchHelpAria": "Web search configuration help",
   "settings.provider.searchHelp":
-    "Pick one search provider. AnySearch supports multiple keys with automatic rotation on rate limits. Stored locally only.",
+    "Choose a primary provider and optional backups. AnySearch supports key rotation.",
   "settings.provider.searchDesc":
-    "Pick one provider. AnySearch supports multiple keys with rotation on rate limits. Stored locally only.",
+    "Choose the primary search provider. Keys and endpoints are saved per provider. AnySearch supports key rotation.",
   "settings.provider.searxngEndpoint": "SearXNG URL",
   "settings.provider.defaultEndpoint": "Default {endpoint}",
   "settings.provider.searchApiKey": "Search API Key",
@@ -1862,8 +1869,14 @@ export const en = {
   "trace.stepWaitingApproval": "Awaiting approval",
   "trace.stepQueued": "Queued",
   "trace.stepFailed": "Failed",
+  "trace.stepRetried": "Retried",
+  "trace.stepRecovered": "Recovered",
+  "trace.stepIssue": "Issue",
   "trace.stepDenied": "Denied",
   "trace.stepAborted": "Stopped",
+  "trace.retriedCount": "{count} retried",
+  "trace.recoveredCount": "{count} recovered",
+  "trace.issueCount": "{count} hit issue",
   "trace.waitingModel": "Waiting for model",
   "trace.actionCountSingle": "1 action ({summary})",
   "trace.cat.search.one": "1 search",

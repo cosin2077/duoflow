@@ -1,5 +1,11 @@
 import crypto from "node:crypto";
 import { AppError, errorMessage } from "../shared/errors.js";
+import { type Access, createAccess } from "./access.js";
+import {
+  type ClientDirectoryPatch,
+  createClientDirectory,
+  type KnownClientRecord,
+} from "./client-directory.js";
 import { createEndpointRegistry } from "./endpoint-registry.js";
 import { JsonRemoteTaskRepository } from "./json-task-repository.js";
 import type {
@@ -66,13 +72,53 @@ export type RemoteStoreEvent =
       };
     };
 
+export interface RemoteTaskListOptions {
+  readonly taskId?: string | undefined;
+  readonly offset?: number | undefined;
+  readonly group?: "active" | "scheduled" | "attention" | "history" | undefined;
+  readonly source?: "a2a" | "remote" | undefined;
+  readonly limit?: number | undefined;
+  readonly status?: RemoteTaskStatus | undefined;
+  readonly clientId?: string | undefined;
+}
+
+interface TraceNode {
+  taskId: string;
+  parentTaskId: string | null;
+  controllerId: string | null;
+  clientId: string;
+  status: RemoteTaskStatus;
+  createdAt: number;
+  finishedAt: number | null;
+  action: RemoteAction;
+}
 export interface RemoteTaskStore {
+  collaboration(): Promise<TraceNode[]>;
+  access(): Promise<Access>;
+  saveAccess(input: unknown): Promise<Access>;
+  checkRpc(clientId: string): Promise<void>;
+  page(options?: RemoteTaskListOptions): Promise<{
+    total: number;
+    tasks: PublicRemoteTask[];
+    summary: {
+      activeCount: number;
+      a2aTaskCount: number;
+      a2aActiveCount: number;
+      scheduledCount: number;
+      attentionCount: number;
+    };
+  }>;
+  listHosted(controllerId: string): Promise<Array<{ task: PublicRemoteTask; notBefore?: number }>>;
   listA2A(): Promise<PublicRemoteTask[]>;
   create(
     input: unknown,
     channel?: "remote" | "a2a",
+    notBefore?: number,
+    controllerId?: string,
+    parentTaskId?: string,
   ): Promise<{ task: PublicRemoteTask; created: boolean }>;
   get(taskId: string): Promise<PublicRemoteTask | null>;
+  list(options?: RemoteTaskListOptions): Promise<PublicRemoteTask[]>;
   claim(
     client: unknown,
     options?: { signal?: AbortSignal; registerOnly?: boolean },
@@ -82,8 +128,19 @@ export interface RemoteTaskStore {
     cancelCommands: Array<{ taskId: string; executionToken: string; tabId: string }>;
   }>;
   upsertEndpoint(rawEndpoint: unknown): Promise<void>;
-  replaceClientEndpoints(clientId: string, rawEndpoints: unknown[]): Promise<void>;
+  replaceClientEndpoints(
+    clientId: string,
+    rawEndpoints: unknown[],
+    clientName?: string,
+  ): Promise<void>;
   touchClient(clientId: string): void;
+  knownClients(): Promise<KnownClientRecord[]>;
+  recordClient(patch: ClientDirectoryPatch): Promise<KnownClientRecord | null>;
+  setClientArchived(
+    clientId: string,
+    archived: boolean,
+    fallbackName?: string,
+  ): Promise<KnownClientRecord>;
   claimForClient(clientId: string): Promise<Array<{ task: PublicRemoteTask; claimToken: string }>>;
   cancelCommandsForClient(
     clientId: string,
@@ -278,11 +335,27 @@ function enterState(task: RemoteTask, status: RemoteTaskStatus, timestamp: numbe
   }
 }
 
+function publicBlockedReason(task: RemoteTask) {
+  const { runProgress, notBefore } = task;
+  if (
+    runProgress &&
+    runProgress.state !== "working" &&
+    ["dispatched", "running"].includes(task.status)
+  )
+    return `run:${runProgress.state}`;
+  if (notBefore !== undefined && task.status === "queued" && task.blockedReason === "scheduled")
+    return `scheduled:${notBefore}`;
+  return task.blockedReason;
+}
+
 export function publicRemoteTask(task: RemoteTask | null): PublicRemoteTask | null {
   if (!task) return null;
   const {
     requestHash: _requestHash,
-    runProgress,
+    notBefore: _notBefore,
+    controllerId: _controllerId,
+    parentTaskId: _parentTaskId,
+    runProgress: _runProgress,
     claim: rawClaim,
     execution: rawExecution,
     ...rest
@@ -293,13 +366,7 @@ export function publicRemoteTask(task: RemoteTask | null): PublicRemoteTask | nu
         rawExecution,
       )
     : null;
-  if (
-    runProgress &&
-    runProgress.state !== "working" &&
-    ["dispatched", "running"].includes(task.status)
-  ) {
-    rest.blockedReason = `run:${runProgress.state}`;
-  }
+  rest.blockedReason = publicBlockedReason(task);
   return { ...rest, claim, execution };
 }
 
@@ -326,6 +393,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   const keyOf = (task: RemoteTask) =>
     `${task.taskId.startsWith("a2a_") ? "a2a" : "remote"}:${task.idempotencyKey}`;
   const registry = createEndpointRegistry(now);
+  const access = createAccess(options.root, options.storagePolicy);
+  const clientDirectory = createClientDirectory(options.root, options.storagePolicy, now, warn);
   let initializePromise: Promise<void> | undefined;
   let mutationQueue: Promise<unknown> = Promise.resolve();
   // null 表示还从未 sweep 过（含刚重启）：此时定时器不主动开扫，由第一个请求补做一次，
@@ -346,6 +415,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     // 只有成功才缓存：若把 rejection 缓存在 initializePromise 上，一次瞬时 IO 失败
     // 会让该租户的 remote 路由在进程余生里恒失败，且没有重试入口。
     initializePromise ??= (async () => {
+      await access.load();
+      await clientDirectory.load();
       for (const task of await repository.loadAll()) {
         tasks.set(task.taskId, task);
         if (task.idempotencyKey) idempotency.set(keyOf(task), task.taskId);
@@ -382,6 +453,19 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         updatedAt: timestamp,
         claim: null,
       });
+      return next;
+    }
+    if (
+      task.status === "queued" &&
+      task.blockedReason === "scheduled" &&
+      task.notBefore !== undefined &&
+      timestamp >= task.notBefore
+    ) {
+      const next = cloneTask(task);
+      next.blockedReason = registry.all().some((endpoint) => taskMatchesEndpoint(task, endpoint))
+        ? ""
+        : "waiting_target";
+      next.updatedAt = timestamp;
       return next;
     }
     if (task.status === "claimed" && task.claim && timestamp >= task.claim.expiresAt) {
@@ -536,18 +620,147 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     }
   };
 
+  async function page(options?: RemoteTaskListOptions) {
+    await initialize();
+    await ensureFresh();
+    const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 50)));
+    const statusFilter = options?.status;
+    const clientFilter = options?.clientId?.trim();
+    const rows = [...tasks.values()]
+      .filter((task) => {
+        if (options?.taskId && !task.taskId.includes(options.taskId)) return false;
+        if (statusFilter && task.status !== statusFilter) return false;
+        if (
+          clientFilter &&
+          task.resolvedClientId !== clientFilter &&
+          task.target.clientId !== clientFilter &&
+          task.execution?.clientId !== clientFilter &&
+          task.claim?.clientId !== clientFilter
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.createdAt - a.createdAt || b.taskId.localeCompare(a.taskId));
+    const offset = Math.max(0, options?.offset ?? 0);
+    const summary = {
+      activeCount: 0,
+      a2aTaskCount: 0,
+      a2aActiveCount: 0,
+      scheduledCount: 0,
+      attentionCount: 0,
+    };
+    const matches = rows.filter((task) => {
+      const a2a = task.taskId.startsWith("a2a_");
+      const active = task.finishedAt === null;
+      const reason = publicBlockedReason(task);
+      const scheduled = active && reason.startsWith("scheduled:");
+      const attention =
+        task.status === "uncertain" ||
+        (active && ["run:approval", "run:paused", "run:uncertain"].includes(reason));
+      if (a2a) summary.a2aTaskCount++;
+      if (a2a && active) summary.a2aActiveCount++;
+      if (options?.source && options.source !== (a2a ? "a2a" : "remote")) return false;
+      if (active) summary.activeCount++;
+      if (scheduled) summary.scheduledCount++;
+      if (attention) summary.attentionCount++;
+      switch (options?.group) {
+        case "active":
+          return active;
+        case "scheduled":
+          return scheduled;
+        case "attention":
+          return attention;
+        case "history":
+          return !active;
+        default:
+          return true;
+      }
+    });
+    return {
+      summary,
+      total: matches.length,
+      tasks: matches.slice(offset, offset + limit).map((task) => exposeTask(task)),
+    };
+  }
   return {
+    async collaboration() {
+      await initialize();
+      await ensureFresh();
+      return [...tasks.values()]
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((t) => ({
+          taskId: t.taskId,
+          parentTaskId: t.parentTaskId ?? null,
+          controllerId: t.controllerId ?? null,
+          clientId:
+            t.resolvedClientId ||
+            t.execution?.clientId ||
+            t.target.clientId ||
+            t.claim?.clientId ||
+            "",
+          status: t.status,
+          createdAt: t.createdAt,
+          finishedAt: t.finishedAt,
+          action: t.action,
+        }));
+    },
+    async access() {
+      await initialize();
+      return access.read();
+    },
+    async saveAccess(input) {
+      await initialize();
+      return serialize(() => access.save(input));
+    },
+    async checkRpc(clientId) {
+      await initialize();
+      access.assert("rpc", clientId);
+    },
+    async listHosted(controllerId) {
+      await initialize();
+      await ensureFresh();
+      return [...tasks.values()]
+        .filter((item) => item.taskId.startsWith("a2a_") && item.controllerId === controllerId)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 100)
+        .map((item) => ({
+          task: exposeTask(item),
+          ...(item.notBefore ? { notBefore: item.notBefore } : {}),
+        }));
+    },
     async listA2A() {
       await initialize();
       await ensureFresh();
       return [...tasks.values()].filter((task) => task.taskId.startsWith("a2a_")).map(exposeTask);
     },
-    async create(input, channel = "remote") {
+    async create(input, channel = "remote", notBefore, controllerId, parentTaskId) {
       await initialize();
       const outcome = await serialize(async () => {
         await sweepIfDueLocked();
         const timestamp = now();
-        const { normalized, expiresAt, requestHash } = normalizeTaskInput(input, timestamp);
+        const {
+          normalized,
+          expiresAt,
+          requestHash: originalHash,
+        } = normalizeTaskInput(input, timestamp);
+        if (
+          notBefore !== undefined &&
+          (!Number.isSafeInteger(notBefore) ||
+            notBefore < 0 ||
+            notBefore > timestamp + MAX_TTL - DEFAULT_TTL)
+        )
+          throw new AppError(400, "REMOTE_INVALID_INPUT", "Schedule outside supported window");
+        if (
+          controllerId !== undefined &&
+          (channel !== "a2a" || controllerId === normalized.target.clientId)
+        )
+          throw new AppError(400, "REMOTE_INVALID_INPUT", "A different browser is required");
+        const baseHash =
+          notBefore === undefined && !controllerId
+            ? originalHash
+            : JSON.stringify([originalHash, notBefore, controllerId]);
+        const requestHash = parentTaskId ? JSON.stringify([baseHash, parentTaskId]) : baseHash;
         const existingId = normalized.idempotencyKey
           ? idempotency.get(`${channel}:${normalized.idempotencyKey}`)
           : undefined;
@@ -562,6 +775,11 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         ) {
           throw new AppError(429, "REMOTE_TASK_LIMIT", "未完成的 Remote Control 任务已达上限");
         }
+        if (notBefore !== undefined && notBefore <= timestamp)
+          throw new AppError(400, "REMOTE_INVALID_INPUT", "Schedule must be in the future");
+        access.assert(channel, normalized.target.clientId);
+        if (parentTaskId !== undefined && !tasks.has(parentTaskId))
+          throw new AppError(400, "INVALID_PARENT", "父任务不存在或已过期");
         const taskId = randomId(channel === "a2a" ? "a2a" : "rt");
         const task: RemoteTask = {
           taskId,
@@ -570,11 +788,14 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           resolvedTabId: "",
           resolvedConvId: "",
           status: "queued",
-          blockedReason: registry
-            .all()
-            .some((endpoint) => taskMatchesEndpoint({ ...normalized, taskId }, endpoint))
-            ? ""
-            : "waiting_target",
+          blockedReason:
+            notBefore !== undefined
+              ? "scheduled"
+              : registry
+                    .all()
+                    .some((endpoint) => taskMatchesEndpoint({ ...normalized, taskId }, endpoint))
+                ? ""
+                : "waiting_target",
           claim: null,
           execution: null,
           opening: null,
@@ -583,7 +804,10 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           requestHash,
           createdAt: timestamp,
           updatedAt: timestamp,
-          expiresAt,
+          expiresAt: notBefore === undefined ? expiresAt : notBefore + DEFAULT_TTL,
+          ...(notBefore === undefined ? {} : { notBefore }),
+          ...(controllerId ? { controllerId } : {}),
+          ...(parentTaskId ? { parentTaskId } : {}),
           stateDeadlineAt: null,
           finishedAt: null,
         };
@@ -603,6 +827,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async claim(rawEndpoint, { signal, registerOnly = false } = {}) {
       await initialize();
       const endpoint = normalizeEndpoint(rawEndpoint, now());
+      void clientDirectory.record({
+        clientId: endpoint.clientId,
+        clientName: endpoint.clientName,
+        ...(endpoint.a2aVersion ? { a2aVersion: endpoint.a2aVersion } : {}),
+        seenAt: endpoint.updatedAt,
+        reconnect: true,
+      });
       const poll = registry.begin(endpoint, signal);
       try {
         if (!registry.closed() && !poll.signal.aborted) {
@@ -615,11 +846,12 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
             for (const queued of [...tasks.values()].filter(
               (candidate) => candidate.status === "queued",
             )) {
-              const blockedReason = registry
-                .all()
-                .some((known) => taskMatchesEndpoint(queued, known))
-                ? ""
-                : "waiting_target";
+              const blockedReason =
+                queued.notBefore && queued.notBefore > now()
+                  ? "scheduled"
+                  : registry.all().some((known) => taskMatchesEndpoint(queued, known))
+                    ? ""
+                    : "waiting_target";
               if (queued.blockedReason === blockedReason) continue;
               const refreshed = cloneTask(queued);
               Object.assign(refreshed, { blockedReason, updatedAt: now() });
@@ -635,6 +867,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
                   !candidate.execution &&
                   // sweep 现在最多每 60s 跑一次，过期的排队任务可能还留在 queued 上。
                   // 在这里挡掉，认领语义才不受 sweep 降频影响。
+                  timestamp >= (candidate.notBefore ?? 0) &&
                   timestamp < candidate.expiresAt &&
                   taskMatchesEndpoint(candidate, endpoint),
               )
@@ -1083,6 +1316,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         )
           return { disconnected: true, changed: 0 };
         registry.disconnect(id, tabId, documentId);
+        if (!tabId) {
+          await clientDirectory.record({
+            clientId: id,
+            seenAt: now(),
+            disconnectedAt: now(),
+          });
+        }
         let changed = 0;
         for (const task of tasks.values()) {
           const next = cloneTask(task);
@@ -1114,13 +1354,23 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       const endpoint = normalizeEndpoint(rawEndpoint, now());
       await serialize(async () => {
         registry.upsert(endpoint);
+        await clientDirectory.record({
+          clientId: endpoint.clientId,
+          clientName: endpoint.clientName,
+          ...(endpoint.a2aVersion ? { a2aVersion: endpoint.a2aVersion } : {}),
+          seenAt: endpoint.updatedAt,
+          reconnect: true,
+        });
         await sweepIfDueLocked();
         for (const queued of [...tasks.values()].filter(
           (candidate) => candidate.status === "queued",
         )) {
-          const blockedReason = registry.all().some((known) => taskMatchesEndpoint(queued, known))
-            ? ""
-            : "waiting_target";
+          const blockedReason =
+            queued.notBefore && queued.notBefore > now()
+              ? "scheduled"
+              : registry.all().some((known) => taskMatchesEndpoint(queued, known))
+                ? ""
+                : "waiting_target";
           if (queued.blockedReason === blockedReason) continue;
           const refreshed = cloneTask(queued);
           Object.assign(refreshed, { blockedReason, updatedAt: now() });
@@ -1129,21 +1379,37 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         }
       });
     },
-    async replaceClientEndpoints(clientId, rawEndpoints) {
+    async replaceClientEndpoints(clientId, rawEndpoints, clientName) {
       await initialize();
       const timestamp = now();
       const normalized = rawEndpoints
         .map((raw) => normalizeEndpoint(raw, timestamp))
         .filter((ep) => ep.clientId === clientId);
+      const resolvedName =
+        normalized.find((ep) => ep.clientName)?.clientName ||
+        String(clientName ?? "")
+          .trim()
+          .slice(0, 200);
+      const a2aVersion = normalized.some((ep) => ep.a2aVersion === "1.0") ? "1.0" : undefined;
       await serialize(async () => {
         registry.replaceClient(clientId, normalized);
+        await clientDirectory.record({
+          clientId,
+          ...(resolvedName ? { clientName: resolvedName } : {}),
+          ...(a2aVersion ? { a2aVersion } : {}),
+          seenAt: timestamp,
+          reconnect: true,
+        });
         await sweepIfDueLocked();
         for (const queued of [...tasks.values()].filter(
           (candidate) => candidate.status === "queued",
         )) {
-          const blockedReason = registry.all().some((known) => taskMatchesEndpoint(queued, known))
-            ? ""
-            : "waiting_target";
+          const blockedReason =
+            queued.notBefore && queued.notBefore > now()
+              ? "scheduled"
+              : registry.all().some((known) => taskMatchesEndpoint(queued, known))
+                ? ""
+                : "waiting_target";
           if (queued.blockedReason === blockedReason) continue;
           const refreshed = cloneTask(queued);
           Object.assign(refreshed, { blockedReason, updatedAt: now() });
@@ -1154,6 +1420,23 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     },
     touchClient(clientId) {
       registry.touchClient(clientId);
+      void clientDirectory.record({
+        clientId,
+        seenAt: now(),
+        heartbeatOnly: true,
+      });
+    },
+    async knownClients() {
+      await initialize();
+      return clientDirectory.list();
+    },
+    async recordClient(patch) {
+      await initialize();
+      return clientDirectory.record(patch);
+    },
+    async setClientArchived(clientId, archived, fallbackName) {
+      await initialize();
+      return serialize(() => clientDirectory.setArchived(clientId, archived, fallbackName));
     },
     async claimForClient(clientId) {
       await initialize();
@@ -1170,6 +1453,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
             (candidate) =>
               candidate.status === "queued" &&
               !candidate.execution &&
+              timestamp >= (candidate.notBefore ?? 0) &&
               timestamp < candidate.expiresAt,
           )
           .sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId));
@@ -1260,6 +1544,10 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       await ensureFresh();
       return registry.clients();
     },
+    page,
+    async list(options) {
+      return (await page(options)).tasks;
+    },
     async sweep() {
       await initialize();
       return serialize(sweepLocked);
@@ -1268,6 +1556,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       clearInterval(sweepTimer);
       registry.shutdown();
       await mutationQueue;
+      await clientDirectory.flush();
     },
     async ready() {
       await repository.ready();

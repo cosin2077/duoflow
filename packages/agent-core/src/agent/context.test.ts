@@ -574,7 +574,7 @@ describe("projectModelContext", () => {
     expect(projected.map(({ id }) => id)).toEqual([summary.id, latest.id]);
   });
 
-  it("folds older large page_snapshot and get_page_html receipts while keeping the latest 2 intact", () => {
+  it("uses quantized batch folding for page_snapshot and get_page_html to preserve KV cache prefix stability", () => {
     const makeReceipt = (name: "page_snapshot" | "get_page_html", rev: number, payload: string) => {
       const toolCallId = ToolCallIdSchema.parse(createId("tool"));
       const call = CanonicalMessageSchema.parse({
@@ -613,40 +613,35 @@ describe("projectModelContext", () => {
     const bigHtml = (rev: number) =>
       JSON.stringify({ html: `<div id="step-${rev}">${"a".repeat(800)}</div>` });
 
-    const s1 = makeReceipt("page_snapshot", 1, bigSnapshot(1));
-    const s2 = makeReceipt("page_snapshot", 2, bigSnapshot(2));
-    const s3 = makeReceipt("page_snapshot", 3, bigSnapshot(3));
-    const s4 = makeReceipt("page_snapshot", 4, bigSnapshot(4));
-    const h1 = makeReceipt("get_page_html", 1, bigHtml(1));
-    const h2 = makeReceipt("get_page_html", 2, bigHtml(2));
-    const h3 = makeReceipt("get_page_html", 3, bigHtml(3));
-    const h4 = makeReceipt("get_page_html", 4, bigHtml(4));
-
-    const projected = projectModelContext(
-      [
-        message("user", "Fill the multi-step form"),
-        s1.call,
-        s1.receipt,
-        s2.call,
-        s2.receipt,
-        s3.call,
-        s3.receipt,
-        s4.call,
-        s4.receipt,
-        h1.call,
-        h1.receipt,
-        h2.call,
-        h2.receipt,
-        h3.call,
-        h3.receipt,
-        h4.call,
-        h4.receipt,
-      ],
-      { contextWindow: 100_000 },
+    const snapshots = Array.from({ length: 12 }, (_, idx) =>
+      makeReceipt("page_snapshot", idx + 1, bigSnapshot(idx + 1)),
     );
+    const htmlReads = Array.from({ length: 10 }, (_, idx) =>
+      makeReceipt("get_page_html", idx + 1, bigHtml(idx + 1)),
+    );
+    const userMsg = message("user", "Fill the multi-step form");
 
-    const byId = new Map(projected.map((m) => [m.id, m]));
-    const s1Folded = JSON.parse(byId.get(s1.receipt.id)?.content ?? "{}") as Record<
+    // 1. Below trigger count (9 snapshots): ZERO mid-history mutations for KV cache stability
+    const belowTrigger = projectModelContext(
+      [userMsg, ...snapshots.slice(0, 9).flatMap((s) => [s.call, s.receipt])],
+      { contextWindow: 200_000 },
+    );
+    const belowById = new Map(belowTrigger.map((m) => [m.id, m]));
+    for (const snap of snapshots.slice(0, 9)) {
+      expect(belowById.get(snap.receipt.id)?.content).toBe(snap.receipt.content);
+    }
+
+    // 2. At trigger count (10 snapshots & 10 HTML reads): folds the first batch of 8, keeps latest 2 verbatim
+    const atTen = projectModelContext(
+      [
+        userMsg,
+        ...snapshots.slice(0, 10).flatMap((s) => [s.call, s.receipt]),
+        ...htmlReads.flatMap((h) => [h.call, h.receipt]),
+      ],
+      { contextWindow: 200_000 },
+    );
+    const tenById = new Map(atTen.map((m) => [m.id, m]));
+    const s1Folded = JSON.parse(tenById.get(snapshots[0]!.receipt.id)?.content ?? "{}") as Record<
       string,
       unknown
     >;
@@ -658,15 +653,31 @@ describe("projectModelContext", () => {
       nodeCount: 12,
       alerts: ["Validation error"],
     });
-    expect(byId.get(s2.receipt.id)?.content).toContain('"folded":true');
-    // Latest 2 snapshots stay verbatim
-    expect(byId.get(s3.receipt.id)?.content).toBe(s3.receipt.content);
-    expect(byId.get(s4.receipt.id)?.content).toBe(s4.receipt.content);
-    // Older HTML reads are folded while latest 2 stay verbatim
-    expect(byId.get(h1.receipt.id)?.content).toContain('"folded":true');
-    expect(byId.get(h2.receipt.id)?.content).toContain('"folded":true');
-    expect(byId.get(h3.receipt.id)?.content).toBe(h3.receipt.content);
-    expect(byId.get(h4.receipt.id)?.content).toBe(h4.receipt.content);
+    for (const snap of snapshots.slice(0, 8)) {
+      expect(tenById.get(snap.receipt.id)?.content).toContain('"folded":true');
+    }
+    for (const snap of snapshots.slice(8, 10)) {
+      expect(tenById.get(snap.receipt.id)?.content).toBe(snap.receipt.content);
+    }
+    for (const html of htmlReads.slice(0, 8)) {
+      expect(tenById.get(html.receipt.id)?.content).toContain('"folded":true');
+    }
+    for (const html of htmlReads.slice(8, 10)) {
+      expect(tenById.get(html.receipt.id)?.content).toBe(html.receipt.content);
+    }
+
+    // 3. Between batch boundaries (11 and 12 snapshots): folded prefix stays BYTE-IDENTICAL to 10!
+    const atTwelve = projectModelContext(
+      [userMsg, ...snapshots.flatMap((s) => [s.call, s.receipt])],
+      { contextWindow: 200_000 },
+    );
+    const twelveById = new Map(atTwelve.map((m) => [m.id, m]));
+    for (const snap of snapshots.slice(0, 8)) {
+      expect(twelveById.get(snap.receipt.id)?.content).toBe(tenById.get(snap.receipt.id)?.content);
+    }
+    for (const snap of snapshots.slice(8, 12)) {
+      expect(twelveById.get(snap.receipt.id)?.content).toBe(snap.receipt.content);
+    }
   });
 
   it("folds bulky get_page_text, page_batch_actions, and run_js in epoch strides for prompt-cache stability", () => {

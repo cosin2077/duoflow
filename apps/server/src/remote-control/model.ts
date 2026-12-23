@@ -71,6 +71,9 @@ export interface RemoteTask {
   result: string;
   error: string;
   requestHash: string;
+  notBefore?: number;
+  controllerId?: string;
+  parentTaskId?: string;
   /** Only accepted from the execution owner. Kept off the strict v1 wire format. */
   runProgress?: { revision: number; state: "working" | "approval" | "paused" | "uncertain" };
   createdAt: number;
@@ -82,7 +85,13 @@ export interface RemoteTask {
 
 export type PublicRemoteTask = Omit<
   RemoteTask,
-  "requestHash" | "runProgress" | "claim" | "execution"
+  | "requestHash"
+  | "notBefore"
+  | "controllerId"
+  | "parentTaskId"
+  | "runProgress"
+  | "claim"
+  | "execution"
 > & {
   claim: Omit<RemoteClaim, "token"> | null;
   execution: Omit<RemoteExecution, "token" | "claimToken"> | null;
@@ -105,6 +114,7 @@ export interface RemoteTab {
 }
 
 export interface RemoteClient {
+  a2aVersion?: "1.0";
   clientId: string;
   clientName: string;
   tabs: RemoteTab[];

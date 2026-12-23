@@ -460,3 +460,22 @@ test("sweep 降频后过期任务不再被认领", async (t) => {
   const claimed = await store.claim(endpoint());
   assert.equal(claimed.task, null, "过期任务不得被认领");
 });
+
+test("scheduled A2A remains visible behind thirty newer tasks", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-scheduled-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = createRemoteTaskStore({ root });
+  const scheduled = await store.create(
+    { action: "agent.run", input: { text: "later" } },
+    "a2a",
+    Date.now() + 3600000,
+  );
+  for (let i = 0; i < 30; i++)
+    await store.create({ action: "agent.run", input: { text: String(i) } });
+  const page = await store.page({ group: "scheduled", source: "a2a", limit: 30 });
+  assert.equal(page.summary.scheduledCount, 1);
+  assert.equal((await store.page({ source: "remote" })).summary.scheduledCount, 0);
+  assert.equal(page.total, 1);
+  assert.equal(page.tasks[0]?.taskId, scheduled.task.taskId);
+  assert.equal((await store.page({ limit: 1 })).summary.scheduledCount, 1);
+});

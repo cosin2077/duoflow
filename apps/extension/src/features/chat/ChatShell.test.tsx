@@ -56,7 +56,7 @@ it("labels background approval and stops the selected task by id", async () => {
       onStopBackgroundTabTask={stop}
     />,
   );
-  expect(await screen.findByText("A2A · 待审批 · example.test")).toBeVisible();
+  expect(await screen.findByText("A2A · 待审批")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "停止 example.test" }));
   expect(stop).toHaveBeenCalledWith("remote:a2a_1");
 });
@@ -2816,6 +2816,52 @@ describe("ChatShell", () => {
 
     expect(onSteerQueued).toHaveBeenCalledWith(instruction.id);
     expect(onRemoveQueued).toHaveBeenCalledWith(instruction.id);
+  });
+
+  it("hides steer button when stopped and does not mark paused approval runs as stopped", () => {
+    const instruction = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: createId("conversation"),
+      content: "等审批后执行",
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const onSteerQueued = vi.fn();
+    const onRunQueuedConversation = vi.fn();
+    const runId = createId("run");
+
+    const { rerender } = render(
+      <DraftChatShell
+        messages={[]}
+        status="aborted"
+        activeRunId={runId}
+        queuedInstructions={[instruction]}
+        onSteerQueued={onSteerQueued}
+        onRunQueuedConversation={onRunQueuedConversation}
+        onSend={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "发送下一条" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "转为插话：等审批后执行" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        activeRunId={runId}
+        queuedInstructions={[instruction]}
+        onSteerQueued={onSteerQueued}
+        onRunQueuedConversation={onRunQueuedConversation}
+        onSend={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "发送下一条" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "转为插话：等审批后执行" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows how many attachments a queued instruction will send", () => {

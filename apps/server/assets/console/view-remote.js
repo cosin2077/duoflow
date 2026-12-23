@@ -1,0 +1,3265 @@
+import { api } from "./api.js";
+import {
+  formatOutcomeLabel,
+  formatTabCount,
+  formatTabState,
+  formatTaskStatus,
+  getLocale,
+  t,
+} from "./i18n.js";
+import {
+  bindAnimatedDetails,
+  bindRovingListbox,
+  bindTablistKeys,
+  captureError,
+  dismissAllDialogs,
+  esc,
+  formatCapturedError,
+  formatDuration,
+  formatNumber,
+  formatRelativeTime,
+  formatTime,
+  icon,
+  isSafeImageDataUrl,
+  openConfirmDialog,
+  openPromptDialog,
+  positionTabIndicator,
+  prefersReducedMotion,
+  prettyJson,
+  renderEmptyState,
+  renderErrorBanner,
+  renderSkeletonRows,
+  safeCopy,
+  setButtonBusy,
+  showToast,
+  statusPillClass,
+} from "./utils.js";
+
+const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
+const MAX_SCHEDULE_AHEAD_MS = 6 * 24 * 60 * 60 * 1000;
+
+const state = {
+  selectedClientId: null,
+  lastRenderedClientId: null,
+  prevSelectedOnline: null,
+  offlineRailOpen: null,
+  agentsFilter: "all", // all | online | offline | archived
+  a2aGuideOpen: null,
+  a2aGuideClientId: "",
+  a2aGuideUrl: "https://example.com",
+  a2aGuidePrompt: "",
+  subTab: "agent", // agent | tabs | convs | trajectories
+  action: "agent.run",
+  tabId: "",
+  convMode: "last",
+  convIdInput: "",
+  openUrl: "",
+  scheduleAt: "",
+  prompt: "",
+  parentTaskId: "",
+  dispatchingByClient: new Set(),
+  activeTask: null,
+  streamText: "",
+  streamEvents: [],
+  streamStatus: "closed", // live | reconnecting | closed
+  streamStartedAt: 0,
+  streamEndedAt: 0,
+  streamClock: null,
+  eventSource: null,
+  streamRaf: null,
+  taskClient: "",
+  taskQuery: "",
+  tasks: [],
+  offset: 0,
+  taskTotal: 0,
+  summary: {},
+  tasksLoaded: false,
+  tasksLoading: false,
+  tasksPendingReload: false,
+  tasksReqSeq: 0,
+  tasksError: null,
+  taskSourceFilter: "all", // all | a2a | remote
+  taskStateFilter: "all", // all | attention | scheduled | active
+  inspectedTaskId: null,
+  // Fast Path state (scoped per selected client)
+  openTabUrl: "",
+  screenshotDataUrl: null,
+  screenshotMeta: "",
+  screenshotJustCreated: false,
+  streamJustCreated: false,
+  fastPathOutputTitle: "",
+  fastPathOutputText: null, // null = hidden; string (including "") = shown
+  evalTabId: null,
+  evalExpr: "document.title",
+  fastPathBusyByClient: new Map(), // clientId -> busyKey string
+  lastTabsSig: "",
+  tabsRenderDeferred: false,
+  // Conversations state
+  convs: [],
+  convsLoading: false,
+  convsListReqSeq: 0,
+  convsError: null,
+  selectedConvId: null,
+  convDetail: null,
+  convDetailLoading: false,
+  convDetailError: null,
+  convReqSeq: 0,
+  lastContainer: null,
+  lastCtx: null,
+};
+
+function clearPerClientState() {
+  state.tabId = "";
+  state.openTabUrl = "";
+  state.screenshotDataUrl = null;
+  state.screenshotMeta = "";
+  state.screenshotJustCreated = false;
+  state.fastPathOutputTitle = "";
+  state.fastPathOutputText = null;
+  state.evalTabId = null;
+  state.tabsRenderDeferred = false;
+  state.convs = [];
+  state.convsLoading = false;
+  state.convsListReqSeq += 1;
+  state.convsError = null;
+  state.selectedConvId = null;
+  state.convDetail = null;
+  state.convDetailLoading = false;
+  state.convDetailError = null;
+  state.convReqSeq += 1;
+}
+
+export function resetRemoteState() {
+  closeRemoteStream();
+  clearPerClientState();
+  state.selectedClientId = null;
+  state.lastRenderedClientId = null;
+  state.prevSelectedOnline = null;
+  state.offlineRailOpen = null;
+  state.agentsFilter = "all";
+  state.a2aGuideOpen = null;
+  state.a2aGuideClientId = "";
+  state.a2aGuideUrl = "https://example.com";
+  state.a2aGuidePrompt = "";
+  state.subTab = "agent";
+  state.action = "agent.run";
+  state.convMode = "last";
+  state.convIdInput = "";
+  state.openUrl = "";
+  state.scheduleAt = "";
+  state.prompt = "";
+  state.parentTaskId = "";
+  state.dispatchingByClient.clear();
+  state.activeTask = null;
+  state.streamText = "";
+  state.streamEvents = [];
+  state.streamStartedAt = 0;
+  state.streamEndedAt = 0;
+  state.taskClient = "";
+  state.taskQuery = "";
+  state.tasks = [];
+  state.offset = 0;
+  state.taskTotal = 0;
+  state.summary = {};
+  state.tasksLoaded = false;
+  state.tasksLoading = false;
+  state.tasksPendingReload = false;
+  state.tasksReqSeq += 1;
+  state.tasksError = null;
+  state.taskSourceFilter = "all";
+  state.taskStateFilter = "all";
+  state.inspectedTaskId = null;
+  state.evalExpr = "document.title";
+  state.fastPathBusyByClient.clear();
+  state.lastTabsSig = "";
+  state.tabsRenderDeferred = false;
+}
+
+export function selectRemoteClient(clientId) {
+  const next = clientId || null;
+  if (state.selectedClientId !== next) {
+    state.selectedClientId = next;
+    state.prevSelectedOnline = null;
+    clearPerClientState();
+  }
+}
+
+function shortClientId(id) {
+  const s = String(id || "");
+  if (s.startsWith("name:")) return s.slice(5);
+  if (s.length <= 16) return s;
+  return `${s.slice(0, 6)}…${s.slice(-4)}`;
+}
+
+function formatClientLabel(client, allClients) {
+  const baseName = (client?.clientName || "").trim();
+  if (!baseName) return shortClientId(client?.clientId || "");
+  const dupCount = (allClients || []).filter(
+    (other) => (other?.clientName || "").trim() === baseName,
+  ).length;
+  if (dupCount > 1 && client?.clientId && !client.synthetic) {
+    const suffix = client.clientId.slice(-4);
+    return `${baseName} · #${suffix}`;
+  }
+  return baseName;
+}
+
+function isUniqueRealClientName(clientName, allClients) {
+  if (!clientName) return false;
+  let count = 0;
+  for (const c of allClients || []) {
+    if (!c.synthetic && c.clientName === clientName) count += 1;
+  }
+  return count === 1;
+}
+
+function getClientTrajectories(client, trajectories, allClients) {
+  if (!client || !Array.isArray(trajectories)) return [];
+  const uniqueName = !client.synthetic && isUniqueRealClientName(client.clientName, allClients);
+  return trajectories.filter((item) => {
+    if (!item || typeof item !== "object") return false;
+    if (client.synthetic) {
+      return Boolean(client.clientName && item.clientName === client.clientName);
+    }
+    if (item.clientId === client.clientId) return true;
+    if (!item.clientId && uniqueName && item.clientName === client.clientName) return true;
+    return false;
+  });
+}
+
+function renderOfflineBanner(client, locale) {
+  const isSynthetic = Boolean(client.synthetic);
+  const lastTs = client.lastDisconnectedAt || client.lastSeenAt || client.updatedAt;
+  const metaParts = [
+    lastTs ? `${t("fleet.lastSeen")} ${formatRelativeTime(lastTs, locale)}` : "",
+    client.extensionVersion ? `v${client.extensionVersion}` : "",
+    client.platform || "",
+  ].filter(Boolean);
+  return `
+    <div class="df-offline-banner ${isSynthetic ? "" : "is-amber"}" role="status">
+      <span class="df-offline-banner-icon">${icon("alert")}</span>
+      <div class="df-offline-banner-main">
+        <div class="df-offline-banner-title">
+          <span>${esc(t("remote.offlineBannerTitle"))}</span>
+          ${isSynthetic ? `<span class="df-pill">${esc(t("fleet.syntheticBadge"))}</span>` : ""}
+          ${metaParts.length > 0 ? `<span class="muted mono" style="font-size:11px;font-weight:400">${esc(metaParts.join(" · "))}</span>` : ""}
+        </div>
+        <div class="df-offline-banner-desc">${esc(isSynthetic ? t("remote.syntheticOfflineHint") : t("remote.offlineBannerHint"))}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderOfflineLiveUnavailable(client, locale) {
+  return `
+    ${renderOfflineBanner(client, locale)}
+    ${renderEmptyState({
+      iconName: "remote",
+      title: t("remote.offlineBannerTitle"),
+      hint: t("remote.offlineLiveDisabled"),
+      actionHtml: `
+        <button type="button" class="df-btn df-btn-sm df-btn-accent-subtle" data-switch-subtab="trajectories">${esc(t("remote.tabTraj"))}</button>
+        <button type="button" class="df-btn df-btn-sm" data-switch-subtab="agent">${esc(t("remote.tabAgent"))}</button>
+      `,
+    })}
+  `;
+}
+
+function renderClientTrajectoriesSubTab(client, ctx, locale) {
+  const clientTrajs = getClientTrajectories(client, ctx.trajectories || [], ctx.clients || []);
+  return `
+    ${!client.online ? renderOfflineBanner(client, locale) : ""}
+    <div class="df-card df-card-tight">
+      <div class="df-card-header">
+        <div class="df-card-title">
+          ${icon("trajectories")}
+          <span>${esc(t("remote.tabTraj"))}</span>
+          <span class="df-nav-badge">${clientTrajs.length}</span>
+        </div>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-open-all-traj">
+          ${esc(t("remote.openAllTraj"))} →
+        </button>
+      </div>
+      ${
+        clientTrajs.length === 0
+          ? renderEmptyState({
+              iconName: "trajectories",
+              title: t("remote.noClientTraj"),
+              compact: true,
+            })
+          : `<div class="df-list">
+              ${clientTrajs
+                .slice(0, 50)
+                .map((item) => {
+                  const warmPct =
+                    typeof item.warmCacheHitRatio === "number"
+                      ? `${Math.round(item.warmCacheHitRatio * 100)}%`
+                      : typeof item.avgCacheHitRatio === "number"
+                        ? `${Math.round(item.avgCacheHitRatio * 100)}%`
+                        : "";
+                  return `
+                    <div class="df-row is-clickable" role="button" tabindex="0" data-open-client-traj-id="${esc(item.id)}">
+                      <div class="df-row-main">
+                        <div class="df-row-title">
+                          <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
+                          <span class="truncate" title="${esc(item.title || item.id)}">${esc(item.title || item.id)}</span>
+                        </div>
+                        <div class="df-row-meta">
+                          <span>${esc(item.origin || "—")}</span>
+                          ${item.model ? `<span class="mono">${esc(item.model)}</span>` : ""}
+                          ${item.durationMs ? `<span class="mono">${esc(formatDuration(item.durationMs))}</span>` : ""}
+                          ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
+                          ${warmPct ? `<span class="mono">${esc(t("traj.cacheHit"))} ${esc(warmPct)}</span>` : ""}
+                          <span>${esc(formatRelativeTime(item.receivedAt, locale))}</span>
+                        </div>
+                      </div>
+                      <div class="df-row-right">
+                        ${
+                          item.hasIssues
+                            ? `<span class="df-pill df-pill-amber">${(item.signals || []).length || 1} ${esc(t("overview.sigPill"))}</span>`
+                            : ""
+                        }
+                      </div>
+                    </div>`;
+                })
+                .join("")}
+            </div>`
+      }
+    </div>
+  `;
+}
+
+function bindClientTrajectoriesSubTab(container, client, ctx) {
+  container.querySelector("#rc-open-all-traj")?.addEventListener("click", () => {
+    const liveCtx = state.lastCtx || ctx;
+    liveCtx.navigate("trajectories", { client: client.clientId });
+  });
+  container.querySelectorAll("[data-open-client-traj-id]").forEach((row) => {
+    const open = () => {
+      const id = row.getAttribute("data-open-client-traj-id");
+      if (!id) return;
+      (state.lastCtx || ctx).navigate("trajectories", { trajectoryId: id });
+    };
+    row.addEventListener("click", open);
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
+  });
+}
+
+export function getSelectedRemoteClientId() {
+  return state.selectedClientId;
+}
+
+export function closeRemoteStream() {
+  if (state.streamRaf) {
+    cancelAnimationFrame(state.streamRaf);
+    state.streamRaf = null;
+  }
+  if (state.streamClock) {
+    clearInterval(state.streamClock);
+    state.streamClock = null;
+  }
+  if (state.eventSource) {
+    try {
+      state.eventSource.close();
+    } catch {
+      // ignore
+    }
+    state.eventSource = null;
+  }
+  if (state.streamStartedAt && !state.streamEndedAt) {
+    state.streamEndedAt = Date.now();
+  }
+  state.streamStatus = "closed";
+}
+
+function getStreamElapsedMs() {
+  const task = state.activeTask;
+  if (task?.createdAt != null && task?.finishedAt != null) {
+    const start = Number(new Date(task.createdAt).getTime());
+    const end = Number(new Date(task.finishedAt).getTime());
+    if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+      return end - start;
+    }
+  }
+  if (!state.streamStartedAt) return null;
+  const endTs = state.streamEndedAt || Date.now();
+  return Math.max(0, endTs - state.streamStartedAt);
+}
+
+function getActiveTaskErrorText(activeTask) {
+  if (!activeTask) return "";
+  if (activeTask.errorEntry) return formatCapturedError(activeTask.errorEntry);
+  return activeTask.error ? String(activeTask.error) : "";
+}
+
+function getStreamCopyText(activeTask) {
+  const taskResult = activeTask?.result ? String(activeTask.result) : "";
+  if (
+    activeTask &&
+    TERMINAL_STATUSES.has(activeTask.status) &&
+    taskResult &&
+    taskResult.length >= state.streamText.length
+  ) {
+    return taskResult;
+  }
+  return state.streamText || taskResult || getActiveTaskErrorText(activeTask) || "";
+}
+
+function isA2aTask(task) {
+  return String(task?.taskId || "").startsWith("a2a_");
+}
+
+function isTaskActive(task) {
+  return Boolean(task && task.finishedAt == null && !TERMINAL_STATUSES.has(task.status));
+}
+
+function describeTaskBlock(task) {
+  if (!task) return null;
+  const blocked = String(task.blockedReason || "");
+  const active = isTaskActive(task);
+  if (task.status === "uncertain" || (active && blocked === "run:uncertain")) {
+    return {
+      kind: "uncertain",
+      pillClass: "df-pill-red",
+      label: t("remote.blockedUncertain"),
+      banner: t("remote.uncertainHint"),
+      isDanger: true,
+    };
+  }
+  if (!active) return null;
+  if (blocked === "run:approval") {
+    return {
+      kind: "approval",
+      pillClass: "df-pill-amber",
+      label: t("remote.blockedApproval"),
+      banner: t("remote.attentionHint"),
+      isDanger: false,
+    };
+  }
+  if (blocked === "run:paused") {
+    return {
+      kind: "paused",
+      pillClass: "df-pill-amber",
+      label: t("remote.blockedPaused"),
+      banner: t("remote.attentionHint"),
+      isDanger: false,
+    };
+  }
+  if (blocked.startsWith("scheduled:")) {
+    const ts = Number(blocked.slice(10));
+    const timeLabel = Number.isFinite(ts) && ts > 0 ? formatTime(ts) : "";
+    return {
+      kind: "scheduled",
+      pillClass: "df-pill-accent",
+      label: timeLabel
+        ? `${t("remote.blockedScheduled")} · ${timeLabel}`
+        : t("remote.blockedScheduled"),
+      banner: timeLabel
+        ? `${t("remote.scheduledFor")}: ${timeLabel}`
+        : t("remote.waitingScheduled"),
+      isDanger: false,
+      scheduledAt: Number.isFinite(ts) && ts > 0 ? ts : null,
+    };
+  }
+  if (blocked === "waiting_target") {
+    return {
+      kind: "waiting_target",
+      pillClass: "df-pill-amber",
+      label: t("remote.blockedWaitingTarget"),
+      banner: "",
+      isDanger: false,
+    };
+  }
+  return null;
+}
+
+function isTaskAttention(task) {
+  const info = describeTaskBlock(task);
+  return Boolean(
+    info && (info.kind === "approval" || info.kind === "paused" || info.kind === "uncertain"),
+  );
+}
+
+function isTaskScheduled(task) {
+  const info = describeTaskBlock(task);
+  return Boolean(info && info.kind === "scheduled");
+}
+
+function filterRemoteTasks(tasks) {
+  return (tasks || []).filter((task) => {
+    if (state.taskSourceFilter === "a2a" && !isA2aTask(task)) return false;
+    if (state.taskSourceFilter === "remote" && isA2aTask(task)) return false;
+    if (state.taskStateFilter === "attention" && !isTaskAttention(task)) return false;
+    if (state.taskStateFilter === "scheduled" && !isTaskScheduled(task)) return false;
+    if (state.taskStateFilter === "history" && isTaskActive(task)) return false;
+    if (state.taskStateFilter === "active" && !isTaskActive(task)) return false;
+    return true;
+  });
+}
+
+function getStreamDisplayOutput(activeTask) {
+  const activeRunning = isTaskActive(activeTask);
+  const taskResult = activeTask?.result ? String(activeTask.result) : "";
+  if (
+    activeTask &&
+    TERMINAL_STATUSES.has(activeTask.status) &&
+    taskResult &&
+    taskResult.length >= state.streamText.length
+  ) {
+    return { text: taskResult, muted: false };
+  }
+  if (state.streamText) return { text: state.streamText, muted: false };
+  if (taskResult) return { text: taskResult, muted: false };
+  if (getActiveTaskErrorText(activeTask)) {
+    return { text: t("remote.noStreamOutputOnFailure"), muted: true };
+  }
+  if (isTaskScheduled(activeTask)) {
+    return { text: t("remote.waitingScheduled"), muted: true };
+  }
+  if (activeRunning && state.streamStatus !== "closed") {
+    return { text: t("remote.waitingStreamOutput"), muted: true };
+  }
+  return {
+    text: activeRunning ? t("remote.streamClosed") : t("common.noData"),
+    muted: true,
+  };
+}
+
+function patchStreamDom() {
+  const container = state.lastContainer;
+  if (!container?.isConnected || !state.activeTask) return;
+  const cardEl = container.querySelector(".df-stream-card");
+  const isFailed = state.activeTask.status === "failed";
+  cardEl?.classList.toggle("is-failed", isFailed);
+
+  const errEl = container.querySelector("#rc-stream-error");
+  if (errEl) {
+    const errText = getActiveTaskErrorText(state.activeTask);
+    if (errText) {
+      errEl.hidden = false;
+      const span = errEl.querySelector("span");
+      if (span && span.textContent !== errText) span.textContent = errText;
+    } else {
+      errEl.hidden = true;
+    }
+  }
+  const noticeEl = container.querySelector("#rc-stream-notice");
+  if (noticeEl) {
+    const blockInfo = describeTaskBlock(state.activeTask);
+    const noticeText = blockInfo?.banner || "";
+    if (noticeText) {
+      noticeEl.hidden = false;
+      noticeEl.classList.toggle("is-danger", Boolean(blockInfo?.isDanger));
+      const span = noticeEl.querySelector("span");
+      if (span && span.textContent !== noticeText) span.textContent = noticeText;
+    } else {
+      noticeEl.hidden = true;
+    }
+  }
+
+  const outEl = container.querySelector("#rc-stream-output");
+  if (outEl) {
+    const pinnedBottom = outEl.scrollHeight - outEl.scrollTop - outEl.clientHeight < 36;
+    const out = getStreamDisplayOutput(state.activeTask);
+    outEl.classList.toggle("muted", out.muted);
+    if (outEl.textContent !== out.text) {
+      outEl.textContent = out.text;
+      if (pinnedBottom) outEl.scrollTop = outEl.scrollHeight;
+    }
+  }
+  const statusEl = container.querySelector("#rc-stream-status");
+  if (statusEl) {
+    const nextStatusCls = `df-pill ${statusPillClass(state.activeTask.status)}`;
+    const nextStatusText = formatTaskStatus(state.activeTask.status);
+    if (statusEl.className !== nextStatusCls) statusEl.className = nextStatusCls;
+    if (statusEl.textContent !== nextStatusText) statusEl.textContent = nextStatusText;
+  }
+  const connEl = container.querySelector("#rc-stream-conn");
+  if (connEl) {
+    const label =
+      state.streamStatus === "live"
+        ? t("remote.streamLive")
+        : state.streamStatus === "reconnecting"
+          ? t("remote.streamReconnecting")
+          : t("remote.streamClosed");
+    const cls =
+      state.streamStatus === "live"
+        ? "df-pill-green"
+        : state.streamStatus === "reconnecting"
+          ? "df-pill-amber"
+          : "";
+    const nextConnCls = `df-pill ${cls}`;
+    if (connEl.className !== nextConnCls) connEl.className = nextConnCls;
+    if (connEl.textContent !== label) connEl.textContent = label;
+  }
+  const elapsedEl = container.querySelector("#rc-stream-elapsed");
+  const elapsedMs = getStreamElapsedMs();
+  if (elapsedEl && elapsedMs !== null) {
+    elapsedEl.textContent = formatDuration(elapsedMs);
+  }
+  const eventsEl = container.querySelector("#rc-stream-events");
+  if (eventsEl) {
+    eventsEl.style.display = state.streamEvents.length > 0 ? "flex" : "none";
+    eventsEl.innerHTML = state.streamEvents
+      .map(
+        (e) =>
+          `<span class="df-pill df-stream-ev-pill ${e.kind === "tool" ? "df-pill-accent" : ""}" title="${esc(`${e.kind}: ${e.text}`)}"><span class="truncate">${esc(e.kind)}: ${esc(String(e.text))}</span></span>`,
+      )
+      .join("");
+  }
+  const cancelBtn = container.querySelector("#rc-cancel-active");
+  if (cancelBtn) {
+    const stillActive = isTaskActive(state.activeTask);
+    const wasFocused = document.activeElement === cancelBtn;
+    cancelBtn.style.display = stillActive ? "" : "none";
+    if (!stillActive && wasFocused) {
+      container.querySelector("#rc-close-stream")?.focus();
+    }
+  }
+}
+
+function scheduleStreamPatch() {
+  if (state.streamRaf) return;
+  state.streamRaf = requestAnimationFrame(() => {
+    state.streamRaf = null;
+    patchStreamDom();
+  });
+}
+
+async function reconcileTaskAfterStreamClose(taskId, onTerminal) {
+  let unauthorized = false;
+  try {
+    const res = await api.getTask(taskId);
+    const fetched = res?.task || (res?.taskId ? res : null);
+    if (fetched) {
+      upsertTask(fetched);
+      if (state.activeTask?.taskId === taskId) {
+        state.activeTask = fetched;
+        patchStreamDom();
+      }
+    }
+  } catch (err) {
+    if (err?.status === 401) {
+      unauthorized = true;
+    } else {
+      const captured = captureError(err, "error.loadFailed");
+      const msg = formatCapturedError(captured);
+      if (state.activeTask?.taskId === taskId && !getActiveTaskErrorText(state.activeTask)) {
+        state.activeTask = { ...state.activeTask, error: msg, errorEntry: captured };
+        patchStreamDom();
+      }
+      showToast(msg, "error");
+    }
+  } finally {
+    if (!unauthorized) onTerminal?.();
+  }
+}
+
+function attachTaskStream(taskId, onTerminal) {
+  closeRemoteStream();
+  state.streamText = "";
+  state.streamEvents = [];
+  state.streamStatus = "live";
+  state.streamStartedAt = Date.now();
+  state.streamEndedAt = 0;
+  const es = api.openTaskStream(taskId);
+  state.eventSource = es;
+
+  state.streamClock = setInterval(() => {
+    if (state.streamStatus !== "closed") patchStreamDom();
+  }, 1000);
+
+  es.onopen = () => {
+    if (state.eventSource !== es) return;
+    state.streamStatus = "live";
+    scheduleStreamPatch();
+  };
+
+  es.addEventListener("task", (e) => {
+    if (state.eventSource !== es) return;
+    try {
+      const data = JSON.parse(e.data);
+      const task = data?.task || (data?.taskId ? data : null);
+      if (task) {
+        state.activeTask = task;
+        upsertTask(task);
+        state.streamStatus = "live";
+        if (task.finishedAt != null || TERMINAL_STATUSES.has(task.status)) {
+          closeRemoteStream();
+          patchStreamDom();
+          if (task.status === "failed") {
+            showToast(task.error || t("remote.toastTaskFailed"), "error");
+          } else if (task.status === "cancelled") {
+            showToast(t("remote.toastTaskCancelled"), "info");
+          } else if (task.status === "completed") {
+            showToast(t("remote.toastTaskCompleted"), "success");
+          } else {
+            showToast(t("remote.uncertainHint"), "error");
+          }
+          onTerminal?.();
+          return;
+        }
+        scheduleStreamPatch();
+      }
+    } catch {
+      // ignore malformed frame
+    }
+  });
+
+  es.addEventListener("delta", (e) => {
+    if (state.eventSource !== es) return;
+    try {
+      const data = JSON.parse(e.data);
+      const d = data?.delta || data || {};
+      state.streamStatus = "live";
+      if (d.kind === "text" && typeof d.text === "string") {
+        state.streamText += d.text;
+      } else if (d.kind === "tool" || d.kind === "tool_call" || d.kind === "status") {
+        state.streamEvents.push({
+          kind: d.kind,
+          text: d.text || d.toolName || d.status || JSON.stringify(d),
+          at: Date.now(),
+        });
+        if (state.streamEvents.length > 30) state.streamEvents.shift();
+      }
+      scheduleStreamPatch();
+    } catch {
+      // ignore
+    }
+  });
+
+  es.addEventListener("done", () => {
+    if (state.eventSource !== es) return;
+    closeRemoteStream();
+    patchStreamDom();
+    if (state.activeTask?.taskId === taskId && isTaskActive(state.activeTask)) {
+      void reconcileTaskAfterStreamClose(taskId, onTerminal);
+    } else {
+      onTerminal?.();
+    }
+  });
+
+  es.onerror = () => {
+    if (state.eventSource !== es || state.streamStatus === "closed") return;
+    if (es.readyState === EventSource.CLOSED) {
+      closeRemoteStream();
+      patchStreamDom();
+      void reconcileTaskAfterStreamClose(taskId, onTerminal);
+      return;
+    }
+    state.streamStatus = "reconnecting";
+    scheduleStreamPatch();
+  };
+}
+
+function upsertTask(task) {
+  if (!task?.taskId) return;
+  const idx = state.tasks.findIndex((tItem) => tItem.taskId === task.taskId);
+  if (idx >= 0) state.tasks[idx] = task;
+  else state.tasks.unshift(task);
+}
+
+export async function refreshTasks() {
+  const previous = JSON.stringify([state.tasks, state.summary, state.tasksError, state.taskTotal]);
+  await loadTasks(() => {
+    if (
+      previous !== JSON.stringify([state.tasks, state.summary, state.tasksError, state.taskTotal])
+    )
+      patchActiveRecentTasks();
+  });
+  return state.tasksError;
+}
+async function loadTasks(onDone) {
+  if (state.tasksLoading) {
+    state.tasksPendingReload = true;
+    return;
+  }
+  const seq = ++state.tasksReqSeq;
+  state.tasksLoading = true;
+  state.tasksPendingReload = false;
+  state.tasksError = null;
+  const startedAt = Date.now();
+  try {
+    const res = await api.listTasks({
+      limit: 30,
+      clientId: state.taskClient,
+      taskId: state.taskQuery,
+      offset: state.offset,
+      source: state.taskSourceFilter,
+      group: state.taskStateFilter,
+    });
+    if (seq !== state.tasksReqSeq) return;
+    const fetched = Array.isArray(res.tasks) ? res.tasks : [];
+    state.taskTotal = res.total ?? fetched.length;
+    state.summary = res.summary ?? {};
+    if (state.offset && !fetched.length) {
+      state.offset = 0;
+      state.lastCtx?.onFilterChange?.();
+      state.tasksPendingReload = true;
+    }
+    state.tasks = fetched;
+    state.tasksLoaded = true;
+  } catch (err) {
+    if (seq !== state.tasksReqSeq) return;
+    state.tasksLoaded = true;
+    state.tasksError = captureError(err, "error.tasksLoadFailed");
+    if (err?.status !== 401) showToast(formatCapturedError(state.tasksError), "error");
+  } finally {
+    if (seq === state.tasksReqSeq) {
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 360) await new Promise((r) => setTimeout(r, 360 - elapsed));
+      if (seq === state.tasksReqSeq) {
+        state.tasksLoading = false;
+        const button = state.lastContainer?.querySelector("#rc-reload-tasks");
+        if (button) {
+          button.disabled = false;
+          button.classList.remove("is-refreshing");
+        }
+        onDone?.();
+        if (state.tasksPendingReload) {
+          state.tasksPendingReload = false;
+          void loadTasks(onDone);
+        }
+      }
+    }
+  }
+}
+
+async function loadConversations(clientId, onDone) {
+  if (!clientId) return;
+  const reqId = ++state.convsListReqSeq;
+  state.convsLoading = true;
+  state.convsError = null;
+  onDone?.();
+  try {
+    const res = await api.listClientConversations(clientId, 30);
+    if (reqId !== state.convsListReqSeq || state.selectedClientId !== clientId) return;
+    state.convs = Array.isArray(res.conversations) ? res.conversations : [];
+  } catch (err) {
+    if (reqId !== state.convsListReqSeq || state.selectedClientId !== clientId) return;
+    state.convsError = captureError(err, "error.convsLoadFailed");
+    state.convs = [];
+    if (err?.status !== 401) showToast(formatCapturedError(state.convsError), "error");
+  } finally {
+    if (reqId === state.convsListReqSeq && state.selectedClientId === clientId) {
+      state.convsLoading = false;
+      onDone?.();
+    }
+  }
+}
+
+async function loadConversationDetail(clientId, convId, onDone) {
+  if (!clientId || !convId) return;
+  const reqId = ++state.convReqSeq;
+  state.selectedConvId = convId;
+  state.convDetailLoading = true;
+  state.convDetailError = null;
+  onDone?.();
+  try {
+    const res = await api.getClientConversation(clientId, convId);
+    if (
+      reqId !== state.convReqSeq ||
+      state.selectedClientId !== clientId ||
+      state.selectedConvId !== convId
+    ) {
+      return;
+    }
+    state.convDetail = res.conversation || res;
+  } catch (err) {
+    if (
+      reqId !== state.convReqSeq ||
+      state.selectedClientId !== clientId ||
+      state.selectedConvId !== convId
+    ) {
+      return;
+    }
+    state.convDetail = null;
+    state.convDetailError = captureError(err, "error.convDetailFailed");
+    if (err?.status !== 401) showToast(formatCapturedError(state.convDetailError), "error");
+  } finally {
+    if (reqId === state.convReqSeq && state.selectedClientId === clientId) {
+      state.convDetailLoading = false;
+      onDone?.();
+    }
+  }
+}
+
+function isEditingInside(container) {
+  const active = document.activeElement;
+  if (!active || !container.contains(active)) return false;
+  return ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
+}
+
+function formatConvShort(convId) {
+  if (!convId) return "";
+  const s = String(convId);
+  return s.startsWith("conv_") ? s.slice(0, 14) : `conv:${s.slice(0, 14)}`;
+}
+
+function getFreshClient(ctx, clientId = state.selectedClientId) {
+  const activeCtx = state.lastCtx || ctx;
+  if (!clientId || !activeCtx) return null;
+  const list = activeCtx.getClients ? activeCtx.getClients() : activeCtx.clients || [];
+  return list.find((c) => c.clientId === clientId) || null;
+}
+
+function rerenderIfActive(expectedClientId, expectedSubTab = null, restoreFocusSel = null) {
+  const container = state.lastContainer;
+  const ctx = state.lastCtx;
+  if (!container?.isConnected || container.dataset.view !== "remote" || !ctx) return;
+  if (expectedClientId && state.selectedClientId !== expectedClientId) return;
+  if (expectedSubTab && state.subTab !== expectedSubTab) return;
+  const client = getFreshClient(ctx, state.selectedClientId);
+  if (!client) return;
+  renderSubTabBody(container, client, ctx, false);
+  if (restoreFocusSel) {
+    container.querySelector(restoreFocusSel)?.focus();
+  }
+}
+
+function patchActiveRecentTasks() {
+  const container = state.lastContainer;
+  const ctx = state.lastCtx;
+  if (!container?.isConnected || !["remote", "tasks"].includes(container.dataset.view) || !ctx)
+    return;
+  patchRecentTasksCard(container, ctx, getLocale());
+}
+
+function computeTabsSig(client) {
+  const tabs = Array.isArray(client?.tabs) ? client.tabs : [];
+  return tabs
+    .map(
+      (tb) =>
+        `${tb.tabId}|${tb.title || ""}|${tb.url || ""}|${tb.state || ""}|${tb.activeConvId || ""}`,
+    )
+    .join(";;");
+}
+
+function reconcileClientTabs(client) {
+  const tabs = Array.isArray(client?.tabs) ? client.tabs : [];
+  if (state.tabId && !tabs.some((tb) => String(tb.tabId) === String(state.tabId))) {
+    state.tabId = "";
+  }
+  if (state.evalTabId && !tabs.some((tb) => String(tb.tabId) === String(state.evalTabId))) {
+    state.evalTabId = null;
+  }
+}
+
+export function renderRemoteView(container, ctx, opts = {}) {
+  state.lastContainer = container;
+  state.lastCtx = ctx;
+  const clients = ctx.clients || [];
+  const locale = getLocale();
+
+  if (!state.tasksLoaded && !state.tasksLoading) {
+    void loadTasks(() => patchActiveRecentTasks());
+  }
+
+  const prevClientId = state.selectedClientId;
+  let clientFellBack = false;
+  if (clients.length > 0 && !clients.some((c) => c.clientId === state.selectedClientId)) {
+    selectRemoteClient(clients[0].clientId);
+    clientFellBack = true;
+  } else if (clients.length === 0 && state.selectedClientId !== null) {
+    selectRemoteClient(null);
+    closeRemoteStream();
+    state.activeTask = null;
+    clientFellBack = true;
+  }
+  if (clientFellBack) {
+    if (prevClientId) {
+      dismissAllDialogs();
+      if (opts.isPoll) showToast(t("remote.clientDisconnected"), "info");
+    }
+    ctx.onSelectClient?.(state.selectedClientId);
+  }
+
+  const selectedClient = clients.find((c) => c.clientId === state.selectedClientId) || null;
+  if (selectedClient) reconcileClientTabs(selectedClient);
+
+  const clientChanged =
+    prevClientId !== state.selectedClientId ||
+    state.lastRenderedClientId !== state.selectedClientId;
+  state.lastRenderedClientId = state.selectedClientId;
+
+  const onlineTransitioned =
+    Boolean(selectedClient) &&
+    !clientChanged &&
+    state.prevSelectedOnline !== null &&
+    state.prevSelectedOnline !== Boolean(selectedClient.online);
+  if (opts.isPoll && onlineTransitioned && !selectedClient.online) {
+    showToast(t("remote.clientWentOffline"), "info");
+  }
+  state.prevSelectedOnline = selectedClient ? Boolean(selectedClient.online) : null;
+  if (clientChanged && selectedClient?.synthetic && state.subTab !== "trajectories") {
+    state.subTab = "trajectories";
+  }
+
+  const hasRoot = Boolean(container.querySelector("#rc-layout-root"));
+  const hasClientPane = Boolean(container.querySelector("#rc-tabs-bar"));
+  const paneMismatch = hasClientPane !== Boolean(selectedClient);
+  const clientTrajs = selectedClient
+    ? getClientTrajectories(selectedClient, ctx.trajectories || [], clients)
+    : [];
+  const onlineCount = clients.filter((c) => c.online).length;
+
+  // On background 6s poll: update in-place only if selected client, online status & pane presence haven't changed
+  if (opts.isPoll && hasRoot && !paneMismatch && !clientChanged && !onlineTransitioned) {
+    patchFleetRail(container, ctx, locale);
+    if (selectedClient) {
+      const tabsBtn = container.querySelector('[data-subtab="tabs"]');
+      if (tabsBtn) {
+        tabsBtn.textContent = `${t("remote.tabTabs")} (${(selectedClient.tabs || []).length})`;
+      }
+      const trajBtn = container.querySelector('[data-subtab="trajectories"]');
+      if (trajBtn) {
+        trajBtn.textContent = `${t("remote.tabTraj")} (${clientTrajs.length})`;
+      }
+      positionTabIndicator(container.querySelector("#rc-tabs-bar"), false);
+      const nextTabsSig = computeTabsSig(selectedClient);
+      const tabsChanged = nextTabsSig !== state.lastTabsSig;
+      if (state.subTab === "tabs" && selectedClient.online) {
+        const modalOpen = Boolean(document.querySelector(".df-dialog-modal"));
+        if ((tabsChanged || state.tabsRenderDeferred) && !modalOpen) {
+          patchTabsListCard(container, selectedClient, ctx);
+        }
+      } else if (state.subTab === "trajectories") {
+        renderSubTabBody(container, selectedClient, ctx, false);
+      } else if (
+        state.subTab === "agent" &&
+        selectedClient.online &&
+        state.action !== "tab.open_run" &&
+        document.activeElement?.id !== "rc-tab"
+      ) {
+        const targetSlot = container.querySelector("#rc-target-slot");
+        if (targetSlot) {
+          targetSlot.innerHTML = renderComposerTargetSlot(selectedClient);
+          container.querySelector("#rc-tab")?.addEventListener("change", (e) => {
+            state.tabId = e.target.value;
+          });
+        }
+      }
+    }
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="df-remote-layout" id="rc-layout-root">
+      <div class="df-fleet-rail">
+        <div class="df-card-header">
+          <div class="df-card-title">
+            <span>${esc(t("remote.clients"))}</span>
+            <span class="df-nav-badge ${onlineCount > 0 ? "is-live" : ""}" id="rc-fleet-count">${clients.length > 0 && onlineCount !== clients.length ? `${onlineCount}/${clients.length}` : clients.length}</span>
+          </div>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-refresh-fleet" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}">
+            ${icon("refresh")}
+          </button>
+        </div>
+        <div class="df-scroll-pane" id="rc-fleet-list" role="listbox" aria-label="${esc(t("remote.clients"))}">
+          ${renderFleetListMarkup(clients, locale)}
+        </div>
+      </div>
+
+      <div class="df-remote-main" id="rc-remote-main">
+        ${
+          selectedClient
+            ? `
+          <div class="df-tabs" id="rc-tabs-bar" role="tablist">
+            <button type="button" class="df-tab ${state.subTab === "agent" ? "is-active" : ""}" role="tab" id="rc-tab-agent" aria-controls="rc-remote-body" aria-selected="${state.subTab === "agent"}" data-subtab="agent">${esc(t("remote.tabAgent"))}</button>
+            <button type="button" class="df-tab ${state.subTab === "tabs" ? "is-active" : ""}" role="tab" id="rc-tab-tabs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "tabs"}" data-subtab="tabs">${esc(t("remote.tabTabs"))} (${(selectedClient.tabs || []).length})</button>
+            <button type="button" class="df-tab ${state.subTab === "convs" ? "is-active" : ""}" role="tab" id="rc-tab-convs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "convs"}" data-subtab="convs">${esc(t("remote.tabConvs"))}</button>
+            <button type="button" class="df-tab ${state.subTab === "trajectories" ? "is-active" : ""}" role="tab" id="rc-tab-trajectories" aria-controls="rc-remote-body" aria-selected="${state.subTab === "trajectories"}" data-subtab="trajectories">${esc(t("remote.tabTraj"))} (${clientTrajs.length})</button>
+          </div>
+          <div class="df-remote-body" id="rc-remote-body" role="tabpanel" aria-labelledby="rc-tab-${esc(state.subTab)}"></div>`
+            : renderNoClientPane(locale)
+        }
+      </div>
+    </div>
+  `;
+
+  bindFleetEvents(container, ctx);
+
+  if (selectedClient) {
+    const tabsBar = container.querySelector("#rc-tabs-bar");
+    bindTablistKeys(tabsBar);
+    positionTabIndicator(tabsBar, false);
+
+    tabsBar?.querySelectorAll("[data-subtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.getAttribute("data-subtab");
+        if (state.subTab === next) return;
+        state.subTab = next;
+        tabsBar.querySelectorAll("[data-subtab]").forEach((el) => {
+          const active = el === btn;
+          el.classList.toggle("is-active", active);
+          el.setAttribute("aria-selected", String(active));
+          el.tabIndex = active ? 0 : -1;
+        });
+        const bodyEl = container.querySelector("#rc-remote-body");
+        if (bodyEl) bodyEl.setAttribute("aria-labelledby", `rc-tab-${next}`);
+        positionTabIndicator(tabsBar, true);
+        const liveCtx = state.lastCtx || ctx;
+        const curClient = getFreshClient(liveCtx);
+        if (!curClient) return;
+        renderSubTabBody(container, curClient, liveCtx, true);
+        if (
+          next === "convs" &&
+          curClient.online &&
+          state.convs.length === 0 &&
+          !state.convsLoading
+        ) {
+          const cid = curClient.clientId;
+          void loadConversations(cid, () => rerenderIfActive(cid, "convs"));
+        }
+      });
+    });
+
+    renderSubTabBody(container, selectedClient, ctx, false);
+    if (state.activeTask && isTaskActive(state.activeTask) && !state.eventSource) {
+      attachTaskStream(state.activeTask.taskId, () => {
+        void loadTasks(() => patchActiveRecentTasks());
+        const liveCtx = state.lastCtx || ctx;
+        void (liveCtx.refreshSilently ? liveCtx.refreshSilently() : liveCtx.refreshAll());
+      });
+      patchStreamDom();
+      patchActiveRecentTasks();
+    }
+    if (clientChanged && state.subTab === "convs" && selectedClient.online && !state.convsLoading) {
+      const cid = selectedClient.clientId;
+      void loadConversations(cid, () => rerenderIfActive(cid, "convs"));
+    }
+  } else {
+    bindRecentTasksCard(container, ctx, locale);
+  }
+}
+
+function renderSubTabBody(container, client, ctx, animate = false) {
+  const bodyEl = container.querySelector("#rc-remote-body");
+  if (!bodyEl) return;
+  const locale = getLocale();
+  const prevScroll = animate ? 0 : bodyEl.scrollTop;
+  const prevStreamOut = bodyEl.querySelector("#rc-stream-output");
+  const prevStreamPinned = prevStreamOut
+    ? prevStreamOut.scrollHeight - prevStreamOut.scrollTop - prevStreamOut.clientHeight < 36
+    : false;
+  const prevStreamScroll = prevStreamOut ? prevStreamOut.scrollTop : 0;
+  const prevFpPre = bodyEl.querySelector("#fp-output-card pre");
+  const prevFpScroll = prevFpPre ? prevFpPre.scrollTop : 0;
+
+  if (state.subTab === "agent") {
+    bodyEl.innerHTML = renderAgentSubTab(client, locale);
+  } else if (state.subTab === "tabs") {
+    state.lastTabsSig = computeTabsSig(client);
+    bodyEl.innerHTML = client.online
+      ? renderTabsSubTab(client)
+      : renderOfflineLiveUnavailable(client, locale);
+  } else if (state.subTab === "trajectories") {
+    bodyEl.innerHTML = renderClientTrajectoriesSubTab(client, ctx, locale);
+  } else {
+    bodyEl.innerHTML = client.online
+      ? renderConvsSubTab(client, locale)
+      : renderOfflineLiveUnavailable(client, locale);
+  }
+
+  bodyEl.scrollTop = prevScroll;
+  const nextStreamOut = bodyEl.querySelector("#rc-stream-output");
+  if (nextStreamOut && prevStreamOut) {
+    nextStreamOut.scrollTop = prevStreamPinned ? nextStreamOut.scrollHeight : prevStreamScroll;
+  }
+  const nextFpPre = bodyEl.querySelector("#fp-output-card pre");
+  if (nextFpPre && prevFpPre) {
+    nextFpPre.scrollTop = prevFpScroll;
+  }
+
+  if (animate) {
+    bodyEl.classList.remove("df-view-enter");
+    void bodyEl.offsetWidth;
+    bodyEl.classList.add("df-view-enter");
+  }
+
+  bodyEl.querySelectorAll("[data-switch-subtab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetTab = btn.getAttribute("data-switch-subtab");
+      container.querySelector(`[data-subtab="${CSS.escape(targetTab)}"]`)?.click();
+    });
+  });
+
+  if (state.subTab === "agent") {
+    bindAgentSubTab(container, client, ctx);
+    bindRecentTasksCard(container, ctx, locale);
+  } else if (state.subTab === "tabs") {
+    if (client.online) bindTabsSubTab(container, client, ctx);
+  } else if (state.subTab === "trajectories") {
+    bindClientTrajectoriesSubTab(container, client, ctx);
+  } else {
+    if (client.online) bindConvsSubTab(container, client, ctx);
+  }
+}
+
+function renderFleetItemMarkup(c, allClients, locale) {
+  const isOnline = Boolean(c.online);
+  const label = formatClientLabel(c, allClients);
+  const lastTs = isOnline ? c.updatedAt : c.lastSeenAt || c.updatedAt;
+  const trajCnt = Number(c.trajectoryCount || 0);
+  const taskCnt = Number(c.taskCount || 0);
+  return `
+    <div class="df-fleet-item ${isOnline ? "" : "is-offline"} ${c.clientId === state.selectedClientId ? "is-selected" : ""}" role="option" aria-selected="${c.clientId === state.selectedClientId}" tabindex="-1" data-client-id="${esc(c.clientId)}">
+      <div class="df-row-title">
+        <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
+        <span class="truncate" title="${esc(c.clientName || c.clientId)}">${esc(label)}</span>
+        ${c.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
+        ${c.synthetic ? `<span class="df-pill">${esc(t("fleet.syntheticBadge"))}</span>` : ""}
+      </div>
+      <div class="df-row-meta">
+        ${
+          isOnline
+            ? `<span class="mono truncate" style="max-width:128px" title="${esc(c.clientId)}">${esc(shortClientId(c.clientId))}</span>
+               <span>${esc(formatTabCount((c.tabs || []).length))}</span>`
+            : `${c.extensionVersion ? `<span class="mono">v${esc(c.extensionVersion)}</span>` : ""}
+               ${trajCnt > 0 ? `<span>${formatNumber(trajCnt)} ${esc(t("fleet.trajUnit"))}</span>` : ""}
+               ${taskCnt > 0 ? `<span>${formatNumber(taskCnt)} ${esc(t("fleet.taskUnit"))}</span>` : ""}`
+        }
+      </div>
+      <div class="df-row-meta">
+        <span>${lastTs ? esc(formatRelativeTime(lastTs, locale)) : "—"}</span>
+      </div>
+    </div>`;
+}
+
+function renderFleetListMarkup(clients, locale) {
+  if (clients.length === 0) {
+    return renderEmptyState({
+      iconName: "remote",
+      title: t("remote.noClients"),
+      compact: true,
+    });
+  }
+  const online = clients.filter((c) => c.online);
+  const offline = clients.filter((c) => !c.online);
+  const offlineOpen =
+    state.offlineRailOpen !== null
+      ? state.offlineRailOpen
+      : online.length === 0 ||
+        offline.length <= 8 ||
+        offline.some((c) => c.clientId === state.selectedClientId);
+
+  let html = "";
+  if (online.length > 0) {
+    html += `<div class="df-fleet-group-label"><span>${esc(t("remote.onlineGroup"))}</span><span class="mono">${online.length}</span></div>`;
+    html += online.map((c) => renderFleetItemMarkup(c, clients, locale)).join("");
+  }
+  if (offline.length > 0) {
+    html += `
+      <details class="df-fleet-group" id="rc-offline-group" ${offlineOpen ? "open" : ""}>
+        <summary class="df-fleet-group-summary">
+          ${icon("chevron")}
+          <span>${esc(t("remote.offlineGroup"))}</span>
+          <span class="mono" style="margin-left:auto">${offline.length}</span>
+        </summary>
+        ${offline.map((c) => renderFleetItemMarkup(c, clients, locale)).join("")}
+      </details>
+    `;
+  }
+  return html;
+}
+
+function patchFleetRail(container, ctx, locale) {
+  const clients = ctx.clients || [];
+  const onlineCount = clients.filter((c) => c.online).length;
+  const countEl = container.querySelector("#rc-fleet-count");
+  if (countEl) {
+    countEl.textContent =
+      clients.length > 0 && onlineCount !== clients.length
+        ? `${onlineCount}/${clients.length}`
+        : String(clients.length);
+    countEl.className = `df-nav-badge ${onlineCount > 0 ? "is-live" : ""}`;
+  }
+  const listEl = container.querySelector("#rc-fleet-list");
+  if (listEl) {
+    const focusedClientId = listEl.contains(document.activeElement)
+      ? document.activeElement?.getAttribute?.("data-client-id") || null
+      : null;
+    const prevScroll = listEl.scrollTop;
+    listEl.innerHTML = renderFleetListMarkup(clients, locale);
+    listEl.scrollTop = prevScroll;
+    bindFleetSelection(container, ctx);
+    if (focusedClientId) {
+      const nextFocus =
+        listEl.querySelector(`[data-client-id="${CSS.escape(focusedClientId)}"]`) ||
+        listEl.querySelector("[data-client-id]");
+      nextFocus?.focus({ preventScroll: true });
+    }
+  }
+}
+
+function bindFleetSelection(container, ctx) {
+  const listEl = container.querySelector("#rc-fleet-list");
+  bindRovingListbox(listEl, "[data-client-id]");
+  container.querySelector("#rc-offline-group")?.addEventListener("toggle", (e) => {
+    state.offlineRailOpen = e.currentTarget.open;
+  });
+  container.querySelectorAll("[data-client-id]").forEach((el) => {
+    const activate = () => {
+      const liveCtx = state.lastCtx || ctx;
+      const nextId = el.getAttribute("data-client-id");
+      selectRemoteClient(nextId);
+      liveCtx.onSelectClient?.(nextId);
+      renderRemoteView(container, liveCtx, { isPoll: false });
+      const nextClient = (liveCtx.clients || []).find((c) => c.clientId === nextId);
+      if (state.subTab === "convs" && nextId && nextClient?.online) {
+        void loadConversations(nextId, () => rerenderIfActive(nextId, "convs"));
+      }
+    };
+    el.addEventListener("click", activate);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        activate();
+      }
+    });
+  });
+}
+
+function bindFleetEvents(container, ctx) {
+  container.querySelector("#rc-refresh-fleet")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    btn.classList.add("is-refreshing");
+    btn.disabled = true;
+    const started = Date.now();
+    const liveCtx = state.lastCtx || ctx;
+    void Promise.resolve(liveCtx.refreshAll()).finally(() => {
+      const wait = Math.max(0, 420 - (Date.now() - started));
+      setTimeout(() => {
+        btn.classList.remove("is-refreshing");
+        btn.disabled = false;
+      }, wait);
+    });
+  });
+  bindFleetSelection(container, ctx);
+}
+
+function renderNoClientPane(locale) {
+  return `
+    <div class="df-remote-body">
+      <details class="df-setup-card" ${state.taskTotal ? "" : "open"}>
+        <summary>
+        <div style="display:flex;align-items:center;gap:10px">
+          <div class="df-empty-icon" style="margin-bottom:0">${icon("remote")}</div>
+          <div>
+            <div style="font-size:14px;font-weight:600">${esc(t("remote.setupTitle"))}</div>
+            <div class="muted" style="font-size:12px">${esc(t("remote.selectClient"))}</div>
+          </div>
+        </div>
+        </summary><div class="df-setup-steps">
+          <div class="df-setup-step">
+            <span class="df-step-num">1</span>
+            <div style="font-size:12px;color:var(--text-secondary)">${esc(t("remote.setupStep1"))}</div>
+          </div>
+          <div class="df-setup-step">
+            <span class="df-step-num">2</span>
+            <div style="font-size:12px;color:var(--text-secondary)">${esc(t("remote.setupStep2"))}</div>
+          </div>
+          <div class="df-setup-step">
+            <span class="df-step-num">3</span>
+            <div style="font-size:12px;color:var(--text-secondary)">${esc(t("remote.setupStep3"))}</div>
+          </div>
+        </div>
+      </details>
+      <div id="rc-tasks-slot">${renderRecentTasksCard(locale)}</div>
+    </div>
+  `;
+}
+
+function renderComposerTargetSlot(client) {
+  const tabs = client.tabs || [];
+  if (state.action === "tab.open_run") {
+    return `<input class="df-input" id="rc-open-url" style="flex:1;min-width:0" aria-label="${esc(t("remote.openUrlPlaceholder"))}" placeholder="${esc(t("remote.openUrlPlaceholder"))}" value="${esc(state.openUrl)}">`;
+  }
+  if (!client.online) {
+    return `<select class="df-select" id="rc-tab" aria-label="${esc(t("remote.targetTab"))}" style="flex:1;min-width:0" disabled>
+      <option value="">${esc(t("remote.offlineAnyTab"))}</option>
+    </select>`;
+  }
+  return `<select class="df-select" id="rc-tab" aria-label="${esc(t("remote.targetTab"))}" style="flex:1;min-width:0">
+        <option value="">${esc(t("remote.anyTab"))}</option>
+        ${tabs
+          .map(
+            (tab) =>
+              `<option value="${esc(tab.tabId)}" ${String(state.tabId) === String(tab.tabId) ? "selected" : ""}>#${esc(tab.tabId)} · ${esc(tab.title || tab.url || t("remote.tabPrefix"))}</option>`,
+          )
+          .join("")}
+      </select>`;
+}
+
+function renderAgentSubTab(client, locale) {
+  const activeTask = state.activeTask;
+  const activeRunning = isTaskActive(activeTask);
+  const isDispatching = state.dispatchingByClient.has(client.clientId);
+  const isOnline = Boolean(client.online);
+  const isSynthetic = Boolean(client.synthetic);
+  const dispatchBtnLabel = isOnline
+    ? t("remote.dispatch")
+    : state.scheduleAt
+      ? t("remote.scheduleTask")
+      : t("remote.queueForOnline");
+  const connLabel =
+    state.streamStatus === "live"
+      ? t("remote.streamLive")
+      : state.streamStatus === "reconnecting"
+        ? t("remote.streamReconnecting")
+        : t("remote.streamClosed");
+  const connCls =
+    state.streamStatus === "live"
+      ? "df-pill-green"
+      : state.streamStatus === "reconnecting"
+        ? "df-pill-amber"
+        : "";
+  const elapsedMs = getStreamElapsedMs();
+  const streamOut = activeTask ? getStreamDisplayOutput(activeTask) : { text: "", muted: true };
+  const activeBlock = describeTaskBlock(activeTask);
+
+  return `
+    ${!isOnline ? renderOfflineBanner(client, locale) : ""}
+    ${
+      isSynthetic
+        ? ""
+        : `<div class="df-composer-box">
+      <div class="df-composer-row">
+        <select class="df-select" id="rc-action" aria-label="${esc(t("remote.action"))}">
+          <option value="agent.run" ${state.action === "agent.run" ? "selected" : ""}>agent.run</option>
+          <option value="agent.steer" ${state.action === "agent.steer" ? "selected" : ""}>agent.steer</option>
+          <option value="tab.open_run" ${state.action === "tab.open_run" ? "selected" : ""}>tab.open_run</option>
+        </select>
+        <div id="rc-target-slot" class="df-composer-target-slot">
+          ${renderComposerTargetSlot(client)}
+        </div>
+        <select class="df-select" id="rc-conv-mode" aria-label="${esc(t("remote.convMode"))}">
+          <option value="last" ${state.convMode === "last" ? "selected" : ""}>${esc(t("remote.convLast"))}</option>
+          <option value="new" ${state.convMode === "new" ? "selected" : ""}>${esc(t("remote.convNew"))}</option>
+          <option value="id" ${state.convMode === "id" ? "selected" : ""}>${esc(t("remote.convId"))}</option>
+        </select>
+        <input class="df-input mono df-conv-id-input" id="rc-conv-id" style="${state.convMode === "id" ? "" : "display:none"}" aria-label="${esc(t("remote.convId"))}" placeholder="conversation_..." value="${esc(state.convIdInput)}">
+      </div>
+      ${state.parentTaskId ? `<button class="df-btn df-btn-sm" id="rc-clear-parent">${esc(t("tasks.parent"))} · ${esc(state.parentTaskId)} ×</button>` : ""}
+      <textarea class="df-textarea" id="rc-prompt" aria-label="${esc(t("remote.promptPlaceholder"))}" placeholder="${esc(t("remote.promptPlaceholder"))}">${esc(state.prompt)}</textarea>
+      <div class="df-composer-footer">
+        <span class="muted" style="font-size:12px;display:inline-flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap">
+          <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
+          <span class="truncate">${esc(t("remote.targetLabel"))}: <strong style="color:var(--text-secondary);font-weight:500">${esc(client.clientName || client.clientId)}</strong></span>
+          ${client.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-copy-cid" aria-label="${esc(t("common.copyId"))}" title="${esc(client.clientId)}">${icon("copy")}</button>
+        </span>
+        <div class="df-schedule-wrap">
+          <input type="datetime-local" class="df-input df-schedule-input" id="rc-schedule-at" aria-label="${esc(t("remote.scheduleLabel"))}" title="${esc(t("remote.scheduleLabel"))}" value="${esc(state.scheduleAt)}">
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-schedule-clear" style="${state.scheduleAt ? "" : "display:none"}">${esc(t("remote.scheduleClear"))}</button>
+          <button type="button" class="df-btn df-btn-primary ${isDispatching ? "is-busy" : ""}" id="rc-dispatch" ${isDispatching ? 'disabled aria-busy="true"' : ""}>
+            <span class="df-btn-label">${icon("send")}<span>${esc(dispatchBtnLabel)}</span></span>
+            ${isDispatching ? '<span class="df-btn-spinner-overlay" aria-hidden="true"><span class="df-inline-spinner"></span></span>' : ""}
+          </button>
+        </div>
+      </div>
+    </div>`
+    }
+
+    ${
+      activeTask
+        ? `<div class="df-stream-card ${activeTask.status === "failed" ? "is-failed" : ""} ${state.streamJustCreated ? "is-entering" : ""}">
+            <div class="df-card-header">
+              <div class="df-card-title df-stream-title">
+                <span class="df-pill ${statusPillClass(activeTask.status)}" id="rc-stream-status">${esc(formatTaskStatus(activeTask.status))}</span>
+                ${isA2aTask(activeTask) ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
+                <span class="df-pill ${connCls}" id="rc-stream-conn" role="status" aria-live="polite">${esc(connLabel)}</span>
+                <span class="mono truncate" title="${esc(activeTask.taskId)}">${esc(activeTask.taskId)}</span>
+                ${activeTask.resolvedClientId ? `<span class="df-pill df-pill-capped mono" title="${esc(activeTask.resolvedClientId)}">${esc(activeTask.resolvedClientId)}</span>` : ""}
+                <span class="muted mono" id="rc-stream-elapsed" style="font-size:11px;flex-shrink:0">${elapsedMs !== null ? esc(formatDuration(elapsedMs)) : ""}</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-copy-stream">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                <button type="button" class="df-btn df-btn-danger df-btn-sm" id="rc-cancel-active" style="${activeRunning ? "" : "display:none"}">${esc(t("remote.cancelTask"))}</button>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-close-stream">${esc(t("common.close"))}</button>
+              </div>
+            </div>
+            <div class="df-stream-error" id="rc-stream-error" role="alert" ${getActiveTaskErrorText(activeTask) ? "" : "hidden"}>
+              ${icon("alert")}
+              <span>${esc(getActiveTaskErrorText(activeTask))}</span>
+            </div>
+            <div class="df-stream-notice ${activeBlock?.isDanger ? "is-danger" : ""}" id="rc-stream-notice" role="status" ${activeBlock?.banner ? "" : "hidden"}>
+              ${icon("alert")}
+              <span>${esc(activeBlock?.banner || "")}</span>
+            </div>
+            <div class="df-stream-output ${streamOut.muted ? "muted" : ""}" id="rc-stream-output" tabindex="0" role="log" aria-label="${esc(t("remote.streamOutputLabel"))}">${esc(streamOut.text)}</div>
+            <div class="df-stream-events" id="rc-stream-events" style="${state.streamEvents.length > 0 ? "" : "display:none"}">
+              ${state.streamEvents
+                .map(
+                  (e) =>
+                    `<span class="df-pill df-stream-ev-pill ${e.kind === "tool" ? "df-pill-accent" : ""}" title="${esc(`${e.kind}: ${e.text}`)}"><span class="truncate">${esc(e.kind)}: ${esc(String(e.text))}</span></span>`,
+                )
+                .join("")}
+            </div>
+          </div>`
+        : ""
+    }
+
+    <div id="rc-tasks-slot">${renderRecentTasksCard(locale)}</div>
+  `;
+}
+
+function renderRecentTasksCard(locale) {
+  const a2aCount =
+    state.summary.a2aTaskCount ?? state.tasks.filter((task) => isA2aTask(task)).length;
+  const attentionCount =
+    state.summary.attentionCount ?? state.tasks.filter((task) => isTaskAttention(task)).length;
+  const scheduledCount =
+    state.summary.scheduledCount ?? state.tasks.filter((task) => isTaskScheduled(task)).length;
+  const filtered = filterRemoteTasks(state.tasks);
+  const hasFilter =
+    state.taskClient ||
+    state.taskQuery ||
+    state.taskSourceFilter !== "all" ||
+    state.taskStateFilter !== "all";
+  return `
+    <div class="df-card df-card-tight">
+      <div class="df-card-header">
+        <div class="df-card-title">
+          <span>${esc(t(state.lastContainer?.dataset.view === "tasks" ? "nav.tasks" : "remote.recentTasks"))}</span>
+          <span class="df-nav-badge">${state.taskTotal}</span>
+          ${attentionCount > 0 ? `<span class="df-pill df-pill-amber">${attentionCount} ${esc(t("remote.taskFilterAttention"))}</span>` : ""}
+          ${scheduledCount > 0 ? `<span class="df-pill df-pill-accent">${scheduledCount} ${esc(t("remote.taskFilterScheduled"))}</span>` : ""}
+        </div>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon ${state.tasksLoading ? "is-refreshing" : ""}" id="rc-reload-tasks" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}" ${state.tasksLoading ? "disabled" : ""}>
+          ${icon("refresh")}
+        </button>
+      </div>
+      ${
+        hasFilter || state.tasks.length > 0
+          ? `<div class="df-task-filters">
+              <div class="df-filter-chips">
+                ${[
+                  ["all", t("remote.sourceAll")],
+                  ["a2a", `${t("remote.sourceA2a")}${a2aCount > 0 ? ` (${a2aCount})` : ""}`],
+                  ["remote", t("remote.sourceRemote")],
+                ]
+                  .map(
+                    ([val, label]) =>
+                      `<button type="button" class="df-filter-chip ${state.taskSourceFilter === val ? "is-active" : ""}" aria-pressed="${state.taskSourceFilter === val}" data-task-source="${val}">${esc(label)}</button>`,
+                  )
+                  .join("")}
+              </div>
+              <div class="df-filter-chips">
+                ${[
+                  ["all", t("remote.taskFilterAll")],
+                  [
+                    "attention",
+                    `${t("remote.taskFilterAttention")}${attentionCount > 0 ? ` (${attentionCount})` : ""}`,
+                  ],
+                  [
+                    "scheduled",
+                    `${t("remote.taskFilterScheduled")}${scheduledCount > 0 ? ` (${scheduledCount})` : ""}`,
+                  ],
+                  ["active", t("remote.taskFilterActive")],
+                  ["history", t("tasks.history")],
+                ]
+                  .map(
+                    ([val, label]) =>
+                      `<button type="button" class="df-filter-chip ${state.taskStateFilter === val ? "is-active" : ""}" aria-pressed="${state.taskStateFilter === val}" data-task-state="${val}">${esc(label)}</button>`,
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          : ""
+      }
+      ${state.taskTotal > 30 ? `<div class="df-pager"><button id="rc-prev" class="df-btn df-btn-sm" ${!state.offset ? "disabled" : ""}>${esc(t("page.prev"))}</button><span>${state.offset + 1}–${Math.min(state.taskTotal, state.offset + 30)} / ${state.taskTotal}</span><button id="rc-next" class="df-btn df-btn-sm" ${state.offset + 30 >= state.taskTotal ? "disabled" : ""}>${esc(t("page.next"))}</button></div>` : ""}
+      ${
+        state.tasksError
+          ? renderErrorBanner({
+              message: `${t("error.tasksLoadFailed")}: ${formatCapturedError(state.tasksError)}`,
+              retryId: "rc-retry-tasks",
+              compact: true,
+            })
+          : ""
+      }
+      ${
+        state.tasksLoading && !state.tasksLoaded
+          ? renderSkeletonRows(3)
+          : !hasFilter && state.tasks.length === 0
+            ? state.tasksError
+              ? ""
+              : renderEmptyState({ title: t("remote.noTasks"), compact: true })
+            : filtered.length === 0
+              ? renderEmptyState({
+                  title: t("remote.noFilteredTasks"),
+                  actionHtml: `<button type="button" class="df-btn df-btn-sm" id="rc-reset-task-filters">${esc(t("common.resetFilters"))}</button>`,
+                  compact: true,
+                })
+              : `<div class="df-list">
+              ${filtered
+                .map((task) => {
+                  const isOpen = state.inspectedTaskId === task.taskId;
+                  const canCancel = isTaskActive(task);
+                  const blockInfo = describeTaskBlock(task);
+                  const canAttach =
+                    canCancel &&
+                    state.lastContainer?.dataset.view === "remote" &&
+                    Boolean(state.selectedClientId) &&
+                    (state.activeTask?.taskId !== task.taskId ||
+                      !state.eventSource ||
+                      state.streamStatus === "closed");
+                  return `
+                    <div class="df-task-group">
+                      <div class="df-row is-clickable ${isOpen ? "is-selected" : ""}" role="button" tabindex="0" aria-expanded="${isOpen}" data-inspect-task="${esc(task.taskId)}">
+                        <div class="df-row-main">
+                          <div class="df-row-title">
+                            <span class="df-pill ${statusPillClass(task.status)}">${esc(formatTaskStatus(task.status))}</span>
+                            ${isA2aTask(task) ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
+                            ${blockInfo ? `<span class="df-pill ${blockInfo.pillClass}">${esc(blockInfo.label)}</span>` : ""}
+                            <span class="df-pill mono">${esc(task.action)}</span>
+                            <span class="truncate">${esc(task.input?.text || task.taskId)}</span>
+                          </div>
+                          <div class="df-row-meta">
+                            <span class="mono">${esc(task.taskId)}</span>
+                            ${task.resolvedClientId || task.target?.clientId ? `<span>${esc(task.resolvedClientId || task.target?.clientId)}</span>` : ""}
+                            <span>${esc(formatRelativeTime(task.createdAt, locale))}</span>
+                          </div>
+                        </div>
+                        <div class="df-row-right">
+                          ${
+                            canAttach
+                              ? `<button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" data-attach-task="${esc(task.taskId)}">${esc(t("remote.attachLiveStream"))}</button>`
+                              : ""
+                          }
+                          ${
+                            canCancel
+                              ? `<button type="button" class="df-btn df-btn-danger df-btn-sm" data-cancel-task="${esc(task.taskId)}">${esc(t("remote.cancelTask"))}</button>`
+                              : ""
+                          }
+                        </div>
+                      </div>
+                      <div class="df-collapse ${isOpen ? "is-open" : ""}" data-task-detail="${esc(task.taskId)}" ${isOpen ? "" : "inert"}>
+                        <div class="df-collapse-inner">
+                          <div style="padding:10px 14px;background:var(--bg-panel);border-bottom:1px solid var(--border)">
+                            ${
+                              blockInfo?.banner
+                                ? `<div class="df-task-notice ${blockInfo.isDanger ? "is-danger" : ""}">${icon("alert")}<span>${esc(blockInfo.banner)}</span></div>`
+                                : ""
+                            }
+                            <div class="df-task-tools"><a class="df-btn df-btn-sm" href="#/collaboration?task=${encodeURIComponent(task.taskId)}">${esc(t("tasks.trace"))}</a><button type="button" class="df-btn df-btn-sm" data-follow="${esc(task.taskId)}">${esc(t("tasks.follow"))}</button></div>
+                            ${task.result ? `<div style="margin-bottom:8px"><strong style="font-size:11.5px;color:var(--green-text)">${esc(t("remote.resultLabel"))}</strong><pre class="df-pre">${esc(task.result)}</pre></div>` : ""}
+                            ${task.error ? `<div style="margin-bottom:8px"><strong style="font-size:11.5px;color:var(--red-text)">${esc(t("remote.errorLabel"))}</strong><pre class="df-pre">${esc(task.error)}</pre></div>` : ""}
+                            <details class="df-details">
+                              <summary>${icon("chevron")}<span>${esc(t("remote.taskPayloadJson"))}</span></summary>
+                              <div class="df-details-body"><pre class="df-pre">${esc(prettyJson(task))}</pre></div>
+                            </details>
+                          </div>
+                        </div>
+                      </div>
+                    </div>`;
+                })
+                .join("")}
+            </div>`
+      }
+    </div>
+  `;
+}
+
+function patchRecentTasksCard(container, ctx, locale) {
+  if (!container.isConnected || !["remote", "tasks"].includes(container.dataset.view)) return;
+  const slot = container.querySelector("#rc-tasks-slot");
+  if (!slot) return;
+  slot.innerHTML = renderRecentTasksCard(locale);
+  const setup = container.querySelector(".df-setup-card");
+  if (setup && state.taskTotal && !setup.dataset.ready) {
+    setup.open = false;
+    setup.dataset.ready = "1";
+  }
+  bindRecentTasksCard(container, ctx, locale);
+}
+
+function bindRecentTasksCard(container, ctx) {
+  const slot = container.querySelector("#rc-tasks-slot") || container;
+  bindAnimatedDetails(slot);
+
+  const reloadTasks = () => {
+    const btn = slot.querySelector("#rc-reload-tasks");
+    if (btn) {
+      btn.classList.add("is-refreshing");
+      btn.disabled = true;
+    }
+    void loadTasks(() => patchActiveRecentTasks());
+  };
+  function changePage(offset) {
+    state.offset = offset;
+    ctx.onFilterChange?.();
+    state.tasksReqSeq++;
+    state.tasksLoading = false;
+    state.tasksLoaded = false;
+    state.tasks = [];
+    state.inspectedTaskId = null;
+    reloadTasks();
+    patchActiveRecentTasks();
+  }
+  slot
+    .querySelector("#rc-prev")
+    ?.addEventListener("click", () => changePage(Math.max(0, state.offset - 30)));
+  slot.querySelector("#rc-next")?.addEventListener("click", () => changePage(state.offset + 30));
+  slot.querySelector("#rc-reload-tasks")?.addEventListener("click", reloadTasks);
+  slot.querySelector("#rc-retry-tasks")?.addEventListener("click", reloadTasks);
+
+  slot.querySelectorAll("[data-task-source]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.getAttribute("data-task-source") || "all";
+      if (state.taskSourceFilter === next) return;
+      state.taskSourceFilter = next;
+      changePage(0);
+    });
+  });
+
+  slot.querySelectorAll("[data-task-state]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.getAttribute("data-task-state") || "all";
+      if (state.taskStateFilter === next) return;
+      state.taskStateFilter = next;
+      changePage(0);
+    });
+  });
+
+  slot.querySelector("#rc-reset-task-filters")?.addEventListener("click", () => {
+    state.taskSourceFilter = "all";
+    state.taskStateFilter = "all";
+    state.taskClient = "";
+    state.taskQuery = "";
+    const input = container.querySelector("#df-task-search input");
+    if (input) input.value = "";
+    container.querySelector("#df-device-reset")?.remove();
+    changePage(0);
+  });
+
+  for (const button of slot.querySelectorAll("[data-follow]"))
+    button.onclick = () => {
+      const task = state.tasks.find((item) => item.taskId === button.dataset.follow);
+      const target = task?.resolvedClientId || task?.target?.clientId;
+      const clientId = ctx.clients.find((client) => client.clientId === target)?.clientId;
+      state.parentTaskId = button.dataset.follow;
+      state.subTab = "agent";
+      ctx.navigate("remote", { clientId });
+      container.querySelector("#rc-prompt")?.focus();
+    };
+  slot.querySelectorAll("[data-attach-task]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const id = btn.getAttribute("data-attach-task");
+      const task = state.tasks.find((tItem) => tItem.taskId === id);
+      if (!task) return;
+      state.activeTask = task;
+      state.streamJustCreated = true;
+      attachTaskStream(task.taskId, () => {
+        void loadTasks(() => patchActiveRecentTasks());
+        const liveCtx = state.lastCtx || ctx;
+        void (liveCtx.refreshSilently ? liveCtx.refreshSilently() : liveCtx.refreshAll());
+      });
+      rerenderIfActive(state.selectedClientId, "agent");
+      state.streamJustCreated = false;
+    });
+  });
+
+  slot.querySelectorAll("[data-inspect-task]").forEach((el) => {
+    const toggle = (e) => {
+      if (e?.target?.closest?.("[data-cancel-task], [data-attach-task]")) return;
+      const id = el.getAttribute("data-inspect-task");
+      state.inspectedTaskId = state.inspectedTaskId === id ? null : id;
+      slot.querySelectorAll("[data-inspect-task]").forEach((row) => {
+        const rid = row.getAttribute("data-inspect-task");
+        const open = rid === state.inspectedTaskId;
+        row.classList.toggle("is-selected", open);
+        row.setAttribute("aria-expanded", String(open));
+      });
+      slot.querySelectorAll("[data-task-detail]").forEach((panel) => {
+        const rid = panel.getAttribute("data-task-detail");
+        const open = rid === state.inspectedTaskId;
+        panel.classList.toggle("is-open", open);
+        panel.inert = !open;
+      });
+    };
+    el.addEventListener("click", toggle);
+    el.addEventListener("keydown", (e) => {
+      if (e.target !== el && e.target?.closest?.("button, a, input, select, textarea")) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggle(e);
+      }
+    });
+  });
+
+  slot.querySelectorAll("[data-cancel-task]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (btn.disabled) return;
+      const id = btn.getAttribute("data-cancel-task");
+      setButtonBusy(btn, true);
+      try {
+        const res = await api.cancelTask(id);
+        if (res?.task) {
+          upsertTask(res.task);
+          if (state.activeTask?.taskId === id && isTaskActive(state.activeTask)) {
+            state.activeTask = res.task;
+            if (!isTaskActive(res.task)) closeRemoteStream();
+            patchStreamDom();
+          }
+        }
+        showToast(t("remote.toastCancelRequested"), "info");
+        void loadTasks(() => patchActiveRecentTasks());
+      } catch (err) {
+        if (btn.isConnected) setButtonBusy(btn, false);
+        if (err?.status === 401) return;
+        showToast(err.message || t("remote.cancelFailed"), "error");
+      }
+    });
+  });
+}
+
+function bindAgentSubTab(container, client, ctx) {
+  const clientId = client.clientId;
+
+  const bindTargetInput = () => {
+    container.querySelector("#rc-tab")?.addEventListener("change", (e) => {
+      state.tabId = e.target.value;
+    });
+    container.querySelector("#rc-open-url")?.addEventListener("input", (e) => {
+      state.openUrl = e.target.value;
+    });
+  };
+  bindTargetInput();
+
+  container.querySelector("#rc-action")?.addEventListener("change", (e) => {
+    state.action = e.target.value;
+    const slot = container.querySelector("#rc-target-slot");
+    const fresh = getFreshClient(ctx, clientId) || client;
+    if (slot) {
+      slot.innerHTML = renderComposerTargetSlot(fresh);
+      bindTargetInput();
+    }
+  });
+
+  container.querySelector("#rc-conv-mode")?.addEventListener("change", (e) => {
+    state.convMode = e.target.value;
+    const idInput = container.querySelector("#rc-conv-id");
+    if (idInput) {
+      idInput.style.display = state.convMode === "id" ? "" : "none";
+      if (state.convMode === "id") idInput.focus();
+    }
+  });
+
+  container.querySelector("#rc-conv-id")?.addEventListener("input", (e) => {
+    state.convIdInput = e.target.value;
+  });
+
+  container.querySelector("#rc-copy-cid")?.addEventListener("click", async (e) => {
+    await safeCopy(clientId, e.currentTarget);
+  });
+
+  const scheduleInput = container.querySelector("#rc-schedule-at");
+  const scheduleClearBtn = container.querySelector("#rc-schedule-clear");
+  const syncDispatchLabel = () => {
+    const fresh = getFreshClient(ctx, clientId) || client;
+    if (fresh.online) return;
+    const labelSpan = container.querySelector("#rc-dispatch .df-btn-label span");
+    if (labelSpan) {
+      labelSpan.textContent = state.scheduleAt
+        ? t("remote.scheduleTask")
+        : t("remote.queueForOnline");
+    }
+  };
+  scheduleInput?.addEventListener("change", (e) => {
+    state.scheduleAt = e.target.value;
+    if (scheduleClearBtn) scheduleClearBtn.style.display = state.scheduleAt ? "" : "none";
+    syncDispatchLabel();
+  });
+  scheduleClearBtn?.addEventListener("click", () => {
+    state.scheduleAt = "";
+    if (scheduleInput) scheduleInput.value = "";
+    if (scheduleClearBtn) scheduleClearBtn.style.display = "none";
+    syncDispatchLabel();
+  });
+
+  container.querySelector("#rc-clear-parent")?.addEventListener("click", (e) => {
+    state.parentTaskId = "";
+    e.currentTarget.remove();
+  });
+  const promptEl = container.querySelector("#rc-prompt");
+  promptEl?.addEventListener("input", (e) => {
+    state.prompt = e.target.value;
+  });
+
+  const dispatch = async () => {
+    if (state.dispatchingByClient.has(clientId)) return;
+    const text = state.prompt.trim();
+    if (!text) {
+      showToast(t("remote.enterInstruction"), "error");
+      promptEl?.focus();
+      return;
+    }
+    if (state.action === "tab.open_run" && !state.openUrl.trim()) {
+      showToast(t("remote.openUrlRequired"), "error");
+      container.querySelector("#rc-open-url")?.focus();
+      return;
+    }
+    if (state.convMode === "id" && !state.convIdInput.trim()) {
+      showToast(t("remote.convIdRequired"), "error");
+      container.querySelector("#rc-conv-id")?.focus();
+      return;
+    }
+    let notBefore;
+    if (state.scheduleAt) {
+      const parsed = Date.parse(state.scheduleAt);
+      const nowMs = Date.now();
+      if (!Number.isFinite(parsed) || parsed <= nowMs || parsed > nowMs + MAX_SCHEDULE_AHEAD_MS) {
+        showToast(t("remote.scheduleInvalid"), "error");
+        scheduleInput?.focus();
+        return;
+      }
+      notBefore = Math.floor(parsed);
+    }
+    if (state.parentTaskId) {
+      const parent = state.parentTaskId;
+      if (
+        !(await openConfirmDialog({
+          title: t("tasks.follow"),
+          description: `${t("tasks.parent")} · ${parent} → ${client.clientName || clientId} (${clientId})`,
+          confirmLabel: t("tasks.follow"),
+        })) ||
+        state.selectedClientId !== clientId ||
+        state.parentTaskId !== parent ||
+        !promptEl?.isConnected ||
+        state.dispatchingByClient.has(clientId)
+      )
+        return;
+    }
+    state.dispatchingByClient.add(clientId);
+    const btn = container.querySelector("#rc-dispatch");
+    setButtonBusy(btn, true, t("remote.dispatching"));
+    try {
+      const payload = {
+        action: state.action,
+        ...(state.parentTaskId ? { parentTaskId: state.parentTaskId } : {}),
+        target: {
+          clientId,
+          ...(state.action !== "tab.open_run" && state.tabId ? { tabId: state.tabId } : {}),
+          conversation: {
+            mode: state.convMode,
+            ...(state.convMode === "id" ? { id: state.convIdInput.trim() } : {}),
+          },
+        },
+        input: {
+          text,
+          ...(state.action === "tab.open_run" ? { url: state.openUrl.trim() } : {}),
+        },
+        ...(notBefore !== undefined ? { notBefore } : {}),
+      };
+      const res = await api.createTask(payload);
+      if (state.parentTaskId === payload.parentTaskId) state.parentTaskId = "";
+      if (state.prompt.trim() === text) {
+        state.prompt = "";
+      }
+      if (notBefore !== undefined) {
+        state.scheduleAt = "";
+      }
+      upsertTask(res.task);
+      const liveContainer = state.lastContainer;
+      const canShowStream =
+        Boolean(state.selectedClientId) &&
+        Boolean(liveContainer?.isConnected) &&
+        liveContainer.dataset.view === "remote";
+      if (canShowStream) {
+        state.activeTask = res.task;
+        state.streamJustCreated = true;
+        attachTaskStream(res.task.taskId, () => {
+          void loadTasks(() => patchActiveRecentTasks());
+          const liveCtx = state.lastCtx || ctx;
+          void (liveCtx.refreshSilently ? liveCtx.refreshSilently() : liveCtx.refreshAll());
+        });
+        showToast(`${t("remote.dispatchedPrefix")} ${res.task.taskId}`, "success");
+      } else if (liveContainer?.isConnected && liveContainer.dataset.view === "remote") {
+        patchActiveRecentTasks();
+      }
+    } catch (err) {
+      if (err?.status !== 401) {
+        showToast(err.message || t("remote.dispatchFailed"), "error");
+      }
+    } finally {
+      state.dispatchingByClient.delete(clientId);
+      const activeEl = document.activeElement;
+      const preservePromptFocus =
+        activeEl?.id === "rc-prompt" && state.lastContainer?.contains(activeEl);
+      const selStart = preservePromptFocus ? activeEl.selectionStart : null;
+      const selEnd = preservePromptFocus ? activeEl.selectionEnd : null;
+      if (state.selectedClientId === clientId || state.streamJustCreated) {
+        rerenderIfActive(null, "agent");
+        if (preservePromptFocus) {
+          const nextPrompt = state.lastContainer?.querySelector("#rc-prompt");
+          if (nextPrompt) {
+            nextPrompt.focus({ preventScroll: true });
+            if (typeof selStart === "number" && typeof selEnd === "number") {
+              nextPrompt.setSelectionRange(selStart, selEnd);
+            }
+          }
+        }
+      }
+      state.streamJustCreated = false;
+    }
+  };
+
+  container.querySelector("#rc-dispatch")?.addEventListener("click", () => void dispatch());
+  promptEl?.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      void dispatch();
+    }
+  });
+
+  container.querySelector("#rc-copy-stream")?.addEventListener("click", async (e) => {
+    const text = getStreamCopyText(state.activeTask);
+    if (!text) return;
+    await safeCopy(text, e.currentTarget);
+  });
+
+  container.querySelector("#rc-cancel-active")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const taskId = state.activeTask?.taskId;
+    if (!taskId || btn.disabled) return;
+    const wasFocused = document.activeElement === btn;
+    setButtonBusy(btn, true);
+    try {
+      const res = await api.cancelTask(taskId);
+      if (res?.task) {
+        upsertTask(res.task);
+        if (state.activeTask?.taskId === taskId && isTaskActive(state.activeTask)) {
+          state.activeTask = res.task;
+          if (!isTaskActive(res.task)) closeRemoteStream();
+          patchStreamDom();
+        }
+      }
+      showToast(t("remote.toastCancelRequested"), "info");
+    } catch (err) {
+      if (err?.status !== 401) {
+        showToast(err.message || t("remote.cancelFailed"), "error");
+      }
+    } finally {
+      if (btn.isConnected) setButtonBusy(btn, false);
+      if (wasFocused && (!document.activeElement || document.activeElement === document.body)) {
+        const liveBtn = state.lastContainer?.querySelector("#rc-cancel-active");
+        if (liveBtn && liveBtn.style.display !== "none" && !liveBtn.disabled) {
+          liveBtn.focus();
+        } else {
+          (
+            state.lastContainer?.querySelector("#rc-close-stream") ||
+            state.lastContainer?.querySelector("#rc-prompt")
+          )?.focus();
+        }
+      }
+    }
+  });
+
+  container.querySelector("#rc-close-stream")?.addEventListener("click", () => {
+    closeRemoteStream();
+    state.activeTask = null;
+    rerenderIfActive(clientId, "agent", "#rc-prompt");
+  });
+}
+
+function renderBusyBtn(attrs, cls, innerHtml, isBusy, disabledAll) {
+  return `<button type="button" class="df-btn ${cls} ${isBusy ? "is-busy" : ""}" ${attrs} ${disabledAll ? "disabled" : ""} ${isBusy ? 'aria-busy="true"' : ""}><span class="df-btn-label">${innerHtml}</span>${isBusy ? '<span class="df-btn-spinner-overlay" aria-hidden="true"><span class="df-inline-spinner"></span></span>' : ""}</button>`;
+}
+
+function renderTabsListCardMarkup(client) {
+  const tabs = client.tabs || [];
+  const busyKey = state.fastPathBusyByClient.get(client.clientId) || "";
+  const isBusy = Boolean(busyKey);
+
+  return `
+    <div class="df-card df-card-tight" id="fp-tabs-card">
+      <div class="df-card-header">
+        <div class="df-card-title"><span>${esc(t("remote.tabsCardPrefix"))} · ${esc(client.clientName || client.clientId)}</span><span class="df-nav-badge">${tabs.length}</span></div>
+      </div>
+      ${
+        tabs.length === 0
+          ? renderEmptyState({ title: t("remote.noTabs"), compact: true })
+          : `<div class="df-list">
+              ${tabs
+                .map((tab) => {
+                  const evalOpen =
+                    state.evalTabId !== null && String(state.evalTabId) === String(tab.tabId);
+                  return `
+                <div class="df-row df-tab-row">
+                  <div class="df-row-main">
+                    <div class="df-row-title">
+                      <span class="df-pill df-pill-capped mono" title="#${esc(tab.tabId)}">#${esc(tab.tabId)}</span>
+                      <span class="df-pill ${statusPillClass(tab.state)}">${esc(formatTabState(tab.state))}</span>
+                      <span class="truncate" title="${esc(tab.title || tab.url || "")}">${esc(tab.title || tab.url || t("remote.untitledTab"))}</span>
+                    </div>
+                    <div class="df-row-meta">
+                      <span class="mono truncate" style="max-width:440px" title="${esc(tab.url)}">${esc(tab.url)}</span>
+                      ${tab.activeConvId ? `<span class="mono">${esc(formatConvShort(tab.activeConvId))}</span>` : ""}
+                    </div>
+                  </div>
+                  <div class="df-row-right df-tab-actions">
+                    ${renderBusyBtn(`data-fp-shot="${esc(tab.tabId)}"`, "df-btn-sm", `${icon("camera")}<span>${esc(t("remote.screenshot"))}</span>`, busyKey === `shot:${tab.tabId}`, isBusy)}
+                    ${renderBusyBtn(`data-fp-content="${esc(tab.tabId)}"`, "df-btn-sm", `<span>${esc(t("remote.readContent"))}</span>`, busyKey === `content:${tab.tabId}`, isBusy)}
+                    ${renderBusyBtn(`data-fp-nav="${esc(tab.tabId)}"`, "df-btn-sm", `<span>${esc(t("remote.navigate"))}</span>`, busyKey === `nav:${tab.tabId}`, isBusy)}
+                    <button type="button" class="df-btn df-btn-sm" data-fp-eval="${esc(tab.tabId)}" aria-expanded="${evalOpen}">${esc(t("remote.eval"))}</button>
+                    <button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" data-fp-agent="${esc(tab.tabId)}">${esc(t("remote.useForAgent"))}</button>
+                    ${renderBusyBtn(`data-fp-close="${esc(tab.tabId)}" aria-label="${esc(`${t("remote.closeTab")} #${tab.tabId}`)}" title="${esc(`${t("remote.closeTab")} #${tab.tabId}`)}"`, "df-btn-ghost-danger df-btn-sm df-btn-icon", icon("close"), busyKey === `close:${tab.tabId}`, isBusy)}
+                  </div>
+                </div>
+                <div class="df-collapse ${evalOpen ? "is-open" : ""}" data-eval-drawer="${esc(tab.tabId)}" ${evalOpen ? "" : "inert"}>
+                  <div class="df-collapse-inner">
+                    <div style="padding:10px 14px;background:var(--bg-panel);border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center">
+                      <input class="df-input mono" data-eval-input="${esc(tab.tabId)}" aria-label="${esc(t("remote.evalPlaceholder"))}" value="${esc(state.evalExpr)}" placeholder="${esc(t("remote.evalPlaceholder"))}">
+                      ${renderBusyBtn(`data-eval-run="${esc(tab.tabId)}"`, "df-btn-primary df-btn-sm", `<span>${esc(t("remote.runBtn"))}</span>`, busyKey === `eval:${tab.tabId}`, isBusy)}
+                      <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-eval-cancel="${esc(tab.tabId)}">${esc(t("common.close"))}</button>
+                    </div>
+                  </div>
+                </div>`;
+                })
+                .join("")}
+            </div>`
+      }
+    </div>
+  `;
+}
+
+function renderTabsSubTab(client) {
+  const busyKey = state.fastPathBusyByClient.get(client.clientId) || "";
+  const isBusy = Boolean(busyKey);
+
+  return `
+    <div class="df-composer-box" style="flex-direction:row;gap:8px;align-items:center;padding:10px 12px">
+      <input class="df-input" id="fp-open-url" aria-label="${esc(t("remote.openTabPlaceholder"))}" placeholder="${esc(t("remote.openTabPlaceholder"))}" value="${esc(state.openTabUrl)}">
+      ${renderBusyBtn('id="fp-open-btn"', "df-btn-primary", `<span>${esc(t("remote.openTab"))}</span>`, busyKey === "open", isBusy)}
+    </div>
+
+    ${
+      state.screenshotDataUrl
+        ? `<div class="df-shot-card ${state.screenshotJustCreated ? "is-entering" : ""}" id="fp-shot-card">
+            <div class="df-card-header">
+              <div class="df-card-title">${icon("camera")} <span>${esc(state.screenshotMeta)}</span></div>
+              <div style="display:flex;gap:6px">
+                <a class="df-btn df-btn-sm" href="${esc(state.screenshotDataUrl)}" download="duoflow-screenshot.jpg">${icon("download")}<span>${esc(t("remote.download"))}</span></a>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="fp-clear-shot">${esc(t("common.close"))}</button>
+              </div>
+            </div>
+            <img class="df-shot-img" src="${esc(state.screenshotDataUrl)}" alt="Tab screenshot">
+          </div>`
+        : ""
+    }
+
+    ${
+      state.fastPathOutputText !== null
+        ? `<div class="df-card df-card-tight" id="fp-output-card">
+            <div class="df-card-header">
+              <div class="df-card-title">${esc(state.fastPathOutputTitle)}</div>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="fp-copy-out">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="fp-clear-out">${esc(t("common.close"))}</button>
+              </div>
+            </div>
+            <div style="padding:12px"><pre class="df-pre ${state.fastPathOutputText === "" ? "muted" : ""}">${esc(state.fastPathOutputText === "" ? t("remote.emptyContent") : state.fastPathOutputText)}</pre></div>
+          </div>`
+        : ""
+    }
+
+    <div id="fp-tabs-card-slot">${renderTabsListCardMarkup(client)}</div>
+  `;
+}
+
+function captureTabControlSelector(el) {
+  if (!el || !(el instanceof HTMLElement)) return null;
+  for (const attr of [
+    "data-fp-shot",
+    "data-fp-content",
+    "data-fp-nav",
+    "data-fp-eval",
+    "data-fp-agent",
+    "data-fp-close",
+    "data-eval-run",
+    "data-eval-cancel",
+  ]) {
+    const val = el.getAttribute(attr);
+    if (val !== null) return `[${attr}="${CSS.escape(val)}"]`;
+  }
+  return null;
+}
+
+function patchTabsListCard(container, client, ctx) {
+  const slot = container.querySelector("#fp-tabs-card-slot");
+  if (!slot) {
+    renderSubTabBody(container, client, ctx, false);
+    return;
+  }
+  if (isEditingInside(slot)) {
+    state.tabsRenderDeferred = true;
+    return;
+  }
+  const activeEl = document.activeElement;
+  const focusedInSlot = Boolean(activeEl && slot.contains(activeEl));
+  const restoreSel = focusedInSlot ? captureTabControlSelector(activeEl) : null;
+  state.lastTabsSig = computeTabsSig(client);
+  state.tabsRenderDeferred = false;
+  slot.innerHTML = renderTabsListCardMarkup(client);
+  bindTabsListEvents(container, client, ctx);
+  if (focusedInSlot) {
+    const nextTarget =
+      (restoreSel ? slot.querySelector(restoreSel) : null) ||
+      container.querySelector("#fp-open-url");
+    nextTarget?.focus({ preventScroll: true });
+  }
+}
+
+function bindTabsSubTab(container, client, ctx) {
+  const clientId = client.clientId;
+  const triggerBgRefresh = () => {
+    const liveCtx = state.lastCtx || ctx;
+    void (liveCtx.refreshSilently ? liveCtx.refreshSilently() : liveCtx.refreshAll());
+  };
+  const isBusy = () => state.fastPathBusyByClient.has(clientId);
+  const rerenderBody = (restoreFocusSel = null) =>
+    rerenderIfActive(clientId, "tabs", restoreFocusSel);
+
+  const openUrlEl = container.querySelector("#fp-open-url");
+  openUrlEl?.addEventListener("input", (e) => {
+    state.openTabUrl = e.target.value;
+  });
+
+  const doOpenTab = async () => {
+    const url = state.openTabUrl.trim();
+    if (!url || isBusy()) return;
+    state.fastPathBusyByClient.set(clientId, "open");
+    rerenderBody();
+    try {
+      await api.openTab(clientId, { url });
+      if (state.selectedClientId === clientId) state.openTabUrl = "";
+      showToast(t("remote.toastTabOpened"), "success");
+      setTimeout(triggerBgRefresh, 600);
+    } catch (err) {
+      if (err?.status !== 401) {
+        showToast(err.message || t("remote.openTabFailed"), "error");
+      }
+    } finally {
+      state.fastPathBusyByClient.delete(clientId);
+      rerenderBody("#fp-open-url");
+    }
+  };
+
+  container.querySelector("#fp-open-btn")?.addEventListener("click", () => void doOpenTab());
+  openUrlEl?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void doOpenTab();
+    }
+  });
+
+  container.querySelector("#fp-clear-shot")?.addEventListener("click", () => {
+    state.screenshotDataUrl = null;
+    rerenderBody("#fp-open-url");
+  });
+  container.querySelector("#fp-copy-out")?.addEventListener("click", async (e) => {
+    await safeCopy(state.fastPathOutputText ?? "", e.currentTarget);
+  });
+  container.querySelector("#fp-clear-out")?.addEventListener("click", () => {
+    state.fastPathOutputText = null;
+    rerenderBody("#fp-open-url");
+  });
+
+  const tabsSlot = container.querySelector("#fp-tabs-card-slot");
+  tabsSlot?.addEventListener("focusout", () => {
+    if (!state.tabsRenderDeferred) return;
+    queueMicrotask(() => {
+      if (!state.tabsRenderDeferred || !tabsSlot.isConnected) return;
+      if (isEditingInside(tabsSlot)) return;
+      const liveCtx = state.lastCtx || ctx;
+      const fresh = getFreshClient(liveCtx, clientId);
+      if (fresh && state.subTab === "tabs") {
+        patchTabsListCard(container, fresh, liveCtx);
+      }
+    });
+  });
+
+  bindTabsListEvents(container, client, ctx);
+}
+
+function bindTabsListEvents(container, client, ctx) {
+  const clientId = client.clientId;
+  const slot = container.querySelector("#fp-tabs-card-slot") || container;
+  const triggerBgRefresh = () => {
+    const liveCtx = state.lastCtx || ctx;
+    void (liveCtx.refreshSilently ? liveCtx.refreshSilently() : liveCtx.refreshAll());
+  };
+  const isBusy = () => state.fastPathBusyByClient.has(clientId);
+  const rerenderBody = (restoreFocusSel = null) =>
+    rerenderIfActive(clientId, "tabs", restoreFocusSel);
+  const scrollBehavior = () => (prefersReducedMotion() ? "auto" : "smooth");
+
+  slot.querySelectorAll("[data-fp-shot]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (isBusy()) return;
+      const tabId = btn.getAttribute("data-fp-shot");
+      const restoreSel = `[data-fp-shot="${CSS.escape(tabId)}"]`;
+      state.fastPathBusyByClient.set(clientId, `shot:${tabId}`);
+      rerenderBody();
+      let created = false;
+      try {
+        const res = await api.screenshotTab(clientId, tabId);
+        const imgUrl = res.dataUrl || res.image || null;
+        if (imgUrl && !isSafeImageDataUrl(imgUrl)) {
+          showToast(t("remote.invalidScreenshot"), "error");
+        } else if (imgUrl) {
+          if (state.selectedClientId === clientId) {
+            state.screenshotDataUrl = imgUrl;
+            state.screenshotMeta = `${t("remote.tabPrefix")} #${tabId} · ${new Date().toLocaleTimeString(getLocale())}`;
+            state.screenshotJustCreated = true;
+            created = true;
+          }
+          showToast(t("remote.toastScreenshotOk"), "success");
+        } else {
+          showToast(t("remote.toastScreenshotEmpty"), "error");
+        }
+      } catch (err) {
+        if (err?.status !== 401) {
+          showToast(err.message || t("remote.screenshotFailed"), "error");
+        }
+      } finally {
+        state.fastPathBusyByClient.delete(clientId);
+        rerenderBody(restoreSel);
+        state.screenshotJustCreated = false;
+        if (created && state.selectedClientId === clientId) {
+          state.lastContainer
+            ?.querySelector("#fp-shot-card")
+            ?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+        }
+      }
+    });
+  });
+
+  slot.querySelectorAll("[data-fp-content]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (isBusy()) return;
+      const tabId = btn.getAttribute("data-fp-content");
+      const restoreSel = `[data-fp-content="${CSS.escape(tabId)}"]`;
+      state.fastPathBusyByClient.set(clientId, `content:${tabId}`);
+      rerenderBody();
+      let loaded = false;
+      try {
+        const res = await api.readTabContent(clientId, tabId);
+        if (state.selectedClientId === clientId) {
+          state.fastPathOutputTitle = `${t("remote.domContentPrefix")} · ${t("remote.tabPrefix")} #${tabId}`;
+          state.fastPathOutputText =
+            typeof res.text === "string"
+              ? res.text
+              : typeof res.content === "string"
+                ? res.content
+                : prettyJson(res);
+          loaded = true;
+        }
+        showToast(t("remote.toastContentOk"), "success");
+      } catch (err) {
+        if (err?.status !== 401) {
+          showToast(err.message || t("remote.readContentFailed"), "error");
+        }
+      } finally {
+        state.fastPathBusyByClient.delete(clientId);
+        rerenderBody(restoreSel);
+        if (loaded && state.selectedClientId === clientId) {
+          state.lastContainer
+            ?.querySelector("#fp-output-card")
+            ?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+        }
+      }
+    });
+  });
+
+  slot.querySelectorAll("[data-fp-nav]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (isBusy()) return;
+      const tabId = btn.getAttribute("data-fp-nav");
+      const restoreSel = `[data-fp-nav="${CSS.escape(tabId)}"]`;
+      const url = await openPromptDialog({
+        title: `${t("remote.navigatePromptTitle")} (#${tabId})`,
+        label: t("remote.navigatePromptLabel"),
+        placeholder: "https://example.com",
+        defaultValue: "https://",
+        confirmLabel: t("remote.navigate"),
+        required: true,
+      });
+      if (!url?.trim() || state.selectedClientId !== clientId) return;
+      state.fastPathBusyByClient.set(clientId, `nav:${tabId}`);
+      rerenderBody();
+      try {
+        await api.navigateTab(clientId, tabId, url.trim());
+        showToast(`${t("remote.navigatingTab")} #${tabId}`, "success");
+        setTimeout(triggerBgRefresh, 800);
+      } catch (err) {
+        if (err?.status !== 401) {
+          showToast(err.message || t("remote.navigateFailed"), "error");
+        }
+      } finally {
+        state.fastPathBusyByClient.delete(clientId);
+        rerenderBody(restoreSel);
+      }
+    });
+  });
+
+  // Smooth in-place Eval drawer toggle with inert & synced input value
+  slot.querySelectorAll("[data-fp-eval]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tabId = String(btn.getAttribute("data-fp-eval") || "");
+      state.evalTabId = state.evalTabId === tabId ? null : tabId;
+      slot.querySelectorAll("[data-fp-eval]").forEach((b) => {
+        b.setAttribute("aria-expanded", String(b.getAttribute("data-fp-eval") === state.evalTabId));
+      });
+      slot.querySelectorAll("[data-eval-drawer]").forEach((drawer) => {
+        const open = drawer.getAttribute("data-eval-drawer") === state.evalTabId;
+        drawer.classList.toggle("is-open", open);
+        drawer.inert = !open;
+        if (open) {
+          const input = drawer.querySelector("input");
+          if (input) {
+            input.value = state.evalExpr;
+            input.focus();
+          }
+        }
+      });
+    });
+  });
+
+  const doEval = async (tabId) => {
+    const activeInput = slot.querySelector(`[data-eval-input="${CSS.escape(tabId)}"]`);
+    const expr = (activeInput ? activeInput.value : state.evalExpr).trim();
+    if (!tabId || !expr || isBusy()) return;
+    state.evalExpr = expr;
+    const restoreSel = `[data-eval-input="${CSS.escape(tabId)}"]`;
+    state.fastPathBusyByClient.set(clientId, `eval:${tabId}`);
+    rerenderBody();
+    let ok = false;
+    try {
+      const res = await api.evalTab(clientId, tabId, expr);
+      if (state.selectedClientId === clientId) {
+        state.fastPathOutputTitle = `${t("remote.evalResultPrefix")} · ${t("remote.tabPrefix")} #${tabId}`;
+        const val = Object.hasOwn(res || {}, "result") ? res.result : res;
+        state.fastPathOutputText = prettyJson(val);
+        ok = true;
+      }
+      showToast(t("remote.toastEvalOk"), "success");
+    } catch (err) {
+      if (err?.status !== 401) {
+        showToast(err.message || t("remote.evalFailed"), "error");
+      }
+    } finally {
+      state.fastPathBusyByClient.delete(clientId);
+      rerenderBody(restoreSel);
+      if (ok && state.selectedClientId === clientId) {
+        state.lastContainer
+          ?.querySelector("#fp-output-card")
+          ?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+      }
+    }
+  };
+
+  slot.querySelectorAll("[data-eval-input]").forEach((input) => {
+    input.addEventListener("input", (e) => {
+      state.evalExpr = e.target.value;
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void doEval(input.getAttribute("data-eval-input"));
+      }
+    });
+  });
+  slot.querySelectorAll("[data-eval-run]").forEach((btn) => {
+    btn.addEventListener("click", () => void doEval(btn.getAttribute("data-eval-run")));
+  });
+  slot.querySelectorAll("[data-eval-cancel]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tabId = btn.getAttribute("data-eval-cancel");
+      state.evalTabId = null;
+      slot.querySelectorAll("[data-fp-eval]").forEach((b) => {
+        b.setAttribute("aria-expanded", "false");
+      });
+      slot.querySelectorAll("[data-eval-drawer]").forEach((d) => {
+        d.classList.remove("is-open");
+        d.inert = true;
+      });
+      if (tabId) slot.querySelector(`[data-fp-eval="${CSS.escape(tabId)}"]`)?.focus();
+    });
+  });
+
+  slot.querySelectorAll("[data-fp-agent]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.tabId = btn.getAttribute("data-fp-agent");
+      state.action = "agent.run";
+      state.subTab = "agent";
+      const tabsBar = container.querySelector("#rc-tabs-bar");
+      tabsBar?.querySelectorAll("[data-subtab]").forEach((el) => {
+        const active = el.getAttribute("data-subtab") === "agent";
+        el.classList.toggle("is-active", active);
+        el.setAttribute("aria-selected", String(active));
+        el.tabIndex = active ? 0 : -1;
+      });
+      const bodyEl = container.querySelector("#rc-remote-body");
+      if (bodyEl) bodyEl.setAttribute("aria-labelledby", "rc-tab-agent");
+      positionTabIndicator(tabsBar, true);
+      const liveCtx = state.lastCtx || ctx;
+      const fresh = getFreshClient(liveCtx, clientId) || client;
+      renderSubTabBody(container, fresh, liveCtx, true);
+      container.querySelector("#rc-prompt")?.focus();
+    });
+  });
+
+  const closeBtns = Array.from(slot.querySelectorAll("[data-fp-close]"));
+  closeBtns.forEach((btn, idx) => {
+    btn.addEventListener("click", async () => {
+      if (isBusy()) return;
+      const tabId = btn.getAttribute("data-fp-close");
+      const ok = await openConfirmDialog({
+        title: `${t("remote.closeTab")} (#${tabId})`,
+        description: t("remote.closeTabConfirm"),
+        confirmLabel: t("remote.closeTab"),
+        destructive: true,
+      });
+      if (!ok || state.selectedClientId !== clientId) return;
+      state.fastPathBusyByClient.set(clientId, `close:${tabId}`);
+      rerenderBody();
+      let closed = false;
+      try {
+        await api.closeTab(clientId, tabId);
+        closed = true;
+        showToast(t("remote.toastTabClosed"), "info");
+        setTimeout(triggerBgRefresh, 500);
+      } catch (err) {
+        if (err?.status !== 401) {
+          showToast(err.message || t("remote.closeTabFailed"), "error");
+        }
+      } finally {
+        state.fastPathBusyByClient.delete(clientId);
+        rerenderBody();
+        if (state.lastContainer?.isConnected && state.subTab === "tabs") {
+          const remaining = Array.from(state.lastContainer.querySelectorAll("[data-fp-close]"));
+          const fallback = closed
+            ? remaining.find((b) => b.getAttribute("data-fp-close") !== tabId) ||
+              remaining[Math.min(idx, remaining.length - 1)] ||
+              state.lastContainer.querySelector("#fp-open-url")
+            : state.lastContainer.querySelector(`[data-fp-close="${CSS.escape(tabId)}"]`) ||
+              state.lastContainer.querySelector("#fp-open-url");
+          fallback?.focus();
+        }
+      }
+    });
+  });
+}
+
+function renderConvsSubTab(_client, locale) {
+  const convs = state.convs || [];
+  const detail = state.convDetail;
+  const selectedMeta = convs.find((cv) => cv.id === state.selectedConvId) || null;
+  const detailTitle = detail?.title || selectedMeta?.title || state.selectedConvId;
+  const messages = Array.isArray(detail?.messages)
+    ? detail.messages.filter((m) => m && typeof m === "object")
+    : [];
+
+  return `
+    <div class="df-convs-grid">
+      <div class="df-card df-card-tight df-convs-list-card">
+        <div class="df-card-header df-card-header-nowrap">
+          <div class="df-card-title truncate">
+            <span class="truncate">${esc(t("remote.tabConvs"))}</span>
+            <span class="df-nav-badge">${convs.length}</span>
+          </div>
+          <div style="display:flex;gap:5px;flex-shrink:0">
+            <button type="button" class="df-btn df-btn-sm df-btn-primary" id="cv-new" aria-label="${esc(t("remote.convCreateTitle"))}">+ ${esc(t("remote.convCreate"))}</button>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon ${state.convsLoading ? "is-refreshing" : ""}" id="cv-refresh" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}" ${state.convsLoading ? "disabled" : ""}>${icon("refresh")}</button>
+          </div>
+        </div>
+        ${
+          state.convsLoading
+            ? renderSkeletonRows(4)
+            : state.convsError
+              ? renderErrorBanner({
+                  message: `${t("error.convsLoadFailed")}: ${formatCapturedError(state.convsError)}`,
+                  retryId: "cv-retry-list",
+                  compact: true,
+                })
+              : convs.length === 0
+                ? renderEmptyState({ title: t("remote.convEmpty"), compact: true })
+                : `<div class="df-list df-convs-scroll" id="cv-list-scroll" role="listbox" aria-label="${esc(t("remote.tabConvs"))}">
+                  ${convs
+                    .map(
+                      (cv) => `
+                    <div class="df-row is-clickable ${cv.id === state.selectedConvId ? "is-selected" : ""}" role="option" aria-selected="${cv.id === state.selectedConvId}" tabindex="-1" data-cv-id="${esc(cv.id)}">
+                      <div class="df-row-main">
+                        <div class="df-row-title"><span class="truncate" title="${esc(cv.title || cv.id)}">${esc(cv.title || cv.id)}</span></div>
+                        <div class="df-row-meta">
+                          <span class="mono">${esc(String(cv.id).slice(0, 14))}</span>
+                          ${cv.updatedAt ? `<span>${esc(formatRelativeTime(cv.updatedAt, locale))}</span>` : ""}
+                        </div>
+                      </div>
+                    </div>`,
+                    )
+                    .join("")}
+                </div>`
+        }
+      </div>
+
+      <div class="df-card df-card-tight df-convs-detail-card" id="cv-detail-card">
+        ${
+          !state.selectedConvId
+            ? renderEmptyState({ title: t("remote.convSelectPrompt"), compact: true })
+            : `
+                <div class="df-card-header">
+                  <div class="df-card-title" style="flex:1 1 180px;min-width:0"><span class="truncate" title="${esc(detailTitle)}">${esc(detailTitle)}</span></div>
+                  <div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">
+                    <button type="button" class="df-btn df-btn-sm" id="cv-focus">${esc(t("remote.convSelect"))}</button>
+                    <button type="button" class="df-btn df-btn-sm" id="cv-rename">${esc(t("remote.convRename"))}</button>
+                    <button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" id="cv-dispatch">${esc(t("remote.useForAgent"))}</button>
+                    <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm df-btn-icon" id="cv-delete" aria-label="${esc(t("common.delete"))}" title="${esc(t("common.delete"))}">${icon("trash")}</button>
+                  </div>
+                </div>
+                ${
+                  state.convDetailLoading
+                    ? renderSkeletonRows(4)
+                    : state.convDetailError
+                      ? renderErrorBanner({
+                          message: `${t("error.convDetailFailed")}: ${formatCapturedError(state.convDetailError)}`,
+                          retryId: "cv-retry-detail",
+                          compact: true,
+                        })
+                      : `<div class="df-conv-thread">
+                        ${
+                          messages.length === 0
+                            ? renderEmptyState({ title: t("common.noData"), compact: true })
+                            : messages
+                                .map((m) => {
+                                  const role = m.role || "msg";
+                                  const pillCls =
+                                    role === "user"
+                                      ? "df-pill-accent"
+                                      : role === "assistant"
+                                        ? "df-pill-green"
+                                        : "df-pill-blue";
+                                  const isStringContent = typeof m.content === "string";
+                                  const contentText = isStringContent
+                                    ? m.content.trim()
+                                    : prettyJson(m.content);
+                                  const toolCalls = Array.isArray(m.toolCalls) ? m.toolCalls : [];
+                                  return `
+                                <div class="df-conv-msg">
+                                  <div class="df-conv-msg-head">
+                                    <span class="df-pill ${pillCls}">${esc(role)}</span>
+                                    ${m.timestamp ? `<span class="muted" style="font-size:11px">${esc(formatTime(m.timestamp))}</span>` : ""}
+                                    ${contentText ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" style="margin-left:auto" data-cv-copy="${esc(contentText)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
+                                  </div>
+                                  ${
+                                    contentText
+                                      ? isStringContent && role !== "tool"
+                                        ? `<div class="df-msg-text">${esc(contentText)}</div>`
+                                        : `<pre class="df-pre" style="width:100%">${esc(contentText)}</pre>`
+                                      : ""
+                                  }
+                                  ${
+                                    toolCalls.length > 0
+                                      ? `<details class="df-details" style="width:100%">
+                                          <summary>${icon("chevron")}<span>${esc(t("remote.toolCallsLabel"))} (${toolCalls.length})</span></summary>
+                                          <div class="df-details-body"><pre class="df-pre">${esc(prettyJson(toolCalls))}</pre></div>
+                                        </details>`
+                                      : ""
+                                  }
+                                </div>`;
+                                })
+                                .join("")
+                        }
+                      </div>`
+                }`
+        }
+      </div>
+    </div>
+  `;
+}
+
+function bindConvsSubTab(container, client, ctx) {
+  const clientId = client.clientId;
+  const rerenderBody = () => rerenderIfActive(clientId, "convs");
+
+  bindAnimatedDetails(container.querySelector("#cv-detail-card"));
+  bindRovingListbox(container.querySelector("#cv-list-scroll"), "[data-cv-id]");
+
+  container
+    .querySelector("#cv-refresh")
+    ?.addEventListener("click", () => void loadConversations(clientId, rerenderBody));
+  container
+    .querySelector("#cv-retry-list")
+    ?.addEventListener("click", () => void loadConversations(clientId, rerenderBody));
+  container
+    .querySelector("#cv-retry-detail")
+    ?.addEventListener(
+      "click",
+      () => void loadConversationDetail(clientId, state.selectedConvId, rerenderBody),
+    );
+
+  container.querySelectorAll("[data-cv-copy]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await safeCopy(btn.getAttribute("data-cv-copy") || "", btn);
+    });
+  });
+
+  container.querySelector("#cv-new")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    const title = await openPromptDialog({
+      title: t("remote.convCreateTitle"),
+      label: t("remote.convTitleLabel"),
+      placeholder: "e.g. Sprint triage",
+      confirmLabel: t("remote.convCreate"),
+    });
+    if (title === null || state.selectedClientId !== clientId) return;
+    setButtonBusy(btn, true);
+    try {
+      await api.createClientConversation(clientId, title.trim() ? { title: title.trim() } : {});
+      showToast(t("remote.toastConvCreated"), "success");
+      if (state.selectedClientId === clientId) {
+        await loadConversations(clientId, rerenderBody);
+      }
+    } catch (err) {
+      if (btn.isConnected) setButtonBusy(btn, false);
+      if (err?.status === 401) return;
+      showToast(err.message || t("remote.createConvFailed"), "error");
+    }
+  });
+
+  container.querySelectorAll("[data-cv-id]").forEach((row) => {
+    const activate = () => {
+      const id = row.getAttribute("data-cv-id");
+      if (!id) return;
+      void loadConversationDetail(clientId, id, () => {
+        rerenderBody();
+        if (window.innerWidth <= 1280) {
+          state.lastContainer?.querySelector("#cv-detail-card")?.scrollIntoView({
+            block: "nearest",
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          });
+        }
+      });
+    };
+    row.addEventListener("click", activate);
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        activate();
+      }
+    });
+  });
+
+  container.querySelector("#cv-focus")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if (!state.selectedConvId || btn.disabled) return;
+    setButtonBusy(btn, true);
+    try {
+      await api.selectClientConversation(clientId, state.selectedConvId);
+      showToast(t("remote.toastFocused"), "success");
+    } catch (err) {
+      if (err?.status !== 401) {
+        showToast(err.message || t("remote.selectConvFailed"), "error");
+      }
+    } finally {
+      if (btn.isConnected) setButtonBusy(btn, false);
+    }
+  });
+
+  container.querySelector("#cv-rename")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const convId = state.selectedConvId;
+    if (!convId || btn.disabled) return;
+    const nextTitle = await openPromptDialog({
+      title: t("remote.convRenameTitle"),
+      label: t("remote.convRenameLabel"),
+      defaultValue: state.convDetail?.title || "",
+      confirmLabel: t("common.save"),
+      required: true,
+    });
+    if (!nextTitle?.trim() || state.selectedClientId !== clientId) return;
+    setButtonBusy(btn, true);
+    try {
+      await api.renameClientConversation(clientId, convId, nextTitle.trim());
+      showToast(t("remote.toastRenamed"), "success");
+      if (state.selectedClientId === clientId) {
+        await loadConversations(clientId, rerenderBody);
+      }
+      if (state.selectedClientId === clientId && state.selectedConvId === convId) {
+        await loadConversationDetail(clientId, convId, rerenderBody);
+      }
+    } catch (err) {
+      if (btn.isConnected) setButtonBusy(btn, false);
+      if (err?.status === 401) return;
+      showToast(err.message || t("remote.renameConvFailed"), "error");
+    }
+  });
+
+  container.querySelector("#cv-dispatch")?.addEventListener("click", () => {
+    if (!state.selectedConvId) return;
+    state.convMode = "id";
+    state.convIdInput = state.selectedConvId;
+    state.subTab = "agent";
+    const tabsBar = container.querySelector("#rc-tabs-bar");
+    tabsBar?.querySelectorAll("[data-subtab]").forEach((el) => {
+      const active = el.getAttribute("data-subtab") === "agent";
+      el.classList.toggle("is-active", active);
+      el.setAttribute("aria-selected", String(active));
+      el.tabIndex = active ? 0 : -1;
+    });
+    const bodyEl = container.querySelector("#rc-remote-body");
+    if (bodyEl) bodyEl.setAttribute("aria-labelledby", "rc-tab-agent");
+    positionTabIndicator(tabsBar, true);
+    const liveCtx = state.lastCtx || ctx;
+    const fresh = getFreshClient(liveCtx, clientId) || client;
+    renderSubTabBody(container, fresh, liveCtx, true);
+    container.querySelector("#rc-prompt")?.focus();
+  });
+
+  container.querySelector("#cv-delete")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const convId = state.selectedConvId;
+    if (!convId || btn.disabled) return;
+    const convTitle = state.convDetail?.title || convId;
+    const ok = await openConfirmDialog({
+      title: t("common.confirmDelete"),
+      description: `${t("common.delete")} (${convTitle})?`,
+      confirmLabel: t("common.delete"),
+      destructive: true,
+    });
+    if (!ok || state.selectedClientId !== clientId) return;
+    const prevIdx = Math.max(
+      0,
+      (state.convs || []).findIndex((cv) => cv.id === convId),
+    );
+    setButtonBusy(btn, true);
+    try {
+      await api.deleteClientConversation(clientId, convId);
+      if (state.selectedClientId === clientId && state.selectedConvId === convId) {
+        state.selectedConvId = null;
+        state.convDetail = null;
+      }
+      showToast(t("remote.toastConvDeleted"), "info");
+      if (state.selectedClientId === clientId) {
+        await loadConversations(clientId, rerenderBody);
+        if (state.lastContainer?.isConnected && state.subTab === "convs") {
+          const rows = Array.from(state.lastContainer.querySelectorAll("[data-cv-id]"));
+          const nextFocus =
+            rows.length > 0
+              ? rows[Math.min(prevIdx, rows.length - 1)]
+              : state.lastContainer.querySelector("#cv-new");
+          nextFocus?.focus();
+        }
+      }
+    } catch (err) {
+      if (btn.isConnected) setButtonBusy(btn, false);
+      if (err?.status === 401) return;
+      showToast(err.message || t("error.deleteFailed"), "error");
+    }
+  });
+}
+
+export function taskScopeHash() {
+  const params = new URLSearchParams();
+  if (state.taskClient) params.set("clientId", state.taskClient);
+  if (state.taskQuery) params.set("taskId", state.taskQuery);
+  if (state.taskSourceFilter !== "all") params.set("source", state.taskSourceFilter);
+  if (state.taskStateFilter !== "all") params.set("group", state.taskStateFilter);
+  if (state.offset) params.set("offset", String(state.offset));
+  return "#/tasks" + (params.size ? "?" + params.toString() : "");
+}
+export function selectTaskScope(scope = {}) {
+  state.taskClient = scope.clientId || "";
+  state.taskQuery = scope.taskId || "";
+  state.taskSourceFilter = ["remote", "a2a"].includes(scope.source) ? scope.source : "all";
+  state.taskStateFilter = ["active", "attention", "scheduled", "history"].includes(scope.group)
+    ? scope.group
+    : "all";
+  const offset = Number(scope.offset);
+  state.offset = Number.isSafeInteger(offset) && offset > 0 && offset % 30 === 0 ? offset : 0;
+  state.tasksReqSeq++;
+  state.tasksLoading = false;
+  state.tasksLoaded = false;
+  state.tasksPendingReload = false;
+  state.tasks = [];
+  state.summary = {};
+  state.taskTotal = 0;
+  state.inspectedTaskId = null;
+  state.tasksError = null;
+}
+
+export function renderTaskCenter(container, ctx, isPoll = false) {
+  state.lastContainer = container;
+  state.lastCtx = ctx;
+  if (isPoll && container.querySelector("#df-task-search")) return;
+  container.innerHTML = `<div class="df-page">
+ <form class="df-task-tools" id="df-task-search">
+ <input class="df-input" type="search" maxlength="200" value="${esc(state.taskQuery)}" placeholder="${esc(t("tasks.find"))}" aria-label="${esc(t("tasks.find"))}">
+ <button class="df-btn" type="submit">${esc(t("tasks.find"))}</button>
+ ${state.taskClient ? `<button class="df-btn" type="button" id="df-device-reset">${esc(state.taskClient)} ×</button>` : ""}
+ </form>
+ <div id="rc-tasks-slot">${renderRecentTasksCard(getLocale())}</div></div>`;
+  const search = container.querySelector("#df-task-search");
+  const reload = (clientId, taskId) => {
+    selectTaskScope({
+      clientId,
+      taskId,
+      group: state.taskStateFilter,
+      source: state.taskSourceFilter,
+    });
+    ctx.onFilterChange?.();
+    renderTaskCenter(container, ctx);
+  };
+  search.addEventListener("submit", (e) => {
+    e.preventDefault();
+    reload(state.taskClient, search.querySelector("input").value.trim());
+  });
+  container
+    .querySelector("#df-device-reset")
+    ?.addEventListener("click", () => reload("", state.taskQuery));
+  bindRecentTasksCard(container, ctx);
+  if (!state.tasksLoaded && !state.tasksLoading) void loadTasks(patchActiveRecentTasks);
+}
+
+function buildA2aCurlSend(endpointUrl, clientId, targetUrl, promptText) {
+  const payload = {
+    message: {
+      messageId: "msg-001",
+      role: "ROLE_USER",
+      parts: [{ text: promptText || t("a2a.defaultPrompt") }],
+    },
+    configuration: { returnImmediately: true },
+    metadata: {
+      duoflow: {
+        clientId: clientId || "<CLIENT_ID>",
+        url: targetUrl || "https://example.com",
+      },
+    },
+  };
+  const body = JSON.stringify(payload, null, 2).replace(/'/g, "'\\''");
+  return `curl -X POST '${endpointUrl}/message:send' \\\n  -H 'Authorization: Bearer <YOUR_BEARER_TOKEN>' \\\n  -H 'A2A-Version: 1.0' \\\n  -H 'Content-Type: application/a2a+json' \\\n  -d '${body}'`;
+}
+
+function buildA2aCurlNodes(endpointUrl) {
+  return `curl -sS '${endpointUrl}/duoflow/nodes' \\\n  -H 'Authorization: Bearer <YOUR_BEARER_TOKEN>' \\\n  -H 'A2A-Version: 1.0'`;
+}
+
+export function renderAgents(container, ctx, isPoll = false) {
+  if (isPoll && container.querySelector("#df-a2a-guide") && isEditingInside(container)) return;
+  const a2a = ctx.overview?.a2a;
+  const allClients = ctx.allClients || ctx.clients || [];
+  const activeClients = allClients.filter((c) => !c.archived);
+  const onlineClients = activeClients.filter((c) => c.online);
+  const offlineClients = activeClients.filter((c) => !c.online);
+  const archivedClients = allClients.filter((c) => c.archived);
+  const realClients = activeClients.filter((c) => !c.synthetic);
+  const locale = getLocale();
+
+  if (!state.a2aGuideClientId || !realClients.some((c) => c.clientId === state.a2aGuideClientId)) {
+    const preferred =
+      realClients.find((c) => c.online && c.a2aVersion === "1.0") ||
+      realClients.find((c) => c.online) ||
+      realClients[0];
+    state.a2aGuideClientId = preferred?.clientId || "";
+  }
+  const effectivePrompt = state.a2aGuidePrompt || t("a2a.defaultPrompt");
+  const a2aEnabled = Boolean(a2a?.enabled && a2a?.endpointUrl);
+  const a2aGuideOpen =
+    state.a2aGuideOpen !== null ? state.a2aGuideOpen : (a2a?.taskCount ?? 0) === 0;
+  const sendCurl = a2aEnabled
+    ? buildA2aCurlSend(a2a.endpointUrl, state.a2aGuideClientId, state.a2aGuideUrl, effectivePrompt)
+    : "";
+  const nodesCurl = a2aEnabled ? buildA2aCurlNodes(a2a.endpointUrl) : "";
+
+  const visible =
+    state.agentsFilter === "online"
+      ? onlineClients
+      : state.agentsFilter === "offline"
+        ? offlineClients
+        : state.agentsFilter === "archived"
+          ? archivedClients
+          : activeClients;
+
+  const filterTabs = [
+    ["all", `${t("fleet.all")} (${activeClients.length})`],
+    ["online", `${t("common.online")} (${onlineClients.length})`],
+    ["offline", `${t("common.offline")} (${offlineClients.length})`],
+    ...(archivedClients.length > 0 || state.agentsFilter === "archived"
+      ? [["archived", `${t("fleet.archived")} (${archivedClients.length})`]]
+      : []),
+  ];
+
+  container.innerHTML = `<div class="df-page df-agents">
+ <section class="df-card df-card-tight">
+   <div class="df-card-header">
+     <div class="df-card-title">
+       <span>A2A 1.0</span>
+       <span class="df-pill ${a2aEnabled ? (a2a?.nodeCount ? "df-pill-green" : "df-pill-accent") : "df-pill-amber"}">
+         ${esc(a2aEnabled ? `${a2a?.nodeCount ?? 0} ${t("common.online")}` : t("overview.a2aDisabled"))}
+       </span>
+     </div>
+     <div style="display:flex;gap:6px;flex-wrap:wrap">
+       <button type="button" class="df-btn df-btn-sm" id="df-a2a-access">${esc(t("a2a.accessBtn"))}</button>
+       <button type="button" class="df-btn df-btn-sm" id="df-a2a-tasks">${esc(t("nav.tasks"))} · ${a2a?.taskCount ?? 0}</button>
+     </div>
+   </div>
+   ${
+     a2aEnabled
+       ? `<div class="df-a2a-endpoints">
+           ${
+             a2a.cardUrl
+               ? `<div class="df-a2a-ep-row">
+                   <span class="df-a2a-ep-label">${esc(t("a2a.cardUrlLabel"))}</span>
+                   <code class="mono truncate" title="${esc(a2a.cardUrl)}">${esc(a2a.cardUrl)}</code>
+                   <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-a2a-copy-card">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                 </div>`
+               : ""
+}
+           <div class="df-a2a-ep-row">
+             <span class="df-a2a-ep-label">${esc(t("a2a.endpointUrlLabel"))}</span>
+             <code class="mono truncate" title="${esc(a2a.endpointUrl)}">${esc(a2a.endpointUrl)}</code>
+             <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-a2a-copy-endpoint">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+           </div>
+         </div>
+         <details class="df-details df-a2a-guide" id="df-a2a-guide" ${a2aGuideOpen ? "open" : ""}>
+           <summary>${icon("chevron")}<span>${esc(t("a2a.guideSummary"))}</span></summary>
+           <div class="df-details-body df-a2a-guide-body">
+             <div class="df-a2a-guide-col">
+               <div class="df-a2a-guide-title">${esc(t("a2a.extFlowTitle"))}</div>
+               <ol class="df-a2a-steps">
+                 <li>${esc(t("a2a.extStep1"))}</li>
+                 <li>${esc(t("a2a.extStep2"))}</li>
+                 <li>${esc(t("a2a.extStep3"))}</li>
+               </ol>
+             </div>
+             <div class="df-a2a-guide-col">
+               <div class="df-a2a-guide-title">${esc(t("a2a.apiFlowTitle"))}</div>
+               <p class="df-a2a-note">${esc(t("a2a.apiAuthNote"))}</p>
+               <div class="df-a2a-form">
+                 <label class="df-a2a-field">
+                   <span>${esc(t("a2a.targetDevice"))}</span>
+                   <select class="df-select" id="df-a2a-target-client">
+                     ${
+                       realClients.length === 0
+                         ? `<option value="">${esc(t("a2a.noRealDeviceOption"))}</option>`
+                         : realClients
+                             .map(
+                               (c) =>
+                                 `<option value="${esc(c.clientId)}" ${c.clientId === state.a2aGuideClientId ? "selected" : ""}>${esc(formatClientLabel(c, allClients))} · ${esc(c.online ? t("common.online") : t("common.offline"))}${c.a2aVersion === "1.0" ? " · A2A 1.0" : ""}</option>`,
+                             )
+                             .join("")
+}
+                   </select>
+                 </label>
+                 <label class="df-a2a-field">
+                   <span>${esc(t("a2a.targetUrlLabel"))}</span>
+                   <input class="df-input mono" id="df-a2a-target-url" value="${esc(state.a2aGuideUrl)}" placeholder="https://example.com">
+                 </label>
+                 <label class="df-a2a-field df-a2a-field-wide">
+                   <span>${esc(t("a2a.promptLabel"))}</span>
+                   <input class="df-input" id="df-a2a-prompt" value="${esc(state.a2aGuidePrompt)}" placeholder="${esc(t("a2a.defaultPrompt"))}">
+                 </label>
+               </div>
+               <div class="df-a2a-snippet">
+                 <div class="df-a2a-snippet-head">
+                   <span>${esc(t("a2a.sendCmdLabel"))}</span>
+                   <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-a2a-copy-send">${icon("copy")}<span>${esc(t("a2a.copyCmd"))}</span></button>
+                 </div>
+                 <pre class="df-pre" id="df-a2a-send-pre">${esc(sendCurl)}</pre>
+               </div>
+               <div class="df-a2a-snippet">
+                 <div class="df-a2a-snippet-head">
+                   <span>${esc(t("a2a.nodesCmdLabel"))}</span>
+                   <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-a2a-copy-nodes">${icon("copy")}<span>${esc(t("a2a.copyCmd"))}</span></button>
+                 </div>
+                 <pre class="df-pre" id="df-a2a-nodes-pre">${esc(nodesCurl)}</pre>
+               </div>
+             </div>
+           </div>
+         </details>`
+       : `<div class="df-a2a-disabled-box">
+           <span>${esc(t("a2a.disabledConfigHint"))}</span>
+         </div>`
+}
+ </section>
+ <section class="df-card df-card-tight">
+   <div class="df-card-header">
+     <div class="df-card-title">
+       <span>${esc(t("remote.clients"))}</span>
+       <span class="df-nav-badge ${onlineClients.length > 0 ? "is-live" : ""}">${onlineClients.length}/${activeClients.length}</span>
+     </div>
+   </div>
+   <div class="df-agents-filter-bar">
+     <div class="df-filter-chips" role="tablist" aria-label="${esc(t("remote.clients"))}">
+       ${filterTabs
+         .map(
+           ([val, label]) =>
+             `<button type="button" class="df-filter-chip ${state.agentsFilter === val ? "is-active" : ""}" aria-pressed="${state.agentsFilter === val}" data-agents-filter="${val}">${esc(label)}</button>`,
+         )
+         .join("")}
+     </div>
+   </div>
+   <div class="df-list">
+   ${
+     visible
+       .map((c) => {
+         const isOnline = Boolean(c.online);
+         const isArchived = Boolean(c.archived);
+         const label = formatClientLabel(c, allClients);
+         const lastTs = isOnline ? c.updatedAt : c.lastSeenAt || c.updatedAt;
+         const warmRatio = c.warmCacheHitRatio ?? c.avgCacheHitRatio;
+         const warmPct =
+           typeof warmRatio === "number" && Number.isFinite(warmRatio)
+             ? `${Math.round(warmRatio * 100)}%`
+             : "";
+         return `<div class="df-row ${isOnline ? "" : "is-muted-row"}"><div class="df-row-main">
+ <div class="df-row-title">
+   <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
+   <span class="truncate" title="${esc(c.clientName || c.clientId)}">${esc(label)}</span>
+   <span class="df-pill ${isOnline ? "df-pill-green" : ""}">${esc(isArchived ? t("fleet.archived") : isOnline ? t("common.online") : t("common.offline"))}</span>
+   ${c.a2aVersion ? `<span class="df-pill df-pill-accent">A2A ${esc(c.a2aVersion)}</span>` : ""}
+   ${c.extensionVersion ? `<span class="df-pill mono">v${esc(c.extensionVersion)}</span>` : ""}
+   ${c.access?.restricted ? `<span class="df-pill df-pill-amber">${esc(t("fleet.restricted"))}</span>` : ""}
+   ${c.synthetic ? `<span class="df-pill">${esc(t("fleet.syntheticBadge"))}</span>` : ""}
+   ${c.staleEmpty ? `<span class="df-pill">${esc(t("fleet.staleEmpty"))}</span>` : ""}
+ </div>
+ <div class="df-row-meta">
+   ${!c.synthetic ? `<span class="mono" title="${esc(c.clientId)}">${esc(shortClientId(c.clientId))}</span>` : ""}
+   ${c.platform ? `<span>${esc(c.platform)}</span>` : ""}
+   ${isOnline ? `<span>${esc(formatTabCount(c.tabs?.length || 0))}</span>` : ""}
+   ${lastTs ? `<span>${esc(t("fleet.lastSeen"))} ${esc(formatRelativeTime(lastTs, locale))}</span>` : ""}
+   ${c.trajectoryCount > 0 ? `<span>${formatNumber(c.trajectoryCount)} ${esc(t("fleet.trajUnit"))}${c.trajectoryIssueCount > 0 ? ` · <strong style="color:var(--amber-text);font-weight:500">${formatNumber(c.trajectoryIssueCount)} ${esc(t("overview.issuesPill"))}</strong>` : ""}</span>` : ""}
+   ${warmPct ? `<span class="mono">${esc(t("fleet.warmCache"))} ${esc(warmPct)}</span>` : ""}
+   ${c.taskCount > 0 ? `<span>${formatNumber(c.taskCount)} ${esc(t("fleet.taskUnit"))}</span>` : ""}
+ </div>
+ ${isOnline ? (c.tabs || []).map((tab) => `<div class="df-row-meta">${esc(tab.title || tab.host || tab.tabId)} · ${esc(tab.state || "—")}</div>`).join("") : ""}
+ </div><div class="df-row-right">
+   ${c.trajectoryCount > 0 ? `<button type="button" class="df-btn df-btn-sm" data-device-traj="${esc(c.clientId)}">${esc(t("fleet.viewTrajectories"))}</button>` : ""}
+   ${!c.synthetic && (isOnline || c.taskCount > 0) ? `<button type="button" class="df-btn df-btn-sm" data-device-tasks="${esc(c.clientId)}">${esc(t("fleet.viewTasks"))}</button>` : ""}
+   ${!isArchived ? `<button type="button" class="df-btn ${isOnline ? "df-btn-primary" : ""} df-btn-sm" data-control="${esc(c.clientId)}">${esc(isOnline ? t("nav.remote") : t("fleet.viewDetails"))}</button>` : ""}
+   ${!isOnline && !isArchived ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-archive-client="${esc(c.clientId)}" data-archive-name="${esc(c.clientName || "")}">${esc(t("fleet.archive"))}</button>` : ""}
+   ${isArchived ? `<button type="button" class="df-btn df-btn-sm" data-restore-client="${esc(c.clientId)}" data-archive-name="${esc(c.clientName || "")}">${esc(t("fleet.restore"))}</button>` : ""}
+ </div></div>`;
+       })
+       .join("") ||
+     renderEmptyState({
+       title: allClients.length === 0 ? t("remote.noClients") : t("fleet.emptyFiltered"),
+       compact: true,
+     })
+}
+   </div>
+ </section></div>`;
+
+  container.querySelector("#df-a2a-tasks").onclick = () =>
+    ctx.navigate("tasks", { taskScope: { source: "a2a" } });
+  container.querySelector("#df-a2a-access").onclick = () => ctx.navigate("access");
+
+  if (a2aEnabled) {
+    container.querySelector("#df-a2a-guide")?.addEventListener("toggle", (e) => {
+      state.a2aGuideOpen = e.currentTarget.open;
+    });
+    container.querySelector("#df-a2a-copy-card")?.addEventListener("click", (e) => {
+      if (a2a.cardUrl) void safeCopy(a2a.cardUrl, e.currentTarget);
+    });
+    container.querySelector("#df-a2a-copy-endpoint")?.addEventListener("click", (e) => {
+      void safeCopy(a2a.endpointUrl, e.currentTarget);
+    });
+    const refreshSendSnippet = () => {
+      const pre = container.querySelector("#df-a2a-send-pre");
+      if (pre) {
+        pre.textContent = buildA2aCurlSend(
+          a2a.endpointUrl,
+          state.a2aGuideClientId,
+          state.a2aGuideUrl,
+          state.a2aGuidePrompt || t("a2a.defaultPrompt"),
+        );
+      }
+    };
+    container.querySelector("#df-a2a-target-client")?.addEventListener("change", (e) => {
+      state.a2aGuideClientId = e.target.value;
+      refreshSendSnippet();
+    });
+    container.querySelector("#df-a2a-target-url")?.addEventListener("input", (e) => {
+      state.a2aGuideUrl = e.target.value;
+      refreshSendSnippet();
+    });
+    container.querySelector("#df-a2a-prompt")?.addEventListener("input", (e) => {
+      state.a2aGuidePrompt = e.target.value;
+      refreshSendSnippet();
+    });
+    container.querySelector("#df-a2a-copy-send")?.addEventListener("click", (e) => {
+      const text = container.querySelector("#df-a2a-send-pre")?.textContent || "";
+      if (text) void safeCopy(text, e.currentTarget);
+    });
+    container.querySelector("#df-a2a-copy-nodes")?.addEventListener("click", (e) => {
+      const text = container.querySelector("#df-a2a-nodes-pre")?.textContent || "";
+      if (text) void safeCopy(text, e.currentTarget);
+    });
+  }
+
+  for (const btn of container.querySelectorAll("[data-agents-filter]")) {
+    btn.onclick = () => {
+      const next = btn.getAttribute("data-agents-filter") || "all";
+      if (state.agentsFilter === next) return;
+      state.agentsFilter = next;
+      renderAgents(container, ctx);
+    };
+  }
+  for (const btn of container.querySelectorAll("[data-device-traj]")) {
+    btn.onclick = () => ctx.navigate("trajectories", { client: btn.dataset.deviceTraj });
+  }
+  for (const btn of container.querySelectorAll("[data-device-tasks]")) {
+    btn.onclick = () => ctx.navigate("tasks", { taskScope: { clientId: btn.dataset.deviceTasks } });
+  }
+  for (const btn of container.querySelectorAll("[data-control]")) {
+    btn.onclick = () => ctx.navigate("remote", { clientId: btn.dataset.control });
+  }
+  for (const btn of container.querySelectorAll("[data-archive-client]")) {
+    btn.onclick = async () => {
+      const cid = btn.dataset.archiveClient;
+      const cname = btn.dataset.archiveName || "";
+      if (!cid || btn.disabled) return;
+      const ok = await openConfirmDialog({
+        title: t("fleet.archiveConfirmTitle"),
+        description: `${cname || cid} — ${t("fleet.archiveConfirmDesc")}`,
+        confirmLabel: t("fleet.archive"),
+      });
+      if (!ok) return;
+      setButtonBusy(btn, true);
+      try {
+        await api.archiveClient(cid, true, cname);
+        showToast(t("fleet.archivedToast"), "info");
+        await ctx.refreshAll();
+      } catch (err) {
+        if (btn.isConnected) setButtonBusy(btn, false);
+        if (err?.status !== 401) showToast(err.message || t("fleet.archiveFailed"), "error");
+      }
+    };
+  }
+  for (const btn of container.querySelectorAll("[data-restore-client]")) {
+    btn.onclick = async () => {
+      const cid = btn.dataset.restoreClient;
+      const cname = btn.dataset.archiveName || "";
+      if (!cid || btn.disabled) return;
+      setButtonBusy(btn, true);
+      try {
+        await api.archiveClient(cid, false, cname);
+        showToast(t("fleet.restoredToast"), "success");
+        await ctx.refreshAll();
+      } catch (err) {
+        if (btn.isConnected) setButtonBusy(btn, false);
+        if (err?.status !== 401) showToast(err.message || t("fleet.archiveFailed"), "error");
+      }
+    };
+  }
+}

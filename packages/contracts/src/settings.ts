@@ -98,7 +98,7 @@ export const DEFAULT_STARTER_TEMPLATES = [
   {
     label: "认知脚手架精学",
     prompt:
-      "帮我真正学懂当前页面的内容。请你作为我的“认知脚手架”，按以下层次引导我：\n1. 全局直觉：先用 1～2 句大白话说清它在解决什么问题、最核心的思路是什么；\n2. 由浅入深：按从易到难的顺序逐步拆解关键概念和推理链，遇到专业术语请用通俗类比或具体例子说明；\n3. 系统框架：将核心要点串成清晰的知识结构（指出各部分关系、适用边界或易混淆点）；\n4. 巩固检验：最后给出 2～3 个简短思考题或下一步追问方向，帮我确认是否真正掌握。",
+      "帮我真正学懂当前页面的内容。请你作为我的“认知脚手架”，不要一次性把所有内容全盘输出，而是将复杂内容拆解成便于理解的小步骤，一步一步循序渐进地引导我学习。每完成一步都用简短提问或互动确认我是否已经理解，等我确认掌握后再推进到下一步。整体按以下层次展开：\n1. 全局直觉：先用 1～2 句大白话说清它在解决什么问题、最核心的思路是什么，并给出接下来的学习路线图；\n2. 由浅入深：按从易到难的顺序分步拆解关键概念和推理链（每次只讲 1 个核心点），遇到专业术语用通俗类比或具体例子说明，讲完后确认我是否理解再继续；\n3. 系统框架：等关键概念都弄懂后，再将核心要点串成清晰的知识结构（指出各部分关系、适用边界或易混淆点）；\n4. 巩固检验：最后给出 2～3 个简短思考题或下一步追问方向，帮我确认是否真正掌握。\n现在请先从第 1 步开始。",
   },
   {
     label: "深度调研当前主题",
@@ -314,13 +314,27 @@ export const ServiceSettingsSchema = z
   .object({
     search: z
       .object({
-        provider: z.enum(["anysearch", "tavily", "brave", "searxng"]).default("anysearch"),
+        provider: z
+          .enum(["anysearch", "tavily", "brave", "deepseek", "searxng"])
+          .default("anysearch"),
         apiKey: z.string().max(10_000).default(""),
+        fallbackEnabled: z.boolean().optional(),
+        fallbackProviders: z
+          .array(z.enum(["anysearch", "tavily", "brave", "deepseek", "searxng"]))
+          .max(5)
+          .optional(),
+        endpoints: z
+          .partialRecord(
+            z.enum(["anysearch", "tavily", "brave", "deepseek", "searxng"]),
+            z.string().max(2000),
+          )
+          .optional(),
         apiKeys: z
           .object({
             anysearch: z.string().max(10_000).optional(),
             tavily: z.string().max(10_000).optional(),
             brave: z.string().max(10_000).optional(),
+            deepseek: z.string().max(10_000).optional(),
             searxng: z.string().max(10_000).optional(),
           })
           .strict()

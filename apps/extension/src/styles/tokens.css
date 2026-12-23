@@ -1632,6 +1632,19 @@
   font-size: var(--wa-font-xs);
   overflow-wrap: anywhere;
 }
+.wa-execution-trace-error.is-recovered {
+  padding: 0 var(--wa-sm) var(--wa-xs) 34px;
+  color: var(--wa-warning-ink);
+  opacity: 0.9;
+  font-size: var(--wa-font-2xs);
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-execution-trace-error.is-muted {
+  color: var(--wa-ink-soft);
+}
 .wa-execution-trace-toggle {
   box-sizing: border-box;
   flex: none;
@@ -1742,6 +1755,8 @@
 .wa-execution-trace-step[data-status="failed"] .wa-execution-trace-time {
   color: var(--wa-error-ink);
 }
+.wa-execution-trace-step[data-status="retried"] .wa-execution-trace-time,
+.wa-execution-trace-step[data-status="recovered"] .wa-execution-trace-time,
 .wa-execution-trace-step[data-status="uncertain"] .wa-execution-trace-time {
   color: var(--wa-warning-ink);
 }

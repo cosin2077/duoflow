@@ -1022,7 +1022,7 @@ export function ServerView({
       {archive !== undefined ? (
         <div className="wa-field wa-service-archive-settings" data-archive-settings>
           <label className="wa-field-label" htmlFor="wa-archive-provider">
-            {isZh ? "Archive v5 自动备份目标" : "Auto cloud archive target"}
+            {isZh ? "会话全量自动归档" : "Session auto-archive"}
           </label>
           <div className="wa-service-archive-control">
             <Select
@@ -1050,14 +1050,12 @@ export function ServerView({
                   onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
                 }
               />
-              {isZh
-                ? "会话变更后自动创建 Archive v5 归档"
-                : "Automatically archive sessions after changes"}
+              {isZh ? "会话变更后自动归档到云端" : "Auto-archive sessions after changes"}
             </label>
             <div className="wa-hint">
               {isZh
-                ? "与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。"
-                : "Runs independently of encrypted config backups; schedules a coalesced archive after session changes."}
+                ? "按分块自动归档对话、网页标注与扩展数据（剔除全局密钥，非端到端加密）；会话变更后合并调度一次，目标未连接时保留失败状态并等待下次重试。"
+                : "Archives conversations, annotations, and workspace data in chunks (global secrets excluded; not end-to-end encrypted). Coalesces after session changes and retries on the next update if disconnected."}
             </div>
           </div>
         </div>

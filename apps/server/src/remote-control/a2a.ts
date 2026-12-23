@@ -34,6 +34,12 @@ export const sendSchema = z.object({
     duoflow: z
       .object({
         clientId: z.string().trim().min(1).max(200),
+        controllerId: z.string().trim().min(1).max(200).optional(),
+        parentTaskId: z
+          .string()
+          .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/)
+          .optional(),
+        notBefore: z.number().int().positive().optional(),
         url: z
           .string()
           .max(4096)
@@ -107,7 +113,13 @@ export function asTask(task: PublicRemoteTask, includeArtifacts = true) {
         : {}),
     },
     metadata: {
-      duoflow: { state: reason, waitingForTarget: task.blockedReason === "waiting_target" },
+      duoflow: {
+        state: reason,
+        ...(task.blockedReason.startsWith("scheduled:")
+          ? { notBefore: Number(task.blockedReason.slice(10)) }
+          : {}),
+        waitingForTarget: task.blockedReason === "waiting_target",
+      },
     },
     ...(includeArtifacts
       ? {

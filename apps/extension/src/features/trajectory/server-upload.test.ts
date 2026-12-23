@@ -687,4 +687,307 @@ describe("trajectory server auto-upload", () => {
     expect(serialized).not.toContain("arg-secret-777");
     expect(serialized).not.toContain("obs-query-888");
   });
+
+  it("computes warmCacheHitRatio excluding cold-start call #1 so short runs reflect true warm cache reuse", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    const msg = makeMessages(run.conversationId, "Analyze paper")[0]!;
+    const ctx = recorder.startRun({ run, messages: [msg] });
+    if (!ctx) throw new Error("expected context");
+
+    // Call 1: cold start (0 cached out of 50,000)
+    recorder.record(ctx, "model.http_request", {
+      requestId: "req-cold-1",
+      model: "dsv4",
+      startedAt: 1_764_000_000_100,
+      body: { model: "dsv4", messages: [{ role: "user", content: "Analyze paper" }] },
+    });
+    recorder.record(ctx, "model.response", {
+      requestId: "req-cold-1",
+      model: "dsv4",
+      text: "",
+      toolCalls: [],
+      usage: { inputTokens: 50_000, outputTokens: 500, totalTokens: 50_500, cacheReadTokens: 0 },
+      finishReason: "tool_calls",
+      durationMs: 1200,
+    });
+
+    // Call 2: warm call (44,000 cached out of 52,000 = 84.62%)
+    recorder.record(ctx, "model.http_request", {
+      requestId: "req-warm-2",
+      model: "dsv4",
+      startedAt: 1_764_000_005_100,
+      body: { model: "dsv4", messages: [{ role: "user", content: "Analyze paper" }] },
+    });
+    recorder.record(ctx, "model.response", {
+      requestId: "req-warm-2",
+      model: "dsv4",
+      text: "Done",
+      toolCalls: [],
+      usage: {
+        inputTokens: 52_000,
+        outputTokens: 600,
+        totalTokens: 52_600,
+        cacheReadTokens: 44_000,
+      },
+      finishReason: "stop",
+      durationMs: 900,
+    });
+
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    const trace = (await recorder.list())[0]!;
+    const snapshot = await recorder.snapshot(trace.id);
+    const payload = buildServerTrajectoryPayload({
+      snapshot,
+      event: {
+        runId: run.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: run.conversationId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      settings,
+      conversationData: {
+        messages: [msg],
+        runRecords: [run],
+        toolCallRecords: [],
+        subAgentRuns: [],
+        artifacts: [],
+      },
+    });
+    if (!payload) throw new Error("expected payload");
+    expect(payload.diagnostics?.avgCacheHitRatio).toBeCloseTo(44_000 / 102_000, 3);
+    expect(payload.diagnostics?.warmCacheHitRatio).toBeCloseTo(44_000 / 52_000, 3);
+    expect(payload.diagnostics?.signals).not.toContain("low_cache_hit");
+  });
+
+  it("captures the single chronologically latest LLM HTTP request payload across calls/runs, deduplicates tools via $ref, and redacts secrets & data URIs", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run1 = makeRun();
+    const run2 = AgentRunSchema.parse({
+      ...run1,
+      id: createId("run"),
+      createdAt: 2000,
+      updatedAt: 2000,
+    });
+    const msg1 = makeMessages(run1.conversationId, "Turn 1 prompt")[0]!;
+    const msg2 = makeMessages(run1.conversationId, "Turn 2 follow-up")[0]!;
+
+    const toolDefs = [
+      {
+        type: "function",
+        function: {
+          name: "read_page",
+          description: "Read page content",
+          parameters: { type: "object", properties: {} },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "click_element",
+          description: "Click a DOM element",
+          parameters: { type: "object", properties: {} },
+        },
+      },
+    ];
+
+    const ctx1 = recorder.startRun({ run: run1, messages: [msg1] });
+    if (!ctx1) throw new Error("expected ctx1");
+    recorder.record(ctx1, "model.http_request", {
+      requestId: "req-run1-call1",
+      model: "gpt-4o-mini",
+      url: "https://model.example/v1/chat/completions?api_key=should-not-leak",
+      startedAt: 1_764_000_000_100,
+      body: {
+        model: "gpt-4o-mini",
+        tools: toolDefs,
+        messages: [
+          { role: "system", content: "You are DuoFlow." },
+          { role: "user", content: "Turn 1 prompt" },
+        ],
+      },
+    });
+    recorder.record(ctx1, "model.response", {
+      requestId: "req-run1-call1",
+      model: "gpt-4o-mini",
+      text: "Turn 1 answer",
+      toolCalls: [],
+      usage: { inputTokens: 1000, outputTokens: 200, totalTokens: 1200 },
+      finishReason: "stop",
+    });
+    recorder.endRun(run1.id, { status: "completed" });
+
+    const ctx2 = recorder.startRun({ run: run2, messages: [msg1, msg2] });
+    if (!ctx2) throw new Error("expected ctx2");
+    recorder.record(ctx2, "model.http_request", {
+      requestId: "req-run2-call1",
+      model: "gpt-4o-mini",
+      url: "https://model.example/v1/chat/completions",
+      startedAt: 1_764_000_010_100,
+      body: {
+        model: "gpt-4o-mini",
+        tools: toolDefs,
+        messages: [
+          { role: "system", content: "You are DuoFlow." },
+          { role: "user", content: "Turn 1 prompt" },
+          { role: "assistant", content: "Turn 1 answer" },
+          { role: "user", content: "Turn 2 follow-up" },
+        ],
+      },
+    });
+    const bigImage = `data:image/png;base64,${"B".repeat(3000)}`;
+    recorder.record(ctx2, "model.http_request", {
+      requestId: "req-run2-call2",
+      model: "gpt-4o-mini",
+      url: "https://model.example/v1/chat/completions",
+      startedAt: 1_764_000_020_100,
+      body: {
+        model: "gpt-4o-mini",
+        temperature: 0.2,
+        tools: toolDefs,
+        messages: [
+          { role: "system", content: "You are DuoFlow." },
+          { role: "user", content: "Turn 1 prompt" },
+          { role: "assistant", content: "Turn 1 answer" },
+          { role: "user", content: "Turn 2 follow-up with sk-super-secret-key-999999" },
+          {
+            role: "tool",
+            name: "read_page",
+            content: `Screenshot: ${bigImage}`,
+          },
+        ],
+      },
+    });
+    recorder.record(ctx2, "model.response", {
+      requestId: "req-run2-call2",
+      model: "gpt-4o-mini",
+      text: "Turn 2 final answer",
+      toolCalls: [],
+      usage: { inputTokens: 2500, outputTokens: 300, totalTokens: 2800 },
+      finishReason: "stop",
+    });
+    recorder.endRun(run2.id, { status: "completed" });
+    await recorder.flush();
+
+    const trace = (await recorder.list())[0]!;
+    const snapshot = await recorder.snapshot(trace.id);
+    const payload = buildServerTrajectoryPayload({
+      snapshot,
+      event: {
+        runId: run2.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: run1.conversationId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      settings,
+      conversationData: {
+        messages: [msg1, msg2],
+        runRecords: [run1, run2],
+        toolCallRecords: [],
+        subAgentRuns: [],
+        artifacts: [],
+      },
+    });
+    if (!payload) throw new Error("expected payload");
+    expect(payload.latestRequestPayload).toBeDefined();
+    expect(payload.latestRequestPayload?.runId).toBe(run2.id);
+    expect(payload.latestRequestPayload?.requestId).toBe("req-run2-call2");
+    expect(payload.latestRequestPayload?.callOrdinal).toBe(2);
+    expect(payload.latestRequestPayload?.model).toBe("gpt-4o-mini");
+    expect(payload.latestRequestPayload?.providerEndpoint).toBe(
+      "https://model.example/v1/chat/completions",
+    );
+    expect(payload.latestRequestPayload?.incomplete).toBe(false);
+
+    const body = payload.latestRequestPayload?.body as Record<string, unknown>;
+    expect(body.temperature).toBe(0.2);
+    expect(body.tools).toEqual({
+      $ref: "contextDefinitions.toolDefinitions",
+      hash: payload.latestRequestPayload?.toolDefinitionsHash,
+      count: 2,
+      chars: expect.any(Number),
+    });
+    const bodyMessages = body.messages as Array<{ role: string; content: string }>;
+    expect(bodyMessages).toHaveLength(5);
+    expect(bodyMessages[0]?.role).toBe("system");
+    expect(bodyMessages[1]?.content).toBe("Turn 1 prompt");
+    expect(bodyMessages[3]?.content).not.toContain("sk-super-secret-key-999999");
+    expect(bodyMessages[3]?.content).toContain("[REDACTED]");
+    expect(bodyMessages[4]?.content).toMatch(/\[omitted data URI: image\/png, ~\d+ KB\]/);
+    expect(payload.meta.payloadStats.omittedDataUris).toBeGreaterThanOrEqual(1);
+  });
+
+  it("includes persistent clientId in uploaded trajectory meta when getClientId is provided", async () => {
+    const database = createDatabase();
+    const configured = makeSettings({
+      serverUrl: "https://server.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const finalizedEvents: TrajectoryRunFinalizedEvent[] = [];
+    const recorder = new TrajectoryRecorder(
+      database,
+      configured,
+      () => 1_764_000_000_000,
+      undefined,
+      (event) => {
+        finalizedEvents.push(event);
+      },
+    );
+
+    const run = makeRun();
+    const context = recorder.startRun({
+      run,
+      messages: makeMessages(run.conversationId, "Inspect clientId"),
+    });
+    if (!context) throw new Error("expected context");
+
+    recorder.record(context, "model.response", {
+      requestId: "req-cid-1",
+      status: "completed",
+      response: {
+        choices: [{ message: { role: "assistant", content: "Done." } }],
+        capture: { complete: true },
+      },
+    });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    await Promise.resolve();
+
+    const finalized = finalizedEvents[0];
+    if (!finalized) throw new Error("expected finalized event");
+
+    const jsonSpy = vi.fn().mockResolvedValue({ ok: true, id: "20261220T060000Z-conv-cid" });
+    const result = await uploadFinalizedTrajectoryToServer({
+      event: finalized,
+      recorder,
+      getSettings: async () => configured,
+      serverClient: { json: jsonSpy },
+      extensionVersion: "0.101.3",
+      getClientId: async () => "ext-id:client-uuid-001",
+    });
+
+    expect(result.uploaded).toBe(true);
+    const [, , payload] = jsonSpy.mock.calls[0] as [unknown, string, Record<string, unknown>];
+    expect(payload.meta).toMatchObject({
+      clientId: "ext-id:client-uuid-001",
+      clientName: "Test Chrome",
+      extensionVersion: "0.101.3",
+    });
+  });
 });

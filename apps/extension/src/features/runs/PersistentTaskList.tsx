@@ -20,6 +20,7 @@ export function PersistentTaskList({
   source?: RuntimeTaskSource;
 }) {
   const { locale, t } = useI18n();
+  const zh = locale.startsWith("zh");
   const [storedTasks, setStoredTasks] = useState<RuntimeTask[]>([]);
   const tasks = suppliedTasks ?? storedTasks;
   const setTasks = onTasksChange ?? setStoredTasks;
@@ -77,7 +78,10 @@ export function PersistentTaskList({
                 >
                   <span className="wa-run-copy">
                     <strong>
-                      {task.action.type === "agent" ? task.action.instruction : task.action.event}
+                      {task.monitor?.title ??
+                        (task.action.type === "agent"
+                          ? task.action.instruction
+                          : task.action.event)}
                     </strong>
                     <small>
                       {task.enabled
@@ -90,7 +94,9 @@ export function PersistentTaskList({
                         : ""}
                     </small>
                   </span>
-                  <span className="wa-r11-status">{t("runs.persistent.badge")}</span>
+                  <span className="wa-r11-status">
+                    {task.monitor ? (zh ? "监控" : "Monitor") : t("runs.persistent.badge")}
+                  </span>
                 </button>
               </li>
             ))}
@@ -116,24 +122,62 @@ export function PersistentTaskList({
                 {t("runs.persistent.openChat")}
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={() => void command(() => source.setEnabled(selected.id, !selected.enabled))}
-            >
-              {selected.enabled ? t("runs.persistent.pause") : t("runs.persistent.enable")}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void command(async () => {
-                  if (!(await source.cancel(selected.id)))
-                    throw new Error(t("runs.persistent.actionError"));
-                  setSelectedId(undefined);
-                })
-              }
-            >
-              {t("runs.persistent.stop")}
-            </button>
+            {selected.monitor ? (
+              <div className="wa-run-actions">
+                {(["matched", "expired", "cancelled"].includes(selected.monitor.state)
+                  ? (["remove"] as const)
+                  : ([selected.enabled ? "pause" : "resume", "cancel"] as const)
+                ).map((action) => (
+                  <button
+                    type="button"
+                    key={action}
+                    disabled={!source.manageMonitor}
+                    onClick={() =>
+                      void command(async () => {
+                        if (selected.monitor)
+                          await source.manageMonitor?.(
+                            selected.id,
+                            action,
+                            selected.monitor.revision,
+                          );
+                      })
+                    }
+                  >
+                    {zh
+                      ? {
+                          remove: "清除监控",
+                          pause: "暂停监控",
+                          resume: "恢复监控",
+                          cancel: "取消监控",
+                        }[action]
+                      : action}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void command(() => source.setEnabled(selected.id, !selected.enabled))
+                  }
+                >
+                  {selected.enabled ? t("runs.persistent.pause") : t("runs.persistent.enable")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void command(async () => {
+                      if (!(await source.cancel(selected.id)))
+                        throw new Error(t("runs.persistent.actionError"));
+                      setSelectedId(undefined);
+                    })
+                  }
+                >
+                  {t("runs.persistent.stop")}
+                </button>
+              </>
+            )}
           </div>
         </div>
       ) : null}

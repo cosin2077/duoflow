@@ -80,6 +80,28 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
       reply.type(media);
     },
   };
+  app.get(`${base}/duoflow/nodes`, options, async (request) => {
+    const store = context.getTenant(request).remote;
+    const controller = request.headers["duoflow-controller"];
+    const hosted =
+      typeof controller === "string" && controller.length <= 200
+        ? await store.listHosted(controller)
+        : [];
+    const tasks = hosted.map(({ task, notBefore }) => ({
+      id: task.taskId,
+      clientId: task.target.clientId,
+      createdAt: task.createdAt,
+      host: new URL(task.input.url).host,
+      state: asTask(task, false).status.state.slice("TASK_STATE_".length),
+      ...(notBefore ? { notBefore } : {}),
+    }));
+    return {
+      tasks,
+      nodes: (await store.clients())
+        .filter((node) => node.a2aVersion === "1.0")
+        .map(({ clientId, clientName }) => ({ clientId, clientName })),
+    };
+  });
   app.post(`${base}/message::send`, options, async (request, reply) => {
     const parsed = sendSchema.safeParse(request.body);
     if (!parsed.success)
@@ -122,6 +144,9 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
           input: { url: duoflow.url, text },
         },
         "a2a",
+        duoflow.notBefore,
+        duoflow.controllerId,
+        duoflow.parentTaskId,
       );
       if (configuration?.returnImmediately) return { task: asTask(task) };
       const controller = new AbortController();
@@ -144,6 +169,8 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
         reply.raw.off("close", close);
       }
     } catch (error) {
+      if (error instanceof AppError && error.statusCode === 403)
+        return problem(reply, "PERMISSION_DENIED", "Dispatch disabled by tenant policy", 403);
       if (error instanceof AppError && error.statusCode === 409)
         return problem(reply, "ALREADY_EXISTS", "messageId reused with different input", 409);
       throw error;

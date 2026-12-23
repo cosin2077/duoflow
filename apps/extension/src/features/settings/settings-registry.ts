@@ -3,6 +3,7 @@ import { LOCALE_METADATA, type Translator } from "@duoflow/i18n";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { COMPOSER_SLASH_COMMANDS } from "../chat/slash-commands";
 import { parseAnySearchKeys } from "../search/anysearch";
+import { searchEndpoint, searchKey } from "../search/config";
 import { extensionVersion } from "./model";
 import type { OptionsSearchItem, OptionsSummaryRow } from "./OptionsSettingsLayout";
 
@@ -157,18 +158,23 @@ export function summarizeWebSearch(
     ? ` · ${t("settings.status.configured")}`
     : "";
   if (search.provider === "anysearch") {
-    const count = parseAnySearchKeys(search.apiKey).keys.length;
+    const count = parseAnySearchKeys(searchKey(search)).keys.length;
     return count > 0
       ? { text: `AnySearch · ${count} Key`, configured: true }
       : { text: t("settings.summaryUnconfigured"), configured: false };
   }
   if (search.provider === "searxng") {
-    return search.endpoint.trim()
+    return searchEndpoint(search).trim()
       ? { text: `SearXNG${configuredSuffix}`, configured: true }
       : { text: t("settings.summaryUnconfigured"), configured: false };
   }
-  if (search.apiKey.trim()) {
-    const name = search.provider === "tavily" ? "Tavily" : "Brave";
+  if (searchKey(search).trim()) {
+    const name =
+      search.provider === "deepseek"
+        ? "DeepSeek"
+        : search.provider === "tavily"
+          ? "Tavily"
+          : "Brave";
     return { text: `${name}${configuredSuffix}`, configured: true };
   }
   return { text: t("settings.summaryUnconfigured"), configured: false };
@@ -257,10 +263,12 @@ export function buildOptionsSearchItems({
       keywords: [
         "search",
         "web search",
+        "deepseek",
         "tavily",
         "brave",
         "serper",
         "anysearch",
+        "searxng",
         "搜索",
         "联网",
         "搜索引擎",
@@ -744,9 +752,9 @@ export function buildOptionsSearchItems({
     },
     {
       id: "archive-v5",
-      label: isZh ? "Archive v5 自动归档备份" : "Archive v5 auto backup",
+      label: isZh ? "会话全量自动归档" : "Session auto-archive",
       categoryLabel: integrationsLabel,
-      keywords: ["archive", "auto backup", "v5", "归档", "自动归档", "会话备份"],
+      keywords: ["archive", "auto backup", "v5", "归档", "自动归档", "会话备份", "全量归档"],
       onSelect: () => {
         openServer?.();
         jumpToSection("integrations", "services");

@@ -215,15 +215,15 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-bottom: 6px;
+  margin: 0 var(--wa-md) var(--wa-space-6);
 }
 .wa-bg-tab-task-row {
   flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
-  border-radius: var(--wa-radius-sm);
+  padding: var(--wa-space-6) var(--wa-space-10);
+  border-radius: var(--wa-radius-field);
   border: 1px solid var(--wa-line);
   background: var(--wa-paper-muted);
   font-size: var(--wa-font-xs);
@@ -236,6 +236,18 @@
   border-radius: var(--wa-radius-round);
   background: var(--wa-accent);
 }
+.wa-bg-tab-task-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.wa-bg-tab-task-host {
+  color: var(--wa-ink-soft);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .wa-bg-tab-task-label {
   flex: 1;
   min-width: 0;
@@ -245,7 +257,8 @@
 }
 .wa-bg-tab-task-btn {
   flex: none;
-  padding: 2px 7px;
+  min-height: 30px;
+  padding: var(--wa-xs) var(--wa-sm);
   border-radius: var(--wa-radius-xs);
   border: 1px solid var(--wa-line);
   background: var(--wa-paper);

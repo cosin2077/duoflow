@@ -1668,6 +1668,7 @@ export function SidePanelChat({
   onSendRef.current = onSend;
   const {
     queued,
+    runningQueued,
     pendingSteers,
     setPendingSteers,
     executeRestart,
@@ -2000,6 +2001,41 @@ export function SidePanelChat({
             )
             .finally(() => setChangingTask(false));
         }}
+        canMoveTask={Boolean(session?.run.target?.documentId)}
+        onDetachTask={
+          activeRunId &&
+          session &&
+          (session.run.source ?? "user") === "user" &&
+          historySource?.detachTask &&
+          !changingTask &&
+          !isManualLiveEngaged &&
+          !backgroundTabTasks.some((task) => task.childRunId === activeRunId)
+            ? (environment) => {
+                const current = session.run;
+                setChangingTask(true);
+                void (async () => {
+                  await preserveCurrentDraft();
+                  if (sessionRef.current?.run.id !== current.id) return;
+                  await historySource.detachTask?.(current, environment);
+                  refreshBackgroundTabTasks();
+                  if (sessionRef.current?.run.id === current.id) {
+                    const created = await historySource.create();
+                    if (sessionRef.current?.run.id !== current.id) return;
+                    currentReadVersion.current++;
+                    sessionRef.current = created;
+                    setSession(created);
+                    setOpenedHistory(undefined);
+                    setDraftConversationId(created.conversation.id);
+                    setContextReferences([]);
+                    setPendingApproval(undefined);
+                    rememberRun(created.run.id, null, created.conversation.id);
+                  }
+                })()
+                  .catch(() => setError(t("chat.background.detachError")))
+                  .finally(() => setChangingTask(false));
+              }
+            : undefined
+        }
         onNewConversation={startNewConversation}
         onRenameConversation={(runId, value) =>
           run(async () => {
@@ -2138,6 +2174,7 @@ export function SidePanelChat({
             : undefined
         }
         queuedInstructions={queued}
+        runningQueued={runningQueued}
         pendingSteers={pendingSteers}
         onInterruptSteer={
           session && activeSource?.interruptSteer

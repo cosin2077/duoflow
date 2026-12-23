@@ -9,7 +9,13 @@ import {
   SubDomainRequestSchema,
 } from "./provider";
 
-export const WEB_SEARCH_PROVIDERS = ["anysearch", "tavily", "brave", "searxng"] as const;
+export const WEB_SEARCH_PROVIDERS = [
+  "anysearch",
+  "tavily",
+  "brave",
+  "deepseek",
+  "searxng",
+] as const;
 export type WebSearchProviderId = (typeof WEB_SEARCH_PROVIDERS)[number];
 
 export interface WebSearchConfig {
@@ -22,6 +28,7 @@ const DEFAULT_ENDPOINTS: Record<WebSearchProviderId, string> = {
   anysearch: "https://api.anysearch.com/v1/search",
   tavily: "https://api.tavily.com/search",
   brave: "https://api.search.brave.com/res/v1/web/search",
+  deepseek: "https://api.deepseek.com/v1/tools/search",
   searxng: "",
 };
 
@@ -31,7 +38,7 @@ export function defaultSearchEndpoint(provider: WebSearchProviderId): string {
 
 function lines(items: Array<{ title: string; url: string; snippet: string }>): string {
   return items
-    .slice(0, 8)
+    .slice(0, 10)
     .map((item, index) =>
       `${index + 1}. ${item.title}\n   ${item.url}\n   ${item.snippet}`.trimEnd(),
     )
@@ -59,6 +66,25 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function requireResults(value: unknown) {
+  if (!Array.isArray(value)) throw domainError("PROVIDER_ERROR", "Missing search results");
+  return value as unknown[];
+}
+
+function checkedPayload(value: unknown) {
+  const payload = asRecord(value);
+  if (payload.error || payload.success === false) {
+    const err = asRecord(payload.error);
+    const disabled = /account[_ ]disabled/i.test(
+      [err.message, err.code, payload.message, payload.code].join(" "),
+    );
+    throw domainError(
+      "PROVIDER_ERROR",
+      disabled ? "account_disabled" : "Search provider rejected the request",
+    );
+  }
+  return payload;
+}
 export class ConfigurableWebSearch implements SearchProvider {
   private readonly fetchImplementation: typeof fetch;
 
@@ -80,10 +106,12 @@ export class ConfigurableWebSearch implements SearchProvider {
     signal: AbortSignal,
   ): Promise<SearchResult> {
     const batch = BatchSearchInputSchema.parse(input);
-    const parts: string[] = [];
-    for (const query of batch.queries) {
-      parts.push(`# ${query.query}\n${await this.query(query.query, 5, signal)}`);
-    }
+    const parts = await Promise.all(
+      batch.queries.map(
+        async (query) =>
+          `# ${query.query}\n${await this.query(query.query, Math.min(query.maxResults ?? 5, 10), signal)}`,
+      ),
+    );
     return { provider: this.config.provider, tool: "batch_search", text: parts.join("\n\n") };
   }
 
@@ -100,7 +128,7 @@ export class ConfigurableWebSearch implements SearchProvider {
     signal: AbortSignal,
   ): Promise<SearchResult> {
     const request = ExtractRequestSchema.parse(input);
-    if (this.config.provider !== "tavily") {
+    if (this.config.provider !== "tavily" && this.config.provider !== "deepseek") {
       return {
         provider: this.config.provider,
         tool: "extract",
@@ -111,8 +139,26 @@ export class ConfigurableWebSearch implements SearchProvider {
     if (!key) {
       throw domainError("INVALID_CONFIGURATION", "搜索 API Key 未配置");
     }
+    if (this.config.provider === "deepseek") {
+      const searchEndpoint = this.endpoint();
+      const fetchEndpoint = searchEndpoint.endsWith("/search")
+        ? `${searchEndpoint.slice(0, -"/search".length)}/fetch`
+        : new URL("fetch", searchEndpoint).toString();
+      const response = await this.post(fetchEndpoint, { url: request.url }, signal, {
+        authorization: `Bearer ${key}`,
+      });
+      const payload = checkedPayload(await readJson(response, signal));
+      const title = String(payload.title ?? "").trim();
+      const content = String(payload.content ?? "").trim();
+      const markdown = title && content ? `# ${title}\n\n${content}` : content || title;
+      return {
+        provider: "deepseek",
+        tool: "extract",
+        text: markdown.slice(0, 12_000),
+      };
+    }
     const response = await this.post(
-      "https://api.tavily.com/extract",
+      new URL("extract", this.endpoint()).toString(),
       { urls: [request.url], api_key: key },
       signal,
     );
@@ -138,7 +184,7 @@ export class ConfigurableWebSearch implements SearchProvider {
       const response = await this.post(this.endpoint(), { query, max_results: count }, signal, {
         authorization: `Bearer ${key}`,
       });
-      const payload = asRecord(await readJson(response, signal));
+      const payload = checkedPayload(await readJson(response, signal));
       const data = asRecord(payload.data);
       const results = Array.isArray(data.results) ? data.results : [];
       return lines(results.map((item) => resultOf(item)));
@@ -149,9 +195,35 @@ export class ConfigurableWebSearch implements SearchProvider {
         { query, max_results: count, api_key: key },
         signal,
       );
-      const payload = asRecord(await readJson(response, signal));
-      const results = Array.isArray(payload.results) ? payload.results : [];
+      const payload = checkedPayload(await readJson(response, signal));
+      const results = requireResults(payload.results);
       return lines(results.map((item) => resultOf(item)));
+    }
+    if (this.config.provider === "deepseek") {
+      const response = await this.post(
+        this.endpoint(),
+        {
+          query,
+          count: Math.min(Math.max(count, 1), 50),
+          need_content: false,
+        },
+        signal,
+        {
+          authorization: `Bearer ${key}`,
+        },
+      );
+      const payload = checkedPayload(await readJson(response, signal));
+      const results = requireResults(payload.results);
+      return lines(
+        results.map((item) => {
+          const record = asRecord(item);
+          return {
+            title: String(record.title ?? ""),
+            url: String(record.url ?? ""),
+            snippet: String(record.summary || record.snippet || record.content || ""),
+          };
+        }),
+      );
     }
     if (this.config.provider === "brave") {
       const url = new URL(this.endpoint());
@@ -161,7 +233,7 @@ export class ConfigurableWebSearch implements SearchProvider {
         accept: "application/json",
         "x-subscription-token": key,
       });
-      const payload = asRecord(await readJson(response, signal));
+      const payload = checkedPayload(await readJson(response, signal));
       const web = asRecord(payload.web);
       const results = Array.isArray(web.results) ? web.results : [];
       return lines(
@@ -175,8 +247,7 @@ export class ConfigurableWebSearch implements SearchProvider {
         }),
       );
     }
-    const endpoint = this.config.endpoint.trim();
-    if (!URL.canParse(endpoint)) throw domainError("INVALID_CONFIGURATION", "SearXNG 地址无效");
+    const endpoint = this.endpoint();
     // Resolve relative to the configured endpoint so a deployment mounted under a path prefix
     // (https://host/searxng/) keeps that prefix instead of being rewritten to the site root.
     const url = new URL("search", endpoint.endsWith("/") ? endpoint : `${endpoint}/`);
@@ -185,13 +256,28 @@ export class ConfigurableWebSearch implements SearchProvider {
     const headers = new Headers({ accept: "application/json" });
     if (key) headers.set("authorization", `Bearer ${key}`);
     const response = await this.get(url, signal, headers);
-    const payload = asRecord(await readJson(response, signal));
-    const results = Array.isArray(payload.results) ? payload.results : [];
+    const payload = checkedPayload(await readJson(response, signal));
+    const results = requireResults(payload.results);
     return lines(results.map((item) => resultOf(item)));
   }
 
   private endpoint(): string {
-    return this.config.endpoint.trim() || defaultSearchEndpoint(this.config.provider);
+    const endpoint = this.config.endpoint.trim() || defaultSearchEndpoint(this.config.provider);
+    if (!URL.canParse(endpoint))
+      throw domainError("INVALID_CONFIGURATION", "Invalid search endpoint");
+    const url = new URL(endpoint);
+    if (
+      url.username ||
+      url.password ||
+      !(
+        url.protocol === "https:" ||
+        (url.protocol === "http:" &&
+          ((!this.config.apiKey.trim() && this.config.provider === "searxng") ||
+            ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+      )
+    )
+      throw domainError("INVALID_CONFIGURATION", "Use HTTPS or a loopback search endpoint");
+    return endpoint;
   }
 
   private async get(
@@ -201,7 +287,7 @@ export class ConfigurableWebSearch implements SearchProvider {
   ): Promise<Response> {
     let response: Response;
     try {
-      response = await this.fetchImplementation(endpoint, { signal, headers });
+      response = await this.fetchImplementation(endpoint, { signal, headers, redirect: "error" });
     } catch (cause) {
       if (isAbortCause(signal, cause)) {
         throw domainError("ABORTED", "Search request was aborted");
@@ -222,6 +308,7 @@ export class ConfigurableWebSearch implements SearchProvider {
     try {
       response = await this.fetchImplementation(endpoint, {
         method: "POST",
+        redirect: "error",
         signal,
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(body),
@@ -251,6 +338,7 @@ function httpError(status: number): ReturnType<typeof domainError> {
     status === 429 ? "QUOTA_EXCEEDED" : "PROVIDER_ERROR",
     `Search provider returned HTTP ${status}`,
     status >= 500 || status === 429,
+    { httpStatus: status },
   );
 }
 

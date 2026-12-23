@@ -909,6 +909,54 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("allows call_tool to invoke an already directly-exposed tool without prior search_tools", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const facade = ToolDefinitionSchema.parse({ ...pageSnapshot, name: "call_tool" });
+    const execute = vi.fn(async (_call: ToolCall) => ({
+      ok: true as const,
+      observation: '{"entries":[]}',
+      outputTrust: "trusted-status" as const,
+    }));
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            {
+              type: "tool-call",
+              id: "proxy-direct",
+              name: "call_tool",
+              arguments: { name: "page_snapshot", arguments: { viewportOnly: true } },
+            },
+            { type: "finish", reason: "tool_calls", toolCallsPresent: true },
+          ],
+          [
+            { type: "text", delta: "完成" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [facade, pageSnapshot],
+      resolveDiscoveredTool: async () => {
+        throw domainError("PERMISSION_DENIED", "not discovered");
+      },
+      dispatchTool: execute,
+    });
+    const started = await workflow.start({
+      prompt: "通过 call_tool 调用已暴露工具",
+      target: target(),
+    });
+    await workflow.waitForIdle(started.run.id);
+    expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("completed");
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]?.[0]).toMatchObject({
+      name: "page_snapshot",
+      arguments: { viewportOnly: true },
+    });
+  });
+
   it.each([false, true])(
     "returns failed input to the model before approval or injection (discovered=%s)",
     async (discovered) => {
@@ -5070,7 +5118,7 @@ describe("AgentWorkflow", () => {
     ]);
   });
 
-  it("restores an auto-drained instruction when its queued continuation fails", async () => {
+  it("does not resurrect an auto-drained instruction into the queue when its continuation fails, while preserving later queued items", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     let releaseFirst: () => void = () => undefined;
@@ -5100,7 +5148,8 @@ describe("AgentWorkflow", () => {
 
     const started = await workflow.start({ prompt: "首轮任务", target: target() });
     await vi.waitFor(() => expect(providerCall).toBe(1));
-    await workflow.enqueueInstruction(started.run.id, "失败后仍需保留");
+    await workflow.enqueueInstruction(started.run.id, "第二条会自动运行并失败");
+    const third = await workflow.enqueueInstruction(started.run.id, "第三条应暂停保留");
     releaseFirst();
 
     await vi.waitFor(async () => {
@@ -5111,9 +5160,162 @@ describe("AgentWorkflow", () => {
     const continued = (await supervisor.listRuns()).find(({ id }) => id !== started.run.id);
     if (!continued) throw new Error("Queued continuation Run is missing");
     await workflow.waitForIdle(continued.id);
-    await expect(workflow.listQueuedInstructions(started.run.id)).resolves.toMatchObject([
-      { content: "失败后仍需保留" },
+
+    // The failed continuation prompt is already committed to chat history and must NOT resurrect
+    // back into the queue; only the unstarted third item stays paused in the queue.
+    await expect(workflow.listQueuedInstructions(continued.id)).resolves.toMatchObject([
+      { id: third.id, content: "第三条应暂停保留", position: 0 },
     ]);
+    await expect(workflow.getSnapshot(continued.id)).resolves.toMatchObject({
+      run: { status: "failed" },
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: "user", content: "第二条会自动运行并失败" }),
+      ]),
+    });
+  });
+
+  it("does not resurrect a running queued instruction when stopped by the user, and keeps later items editable/deletable/resumable", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseFirst: (() => void) | undefined;
+    let secondStarted = false;
+    let providerCall = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          const call = providerCall++;
+          if (call === 0) {
+            await new Promise<void>((resolve) => {
+              releaseFirst = resolve;
+            });
+            yield { type: "text" as const, delta: "首轮完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          if (call === 1) {
+            secondStarted = true;
+            yield { type: "text" as const, delta: "第二条执行了一半" };
+            await new Promise<void>((_resolve, reject) => {
+              signal.addEventListener(
+                "abort",
+                () => reject(new DOMException("USER_STOPPED", "AbortError")),
+                { once: true },
+              );
+            });
+            return;
+          }
+          yield { type: "text" as const, delta: `后续完成 ${call}` };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "首轮任务", target: target() });
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    await workflow.enqueueInstruction(started.run.id, "有没有同类型文章，搜索调研下呢");
+    const q2 = await workflow.enqueueInstruction(started.run.id, "队列第二条");
+    const q3 = await workflow.enqueueInstruction(started.run.id, "队列第三条");
+
+    releaseFirst?.();
+    await vi.waitFor(() => expect(secondStarted).toBe(true));
+
+    const secondRun = (await supervisor.listRuns()).find(({ id }) => id !== started.run.id);
+    if (!secondRun) throw new Error("Second run missing");
+    // While Q1 is running, the pending queue must only contain Q2 and Q3.
+    await expect(workflow.listQueuedInstructions(secondRun.id)).resolves.toMatchObject([
+      { id: q2.id, content: "队列第二条", position: 0 },
+      { id: q3.id, content: "队列第三条", position: 1 },
+    ]);
+
+    // User stops the currently running queued instruction Q1.
+    await workflow.stop(secondRun.id, { kind: "user", code: "USER_STOPPED" });
+    await workflow.waitForIdle(secondRun.id);
+
+    // Q1 MUST NOT reappear in the queue! Only Q2 and Q3 remain paused.
+    await expect(workflow.listQueuedInstructions(secondRun.id)).resolves.toMatchObject([
+      { id: q2.id, content: "队列第二条", position: 0 },
+      { id: q3.id, content: "队列第三条", position: 1 },
+    ]);
+
+    // User can reorder, edit, and idempotently delete items while stopped.
+    await workflow.reorderQueuedInstructions(secondRun.id, [q3.id, q2.id]);
+    await workflow.updateQueuedInstruction(secondRun.id, q3.id, "队列第三条（已编辑）");
+    await workflow.removeQueuedInstruction(secondRun.id, q2.id);
+    // Repeated delete (e.g. rapid double click) is an idempotent no-op.
+    await expect(workflow.removeQueuedInstruction(secondRun.id, q2.id)).resolves.toBeUndefined();
+    await expect(workflow.listQueuedInstructions(secondRun.id)).resolves.toMatchObject([
+      { id: q3.id, content: "队列第三条（已编辑）", position: 0 },
+    ]);
+
+    // Clicking "发送下一条" runs Q3 (NOT a duplicate of Q1) and leaves queue empty.
+    const resumed = await workflow.runQueuedInstruction(secondRun.id, target(), { manual: true });
+    await workflow.waitForIdle(resumed.run.id);
+    await expect(workflow.listQueuedInstructions(resumed.run.id)).resolves.toEqual([]);
+    const finalSnapshot = await workflow.getSnapshot(resumed.run.id);
+    expect(finalSnapshot?.messages.filter((m) => m.role === "user").map((m) => m.content)).toEqual([
+      "首轮任务",
+      "有没有同类型文章，搜索调研下呢",
+      "队列第三条（已编辑）",
+    ]);
+  });
+
+  it("leaves the queue completely empty when stopping the last auto-drained queued instruction", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseFirst: (() => void) | undefined;
+    let secondStarted = false;
+    let providerCall = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          const call = providerCall++;
+          if (call === 0) {
+            await new Promise<void>((resolve) => {
+              releaseFirst = resolve;
+            });
+            yield { type: "text" as const, delta: "首轮完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          secondStarted = true;
+          yield { type: "text" as const, delta: "开始检索同类型文章" };
+          await new Promise<void>((_resolve, reject) => {
+            signal.addEventListener(
+              "abort",
+              () => reject(new DOMException("USER_STOPPED", "AbortError")),
+              { once: true },
+            );
+          });
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "首轮任务", target: target() });
+    await vi.waitFor(() => expect(releaseFirst).toBeTypeOf("function"));
+    await workflow.enqueueInstruction(started.run.id, "有没有同类型文章，搜索调研下呢");
+    releaseFirst?.();
+    await vi.waitFor(() => expect(secondStarted).toBe(true));
+
+    const secondRun = (await supervisor.listRuns()).find(({ id }) => id !== started.run.id);
+    if (!secondRun) throw new Error("Second run missing");
+    await workflow.stop(secondRun.id, { kind: "user", code: "USER_STOPPED" });
+    await workflow.waitForIdle(secondRun.id);
+
+    await expect(workflow.listQueuedInstructions(secondRun.id)).resolves.toEqual([]);
+    await expect(database.queuedInstructions.toArray()).resolves.toEqual([]);
+    await expect(database.queueClaims.toArray()).resolves.toEqual([]);
   });
 
   it("retries a claimed queued instruction after the worker is recreated", async () => {
@@ -5706,6 +5908,7 @@ describe("AgentWorkflow", () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const seenMessages: string[][] = [];
+    const seenRoles: Array<Array<{ role: string; content: string }>> = [];
     let prevTabOpen = true;
 
     const workflow = new AgentWorkflow({
@@ -5721,6 +5924,12 @@ describe("AgentWorkflow", () => {
             request.messages.map((m) =>
               typeof m.content === "string" ? m.content : JSON.stringify(m.content),
             ),
+          );
+          seenRoles.push(
+            request.messages.map((m) => ({
+              role: m.role,
+              content: typeof m.content === "string" ? m.content : JSON.stringify(m.content),
+            })),
           );
           yield { type: "text" as const, delta: "收到" };
           yield { type: "finish" as const, reason: "stop" };
@@ -5738,7 +5947,7 @@ describe("AgentWorkflow", () => {
     const turn1 = await workflow.start({ prompt: "分析原帖", target: tab10 });
     await workflow.waitForIdle(turn1.run.id);
 
-    // Turn 2 on tab 20 while tab 10 is still open -> injects open-tab transition fact
+    // Turn 2 on tab 20 while tab 10 is still open -> injects open-tab transition fact as tail user control (never system)
     const turn2 = await workflow.continueDraft(turn1.run.id, "总结当前页", tab20);
     await workflow.waitForIdle(turn2.run.id);
     expect(
@@ -5750,8 +5959,19 @@ describe("AgentWorkflow", () => {
           m.includes("标签页 20"),
       ),
     ).toBe(true);
+    expect(
+      seenRoles[1]?.some((m) => m.role === "system" && m.content.includes("[页面上下文变更]")),
+    ).toBe(false);
+    expect(
+      seenRoles[1]?.some(
+        (m) =>
+          m.role === "user" &&
+          m.content.includes('<wa_control source="page-transition"') &&
+          m.content.includes("[页面上下文变更]"),
+      ),
+    ).toBe(true);
 
-    // Turn 3 on tab 30 after tab 20 was closed -> injects closed-tab transition fact
+    // Turn 3 on tab 30 after tab 20 was closed -> injects closed-tab transition fact as tail user control
     prevTabOpen = false;
     const turn3 = await workflow.continueDraft(turn2.run.id, "继续", tab30);
     await workflow.waitForIdle(turn3.run.id);
@@ -5764,6 +5984,98 @@ describe("AgentWorkflow", () => {
           m.includes("标签页 30"),
       ),
     ).toBe(true);
+    expect(
+      seenRoles[2]?.some((m) => m.role === "system" && m.content.includes("[页面上下文变更]")),
+    ).toBe(false);
+  });
+
+  it("pins initial system and context prefix across normal cross-site navigation and appends new site context at the tail", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const seenRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const navTool = ToolDefinitionSchema.parse({
+      name: "navigate",
+      description: "Navigate active tab",
+      parameters: { type: "object", properties: { url: { type: "string" } } },
+      capability: {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+    let round = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadRuntimeContext: async (url) => {
+        const host = new URL(url).hostname;
+        return {
+          systemPrompt: `Base instructions\n\n[用户自定义要求，优先于默认行为]\nSite prompt for ${host}`,
+          contextMessages: [`<wa_context source="memory">Memory for ${host}</wa_context>`],
+          transientContextMessages: [],
+          tools: [],
+        };
+      },
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          seenRequests.push(request);
+          round += 1;
+          if (round === 1) {
+            yield {
+              type: "tool-call" as const,
+              id: "nav-1",
+              name: "navigate",
+              arguments: { url: "https://site-b.test/page" },
+            };
+            yield { type: "finish" as const, reason: "tool_calls" };
+            return;
+          }
+          yield { type: "text" as const, delta: "已跳转完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [navTool],
+      dispatchTool: async (call) => {
+        const nextTarget = {
+          ...target(),
+          documentId: "doc-site-b",
+          url: "https://site-b.test/page",
+        };
+        await supervisor.transitionWith(
+          call.runId,
+          "document_rebound",
+          { target: nextTarget },
+          (next) => AgentRunSchema.parse({ ...next, target: nextTarget }),
+        );
+        return {
+          ok: true,
+          observation: "已导航到 https://site-b.test/page",
+          outputTrust: "trusted-status",
+        };
+      },
+    });
+
+    const started = await workflow.start({
+      prompt: "帮我打开 site-b",
+      target: { ...target(), documentId: "doc-site-a", url: "https://site-a.test/home" },
+    });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(seenRequests).toHaveLength(2);
+    // System prompt and initial memory prefix MUST stay byte-identical across normal cross-site navigate
+    expect(seenRequests[1]?.messages[0]).toEqual(seenRequests[0]?.messages[0]);
+    expect(seenRequests[1]?.messages[1]).toEqual(seenRequests[0]?.messages[1]);
+    // Destination site-b prompt & memory are delivered as a tail transient envelope
+    const tailContent = String(seenRequests[1]?.messages.at(-1)?.content ?? "");
+    expect(tailContent).toContain('<wa_context source="site-navigation"');
+    expect(tailContent).toContain("Site prompt for site-b.test");
+    expect(tailContent).toContain("Memory for site-b.test");
   });
 
   it("disables tab auto-discard while a run is active and restores it on completion", async () => {

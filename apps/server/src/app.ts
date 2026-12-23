@@ -5,6 +5,7 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from "fastify
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { type AuthUser, createAuthenticator, loadAuthConfig } from "./auth/auth-tenant.js";
+import { createConsoleSessionStore } from "./auth/console-session.js";
 import type { ServerConfig } from "./config/config.js";
 import { DriveAuthBroker, type DriveAuthBrokerLike } from "./drive-auth/drive-auth-broker.js";
 import { FetchGateway } from "./fetch/fetch-gateway.js";
@@ -14,6 +15,7 @@ import type { RouteContext, TenantModules } from "./http/route-context.js";
 import { registerA2ARoutes } from "./http/routes/a2a-routes.js";
 import { registerArchiveRoutes } from "./http/routes/archive-routes.js";
 import { registerConfigSyncRoutes } from "./http/routes/config-sync-routes.js";
+import { registerConsoleRoutes } from "./http/routes/console-routes.js";
 import { registerDriveAuthRoutes } from "./http/routes/drive-auth-routes.js";
 import { registerFetchFileRoutes } from "./http/routes/fetch-file-routes.js";
 import { registerHealthRoutes } from "./http/routes/health-routes.js";
@@ -150,6 +152,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   }
   // API 挂载根 = 可配置 basePath + "/api"（basePath 不含 /api，默认 /duoflow，旧路径 /remote/assist 已移除）
   const apiMount = `${config.basePath}/api`;
+  const consoleMount = `${config.basePath}/console`;
+  const isConsoleUiPath = (pathname: string): boolean =>
+    pathname === consoleMount ||
+    pathname === `${consoleMount}/` ||
+    pathname.startsWith(`${consoleMount}/assets/`) ||
+    pathname === `${apiMount}/console` ||
+    pathname === `${apiMount}/console/` ||
+    pathname.startsWith(`${apiMount}/console/assets/`);
+  const isConsoleAuthPath = (pathname: string): boolean =>
+    pathname === `${apiMount}/console/auth/me` ||
+    pathname === `${apiMount}/console/auth/login` ||
+    pathname === `${apiMount}/console/auth/logout`;
+  const originalUrls = new WeakMap<object, string>();
   const app = Fastify({
     ...(typeof options.logger === "object"
       ? { loggerInstance: options.logger }
@@ -174,9 +189,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     requestIdHeader: "x-request-id",
     rewriteUrl: (request) => {
       const url = request.url ?? "/";
+      originalUrls.set(request, url);
       if (
         config.rootApiAlias &&
         (url === "/api" || url.startsWith("/api/") || url.startsWith("/api?"))
+      ) {
+        return `${config.basePath}${url}`;
+      }
+      if (config.rootApiAlias && (url === "/" || url.startsWith("/?"))) {
+        return `${config.basePath}/console${url.slice(1)}`;
+      }
+      if (
+        config.rootApiAlias &&
+        (url === "/console" || url.startsWith("/console/") || url.startsWith("/console?"))
       ) {
         return `${config.basePath}${url}`;
       }
@@ -197,6 +222,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     throw new Error("WA_A2A_ORIGIN requires token authentication");
   }
   const authenticator = createAuthenticator(authConfig);
+  const consoleSessionsFile = join(config.root, "duoflow-data", "console-sessions.json");
+  const consoleSessions = createConsoleSessionStore(authConfig, {
+    storageFile: consoleSessionsFile,
+    warn: (message) => app.log.warn(message),
+  });
   const fetchGateway = options.fetchGateway ?? new FetchGateway();
   const tts = new EdgeTtsAdapter();
   const vpsJudge =
@@ -241,7 +271,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         storagePolicy,
         files: new FileWorkspace(
           paths.files,
-          [config.authFile, config.envFile],
+          [config.authFile, config.envFile, consoleSessionsFile],
           authConfig.multiUser ? [] : [paths.base],
           storagePolicy,
         ),
@@ -300,7 +330,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       requestPath === "/.well-known/agent-card.json"
     )
       return;
-    if (requestPath !== apiMount && !requestPath.startsWith(`${apiMount}/`)) {
+    if (
+      requestPath !== apiMount &&
+      !requestPath.startsWith(`${apiMount}/`) &&
+      !isConsoleUiPath(requestPath)
+    ) {
       throw new AppError(404, "NOT_FOUND", "请求路径不存在");
     }
     const consumeIpBucket = (
@@ -355,7 +389,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (requestPath === `${apiMount}/health/live`) return;
     if (
       requestPath === `${apiMount}/health/ready` ||
-      requestPath === `${apiMount}/drive/oauth/callback`
+      requestPath === `${apiMount}/drive/oauth/callback` ||
+      ((request.method === "GET" || request.method === "HEAD") && isConsoleUiPath(requestPath)) ||
+      isConsoleAuthPath(requestPath)
     ) {
       consumeIpBucket(
         rateBuckets,
@@ -365,7 +401,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       );
       return;
     }
-    const user = authenticator.authenticate(request.headers.authorization);
+    let user: AuthUser | null = null;
+    if (request.headers.authorization) {
+      user = authenticator.authenticate(request.headers.authorization);
+    } else {
+      const cookieAuth = consoleSessions.resolveUser(request);
+      if (cookieAuth) {
+        if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+          if (!consoleSessions.verifyCsrf(request, cookieAuth.session)) {
+            throw new AppError(403, "CSRF_FAILED", "Console 会话校验失败，请刷新页面重试");
+          }
+        }
+        user = cookieAuth.user;
+      } else {
+        // Still allow unauthenticated loopback dev mode when authenticator requires no auth.
+        user = authenticator.authenticate(undefined);
+      }
+    }
     if (!user) {
       consumeIpBucket(
         rateBuckets,
@@ -440,12 +492,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     corsOrigins: config.corsOrigins,
   });
   const issueRemoteWsTicket = (request: FastifyRequest) => wsGateway.issueTicket(getUser(request));
-  const callRemoteClientRpc = (
+  const callRemoteClientRpc = async (
     request: FastifyRequest,
     clientId: string,
     method: Parameters<typeof wsGateway.callClientRpc>[2],
     params: Record<string, unknown>,
-  ) => wsGateway.callClientRpc(getUser(request).username, clientId, method, params);
+  ) => {
+    await getTenant(request).remote.checkRpc(clientId);
+    return wsGateway.callClientRpc(getUser(request).username, clientId, method, params);
+  };
 
   const metricsUsers = authConfig.users.slice(0, METRICS_MAX_TENANTS);
   let metricsSnapshotCache:
@@ -511,10 +566,29 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
   };
 
+  const recordAuthFailure = (request: FastifyRequest): void => {
+    const now = Date.now();
+    const key = `auth-fail:${request.ip}`;
+    const bucket = rateBuckets.get(key);
+    if (!bucket || now - bucket.startedAt >= config.rateLimitWindowMs) {
+      rateBuckets.set(key, { startedAt: now, count: 1 });
+      return;
+    }
+    bucket.count += 1;
+    if (bucket.count > config.rateLimitMax) {
+      throw new AppError(429, "RATE_LIMITED", "请求过于频繁，请稍后重试");
+    }
+  };
+
   const routeContext: RouteContext = {
     apiMount,
+    consoleMount,
     config,
     authConfig,
+    authenticator,
+    consoleSessions,
+    getOriginalUrl: (request) => originalUrls.get(request.raw) ?? request.raw.url ?? request.url,
+    recordAuthFailure,
     fetchGateway,
     tts,
     vpsGateway,
@@ -540,6 +614,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   if (driveAuthBroker) await registerDriveAuthRoutes(app, routeContext);
   await registerTtsRoutes(app, routeContext);
   await registerVpsRoutes(app, routeContext);
+  await registerConsoleRoutes(app, routeContext);
 
   await registerOpenApiRoutes(app, apiMount);
 
@@ -560,9 +635,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
   let drainPromise: Promise<void> | undefined;
   appDrainers.set(app, () => {
-    drainPromise ??= Promise.all(
-      [...tenants.values()].map((tenant) => tenant.remote.shutdown()),
-    ).then(() => undefined);
+    drainPromise ??= Promise.all([
+      consoleSessions.flush(),
+      ...[...tenants.values()].map((tenant) => tenant.remote.shutdown()),
+    ]).then(() => undefined);
     return drainPromise;
   });
   return app;

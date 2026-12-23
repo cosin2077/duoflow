@@ -16,6 +16,7 @@ import {
   type TaskOutcomeStatus,
   taskOutcomeConversationPrefix,
 } from "../agent/task-outcome";
+import { parseAnySearchKeys } from "../search/anysearch";
 import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
 import {
   encodeRequestBody,
@@ -118,8 +119,8 @@ export function isAnyTrajectoryCaptureActive(settings: SettingsSnapshot): boolea
   return isFullTrajectoryCaptureActive(settings) || settings.agent.llmRequestRecordingEnabled;
 }
 
-const MAX_EVENT_BYTES = 48 * 1024;
-const MAX_PAYLOAD_BYTES = 96 * 1024;
+const MAX_EVENT_BYTES = 128 * 1024;
+const MAX_PAYLOAD_BYTES = 256 * 1024;
 const MAX_PENDING_PER_TRACE = 64 * 1024 * 1024;
 const MAX_PENDING_TOTAL = 128 * 1024 * 1024;
 /**
@@ -131,7 +132,7 @@ const MAX_RECORDING_FAILURES = 5;
 const RECORDING_FAILURE_BACKOFF_MS = 30_000;
 const RECORDING_FAILURE_BACKOFF_MAX_MS = 5 * 60_000;
 const MAX_DEPTH = 64;
-const MAX_NODES = 30_000;
+const MAX_NODES = 200_000;
 const LARGE_STRING_BYTES = 512;
 const MAX_INPUT_STRING_BYTES = 32 * 1024 * 1024;
 const SENSITIVE_KEYS = new Set([
@@ -219,6 +220,10 @@ function textSecrets(settings: SettingsSnapshot): string[] {
   }
   for (const value of [
     settings.services.search.apiKey,
+    ...parseAnySearchKeys(settings.services.search.apiKeys?.anysearch).keys,
+    ...(settings.services.search.provider === "anysearch"
+      ? parseAnySearchKeys(settings.services.search.apiKey).keys
+      : []),
     ...Object.values(settings.services.search.apiKeys ?? {}),
     settings.services.server.token,
     settings.services.server.password,
@@ -293,6 +298,126 @@ function safeTitle(messages: readonly CanonicalMessage[], secrets: readonly stri
   return typeof value === "string"
     ? value.replace(/\s+/gu, " ").trim().slice(0, 180) || "未命名任务"
     : "未命名任务";
+}
+
+const SAFE_ENVELOPE_ID_RE = /^[a-zA-Z0-9._:-]{1,160}$/u;
+const SAFE_ENVELOPE_MODEL_RE = /^[a-zA-Z0-9._:@/-]{1,160}$/u;
+const SAFE_ENVELOPE_STATUS_RE =
+  /^(?:pending|dispatched|running|completed|failed|error|interrupted|uncertain|aborted)$/u;
+const SAFE_ENVELOPE_FINISH_RE = /^[a-zA-Z0-9_-]{1,64}$/u;
+
+function extractSafeEventEnvelope(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const record = input as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const copyString = (key: string, pattern: RegExp) => {
+    const val = record[key];
+    if (typeof val === "string" && pattern.test(val)) out[key] = val;
+  };
+  const copyNumber = (key: string) => {
+    const val = record[key];
+    if (typeof val === "number" && Number.isFinite(val)) out[key] = val;
+  };
+  copyString("requestId", SAFE_ENVELOPE_ID_RE);
+  copyString("logicalRequestId", SAFE_ENVELOPE_ID_RE);
+  copyString("callId", SAFE_ENVELOPE_ID_RE);
+  copyString("name", SAFE_ENVELOPE_ID_RE);
+  copyString("model", SAFE_ENVELOPE_MODEL_RE);
+  copyString("status", SAFE_ENVELOPE_STATUS_RE);
+  copyString("finishReason", SAFE_ENVELOPE_FINISH_RE);
+  copyNumber("attempt");
+  copyNumber("startedAt");
+  copyNumber("endedAt");
+  copyNumber("durationMs");
+  if (record.usage && typeof record.usage === "object" && !Array.isArray(record.usage)) {
+    const safeUsage: Record<string, number> = {};
+    for (const key of [
+      "inputTokens",
+      "outputTokens",
+      "totalTokens",
+      "cacheReadTokens",
+      "cacheWriteTokens",
+      "reasoningTokens",
+      "prompt_tokens",
+      "completion_tokens",
+      "total_tokens",
+    ]) {
+      const val = (record.usage as Record<string, unknown>)[key];
+      if (typeof val === "number" && Number.isFinite(val)) safeUsage[key] = val;
+    }
+    if (Object.keys(safeUsage).length > 0) out.usage = safeUsage;
+  }
+  return out;
+}
+
+function encodeHttpRequestWithFieldFallback(
+  rawData: Record<string, unknown>,
+  secrets: readonly string[],
+): { data: Record<string, unknown>; missing: boolean; redacted: boolean } {
+  const full = encodeValue(rawData, secrets, true);
+  if (!full.missing && full.data && typeof full.data === "object" && !Array.isArray(full.data)) {
+    return {
+      data: full.data as Record<string, unknown>,
+      missing: false,
+      redacted: full.redacted,
+    };
+  }
+  // Fail-closed per-field fallback: preserve clean system prompt, tool definitions, params,
+  // and clean messages while failing closed ONLY on individual items that exceed scan limits
+  // (e.g. a single historical run_js tool_call with dynamic computed properties).
+  const safeEnvelope = extractSafeEventEnvelope(rawData);
+  const out: Record<string, unknown> = { ...safeEnvelope };
+  let redacted = full.redacted;
+  const missing = true;
+
+  for (const metaKey of ["url", "method"]) {
+    if (typeof rawData[metaKey] === "string") {
+      const enc = encodeValue(rawData[metaKey], secrets, true);
+      if (!enc.missing) {
+        out[metaKey] = enc.data;
+        redacted ||= enc.redacted;
+      }
+    }
+  }
+
+  const rawBody = rawData.body;
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    out.body = { $missing: true, reason: "redaction_scan_limit" };
+    return { data: out, missing, redacted };
+  }
+
+  const bodyRec = rawBody as Record<string, unknown>;
+  const safeBody: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(bodyRec)) {
+    if ((k === "messages" || k === "contents" || k === "input") && Array.isArray(v)) {
+      safeBody[k] = v.map((entry) => {
+        const enc = encodeValue(entry, secrets, true);
+        redacted ||= enc.redacted;
+        if (!enc.missing) return enc.data;
+        const role =
+          entry &&
+          typeof entry === "object" &&
+          typeof (entry as Record<string, unknown>).role === "string"
+            ? ((entry as Record<string, unknown>).role as string).slice(0, 32)
+            : undefined;
+        return {
+          ...(role ? { role } : {}),
+          $missing: true,
+          reason: "redaction_scan_limit",
+        };
+      });
+      continue;
+    }
+    const enc = encodeValue(v, secrets, true);
+    redacted ||= enc.redacted;
+    if (!enc.missing) {
+      safeBody[k] = enc.data;
+    } else {
+      safeBody[k] = { $missing: true, reason: "redaction_scan_limit" };
+    }
+  }
+  out.body = safeBody;
+  return { data: out, missing, redacted };
 }
 
 function encodeValue(input: unknown, secrets: readonly string[], inline = false): EncodedValue {
@@ -437,7 +562,7 @@ function encodeValue(input: unknown, secrets: readonly string[], inline = false)
   discoverSecrets(input);
   if (secretDiscoveryIncomplete) {
     return {
-      data: { $missing: true, reason: "redaction_scan_limit" },
+      data: { ...extractSafeEventEnvelope(input), $missing: true, reason: "redaction_scan_limit" },
       payloads,
       missing: true,
       redacted: false,
@@ -976,24 +1101,19 @@ export class TrajectoryRecorder {
       let requestRedacted = false;
       const definitions = new Map<string, InputDefinition>();
       if (type === "model.http_request" && data && typeof data === "object" && "body" in data) {
-        const eventProjection = encodeValue(data, secrets, true);
+        const eventProjection = encodeHttpRequestWithFieldFallback(
+          data as Record<string, unknown>,
+          secrets,
+        );
         requestRedacted = eventProjection.redacted;
-        const projected = {
-          data:
-            eventProjection.data &&
-            typeof eventProjection.data === "object" &&
-            "body" in eventProjection.data
-              ? eventProjection.data.body
-              : undefined,
-          missing: eventProjection.missing,
-        };
-        requestIncomplete = projected.missing;
+        const projectedBody = eventProjection.data.body;
+        requestIncomplete = eventProjection.missing;
         const body =
-          projected.data && typeof projected.data === "object" && !Array.isArray(projected.data)
-            ? await encodeRequestBody(projected.data as Record<string, unknown>, definitions)
+          projectedBody && typeof projectedBody === "object" && !Array.isArray(projectedBody)
+            ? await encodeRequestBody(projectedBody as Record<string, unknown>, definitions)
             : { $missing: true, reason: "invalid_request_body" };
         captured = {
-          ...(eventProjection.data as Record<string, unknown>),
+          ...eventProjection.data,
           body,
           incomplete: requestIncomplete,
         };
@@ -1030,7 +1150,11 @@ export class TrajectoryRecorder {
       const encoded = JSON.stringify(dataWithRefs);
       if (utf8Size(encoded) > MAX_EVENT_BYTES) {
         if (utf8Size(encoded) > MAX_INPUT_STRING_BYTES) {
-          dataWithRefs = { $missing: true, reason: "event_data_limit" };
+          dataWithRefs = {
+            ...extractSafeEventEnvelope(safe.data),
+            $missing: true,
+            reason: "event_data_limit",
+          };
           safe.missing = true;
         } else {
           const chunks = splitUtf8(encoded, MAX_PAYLOAD_BYTES);

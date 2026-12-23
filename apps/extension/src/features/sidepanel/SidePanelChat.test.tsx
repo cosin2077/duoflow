@@ -527,6 +527,58 @@ describe("SidePanelChat", () => {
     },
   );
 
+  it("ignores duplicate rapid clicks on 发送下一条 while the first dispatch is in flight", async () => {
+    const stopped = snapshot(1, "aborted", ["已停止的任务"]);
+    const first = {
+      id: createId("queue"),
+      conversationId: stopped.conversation.id,
+      content: "排队第一条",
+      artifactIds: [],
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const second = {
+      id: createId("queue"),
+      conversationId: stopped.conversation.id,
+      content: "排队第二条",
+      artifactIds: [],
+      position: 1,
+      createdAt: 2,
+      updatedAt: 2,
+    };
+    let items = [first, second];
+    const deferred = Promise.withResolvers<AgentSessionSnapshot>();
+    const runQueued = vi.fn<AgentSource["runQueued"]>(() => deferred.promise);
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          current: async () => stopped,
+          listQueue: async () => items,
+          runQueued,
+        })}
+        tabSource={tabs()}
+      />,
+    );
+    const sendNext = await screen.findByRole("button", { name: "发送下一条" });
+    fireEvent.click(sendNext);
+    fireEvent.click(sendNext);
+    expect(runQueued).toHaveBeenCalledTimes(1);
+    items = [second];
+    deferred.resolve(
+      snapshot(1, "running", ["已停止的任务", first.content], stopped.conversation.id),
+    );
+    await waitFor(() => {
+      const queue = screen.getByRole("region", { name: "排队中的指令" });
+      expect(within(queue).queryByText("排队第一条")).not.toBeInTheDocument();
+      expect(within(queue).getByText("排队第二条")).toBeVisible();
+    });
+    expect(
+      await screen.findByText("排队第一条", { selector: ".wa-message-content" }),
+    ).toBeVisible();
+  });
+
   it("offers inline recovery actions when running a queued instruction hits a closed tab", async () => {
     const stopped = snapshot(1, "failed", ["上次任务", "失败了"]);
     const head = {

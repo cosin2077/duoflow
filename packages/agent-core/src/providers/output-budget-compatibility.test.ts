@@ -122,4 +122,26 @@ describe("explicit output limit parameter compatibility", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(fetch).toHaveBeenCalledOnce();
   });
+  it("sends prompt_cache_key from sessionId and falls back cleanly when a gateway rejects it", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetch = vi.fn(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      return "prompt_cache_key" in body
+        ? new Response(
+            JSON.stringify({
+              error: { message: "Unsupported parameter: prompt_cache_key" },
+            }),
+            { status: 400 },
+          )
+        : response();
+    });
+    const provider = new OpenAiCompatibleProvider(profile, fetch);
+    await drain(provider);
+    await drain(provider);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(bodies[0]).toHaveProperty("prompt_cache_key", "same-session");
+    expect(bodies[1]).not.toHaveProperty("prompt_cache_key");
+    expect(bodies[2]).not.toHaveProperty("prompt_cache_key");
+  });
 });

@@ -1,0 +1,254 @@
+import { apiRequest } from "./api.js";
+import { formatTaskStatus, getLocale, t } from "./i18n.js";
+import {
+  esc,
+  formatRelativeTime,
+  formatTime,
+  openConfirmDialog,
+  showToast,
+  statusPillClass,
+} from "./utils.js";
+
+const tr = (zh, en) => (getLocale() === "zh-CN" ? zh : en);
+const channels = ["remote", "a2a", "rpc"];
+const traceLink = (id) => "#/collaboration?task=" + encodeURIComponent(id);
+const taskLink = (id) => "#/tasks?taskId=" + encodeURIComponent(id);
+const shortClientId = (id) => {
+  const s = String(id || "");
+  if (s.length <= 18) return s;
+  return `${s.slice(0, 8)}…${s.slice(-6)}`;
+};
+const formatClientRef = (id, clientMap) => {
+  if (!id) return esc(tr("未指定", "Unspecified"));
+  const c = clientMap?.get(id);
+  if (c?.clientName) {
+    return `<span title="${esc(id)}">${esc(c.clientName)}</span>`;
+  }
+  return `<span class="mono" title="${esc(id)}">${esc(shortClientId(id))}</span>`;
+};
+const status = (node) =>
+  `<span class="df-pill ${statusPillClass(node.status)}">${esc(formatTaskStatus(node.status))}</span>`;
+
+function graph(nodes, clientMap) {
+  const edges = new Map();
+  for (const node of nodes) {
+    if (!node.taskId.startsWith("a2a_")) continue;
+    const key = JSON.stringify([node.controllerId, node.clientId]);
+    if (!edges.has(key)) edges.set(key, []);
+    edges.get(key).push(node);
+  }
+  return `<section class="df-card"><div class="df-card-header"><strong>${tr("A2A 协作关系", "A2A connections")}</strong><span class="df-nav-badge">${edges.size}</span></div>
+ <p class="df-flow-note">${tr("按保留任务聚合。发起端由调用方声明，未经身份验证。选择连线查看执行链。", "Retained tasks grouped by caller and destination. Caller IDs are self-reported. Expand a connection to trace its tasks.")}</p>
+ ${
+   [...edges.values()]
+     .map((group) => {
+       const last = group.at(-1);
+       return `<details class="df-edge" data-edge="${esc(JSON.stringify([last.controllerId, last.clientId]))}"><summary><span>${formatClientRef(last.controllerId, clientMap)}</span><span class="df-edge-line"><b>${group.length}</b> →</span><span>${formatClientRef(last.clientId, clientMap)}</span></summary>
+ ${group
+   .reverse()
+   .map(
+     (n) =>
+       `<a class="df-row" href="${traceLink(n.taskId)}">${status(n)}<span class="mono">${esc(n.taskId)}</span><span class="muted">${esc(formatTime(n.createdAt))}</span></a>`,
+   )
+   .join("")}</details>`;
+     })
+     .join("") ||
+   `<div class="df-flow-note" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>${tr("暂无 A2A 任务", "No A2A tasks yet")}</span><a class="df-btn df-btn-sm" href="#/agents">${tr("前往「设备」查看 A2A 接入与调用指南 →", "Open Devices for A2A setup & curl guide →")}</a></div>`
+}</section>`;
+}
+
+function trace(nodes, id, clientMap) {
+  const index = new Map(nodes.map((n) => [n.taskId, n]));
+  let root = index.get(id);
+  if (!root) return `<p>${tr("任务不存在或已过期", "Task unavailable or expired")}</p>`;
+  const visited = new Set();
+  const children = new Map();
+  for (const n of nodes) {
+    if (!children.has(n.parentTaskId)) children.set(n.parentTaskId, []);
+    children.get(n.parentTaskId).push(n);
+  }
+  while (index.has(root.parentTaskId) && !visited.has(root.taskId)) {
+    visited.add(root.taskId);
+    root = index.get(root.parentTaskId);
+  }
+  visited.clear();
+  const queue = [[root, 0]],
+    rows = [];
+  while (queue.length) {
+    const [node, depth] = queue.pop();
+    if (visited.has(node.taskId)) continue;
+    visited.add(node.taskId);
+    const elapsed =
+      node.finishedAt === null
+        ? ""
+        : ` · ${((node.finishedAt - node.createdAt) / 1000).toFixed(1)}s`;
+    rows.push(`<article class="df-trace ${id === node.taskId ? "is-current" : ""}" style="margin-inline-start:${Math.min(depth, 5) * 12}px">
+ <div class="df-row-title">${depth ? "↳" : ""} ${status(node)} <b>${esc(node.action)}</b> · ${formatClientRef(node.clientId, clientMap)}</div>
+ <div class="df-row-meta">${esc(formatTime(node.createdAt))}${elapsed} · ${esc(node.taskId)}</div>
+ ${node.parentTaskId ? `<div class="df-row-meta">${tr("父任务", "Parent")} · ${index.has(node.parentTaskId) ? `<a href="${traceLink(node.parentTaskId)}">${esc(node.parentTaskId)}</a>` : tr("已不在保留范围", "No longer retained")}</div>` : ""}
+ <a class="df-btn df-btn-sm" href="${taskLink(node.taskId)}">${tr("查看任务", "View task")}</a></article>`);
+    for (const child of [...(children.get(node.taskId) || [])].reverse())
+      queue.push([child, depth + 1]);
+  }
+  return `<section class="df-card"><div class="df-card-header"><strong>${tr("执行链", "Execution chain")} · ${rows.length}</strong><a href="#/collaboration">${t("nav.collaboration")}</a></div>${rows.join("")}</section>`;
+}
+
+function permissions(access, clients, nodes, clientMap) {
+  const realClients = (clients || []).filter((c) => c && !c.synthetic);
+  const devices = new Set([
+    ...access.devices.map((d) => d.clientId),
+    ...realClients.map((c) => c.clientId),
+    ...nodes.map((n) => n.clientId).filter(Boolean),
+  ]);
+  const sortedDevices = [...devices].sort((a, b) => {
+    const ca = clientMap.get(a);
+    const cb = clientMap.get(b);
+    return (
+      Number(Boolean(cb?.online)) - Number(Boolean(ca?.online)) ||
+      Number(cb?.lastSeenAt || 0) - Number(ca?.lastSeenAt || 0) ||
+      a.localeCompare(b)
+    );
+  });
+  const locale = getLocale();
+  const titles = [tr("远控派发", "Remote tasks"), "A2A", tr("实时操作", "Live RPC")];
+  const row = (id, rule) => {
+    const info = id ? clientMap.get(id) : null;
+    const legendHtml = id
+      ? `<span class="df-rule-legend-inner">
+          <span class="df-live-dot ${info?.online ? "" : "is-off"}"></span>
+          <span>${esc(info?.clientName || shortClientId(id))}</span>
+          <span class="df-pill ${info?.online ? "df-pill-green" : ""}">${esc(info?.online ? t("common.online") : t("common.offline"))}</span>
+          ${info?.clientName ? `<span class="muted mono" style="font-size:11px" title="${esc(id)}">${esc(shortClientId(id))}</span>` : ""}
+          ${info?.lastSeenAt ? `<span class="muted" style="font-size:11px">${esc(formatRelativeTime(info.lastSeenAt, locale))}</span>` : ""}
+        </span>`
+      : esc(tr("租户总开关", "Tenant controls"));
+    return `<fieldset class="df-rule" data-device="${esc(id)}"><legend>${legendHtml}</legend>
+ ${channels.map((key, i) => `<label><input type="checkbox" name="${key}" ${rule?.[key] === false ? "" : "checked"}> ${titles[i]}</label>`).join("")}</fieldset>`;
+  };
+  return `<form class="df-card" id="df-access"><div class="df-card-header"><strong>${t("nav.access")}</strong><button class="df-btn df-btn-primary" disabled>${t("common.save")}</button></div>
+ <p class="df-flow-note">${tr("总开关关闭后，设备无法单独开启。实时操作包括读取页面、脚本和会话。限制某设备派发后，须明确指定获准的目标。已创建任务不受影响。", "Tenant restrictions override devices. Live RPC includes page reads, scripts and conversations. With restricted devices, specify an allowed target. Existing tasks are unaffected.")}</p>
+ ${row("", access)}${sortedDevices
+   .map((id) =>
+     row(
+       id,
+       access.devices.find((d) => d.clientId === id),
+     ),
+   )
+   .join("")}</form>`;
+}
+
+export async function renderCollaboration(container, ctx, view, id, isPoll) {
+  const existing = container.querySelector("#df-access");
+  if (existing?.dataset.dirty && view === "access") {
+    if (isPoll || existing.inert) return;
+    if (
+      !(await openConfirmDialog({
+        title: t("nav.access"),
+        description: tr(
+          "放弃未保存的更改并重新加载权限？",
+          "Discard edits and reload permissions?",
+        ),
+        confirmLabel: t("common.refresh"),
+      })) ||
+      !existing.isConnected
+    )
+      return;
+  }
+  if (isPoll && view === "access") return;
+  const previous = container.querySelector(".df-flow");
+  const background = isPoll && previous;
+  const slot = document.createElement("div");
+  slot.className = "df-page df-flow";
+  slot.textContent = t("common.loading");
+  if (!background) container.replaceChildren(slot);
+  try {
+    const { nodes, access } = await apiRequest("/console/collaboration");
+    if (background ? !previous.isConnected : !slot.isConnected) return;
+    if (background && previous.snapshot === JSON.stringify(nodes)) return;
+    if (view === "collaboration") slot.snapshot = JSON.stringify(nodes);
+    const allClients = ctx.allClients || ctx.clients || [];
+    const clientMap = new Map(allClients.map((c) => [c.clientId, c]));
+    slot.innerHTML =
+      view === "access"
+        ? permissions(access, allClients, nodes, clientMap)
+        : id
+          ? trace(nodes, id, clientMap)
+          : graph(nodes, clientMap);
+    if (background) {
+      const open = new Set(
+        [...previous.querySelectorAll("details[open]")].map((el) => el.dataset.edge),
+      );
+      const focus = document.activeElement?.closest("details")?.dataset.edge;
+      const href = document.activeElement?.getAttribute("href");
+      const scroll = container.scrollTop;
+      for (const edge of slot.querySelectorAll("details")) edge.open = open.has(edge.dataset.edge);
+      container.replaceChildren(slot);
+      container.scrollTop = scroll;
+      const edge = [...slot.querySelectorAll("details")].find((el) => el.dataset.edge === focus);
+      const restore = href
+        ? [...slot.querySelectorAll("a")].find((el) => el.getAttribute("href") === href)
+        : edge?.querySelector("summary");
+      restore?.focus({ preventScroll: true });
+    }
+    const form = slot.querySelector("form");
+    if (!form) return;
+    const save = form.querySelector("button");
+    form.onchange = () => {
+      form.dataset.dirty = "true";
+      save.disabled = false;
+    };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (save.disabled) return;
+      save.disabled = true;
+      try {
+        if (
+          !(await openConfirmDialog({
+            title: t("nav.access"),
+            description: tr("将权限变更应用到当前租户？", "Apply the changes to this tenant?"),
+            confirmLabel: t("common.save"),
+          })) ||
+          !form.isConnected
+        )
+          return;
+        const [tenant, ...rules] = [...form.querySelectorAll("fieldset")].map((field) => ({
+          clientId: field.dataset.device,
+          ...Object.fromEntries(
+            channels.map((key) => [key, field.querySelector("input[name=" + key + "]").checked]),
+          ),
+        }));
+        const { clientId: _, ...flags } = tenant;
+        const body = {
+          revision: access.revision,
+          ...flags,
+          devices: rules.filter((rule) => channels.some((k) => !rule[k])),
+        };
+        form.inert = true;
+        const result = await apiRequest("/console/access", { method: "PUT", body });
+        if (!form.isConnected) return;
+        access.revision = result.access.revision;
+        delete form.dataset.dirty;
+        showToast(tr("权限已保存", "Permissions saved"), "success");
+      } catch (error) {
+        if (form.isConnected) {
+          showToast(error.message, "error");
+          if (error.status === 409 && !form.querySelector("[data-reload]")) {
+            const reload = document.createElement("button");
+            reload.className = "df-btn";
+            reload.type = "button";
+            reload.dataset.reload = "1";
+            reload.textContent = tr("重新加载权限", "Reload permissions");
+            reload.onclick = () => renderCollaboration(container, ctx, view, id, false);
+            save.after(reload);
+          }
+        }
+      } finally {
+        form.inert = false;
+        save.disabled = !form.dataset.dirty;
+      }
+    };
+  } catch (error) {
+    if (slot.isConnected) slot.textContent = error.message;
+    else if (background && previous.isConnected) showToast(error.message, "error");
+  }
+}

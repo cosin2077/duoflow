@@ -180,3 +180,69 @@ test("A2A uses actual remote ownership, persists interruptions and never reports
   assert.equal((await get()).artifacts?.[0]?.parts[0]?.text, "done");
   assert.equal((await get()).status.state, "TASK_STATE_COMPLETED");
 });
+
+test("hosted tasks survive restart, wait until due and are fenced to the assigned browser", async (t) => {
+  const root = await setup(t);
+  let now = 1000;
+  let store = createRemoteTaskStore({ root, now: () => now });
+  t.after(() => store.shutdown());
+  const endpoint = {
+    clientId: "worker",
+    a2aVersion: "1.0",
+    documentId: "doc",
+    documentSequence: 1,
+    tab: { tabId: "7", host: "example.test" },
+  };
+  const input = {
+    action: "tab.open_run",
+    target: { clientId: "worker" },
+    input: { text: "test", url: "https://site.test/" },
+    idempotencyKey: "scheduled",
+  };
+  const { task } = await store.create(input, "a2a", 5000);
+  assert.equal(task.blockedReason, "scheduled:5000");
+  assert.equal((await store.claim(endpoint)).task, null);
+  await store.shutdown();
+  store = createRemoteTaskStore({ root, now: () => now });
+  await store.upsertEndpoint(endpoint);
+  assert.deepEqual(await store.claimForClient("worker"), []);
+  await assert.rejects(store.create(input, "a2a", 6000), /idempotencyKey/);
+  now = 5000;
+  await store.sweep();
+  assert.equal((await store.create(input, "a2a", 5000)).created, false);
+  assert.equal((await store.claim({ ...endpoint, clientId: "other" })).task, null);
+  const claimed = await store.claimForClient("worker");
+  assert.equal(claimed[0]?.task.taskId, task.taskId);
+  assert.deepEqual(await store.claimForClient("worker"), []);
+  assert.equal((await store.cancel(task.taskId)).status, "cancelled");
+});
+
+test("console login does not authorize A2A access without an explicit bearer", async (t) => {
+  const root = await setup(t);
+  const config = loadConfig(
+    [],
+    {
+      WA_A2A_ORIGIN: "https://server.test",
+      WA_AUTH_TOKEN: crypto.randomUUID(),
+      WA_ROOT_API_ALIAS: "true",
+    },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+  const login = await app.inject({
+    method: "POST",
+    url: "/api/console/auth/login",
+    payload: { mode: "token", token: config.authToken },
+  });
+  assert.equal(login.statusCode, 200);
+  const cookie = String(login.headers["set-cookie"]).split(";")[0] ?? "";
+  assert.ok(cookie.startsWith("duoflow_console_sid="));
+  const result = await app.inject({
+    url: "/api/a2a/tasks",
+    headers: { cookie, "a2a-version": "1.0" },
+  });
+  assert.equal(result.statusCode, 401);
+  assert.equal((await app.inject("/.well-known/agent-card.json")).statusCode, 200);
+  assert.equal((await app.inject("/")).statusCode, 200);
+});

@@ -253,10 +253,21 @@ export function replyCopyText(steps: readonly CanonicalMessage[]): string {
     .join("\n\n");
 }
 
+export interface TraceRoundSegment {
+  id: string;
+  reasoning?: string | undefined;
+  toolCalls: CanonicalToolCall[];
+  toolResults: CanonicalMessage[];
+  traceDurationMs?: number | undefined;
+  streaming: boolean;
+  thinking: boolean;
+}
+
 export interface MergedCompactTrace {
   reasoning?: string | undefined;
   toolCalls: CanonicalToolCall[];
   toolResults: CanonicalMessage[];
+  segments: TraceRoundSegment[];
   runOutcome?: CanonicalMessage["runOutcome"] | undefined;
   incompleteReason?: string | undefined;
   traceError?: string | undefined;
@@ -279,6 +290,7 @@ export function mergeCompactTraceEntries(
   const reasonings: string[] = [];
   const toolCalls: CanonicalToolCall[] = [];
   const toolResults: CanonicalMessage[] = [];
+  const segments: TraceRoundSegment[] = [];
   let traceDurationMs: number | undefined;
   let runDurationMs: number | undefined;
   let runOutcome: CanonicalMessage["runOutcome"] | undefined;
@@ -288,9 +300,41 @@ export function mergeCompactTraceEntries(
 
   for (const { message, toolResults: results } of entries) {
     const r = message.reasoning?.trim();
+    const calls = message.toolCalls ?? [];
+    const isMessageStreaming = message.id === streamingAssistantId;
+    const isMessageThinking = Boolean(
+      isMessageStreaming && r && !message.content.trim() && !calls.length,
+    );
     if (r && reasonings[reasonings.length - 1] !== r) reasonings.push(r);
-    if (message.toolCalls?.length) toolCalls.push(...message.toolCalls);
+    if (calls.length) toolCalls.push(...calls);
     if (results.length) toolResults.push(...results);
+    if (r || calls.length || isMessageThinking) {
+      const prevSegment = segments[segments.length - 1];
+      const duplicateReasoningOnly =
+        Boolean(r) &&
+        calls.length === 0 &&
+        prevSegment !== undefined &&
+        prevSegment.toolCalls.length === 0 &&
+        prevSegment.reasoning === r;
+      if (duplicateReasoningOnly && prevSegment) {
+        if (typeof message.traceDurationMs === "number") {
+          prevSegment.traceDurationMs =
+            (prevSegment.traceDurationMs ?? 0) + message.traceDurationMs;
+        }
+        prevSegment.streaming = prevSegment.streaming || isMessageStreaming;
+        prevSegment.thinking = prevSegment.thinking || isMessageThinking;
+      } else {
+        segments.push({
+          id: message.id,
+          reasoning: r || undefined,
+          toolCalls: calls,
+          toolResults: results,
+          traceDurationMs: message.traceDurationMs,
+          streaming: isMessageStreaming,
+          thinking: isMessageThinking,
+        });
+      }
+    }
     if (typeof message.traceDurationMs === "number") {
       traceDurationMs = (traceDurationMs ?? 0) + message.traceDurationMs;
     }
@@ -298,7 +342,7 @@ export function mergeCompactTraceEntries(
     if (message.runOutcome !== undefined) runOutcome = message.runOutcome;
     if (message.incompleteReason !== undefined) incompleteReason = message.incompleteReason;
     if (message.traceError !== undefined) traceError = message.traceError;
-    if (message.id === streamingAssistantId) streaming = true;
+    if (isMessageStreaming) streaming = true;
   }
 
   const last = entries[entries.length - 1]?.message;
@@ -311,6 +355,7 @@ export function mergeCompactTraceEntries(
     reasoning: reasonings.length ? reasonings.join("\n\n") : undefined,
     toolCalls,
     toolResults,
+    segments,
     runOutcome,
     incompleteReason,
     traceError,

@@ -1,5 +1,10 @@
 import { ProviderKindSchema, RunModeSchema } from "@duoflow/contracts";
 import { z } from "zod";
+import {
+  setSearchEndpoint,
+  switchSearchProvider,
+  updateSearchApiKey,
+} from "../../features/search/config";
 import type { SettingsStore } from "./settings";
 
 export const MANAGED_BOOTSTRAP_REVISION_KEY = "managedBootstrapRevision.v1";
@@ -31,7 +36,7 @@ const ManagedServerSchema = z
 
 const ManagedSearchSchema = z
   .object({
-    provider: z.enum(["anysearch", "tavily", "brave", "searxng"]).default("anysearch"),
+    provider: z.enum(["anysearch", "tavily", "brave", "deepseek", "searxng"]).default("anysearch"),
     apiKey: z.string().max(10_000).default(""),
     endpoint: z.string().max(2_000).default(""),
   })
@@ -172,16 +177,11 @@ export async function applyManagedBootstrap(
       };
     }
     if (policy.search) {
-      nextServices.search = {
-        ...current.services.search,
-        provider: policy.search.provider,
-        apiKey: policy.search.apiKey,
-        endpoint: policy.search.endpoint,
-        apiKeys: {
-          ...current.services.search.apiKeys,
-          [policy.search.provider]: policy.search.apiKey,
-        },
-      };
+      const selected = switchSearchProvider(current.services.search, policy.search.provider);
+      nextServices.search = updateSearchApiKey(
+        setSearchEndpoint(selected, policy.search.endpoint),
+        policy.search.apiKey,
+      );
     }
     await settings.saveDomain("services", nextServices);
   }

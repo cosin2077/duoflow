@@ -1,0 +1,4240 @@
+import { api } from "./api.js";
+import { formatOutcomeLabel, formatSignalLabel, formatTriageStatus, getLocale, t } from "./i18n.js";
+import {
+  renderAnalyticsDashboard,
+  renderCompareView,
+  renderDiffLinesHtml,
+} from "./traj-analytics.js";
+import {
+  buildContextTrendData,
+  buildEvalFixtureExport,
+  buildRunCausalSteps,
+  buildToolLookup,
+  buildTrajectoryInsights,
+  buildWaterfallData,
+  computeLineDiff,
+  extractSystemPromptEntry,
+  extractToolSetEntry,
+  getToolCallErrorValue,
+  isGhostModelCall,
+  isModelCallError,
+  isToolCallError,
+  normalizeUsage,
+  projectLatestPayloadForDisplay,
+  TRIAGE_TAG_PRESETS,
+} from "./traj-diagnostics.js";
+import {
+  bindRovingListbox,
+  bindTablistKeys,
+  captureError,
+  downloadJson,
+  esc,
+  formatBytes,
+  formatCapturedError,
+  formatDuration,
+  formatNumber,
+  formatRelativeTime,
+  formatTime,
+  icon,
+  openConfirmDialog,
+  positionTabIndicator,
+  prefersReducedMotion,
+  prettyJson,
+  renderEmptyState,
+  renderErrorBanner,
+  renderSkeletonRows,
+  safeCopy,
+  setButtonBusy,
+  showToast,
+  statusPillClass,
+} from "./utils.js";
+
+const MAX_DETAIL_CACHE_ENTRIES = 8;
+const TIMELINE_INITIAL_ITEMS = 36;
+const TIMELINE_PAGE_SIZE = 50;
+const PRE_CHUNK_CHARS = 65_536;
+const LARGE_BLOCK_STEP_CHARS = 80_000;
+const SEARCH_DEBOUNCE_MS = 160;
+const MAX_INLINE_JSON_PARSE_CHARS = 120_000;
+
+const utf8Encoder = new TextEncoder();
+const formattedJsonCache = new WeakMap();
+
+function getCachedFormattedJson(doc, cacheKey, computeObj) {
+  let docMap = doc && typeof doc === "object" ? formattedJsonCache.get(doc) : null;
+  if (!docMap && doc && typeof doc === "object") {
+    docMap = new Map();
+    formattedJsonCache.set(doc, docMap);
+  }
+  const existing = docMap?.get(cacheKey);
+  if (existing) return existing;
+
+  const text = prettyJson(typeof computeObj === "function" ? computeObj() : computeObj);
+  let cachedLines = null;
+  let cachedBytes = null;
+  const entry = {
+    text,
+    getByteLength() {
+      if (cachedBytes === null) {
+        cachedBytes = utf8Encoder.encode(text).byteLength;
+      }
+      return cachedBytes;
+    },
+    getLines() {
+      if (cachedLines === null) {
+        cachedLines = text.split("\n");
+      }
+      return cachedLines;
+    },
+  };
+  docMap?.set(cacheKey, entry);
+  return entry;
+}
+
+const state = {
+  search: "",
+  outcome: "all",
+  issuesOnly: false,
+  client: "",
+  signal: "",
+  model: "",
+  origin: "",
+  version: "",
+  triageStatus: "",
+  sortBy: "newest", // newest | duration | tokens | failures | cacheAsc
+  filtersExpanded: false,
+  // Right-pane mode: "analytics" | "inspector" | "compare"
+  rightMode: "analytics",
+  analyticsDays: 0,
+  analyticsData: null,
+  analyticsLoading: false,
+  analyticsError: null,
+  analyticsReqSeq: 0,
+  // Compare mode
+  compareIds: [],
+  // Inspector state
+  selectedId: null,
+  lastRenderedDocId: null,
+  detailTab: "timeline", // timeline | diag | defs | payload | triage | raw
+  timelineFilter: "all", // all | conv | runs | errors
+  timelineLimit: TIMELINE_INITIAL_ITEMS,
+  timelineItems: [],
+  timelineRenderedCount: 0,
+  rawSearch: "",
+  payloadSearch: "",
+  payloadHideSystem: true,
+  payloadHideTools: true,
+  searchDebounceTimer: null,
+  loadingId: null,
+  skeletonTimer: null,
+  mobilePane: "list", // list | detail
+  detailCache: new Map(),
+  errorCache: new Map(),
+  inFlight: new Map(),
+  revisions: new Map(),
+  openDetails: new Set(),
+  expandedLargeBlocks: new Map(),
+  largeTextRegistry: new Map(),
+  lazyDetailRenderers: new Map(),
+  copyTextRegistry: new Map(),
+  copySeq: 0,
+  lastContainer: null,
+  lastCtx: null,
+};
+
+function putDetailCache(id, doc) {
+  state.detailCache.delete(id);
+  state.detailCache.set(id, doc);
+  if (state.detailCache.size <= MAX_DETAIL_CACHE_ENTRIES) return;
+  for (const cachedId of state.detailCache.keys()) {
+    if (state.detailCache.size <= MAX_DETAIL_CACHE_ENTRIES) break;
+    if (cachedId === id || cachedId === state.selectedId || state.compareIds.includes(cachedId)) {
+      continue;
+    }
+    state.detailCache.delete(cachedId);
+  }
+}
+
+function registerCopyText(textOrFn) {
+  const key = `cp-${++state.copySeq}`;
+  state.copyTextRegistry.set(
+    key,
+    typeof textOrFn === "function" ? textOrFn : String(textOrFn ?? ""),
+  );
+  return key;
+}
+
+function resolveCopyText(key) {
+  const entry = state.copyTextRegistry.get(key);
+  if (typeof entry === "function") return String(entry() ?? "");
+  return String(entry ?? "");
+}
+
+function clearInspectorRegistries() {
+  clearTimeout(state.searchDebounceTimer);
+  state.searchDebounceTimer = null;
+  state.largeTextRegistry.clear();
+  state.lazyDetailRenderers.clear();
+  state.copyTextRegistry.clear();
+  state.timelineItems = [];
+  state.timelineRenderedCount = 0;
+}
+
+export function resetTrajectoriesState() {
+  clearTimeout(state.skeletonTimer);
+  state.skeletonTimer = null;
+  clearTimeout(state.searchDebounceTimer);
+  state.searchDebounceTimer = null;
+  state.search = "";
+  state.outcome = "all";
+  state.issuesOnly = false;
+  state.client = "";
+  state.signal = "";
+  state.model = "";
+  state.origin = "";
+  state.version = "";
+  state.triageStatus = "";
+  state.sortBy = "newest";
+  state.filtersExpanded = false;
+  state.rightMode = "analytics";
+  state.analyticsDays = 0;
+  state.analyticsData = null;
+  state.analyticsLoading = false;
+  state.analyticsError = null;
+  state.analyticsReqSeq += 1;
+  state.compareIds = [];
+  state.selectedId = null;
+  state.lastRenderedDocId = null;
+  state.detailTab = "timeline";
+  state.timelineFilter = "all";
+  state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+  state.timelineItems = [];
+  state.timelineRenderedCount = 0;
+  state.rawSearch = "";
+  state.payloadSearch = "";
+  state.payloadHideSystem = true;
+  state.payloadHideTools = true;
+  state.loadingId = null;
+  state.mobilePane = "list";
+  state.detailCache.clear();
+  state.errorCache.clear();
+  state.inFlight.clear();
+  state.revisions.clear();
+  state.openDetails.clear();
+  state.expandedLargeBlocks.clear();
+  state.largeTextRegistry.clear();
+  state.lazyDetailRenderers.clear();
+  state.copyTextRegistry.clear();
+  state.copySeq = 0;
+}
+
+export function selectTrajectoryId(id) {
+  const next = id || null;
+  if (state.selectedId !== next) {
+    state.selectedId = next;
+    state.timelineFilter = "all";
+    state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+    state.rawSearch = "";
+    state.payloadSearch = "";
+    state.openDetails.clear();
+    state.expandedLargeBlocks.clear();
+  }
+  if (next) {
+    state.rightMode = "inspector";
+    state.mobilePane = "detail";
+  } else {
+    state.rightMode = "analytics";
+    state.mobilePane = "list";
+  }
+}
+
+export function getSelectedTrajectoryId() {
+  return state.selectedId;
+}
+
+export function getTrajectoryFilters() {
+  return {
+    client: state.client,
+    model: state.model,
+    origin: state.origin,
+    version: state.version,
+    triageStatus: state.triageStatus,
+    sortBy: state.sortBy,
+    search: state.search,
+    outcome: state.outcome,
+    issuesOnly: state.issuesOnly,
+    signal: state.signal,
+  };
+}
+
+export function setTrajectoryFilters(partial) {
+  if (!partial) return;
+  if ("sortBy" in partial)
+    state.sortBy = ["duration", "tokens", "failures", "cacheAsc"].includes(partial.sortBy)
+      ? partial.sortBy
+      : "newest";
+  if ("search" in partial) state.search = partial.search || "";
+  if ("outcome" in partial) state.outcome = partial.outcome || "all";
+  if ("issuesOnly" in partial) state.issuesOnly = Boolean(partial.issuesOnly);
+  if ("client" in partial) state.client = partial.client || "";
+  if ("signal" in partial) state.signal = partial.signal || "";
+  if ("model" in partial) state.model = partial.model || "";
+  if ("origin" in partial) state.origin = partial.origin || "";
+  if ("version" in partial) state.version = partial.version || "";
+  if ("triageStatus" in partial) state.triageStatus = partial.triageStatus || "";
+}
+
+export function focusTrajectorySearch() {
+  const el = document.getElementById("tr-search");
+  if (el) {
+    el.focus();
+    el.select();
+  }
+}
+
+function syncMobilePaneClass(container) {
+  const splitRoot = container?.querySelector("#tr-split-root");
+  if (!splitRoot) return;
+  const showDetail =
+    state.mobilePane === "detail" &&
+    (state.rightMode === "analytics" || state.rightMode === "compare" || Boolean(state.selectedId));
+  splitRoot.classList.toggle("is-mobile-detail", showDetail);
+}
+
+function rerenderActiveInspector(previous) {
+  const container = state.lastContainer;
+  const ctx = state.lastCtx;
+  if (!container?.isConnected || container.dataset.view !== "trajectories" || !ctx) return;
+  renderRightPane(container, ctx, previous);
+}
+
+async function loadAnalytics(force = false) {
+  if (state.analyticsLoading && !force) return;
+  const reqId = ++state.analyticsReqSeq;
+  state.analyticsLoading = true;
+  state.analyticsError = null;
+  try {
+    const res = await api.trajectoryAnalytics({
+      days: state.analyticsDays,
+      ...(state.client ? { client: state.client } : {}),
+    });
+    if (reqId !== state.analyticsReqSeq) return;
+    state.analyticsData = res;
+  } catch (err) {
+    if (reqId !== state.analyticsReqSeq) return;
+    state.analyticsError = captureError(err, "error.loadFailed");
+  } finally {
+    if (reqId === state.analyticsReqSeq) {
+      state.analyticsLoading = false;
+      if (state.rightMode === "analytics") rerenderActiveInspector();
+    }
+  }
+}
+
+export function stepTrajectorySelection(delta) {
+  const container = state.lastContainer;
+  const ctx = state.lastCtx;
+  if (!container?.isConnected || !ctx) return false;
+  const filtered = sortItems(filterItems(ctx.trajectories || []));
+  if (filtered.length === 0) return false;
+  const idx = filtered.findIndex((it) => it.id === state.selectedId);
+  const nextIdx =
+    idx < 0
+      ? delta > 0
+        ? 0
+        : filtered.length - 1
+      : Math.max(0, Math.min(filtered.length - 1, idx + delta));
+  const target = filtered[nextIdx];
+  if (!target || target.id === state.selectedId) return false;
+
+  const listEl = container.querySelector("#tr-list-scroll");
+  const focusInList = Boolean(listEl?.contains(document.activeElement));
+
+  state.selectedId = target.id;
+  state.rightMode = "inspector";
+  state.timelineFilter = "all";
+  state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+  state.rawSearch = "";
+  state.payloadSearch = "";
+  state.openDetails.clear();
+  state.expandedLargeBlocks.clear();
+  state.mobilePane = "detail";
+  syncMobilePaneClass(container);
+  ctx.onSelectTrajectory?.(target.id);
+
+  if (listEl) {
+    listEl.querySelectorAll("[data-traj-id]").forEach((el) => {
+      const active = el.getAttribute("data-traj-id") === target.id;
+      el.classList.toggle("is-selected", active);
+      el.setAttribute("aria-selected", String(active));
+      el.tabIndex = active ? 0 : -1;
+      if (active) {
+        el.scrollIntoView({ block: "nearest" });
+        if (focusInList) el.focus({ preventScroll: true });
+      }
+    });
+  }
+  selectAndLoadDetail(target.id, container, ctx);
+  return true;
+}
+
+function selectAndLoadDetail(id, container, ctx) {
+  clearTimeout(state.skeletonTimer);
+  state.skeletonTimer = null;
+  if (!id) {
+    state.loadingId = null;
+    renderRightPane(container, ctx);
+    return;
+  }
+  if (state.detailCache.has(id) || state.errorCache.has(id)) {
+    state.loadingId = null;
+    renderRightPane(container, ctx);
+    return;
+  }
+  void loadDetail(id);
+}
+
+function revision(item) {
+  return item && JSON.stringify([item.receivedAt, item.runId, item.runCount, item.sizeBytes]);
+}
+
+export async function refreshTrajectoryDetails(items, manual, visible) {
+  const active = new Set(
+    !visible
+      ? []
+      : state.rightMode === "compare"
+        ? state.compareIds
+        : state.rightMode === "inspector" && state.selectedId
+          ? [state.selectedId]
+          : [],
+  );
+  const requests = [];
+  for (const item of items) {
+    const id = item.id;
+    const cached = state.detailCache.get(id);
+    const pending = state.inFlight.get(id);
+    const stale = (pending?.revision ?? state.revisions.get(id)) !== revision(item);
+    if (!active.has(id)) {
+      if (stale) {
+        state.detailCache.delete(id);
+        state.errorCache.delete(id);
+        state.revisions.delete(id);
+        state.inFlight.delete(id);
+      }
+      continue;
+    }
+    if (
+      manual ||
+      (stale && (cached || pending || state.errorCache.has(id))) ||
+      (cached && state.errorCache.has(id))
+    ) {
+      requests.push(loadDetail(id, true, item));
+    }
+    active.delete(id);
+  }
+  if (manual) for (const id of active) requests.push(loadDetail(id, true));
+  return (await Promise.all(requests)).filter(Boolean);
+}
+
+async function loadDetail(id, force = false, summary) {
+  if (!id || (!force && state.inFlight.has(id))) return;
+  if (!force && (state.detailCache.has(id) || state.errorCache.has(id))) {
+    rerenderActiveInspector();
+    return;
+  }
+  const previous = state.detailCache.get(id);
+  const item = summary ?? state.lastCtx?.trajectories?.find((row) => row.id === id);
+  const request = { revision: revision(item) };
+  state.inFlight.set(id, request);
+  if (!previous) {
+    state.errorCache.delete(id);
+    state.loadingId = id;
+    clearTimeout(state.skeletonTimer);
+    state.skeletonTimer = setTimeout(() => {
+      if (state.loadingId === id && (state.selectedId === id || state.compareIds.includes(id)))
+        rerenderActiveInspector();
+    }, 120);
+  }
+  let updated = false;
+  try {
+    const res = await api.getTrajectory(id);
+    if (state.inFlight.get(id) !== request) return;
+    const doc = res?.trajectory ?? res;
+    if (!Array.isArray(doc?.runs)) throw new Error(t("traj.invalidData"));
+    if (
+      Number(doc.meta?.receivedAt) <
+      Math.max(item?.receivedAt ?? 0, previous?.meta?.receivedAt ?? 0)
+    )
+      throw new Error(t("error.loadFailed"));
+    putDetailCache(id, doc);
+    if (!item?.runSources && state.lastContainer?.dataset.view === "trajectories") {
+      const badge = state.lastContainer.querySelector(
+        `[data-traj-id="${CSS.escape(id)}"] .df-run-count`,
+      );
+      if (badge && item) badge.outerHTML = runBadge(item);
+    }
+    state.revisions.set(id, request.revision);
+    state.errorCache.delete(id);
+    updated = true;
+  } catch (err) {
+    if (state.inFlight.get(id) !== request) return;
+    const missing = err.status === 400 || err.status === 404;
+    if (missing) state.detailCache.delete(id);
+    if (!previous) state.revisions.set(id, request.revision);
+    const error = missing
+      ? {
+          i18nKey: "traj.notFoundTitle",
+          message: "",
+          fallbackKey: "traj.notFoundTitle",
+          isNotFound: true,
+        }
+      : { ...captureError(err, "error.loadFailed"), isNotFound: false };
+    state.errorCache.set(id, error);
+    return error;
+  } finally {
+    if (state.inFlight.get(id) === request) {
+      state.inFlight.delete(id);
+      if (state.loadingId === id) {
+        clearTimeout(state.skeletonTimer);
+        state.skeletonTimer = null;
+        state.loadingId = null;
+      }
+      if (
+        (updated || !state.detailCache.has(id)) &&
+        ((state.rightMode === "inspector" && state.selectedId === id) ||
+          (state.rightMode === "compare" && state.compareIds.includes(id)))
+      ) {
+        rerenderActiveInspector(previous);
+      }
+    }
+  }
+}
+
+function runBadge(item) {
+  const doc = state.detailCache.get(item.id);
+  const sources = item.runSources ?? doc?.runs?.map((run) => run.source) ?? [];
+  const count = item.runCount ?? doc?.runs?.length;
+  if (count == null) return "";
+  const zh = getLocale() === "zh-CN";
+  const labels = new Set(
+    sources
+      .map(
+        (source) =>
+          ({
+            "server-remote": zh ? "远控" : "Remote",
+            user: zh ? "手动" : "Manual",
+            a2a: "A2A",
+            runtime: zh ? "运行时" : "Runtime",
+            system: zh ? "系统" : "System",
+          })[source],
+      )
+      .filter((v) => typeof v === "string"),
+  );
+  const source = labels.size > 1 ? (zh ? "混合" : "Mixed") : [...labels][0];
+  return `<span class="df-pill df-run-count">${source ? esc(source) + " · " : ""}${formatNumber(count)} ${zh ? "轮" : count === 1 ? "run" : "runs"}</span>`;
+}
+
+function showNewRuns(pane, added, doc, item, id) {
+  const zh = getLocale() === "zh-CN";
+  const notice = document.createElement("div");
+  notice.className = "df-new-runs";
+  notice.unread = new Set(added.map((run) => run.runId));
+  notice.setAttribute("role", "status");
+  notice.innerHTML = `<button type="button" class="df-btn df-btn-sm df-btn-accent-subtle" data-jump-new>${zh ? `已更新 ${added.length} 轮 · 查看新增` : `${added.length} new run(s) · View updates`} ↓</button><button type="button" class="df-btn df-btn-sm df-btn-ghost" aria-label="${esc(t("common.close"))}">×</button>`;
+  notice.lastElementChild.onclick = () => notice.remove();
+  notice.firstElementChild.onclick = () => {
+    notice.remove();
+    const resetFilter = !["all", "runs"].includes(state.timelineFilter);
+    if (resetFilter) {
+      state.timelineFilter = "all";
+      state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+    }
+    if (state.detailTab !== "timeline") switchDetailTab(pane, doc, item, id, "timeline");
+    else if (resetFilter) swapDetailBody(pane, doc, item, id);
+    ensureTimelineRenderedUpTo(pane, (entry) => entry.runId === added[0].runId);
+    const target = pane.querySelector(`[data-run-id="${CSS.escape(added[0].runId)}"]`);
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+    }
+  };
+  pane.append(notice);
+}
+
+function trajectoryClientKey(item) {
+  if (item?.clientId) return item.clientId;
+  if (item?.clientName) return `name:${item.clientName}`;
+  return "";
+}
+
+function resolveClientForTrajectory(item, clients) {
+  if (!item) return null;
+  const list = Array.isArray(clients) ? clients : [];
+  if (item.clientId) {
+    return list.find((c) => c.clientId === item.clientId) || null;
+  }
+  if (item.clientName) {
+    const exactSynth = list.find((c) => c.clientId === `name:${item.clientName}`);
+    if (exactSynth) return exactSynth;
+    const byName = list.filter((c) => c.clientName === item.clientName);
+    if (byName.length === 1) return byName[0];
+  }
+  return null;
+}
+
+function matchesClientFilter(item, filterKey, clients) {
+  if (!filterKey) return true;
+  if (filterKey.startsWith("name:")) {
+    return item.clientName === filterKey.slice(5);
+  }
+  if (item.clientId === filterKey || item.clientName === filterKey) return true;
+  if (!item.clientId && item.clientName) {
+    const targetClient = (clients || []).find((c) => c.clientId === filterKey);
+    if (targetClient?.clientName && targetClient.clientName === item.clientName) {
+      const sameNameReal = (clients || []).filter(
+        (c) => !c.synthetic && c.clientName === targetClient.clientName,
+      );
+      if (sameNameReal.length === 1) return true;
+    }
+  }
+  return false;
+}
+
+function buildClientFilterOptions(items, clients) {
+  const byKey = new Map();
+  const knownList = Array.isArray(clients) ? clients : [];
+  for (const c of knownList) {
+    if (!c?.clientId) continue;
+    if ((c.trajectoryCount || 0) <= 0 && !c.online && c.clientId !== state.client) continue;
+    byKey.set(c.clientId, {
+      key: c.clientId,
+      label: c.clientName || c.clientId,
+      online: Boolean(c.online),
+      count: 0,
+    });
+  }
+  for (const item of items || []) {
+    if (!item || typeof item !== "object") continue;
+    const matched = resolveClientForTrajectory(item, knownList);
+    const key = matched?.clientId || trajectoryClientKey(item);
+    if (!key) continue;
+    const existing = byKey.get(key) ?? {
+      key,
+      label: matched?.clientName || item.clientName || item.clientId || key,
+      online: Boolean(matched?.online),
+      count: 0,
+    };
+    existing.count += 1;
+    byKey.set(key, existing);
+  }
+  if (state.client && !byKey.has(state.client)) {
+    byKey.set(state.client, {
+      key: state.client,
+      label: state.client.startsWith("name:") ? state.client.slice(5) : state.client,
+      online: false,
+      count: 0,
+    });
+  }
+  const entries = [...byKey.values()].sort(
+    (a, b) =>
+      Number(b.online) - Number(a.online) || b.count - a.count || a.label.localeCompare(b.label),
+  );
+  return `<option value="">${esc(t("traj.allClients"))} (${entries.length})</option>${entries
+    .map(
+      (entry) =>
+        `<option value="${esc(entry.key)}" ${state.client === entry.key ? "selected" : ""}>${entry.online ? "● " : "○ "}${esc(entry.label)} (${entry.count})</option>`,
+    )
+    .join("")}`;
+}
+
+function filterItems(items) {
+  const q = state.search.trim().toLowerCase();
+  const clients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
+  return (items || []).filter((item) => {
+    if (!item || typeof item !== "object") return false;
+    const outcome = String(item.outcome || "").toLowerCase();
+    if (state.outcome !== "all" && outcome !== state.outcome) return false;
+    if (state.issuesOnly && !item.hasIssues && outcome !== "failed" && outcome !== "aborted") {
+      return false;
+    }
+    if (state.client && !matchesClientFilter(item, state.client, clients)) return false;
+    if (state.signal && !(Array.isArray(item.signals) && item.signals.includes(state.signal))) {
+      return false;
+    }
+    if (state.model && item.model !== state.model) return false;
+    if (state.origin && item.origin !== state.origin) return false;
+    if (state.version && item.extensionVersion !== state.version) return false;
+    if (state.triageStatus) {
+      const currentTriage = item.triageStatus || "untriaged";
+      if (currentTriage !== state.triageStatus) return false;
+    }
+    if (!q) return true;
+    const haystack = [
+      item.id,
+      item.title,
+      item.origin,
+      item.model,
+      item.extensionVersion,
+      item.clientId,
+      item.clientName,
+      item.conversationId,
+      item.runId,
+      item.triageNote,
+      ...(Array.isArray(item.signals) ? item.signals : []),
+      ...(Array.isArray(item.triageTags) ? item.triageTags : []),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
+function sortItems(items) {
+  const list = [...items];
+  if (state.sortBy === "duration") {
+    list.sort((a, b) => Number(b.durationMs || 0) - Number(a.durationMs || 0));
+  } else if (state.sortBy === "tokens") {
+    list.sort((a, b) => Number(b.totalTokens || 0) - Number(a.totalTokens || 0));
+  } else if (state.sortBy === "failures") {
+    list.sort(
+      (a, b) =>
+        Number(b.toolFailures || 0) - Number(a.toolFailures || 0) ||
+        Number(b.receivedAt || 0) - Number(a.receivedAt || 0),
+    );
+  } else if (state.sortBy === "cacheAsc") {
+    list.sort((a, b) => {
+      const ca = typeof a.avgCacheHitRatio === "number" ? a.avgCacheHitRatio : 2;
+      const cb = typeof b.avgCacheHitRatio === "number" ? b.avgCacheHitRatio : 2;
+      return ca - cb;
+    });
+  } else {
+    list.sort((a, b) => Number(b.receivedAt || 0) - Number(a.receivedAt || 0));
+  }
+  return list;
+}
+
+function collectFacets(items) {
+  const signals = new Set();
+  const models = new Set();
+  const origins = new Set();
+  const versions = new Set();
+  for (const item of items || []) {
+    if (!item || typeof item !== "object") continue;
+    for (const s of Array.isArray(item.signals) ? item.signals : []) signals.add(s);
+    if (item.model) models.add(item.model);
+    if (item.origin) origins.add(item.origin);
+    if (item.extensionVersion) versions.add(item.extensionVersion);
+  }
+  return {
+    signals: [...signals].sort(),
+    models: [...models].sort(),
+    origins: [...origins].sort(),
+    versions: [...versions].sort((a, b) => b.localeCompare(a, undefined, { numeric: true })),
+  };
+}
+
+function buildSelectOptions(values, selected, allLabel, formatter = null) {
+  const opts = [...values];
+  if (selected && !opts.includes(selected)) opts.unshift(selected);
+  return `<option value="">${esc(allLabel)} (${values.length})</option>${opts
+    .map(
+      (v) =>
+        `<option value="${esc(v)}" ${selected === v ? "selected" : ""}>${esc(formatter ? formatter(v) : v)}</option>`,
+    )
+    .join("")}`;
+}
+
+function syncFacetSelects(container, items) {
+  const f = collectFacets(items);
+  const clients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
+  const clientEl = container.querySelector("#tr-client-select");
+  if (clientEl && document.activeElement !== clientEl) {
+    clientEl.innerHTML = buildClientFilterOptions(items, clients);
+  }
+  const patch = (selId, values, current, label, formatter) => {
+    const el = container.querySelector(selId);
+    if (!el || document.activeElement === el) return;
+    el.innerHTML = buildSelectOptions(values, current, label, formatter);
+  };
+  patch("#tr-signal-select", f.signals, state.signal, t("traj.allSignals"), formatSignalLabel);
+  patch("#tr-model-select", f.models, state.model, t("traj.allModels"));
+  patch("#tr-origin-select", f.origins, state.origin, t("traj.allOrigins"));
+  patch("#tr-version-select", f.versions, state.version, t("traj.allVersions"));
+}
+
+function syncInspectorSignalPills(container) {
+  container?.querySelectorAll("[data-filter-signal]").forEach((btn) => {
+    const active = btn.getAttribute("data-filter-signal") === state.signal && Boolean(state.signal);
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function hasAnyActiveFilter() {
+  return Boolean(
+    state.search.trim() ||
+      state.outcome !== "all" ||
+      state.issuesOnly ||
+      state.client ||
+      state.signal ||
+      state.model ||
+      state.origin ||
+      state.version ||
+      state.triageStatus,
+  );
+}
+
+export function renderTrajectoriesView(container, ctx, opts = {}) {
+  state.lastContainer = container;
+  state.lastCtx = ctx;
+  const allItems = ctx.trajectories || [];
+
+  // Default to analytics overview when no trajectory is selected and not comparing
+  if (state.rightMode === "inspector" && !state.selectedId) {
+    state.rightMode = "analytics";
+  }
+
+  const splitRoot = container.querySelector("#tr-split-root");
+  const hasMounted = Boolean(splitRoot);
+  if (opts.isPoll && hasMounted) {
+    const wasEmpty = splitRoot.classList.contains("is-empty-dataset");
+    const isEmpty = allItems.length === 0;
+    splitRoot.classList.toggle("is-empty-dataset", isEmpty);
+    syncMobilePaneClass(container);
+    syncFacetSelects(container, allItems);
+    const listEl = container.querySelector("#tr-list-scroll");
+    const focusedRowId = listEl?.contains(document.activeElement)
+      ? document.activeElement?.getAttribute?.("data-traj-id") || null
+      : null;
+    renderListOnly(container, ctx);
+    if (focusedRowId && listEl) {
+      listEl
+        .querySelector(`[data-traj-id="${CSS.escape(focusedRowId)}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    if (state.rightMode === "analytics") {
+      void loadAnalytics(true);
+    } else if (wasEmpty !== isEmpty || !state.selectedId) {
+      renderRightPane(container, ctx);
+    }
+    return;
+  }
+
+  const facets = collectFacets(allItems);
+  const extraFilterCount = [
+    state.signal,
+    state.model,
+    state.origin,
+    state.version,
+    state.triageStatus,
+  ].filter(Boolean).length;
+
+  container.innerHTML = `
+    <div class="df-split ${allItems.length === 0 ? "is-empty-dataset" : ""} ${state.mobilePane === "detail" && (state.selectedId || state.rightMode !== "inspector") ? "is-mobile-detail" : ""}" id="tr-split-root">
+      <div class="df-split-left">
+        <div class="df-filter-bar">
+          <div class="df-traj-mode-row">
+            <button type="button" class="df-btn df-btn-sm ${state.rightMode === "analytics" ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="tr-open-analytics" aria-pressed="${state.rightMode === "analytics"}">
+              ${icon("overview")}<span>${esc(t("traj.analyticsBtn"))}</span>
+            </button>
+            <button type="button" class="df-btn df-btn-sm ${state.rightMode === "compare" ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="tr-toggle-compare" aria-pressed="${state.rightMode === "compare"}">
+              <span>${esc(t("traj.compareBtn"))}${state.compareIds.length > 0 ? ` (${state.compareIds.length}/2)` : ""}</span>
+            </button>
+            <select class="df-select df-sort-select" id="tr-sort-select" aria-label="Sort trajectories">
+              <option value="newest" ${state.sortBy === "newest" ? "selected" : ""}>${esc(t("traj.sortNewest"))}</option>
+              <option value="duration" ${state.sortBy === "duration" ? "selected" : ""}>${esc(t("traj.sortDuration"))}</option>
+              <option value="tokens" ${state.sortBy === "tokens" ? "selected" : ""}>${esc(t("traj.sortTokens"))}</option>
+              <option value="failures" ${state.sortBy === "failures" ? "selected" : ""}>${esc(t("traj.sortFailures"))}</option>
+              <option value="cacheAsc" ${state.sortBy === "cacheAsc" ? "selected" : ""}>${esc(t("traj.sortCacheAsc"))}</option>
+            </select>
+          </div>
+
+          <div class="df-search-wrap">
+            <span class="df-search-icon">${icon("search")}</span>
+            <input class="df-input" id="tr-search" placeholder="${esc(t("traj.searchPlaceholder"))}" value="${esc(state.search)}" aria-label="${esc(t("traj.searchPlaceholder"))}">
+            <button type="button" class="df-search-clear" id="tr-search-clear" aria-label="${esc(t("common.close"))}" style="${state.search ? "" : "display:none"}">${icon("close")}</button>
+          </div>
+
+          <div class="df-client-filter-row">
+            <select class="df-select" id="tr-client-select" aria-label="${esc(t("traj.allClients"))}">
+              ${buildClientFilterOptions(allItems, ctx.allClients || ctx.clients || [])}
+            </select>
+          </div>
+
+          <div class="df-filter-chips" id="tr-filter-chips">
+            ${["all", "completed", "failed", "aborted"]
+              .map(
+                (val) => `
+              <button type="button" class="df-filter-chip ${state.outcome === val ? "is-active" : ""}" aria-pressed="${state.outcome === val}" data-outcome="${val}">
+                ${esc(formatOutcomeLabel(val))}
+              </button>`,
+              )
+              .join("")}
+            <button type="button" class="df-filter-chip ${state.issuesOnly ? "is-active" : ""}" aria-pressed="${state.issuesOnly}" id="tr-issues-toggle">
+              ${esc(t("traj.issuesOnly"))}
+            </button>
+            <button type="button" class="df-filter-chip ${state.filtersExpanded || extraFilterCount > 0 ? "is-active" : ""}" aria-expanded="${state.filtersExpanded || extraFilterCount > 0}" id="tr-more-filters-btn">
+              ${esc(t("traj.moreFilters"))}${extraFilterCount > 0 ? ` (${extraFilterCount})` : ""}
+            </button>
+          </div>
+
+          <div class="df-more-filters" id="tr-more-filters-box" style="${state.filtersExpanded || extraFilterCount > 0 ? "" : "display:none"}">
+            <select class="df-select" id="tr-signal-select" aria-label="${esc(t("traj.allSignals"))}">
+              ${buildSelectOptions(facets.signals, state.signal, t("traj.allSignals"), formatSignalLabel)}
+            </select>
+            <select class="df-select" id="tr-triage-select" aria-label="${esc(t("traj.allTriage"))}">
+              <option value="">${esc(t("traj.allTriage"))}</option>
+              ${["untriaged", "investigating", "identified", "resolved", "ignored"]
+                .map(
+                  (st) =>
+                    `<option value="${st}" ${state.triageStatus === st ? "selected" : ""}>${esc(formatTriageStatus(st))}</option>`,
+                )
+                .join("")}
+            </select>
+            <select class="df-select" id="tr-model-select" aria-label="${esc(t("traj.allModels"))}">
+              ${buildSelectOptions(facets.models, state.model, t("traj.allModels"))}
+            </select>
+            <select class="df-select" id="tr-version-select" aria-label="${esc(t("traj.allVersions"))}">
+              ${buildSelectOptions(facets.versions, state.version, t("traj.allVersions"))}
+            </select>
+            <select class="df-select" id="tr-origin-select" aria-label="${esc(t("traj.allOrigins"))}">
+              ${buildSelectOptions(facets.origins, state.origin, t("traj.allOrigins"))}
+            </select>
+          </div>
+        </div>
+        <div class="df-list-status" id="tr-list-status"></div>
+        <div class="df-scroll-pane" id="tr-list-scroll" role="listbox" aria-label="${esc(t("nav.trajectories"))}"></div>
+      </div>
+
+      <div class="df-split-right" id="tr-inspector-pane"></div>
+    </div>
+  `;
+
+  bindFilterChrome(container, ctx);
+  renderListOnly(container, ctx);
+  renderRightPane(container, ctx);
+
+  if (state.rightMode === "analytics" && allItems.length > 0 && !state.analyticsData) {
+    void loadAnalytics(true);
+  }
+  if (
+    state.rightMode === "inspector" &&
+    state.selectedId &&
+    !state.detailCache.has(state.selectedId) &&
+    !state.errorCache.has(state.selectedId)
+  ) {
+    void loadDetail(state.selectedId);
+  }
+}
+
+function updateModeButtons(container) {
+  const anBtn = container.querySelector("#tr-open-analytics");
+  const cmpBtn = container.querySelector("#tr-toggle-compare");
+  if (anBtn) {
+    const active = state.rightMode === "analytics";
+    anBtn.classList.toggle("df-btn-accent-subtle", active);
+    anBtn.classList.toggle("df-btn-ghost", !active);
+    anBtn.setAttribute("aria-pressed", String(active));
+  }
+  if (cmpBtn) {
+    const active = state.rightMode === "compare";
+    cmpBtn.classList.toggle("df-btn-accent-subtle", active);
+    cmpBtn.classList.toggle("df-btn-ghost", !active);
+    cmpBtn.setAttribute("aria-pressed", String(active));
+    cmpBtn.innerHTML = `<span>${esc(t("traj.compareBtn"))}${state.compareIds.length > 0 ? ` (${state.compareIds.length}/2)` : ""}</span>`;
+  }
+}
+
+function syncMoreFiltersBadge(container) {
+  const extraCount = [
+    state.signal,
+    state.model,
+    state.origin,
+    state.version,
+    state.triageStatus,
+  ].filter(Boolean).length;
+  const btn = container.querySelector("#tr-more-filters-btn");
+  const box = container.querySelector("#tr-more-filters-box");
+  if (btn) {
+    const open = state.filtersExpanded || extraCount > 0;
+    btn.classList.toggle("is-active", open);
+    btn.setAttribute("aria-expanded", String(open));
+    btn.textContent = `${t("traj.moreFilters")}${extraCount > 0 ? ` (${extraCount})` : ""}`;
+  }
+  if (box) {
+    box.style.display = state.filtersExpanded || extraCount > 0 ? "" : "none";
+  }
+}
+
+function bindFilterChrome(container, ctx) {
+  const searchEl = container.querySelector("#tr-search");
+  const clearEl = container.querySelector("#tr-search-clear");
+  const getCtx = () => state.lastCtx || ctx;
+
+  container.querySelector("#tr-open-analytics")?.addEventListener("click", () => {
+    const activeCtx = getCtx();
+    state.rightMode = "analytics";
+    state.mobilePane = "detail";
+    syncMobilePaneClass(container);
+    updateModeButtons(container);
+    renderRightPane(container, activeCtx);
+    void loadAnalytics(true);
+  });
+
+  container.querySelector("#tr-toggle-compare")?.addEventListener("click", () => {
+    const activeCtx = getCtx();
+    if (state.rightMode === "compare") {
+      state.rightMode = state.selectedId ? "inspector" : "analytics";
+      state.compareIds = [];
+    } else {
+      state.rightMode = "compare";
+      if (state.selectedId && !state.compareIds.includes(state.selectedId)) {
+        state.compareIds = [state.selectedId];
+      }
+      state.mobilePane = "detail";
+    }
+    syncMobilePaneClass(container);
+    updateModeButtons(container);
+    renderListOnly(container, activeCtx);
+    renderRightPane(container, activeCtx);
+  });
+
+  container.querySelector("#tr-sort-select")?.addEventListener("change", (e) => {
+    state.sortBy = e.target.value || "newest";
+    getCtx().onFilterChange?.();
+    renderListOnly(container, getCtx());
+  });
+
+  container.querySelector("#tr-more-filters-btn")?.addEventListener("click", () => {
+    state.filtersExpanded = !state.filtersExpanded;
+    syncMoreFiltersBadge(container);
+  });
+
+  const applySearch = (val) => {
+    const activeCtx = getCtx();
+    state.search = val;
+    if (clearEl) clearEl.style.display = val ? "" : "none";
+    activeCtx.onFilterChange?.();
+    renderListOnly(container, activeCtx);
+  };
+
+  let composing = false;
+  searchEl?.addEventListener("compositionstart", () => {
+    composing = true;
+  });
+  searchEl?.addEventListener("compositionend", (e) => {
+    composing = false;
+    applySearch(e.target.value);
+  });
+  searchEl?.addEventListener("input", (e) => {
+    if (composing) return;
+    applySearch(e.target.value);
+  });
+  searchEl?.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (searchEl.value) {
+        searchEl.value = "";
+        applySearch("");
+      } else {
+        searchEl.blur();
+      }
+    }
+  });
+  clearEl?.addEventListener("click", () => {
+    if (searchEl) {
+      searchEl.value = "";
+      searchEl.focus();
+    }
+    applySearch("");
+  });
+
+  container.querySelectorAll("[data-outcome]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const activeCtx = getCtx();
+      state.outcome = btn.getAttribute("data-outcome");
+      container.querySelectorAll("[data-outcome]").forEach((el) => {
+        const active = el === btn;
+        el.classList.toggle("is-active", active);
+        el.setAttribute("aria-pressed", String(active));
+      });
+      activeCtx.onFilterChange?.();
+      renderListOnly(container, activeCtx);
+    });
+  });
+
+  container.querySelector("#tr-issues-toggle")?.addEventListener("click", (e) => {
+    const activeCtx = getCtx();
+    state.issuesOnly = !state.issuesOnly;
+    e.currentTarget.classList.toggle("is-active", state.issuesOnly);
+    e.currentTarget.setAttribute("aria-pressed", String(state.issuesOnly));
+    activeCtx.onFilterChange?.();
+    renderListOnly(container, activeCtx);
+  });
+
+  const bindSelectFilter = (selId, key, extraFn = null) => {
+    container.querySelector(selId)?.addEventListener("change", (e) => {
+      const activeCtx = getCtx();
+      state[key] = e.target.value;
+      extraFn?.();
+      syncMoreFiltersBadge(container);
+      activeCtx.onFilterChange?.();
+      renderListOnly(container, activeCtx);
+    });
+  };
+  container.querySelector("#tr-client-select")?.addEventListener("change", (e) => {
+    const activeCtx = getCtx();
+    state.client = e.target.value || "";
+    activeCtx.onFilterChange?.();
+    renderListOnly(container, activeCtx);
+    if (state.rightMode === "analytics") void loadAnalytics(true);
+  });
+
+  bindSelectFilter("#tr-signal-select", "signal", () => syncInspectorSignalPills(container));
+  bindSelectFilter("#tr-triage-select", "triageStatus");
+  bindSelectFilter("#tr-model-select", "model");
+  bindSelectFilter("#tr-version-select", "version");
+  bindSelectFilter("#tr-origin-select", "origin");
+}
+
+function resetFilters(container, ctx) {
+  const activeCtx = state.lastCtx || ctx;
+  state.search = "";
+  state.outcome = "all";
+  state.issuesOnly = false;
+  state.client = "";
+  state.signal = "";
+  state.model = "";
+  state.origin = "";
+  state.version = "";
+  state.triageStatus = "";
+  const searchEl = container.querySelector("#tr-search");
+  const clearEl = container.querySelector("#tr-search-clear");
+  if (searchEl) searchEl.value = "";
+  if (clearEl) clearEl.style.display = "none";
+  container.querySelectorAll("[data-outcome]").forEach((el) => {
+    const active = el.getAttribute("data-outcome") === "all";
+    el.classList.toggle("is-active", active);
+    el.setAttribute("aria-pressed", String(active));
+  });
+  const issuesBtn = container.querySelector("#tr-issues-toggle");
+  issuesBtn?.classList.remove("is-active");
+  issuesBtn?.setAttribute("aria-pressed", "false");
+  syncFacetSelects(container, activeCtx.trajectories || []);
+  for (const id of [
+    "#tr-client-select",
+    "#tr-signal-select",
+    "#tr-triage-select",
+    "#tr-model-select",
+    "#tr-version-select",
+    "#tr-origin-select",
+  ]) {
+    const el = container.querySelector(id);
+    if (el) el.value = "";
+  }
+  syncMoreFiltersBadge(container);
+  syncInspectorSignalPills(container);
+  activeCtx.onFilterChange?.();
+  renderListOnly(container, activeCtx);
+  if (state.rightMode === "analytics") void loadAnalytics(true);
+}
+
+function applyDrillDownFilter(container, ctx, partial) {
+  const activeCtx = state.lastCtx || ctx;
+  setTrajectoryFilters(partial);
+  if (
+    "signal" in partial ||
+    "model" in partial ||
+    "origin" in partial ||
+    "version" in partial ||
+    "triageStatus" in partial
+  ) {
+    state.filtersExpanded = true;
+  }
+  syncFacetSelects(container, activeCtx.trajectories || []);
+  const setVal = (sel, v) => {
+    const el = container.querySelector(sel);
+    if (el) el.value = v || "";
+  };
+  if ("client" in partial) setVal("#tr-client-select", partial.client);
+  if ("signal" in partial) setVal("#tr-signal-select", partial.signal);
+  if ("model" in partial) setVal("#tr-model-select", partial.model);
+  if ("origin" in partial) setVal("#tr-origin-select", partial.origin);
+  if ("version" in partial) setVal("#tr-version-select", partial.version);
+  if ("triageStatus" in partial) setVal("#tr-triage-select", partial.triageStatus);
+  syncMoreFiltersBadge(container);
+  syncInspectorSignalPills(container);
+  activeCtx.onFilterChange?.();
+  renderListOnly(container, activeCtx);
+  if ("client" in partial && state.rightMode === "analytics") {
+    void loadAnalytics(true);
+  }
+  if (window.innerWidth <= 960) {
+    state.mobilePane = "list";
+    syncMobilePaneClass(container);
+  }
+}
+
+function renderListOnly(container, ctx) {
+  const listEl = container.querySelector("#tr-list-scroll");
+  const statusEl = container.querySelector("#tr-list-status");
+  if (!listEl) return;
+
+  const locale = getLocale();
+  const allItems = ctx.trajectories || [];
+  const totalServer = ctx.overview?.trajectories?.total ?? allItems.length;
+  const filtered = sortItems(filterItems(allItems));
+  const activeFilter = hasAnyActiveFilter();
+  const selectedHiddenByFilter = Boolean(
+    state.selectedId &&
+      activeFilter &&
+      allItems.some((it) => it.id === state.selectedId) &&
+      !filtered.some((it) => it.id === state.selectedId),
+  );
+
+  if (statusEl) {
+    statusEl.innerHTML = `
+      <span>${filtered.length} / ${totalServer}</span>
+      ${
+        activeFilter
+          ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-reset-inline" style="padding:1px 6px;font-size:11px">${esc(t("common.resetFilters"))}</button>`
+          : `<span class="mono df-desktop-hint" style="font-size:10.5px">j / k</span>`
+      }
+    `;
+    statusEl
+      .querySelector("#tr-reset-inline")
+      ?.addEventListener("click", () => resetFilters(container, ctx));
+  }
+
+  const prevScroll = listEl.scrollTop;
+
+  if (allItems.length === 0) {
+    listEl.innerHTML = `<div class="df-list-quiet-empty">${esc(t("traj.emptyShort"))}</div>`;
+    return;
+  }
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = renderEmptyState({
+      iconName: "search",
+      title: selectedHiddenByFilter ? t("traj.hiddenByFilters") : t("traj.filteredEmptyTitle"),
+      actionHtml: `<button type="button" class="df-btn df-btn-sm" id="tr-reset-empty">${esc(t("common.resetFilters"))}</button>`,
+      compact: true,
+    });
+    listEl
+      .querySelector("#tr-reset-empty")
+      ?.addEventListener("click", () => resetFilters(container, ctx));
+    return;
+  }
+
+  const bannerHtml = selectedHiddenByFilter
+    ? `<div class="df-list-notice">
+        <span>${esc(t("traj.hiddenByFilters"))}</span>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-reset-notice" style="padding:1px 6px;font-size:11px">${esc(t("common.resetFilters"))}</button>
+      </div>`
+    : "";
+
+  const inCompare = state.rightMode === "compare";
+  const knownClients = ctx.allClients || ctx.clients || [];
+
+  listEl.innerHTML =
+    bannerHtml +
+    filtered
+      .map((item) => {
+        const signals = Array.isArray(item.signals) ? item.signals : [];
+        const visibleSignals = signals.slice(0, 2);
+        const overflowCount = Math.max(0, signals.length - visibleSignals.length);
+        const cmpIdx = state.compareIds.indexOf(item.id);
+        const isSelected = inCompare ? cmpIdx >= 0 : item.id === state.selectedId;
+        const triage =
+          item.triageStatus && item.triageStatus !== "untriaged" ? item.triageStatus : "";
+        const matchedClient = resolveClientForTrajectory(item, knownClients);
+        const clientLabel = matchedClient?.clientName || item.clientName || item.clientId || "";
+        return `
+    <div class="df-row is-clickable ${isSelected ? "is-selected" : ""}" role="option" aria-selected="${isSelected}" tabindex="-1" data-traj-id="${esc(item.id)}">
+      <div class="df-row-main">
+        <div class="df-row-title">
+          ${inCompare ? `<span class="df-pill ${cmpIdx === 0 ? "df-pill-blue" : cmpIdx === 1 ? "df-pill-accent" : ""}">${cmpIdx === 0 ? "A" : cmpIdx === 1 ? "B" : "○"}</span>` : ""}
+          <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
+          ${triage ? `<span class="df-pill df-triage-pill-${esc(triage)}">${esc(formatTriageStatus(triage))}</span>` : ""}
+          <span class="truncate" title="${esc(item.title || item.id)}">${esc(item.title || item.id)}</span>
+          ${runBadge(item)}
+        </div>
+        <div class="df-row-meta">
+          ${
+            clientLabel
+              ? `<span class="df-client-badge-inline" title="${esc(clientLabel)}"><span class="df-live-dot ${matchedClient?.online ? "" : "is-off"}"></span><span class="truncate">${esc(clientLabel)}</span></span>`
+              : ""
+          }
+          <span class="truncate" style="max-width:150px" title="${esc(item.origin || "")}">${esc(item.origin || "—")}</span>
+          ${item.model ? `<span class="mono truncate" style="max-width:130px" title="${esc(item.model)}">${esc(item.model)}</span>` : ""}
+          ${item.durationMs ? `<span class="mono">${esc(formatDuration(item.durationMs))}</span>` : ""}
+          ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
+          <span>${esc(formatRelativeTime(item.receivedAt, locale))}</span>
+        </div>
+        ${
+          signals.length > 0
+            ? `<div class="df-signal-row" title="${esc(signals.join(", "))}">
+                ${visibleSignals
+                  .map(
+                    (s) =>
+                      `<span class="df-pill df-pill-amber df-pill-capped">${esc(formatSignalLabel(s))}</span>`,
+                  )
+                  .join("")}
+                ${overflowCount > 0 ? `<span class="df-pill df-pill-amber">+${overflowCount}</span>` : ""}
+              </div>`
+            : ""
+        }
+      </div>
+    </div>`;
+      })
+      .join("");
+
+  listEl.scrollTop = prevScroll;
+  listEl
+    .querySelector("#tr-reset-notice")
+    ?.addEventListener("click", () => resetFilters(container, ctx));
+
+  bindRovingListbox(listEl, "[data-traj-id]");
+
+  listEl.querySelectorAll("[data-traj-id]").forEach((row) => {
+    const activate = () => {
+      const activeCtx = state.lastCtx || ctx;
+      const id = row.getAttribute("data-traj-id");
+      if (!id) return;
+
+      if (state.rightMode === "compare") {
+        const idx = state.compareIds.indexOf(id);
+        if (idx >= 0) {
+          state.compareIds.splice(idx, 1);
+        } else if (state.compareIds.length < 2) {
+          state.compareIds.push(id);
+        } else {
+          state.compareIds = [state.compareIds[0], id];
+        }
+        updateModeButtons(container);
+        renderListOnly(container, activeCtx);
+        for (const cid of state.compareIds) {
+          if (!state.detailCache.has(cid) && !state.errorCache.has(cid)) {
+            void loadDetail(cid);
+          }
+        }
+        state.mobilePane = "detail";
+        syncMobilePaneClass(container);
+        renderRightPane(container, activeCtx);
+        return;
+      }
+
+      const changed = state.selectedId !== id;
+      state.selectedId = id;
+      state.rightMode = "inspector";
+      if (changed) {
+        state.timelineFilter = "all";
+        state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+        state.rawSearch = "";
+        state.payloadSearch = "";
+        state.openDetails.clear();
+        state.expandedLargeBlocks.clear();
+      }
+      state.mobilePane = "detail";
+      syncMobilePaneClass(container);
+      updateModeButtons(container);
+      activeCtx.onSelectTrajectory?.(id);
+      listEl.querySelectorAll("[data-traj-id]").forEach((el) => {
+        const active = el === row;
+        el.classList.toggle("is-selected", active);
+        el.setAttribute("aria-selected", String(active));
+        el.tabIndex = active ? 0 : -1;
+      });
+      selectAndLoadDetail(id, container, activeCtx);
+    };
+    row.addEventListener("click", activate);
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        activate();
+      }
+    });
+  });
+}
+
+function renderInspectorSkeleton() {
+  return `
+    <div style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+      <div class="df-skeleton" style="width:52%;height:20px"></div>
+      <div class="df-skeleton" style="width:36%;height:13px"></div>
+      <div class="df-inspector-stats" style="margin:0 -20px;padding:12px 20px">
+        ${Array.from({ length: 7 })
+          .map(() => `<div class="df-skeleton" style="height:44px;border-radius:6px"></div>`)
+          .join("")}
+      </div>
+      ${renderSkeletonRows(5)}
+    </div>
+  `;
+}
+
+function renderMobileBackBar(title) {
+  return `
+    <div class="df-mobile-back-bar">
+      <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-mobile-back">
+        ${icon("arrowLeft")}
+        <span>${esc(t("traj.backToList"))}</span>
+      </button>
+      <span class="muted truncate" style="font-size:12px">${esc(title || "")}</span>
+    </div>
+  `;
+}
+
+function renderRightPane(container, ctx, previous) {
+  const pane = container.querySelector("#tr-inspector-pane");
+  if (!pane) return;
+
+  const allItems = ctx.trajectories || [];
+
+  const bindBackBtn = () => {
+    pane.querySelector("#tr-mobile-back")?.addEventListener("click", () => {
+      const activeCtx = state.lastCtx || ctx;
+      const items = activeCtx.trajectories || [];
+      if (items.length === 0) {
+        state.selectedId = null;
+        state.lastRenderedDocId = null;
+        state.mobilePane = "list";
+        syncMobilePaneClass(container);
+        activeCtx.onSelectTrajectory?.(null);
+        renderListOnly(container, activeCtx);
+        renderRightPane(container, activeCtx);
+        const searchEl = container.querySelector("#tr-search");
+        if (searchEl && searchEl.offsetParent !== null) searchEl.focus();
+        else document.getElementById("df-main")?.focus();
+        return;
+      }
+      state.mobilePane = "list";
+      syncMobilePaneClass(container);
+      const listEl = container.querySelector("#tr-list-scroll");
+      const targetRow = state.selectedId
+        ? listEl?.querySelector(`[data-traj-id="${CSS.escape(state.selectedId)}"]`)
+        : null;
+      (targetRow || container.querySelector("#tr-search"))?.focus();
+    });
+  };
+
+  // Mode 1: Compare Mode
+  if (state.rightMode === "compare") {
+    state.lastRenderedDocId = null;
+    if (state.compareIds.length < 2) {
+      pane.innerHTML =
+        renderMobileBackBar(t("traj.compareTitle")) +
+        renderEmptyState({
+          iconName: "trajectories",
+          title:
+            state.compareIds.length === 1 ? t("traj.comparePickHint") : t("traj.compareNeedTwo"),
+          actionHtml: `<button type="button" class="df-btn df-btn-sm" id="tr-compare-exit">${esc(t("traj.compareExit"))}</button>`,
+        });
+      bindBackBtn();
+      pane.querySelector("#tr-compare-exit")?.addEventListener("click", () => {
+        state.rightMode = state.selectedId ? "inspector" : "analytics";
+        state.compareIds = [];
+        updateModeButtons(container);
+        renderListOnly(container, state.lastCtx || ctx);
+        renderRightPane(container, state.lastCtx || ctx);
+      });
+      return;
+    }
+
+    const [idA, idB] = state.compareIds;
+    const docA = state.detailCache.get(idA);
+    const docB = state.detailCache.get(idB);
+    const failedId = [idA, idB].find(
+      (id) => !state.detailCache.has(id) && state.errorCache.has(id),
+    );
+    if (failedId) {
+      pane.innerHTML =
+        renderMobileBackBar(t("traj.compareTitle")) +
+        renderErrorBanner({
+          message: formatCapturedError(state.errorCache.get(failedId)),
+          retryId: "tr-compare-retry",
+        });
+      bindBackBtn();
+      pane
+        .querySelector("#tr-compare-retry")
+        ?.addEventListener("click", () => void loadDetail(failedId, true));
+      return;
+    }
+    if (!docA || !docB) {
+      pane.innerHTML = renderMobileBackBar(t("traj.compareTitle")) + renderInspectorSkeleton();
+      bindBackBtn();
+      if (!docA && !state.inFlight.has(idA)) void loadDetail(idA);
+      if (!docB && !state.inFlight.has(idB)) void loadDetail(idB);
+      return;
+    }
+
+    const itemA = allItems.find((i) => i.id === idA) || { id: idA };
+    const itemB = allItems.find((i) => i.id === idB) || { id: idB };
+    pane.innerHTML =
+      renderMobileBackBar(t("traj.compareTitle")) + renderCompareView(docA, itemA, docB, itemB);
+    bindBackBtn();
+    pane.querySelector("#tr-compare-exit")?.addEventListener("click", () => {
+      state.rightMode = state.selectedId ? "inspector" : "analytics";
+      state.compareIds = [];
+      updateModeButtons(container);
+      renderListOnly(container, state.lastCtx || ctx);
+      renderRightPane(container, state.lastCtx || ctx);
+    });
+    return;
+  }
+
+  // Mode 2: Analytics Overview Dashboard
+  if (state.rightMode === "analytics") {
+    state.lastRenderedDocId = null;
+    if (allItems.length === 0) {
+      pane.innerHTML = renderEmptyState({
+        iconName: "trajectories",
+        title: t("traj.emptyTitle"),
+        hint: t("traj.emptyHint"),
+      });
+      return;
+    }
+    if (state.analyticsLoading && !state.analyticsData) {
+      pane.innerHTML = renderMobileBackBar(t("traj.analyticsTitle")) + renderInspectorSkeleton();
+      bindBackBtn();
+      return;
+    }
+    if (state.analyticsError && !state.analyticsData) {
+      pane.innerHTML =
+        renderMobileBackBar(t("traj.analyticsTitle")) +
+        `<div style="padding:18px 20px">${renderErrorBanner({
+          message: formatCapturedError(state.analyticsError),
+          retryId: "tr-an-retry",
+        })}</div>`;
+      bindBackBtn();
+      pane.querySelector("#tr-an-retry")?.addEventListener("click", () => void loadAnalytics(true));
+      return;
+    }
+    pane.innerHTML =
+      renderMobileBackBar(t("traj.analyticsTitle")) +
+      renderAnalyticsDashboard(state.analyticsData, {
+        days: state.analyticsDays,
+        clients: ctx.allClients || ctx.clients || [],
+      });
+    bindBackBtn();
+    bindAnalyticsEvents(pane, container, ctx);
+    return;
+  }
+
+  // Mode 3: Single Trajectory Inspector
+  const selectedId = state.selectedId;
+  const selectedItem = allItems.find((i) => i.id === selectedId) || null;
+  const selectedDoc = selectedId ? state.detailCache.get(selectedId) : null;
+  const cachedErr = selectedId ? state.errorCache.get(selectedId) : null;
+
+  if (!selectedId) {
+    state.rightMode = "analytics";
+    renderRightPane(container, ctx);
+    return;
+  }
+
+  if (state.loadingId === selectedId && !selectedDoc && !cachedErr) {
+    pane.innerHTML =
+      renderMobileBackBar(selectedItem?.title || selectedId) + renderInspectorSkeleton();
+    bindBackBtn();
+    return;
+  }
+
+  if (cachedErr && !selectedDoc) {
+    state.lastRenderedDocId = null;
+    const errMsg = formatCapturedError(cachedErr);
+    const isNotFound = typeof cachedErr === "object" && Boolean(cachedErr.isNotFound);
+    pane.innerHTML =
+      renderMobileBackBar(selectedId) +
+      renderEmptyState({
+        iconName: "alert",
+        title: errMsg,
+        hint: isNotFound ? t("traj.notFoundHint") : "",
+        actionHtml: `
+          <button type="button" class="df-btn df-btn-sm" id="tr-err-clear">${esc(t("common.clearSelection"))}</button>
+          <button type="button" class="df-btn df-btn-sm" id="tr-err-retry">${esc(t("common.retry"))}</button>
+        `,
+      });
+    bindBackBtn();
+    pane.querySelector("#tr-err-clear")?.addEventListener("click", () => {
+      const activeCtx = state.lastCtx || ctx;
+      state.selectedId = null;
+      state.rightMode = "analytics";
+      state.mobilePane = "list";
+      syncMobilePaneClass(container);
+      updateModeButtons(container);
+      activeCtx.onSelectTrajectory?.(null);
+      renderListOnly(container, activeCtx);
+      renderRightPane(container, activeCtx);
+    });
+    pane.querySelector("#tr-err-retry")?.addEventListener("click", () => {
+      void loadDetail(selectedId, true);
+    });
+    return;
+  }
+
+  if (!selectedDoc) {
+    pane.innerHTML =
+      renderMobileBackBar(selectedId) +
+      renderEmptyState({ iconName: "alert", title: t("common.noData") });
+    bindBackBtn();
+    return;
+  }
+
+  const sameDoc = state.lastRenderedDocId === selectedId;
+  const prevScroll = sameDoc ? pane.scrollTop : 0;
+  const preserve = sameDoc && previous;
+  const atBottom =
+    preserve &&
+    pane.scrollHeight > pane.clientHeight + 1 &&
+    pane.scrollHeight - pane.clientHeight - prevScroll < 24;
+  const expanded = preserve
+    ? new Map(
+        [...pane.querySelectorAll("details[data-detail-key]")].map((el) => [
+          el.dataset.detailKey,
+          el.open,
+        ]),
+      )
+    : null;
+  const draft = preserve ? pane.querySelector("#tr-triage-form") : null;
+  const focus = preserve && pane.contains(document.activeElement) ? document.activeElement : null;
+  const selection =
+    focus?.selectionStart != null ? [focus.selectionStart, focus.selectionEnd] : null;
+  const priorIds = new Set(previous?.runs?.map((run) => run.runId));
+  const unread = pane.querySelector(".df-new-runs")?.unread;
+  const added = preserve
+    ? selectedDoc.runs.filter((run) => !priorIds.has(run.runId) || unread?.has(run.runId))
+    : [];
+
+  if (expanded) {
+    for (const [key, isOpen] of expanded) {
+      if (isOpen) state.openDetails.add(key);
+      else state.openDetails.delete(key);
+    }
+  }
+
+  state.lastRenderedDocId = selectedId;
+  clearInspectorRegistries();
+
+  pane.innerHTML = renderDetailMarkup(selectedDoc, selectedItem, selectedId);
+  if (expanded) {
+    for (const el of pane.querySelectorAll("details[data-detail-key]")) {
+      if (expanded.has(el.dataset.detailKey)) {
+        const shouldOpen = expanded.get(el.dataset.detailKey);
+        el.open = shouldOpen;
+        if (shouldOpen) hydrateLazyDetails(el);
+      }
+    }
+  }
+
+  const tabsBar = pane.querySelector(".df-tabs");
+  bindTablistKeys(tabsBar);
+  positionTabIndicator(tabsBar, false);
+  bindBackBtn();
+  bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, selectedId);
+  if (draft) pane.querySelector("#tr-triage-form")?.replaceWith(draft);
+  if (focus?.id) {
+    const target = pane.querySelector("#" + CSS.escape(focus.id));
+    target?.focus({ preventScroll: true });
+    if (selection) target?.setSelectionRange(...selection);
+  }
+  pane.scrollTop = prevScroll;
+  if (added.length) {
+    showNewRuns(pane, added, selectedDoc, selectedItem, selectedId);
+    if (
+      atBottom &&
+      state.detailTab === "timeline" &&
+      ["all", "runs"].includes(state.timelineFilter)
+    ) {
+      ensureTimelineRenderedUpTo(pane, (entry) => entry.runId === added[added.length - 1].runId);
+      pane.scrollTop = pane.scrollHeight;
+    }
+  }
+}
+
+function bindAnalyticsEvents(pane, container, ctx) {
+  pane.querySelectorAll("[data-an-days]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextDays = Number(btn.getAttribute("data-an-days") || 0);
+      if (state.analyticsDays === nextDays) return;
+      state.analyticsDays = nextDays;
+      void loadAnalytics(true);
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-signal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        signal: btn.getAttribute("data-an-drill-signal") || "",
+      });
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-triage]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        triageStatus: btn.getAttribute("data-an-drill-triage") || "",
+      });
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-model]").forEach((row) => {
+    row.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        model: row.getAttribute("data-an-drill-model") || "",
+      });
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-version]").forEach((row) => {
+    row.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        version: row.getAttribute("data-an-drill-version") || "",
+      });
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-origin]").forEach((row) => {
+    row.addEventListener("click", () => {
+      applyDrillDownFilter(container, ctx, {
+        origin: row.getAttribute("data-an-drill-origin") || "",
+      });
+    });
+  });
+  pane.querySelectorAll("[data-an-drill-client]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const nextKey = row.getAttribute("data-an-drill-client") || "";
+      applyDrillDownFilter(container, ctx, {
+        client: state.client === nextKey ? "" : nextKey,
+      });
+    });
+  });
+}
+
+function renderDetailMarkup(doc, indexItem, renderedId) {
+  const meta = doc.meta || {};
+  const diag = doc.diagnostics || {};
+  const runs = Array.isArray(doc.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
+  const totalTokens =
+    diag.totalTokens ??
+    indexItem?.totalTokens ??
+    runs.reduce((s, r) => s + Number(r.metrics?.totalTokens || 0), 0);
+  const inputTokens = diag.totalInputTokens ?? indexItem?.totalInputTokens ?? 0;
+  const outputTokens = diag.totalOutputTokens ?? indexItem?.totalOutputTokens ?? 0;
+  const peakInput = diag.peakInputTokens ?? indexItem?.peakInputTokens ?? 0;
+  const ctxWindow = Number(meta.provider?.contextWindow || 0);
+  const peakPct = ctxWindow > 0 && peakInput > 0 ? Math.round((peakInput / ctxWindow) * 100) : null;
+  const rawModelCalls = diag.modelCalls ?? indexItem?.modelCalls ?? 0;
+  const ghostModelCalls = runs.reduce(
+    (s, r) => s + (Array.isArray(r.calls) ? r.calls.filter(isGhostModelCall).length : 0),
+    0,
+  );
+  const realModelCalls = runs.reduce(
+    (s, r) => s + (Array.isArray(r.calls) ? r.calls.filter((c) => !isGhostModelCall(c)).length : 0),
+    0,
+  );
+  const modelCalls = ghostModelCalls > 0 ? realModelCalls : rawModelCalls;
+  const modelErrors = diag.modelErrorCount ?? indexItem?.modelErrors ?? 0;
+  const toolCalls = diag.toolCalls ?? indexItem?.toolCalls ?? 0;
+  const toolFailures =
+    diag.toolFailureCount ?? indexItem?.toolFailures ?? indexItem?.toolFailureCount ?? 0;
+  const repeats = diag.repeatedToolCallCount ?? indexItem?.repeatedToolCalls ?? 0;
+  const durationMs =
+    diag.totalDurationMs ??
+    indexItem?.durationMs ??
+    runs.reduce((s, r) => s + Number(r.durationMs || 0), 0);
+  const modelWorkMs = diag.totalModelWorkMs ?? indexItem?.totalModelWorkMs ?? 0;
+  const ctxTrendSummary = buildContextTrendData(doc);
+  const rawCacheHitVal = diag.avgCacheHitRatio ?? diag.cacheHitRate ?? indexItem?.avgCacheHitRatio;
+  const rawCacheHit =
+    rawCacheHitVal !== undefined && rawCacheHitVal !== null ? Number(rawCacheHitVal) : NaN;
+  const cacheRate = Number.isFinite(rawCacheHit) ? `${Math.round(rawCacheHit * 100)}%` : "—";
+  const rawWarmCacheVal =
+    diag.warmCacheHitRatio ?? indexItem?.warmCacheHitRatio ?? ctxTrendSummary.warmCacheHitRatio;
+  const rawWarmCache =
+    rawWarmCacheVal !== undefined && rawWarmCacheVal !== null ? Number(rawWarmCacheVal) : NaN;
+  const warmCacheRate = Number.isFinite(rawWarmCache) ? `${Math.round(rawWarmCache * 100)}%` : "";
+  const isZh = getLocale() === "zh-CN";
+  const compactions = diag.compactionCount ?? indexItem?.compactionCount ?? 0;
+  const autoSteer = diag.autoSteeringCount ?? indexItem?.autoSteeringCount ?? 0;
+  const subAgents = Array.isArray(doc.subAgentRuns) ? doc.subAgentRuns.length : 0;
+  const lastRunOutcome = runs.length > 0 ? runs[runs.length - 1]?.outcome : undefined;
+  const outcome =
+    indexItem?.outcome ||
+    (doc.taskOutcome && doc.taskOutcome !== "not_evaluated" ? doc.taskOutcome : lastRunOutcome) ||
+    doc.taskOutcome ||
+    "unknown";
+  const signals =
+    Array.isArray(diag.signals) && diag.signals.length > 0
+      ? diag.signals
+      : Array.isArray(indexItem?.signals)
+        ? indexItem.signals
+        : [];
+  const titleText = meta.title || indexItem?.title || renderedId;
+  const triageStatus = indexItem?.triageStatus || "untriaged";
+  const extVer = meta.extensionVersion || indexItem?.extensionVersion || "";
+  const clientId = meta.clientId || indexItem?.clientId || "";
+  const clientName = meta.clientName || indexItem?.clientName || "";
+  const knownClients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
+  const matchedClient = resolveClientForTrajectory({ clientId, clientName }, knownClients);
+  const clientFilterKey = matchedClient?.clientId || trajectoryClientKey({ clientId, clientName });
+  const insights = buildTrajectoryInsights(doc, indexItem);
+
+  return `
+    ${renderMobileBackBar(titleText)}
+    <div class="df-inspector-head">
+      <div class="df-inspector-head-main">
+        <h2 class="df-inspector-title" title="${esc(titleText)}">${esc(titleText)}</h2>
+        <div class="df-row-meta">
+          <span class="df-pill ${statusPillClass(outcome)}">${esc(formatOutcomeLabel(outcome))}</span>
+          <button type="button" class="df-pill df-pill-action df-triage-pill-${esc(triageStatus)}" id="tr-jump-triage">${esc(formatTriageStatus(triageStatus))}</button>
+          <span class="mono">${esc(renderedId)}</span>
+          ${meta.origin ? `<span>${esc(meta.origin)}</span>` : ""}
+          ${meta.provider?.model ? `<span class="mono">${esc(meta.provider.model)}</span>` : ""}
+          ${extVer ? `<span class="mono">v${esc(extVer)}</span>` : ""}
+          ${
+            clientName || clientId
+              ? `<button type="button" class="df-pill df-pill-action ${state.client === clientFilterKey && clientFilterKey ? "is-active" : ""}" data-filter-client="${esc(clientFilterKey)}" title="${esc(clientId || clientName)}"><span class="df-client-badge-inline"><span class="df-live-dot ${matchedClient?.online ? "" : "is-off"}"></span><span class="truncate">${esc(clientName || clientId)}</span></span></button>`
+              : ""
+          }
+          ${indexItem?.receivedAt ? `<span>${esc(formatTime(indexItem.receivedAt))}</span>` : ""}
+        </div>
+        ${
+          signals.length > 0
+            ? `<div class="df-signal-row" style="margin-top:8px">
+                ${signals
+                  .map((s) => {
+                    const active = state.signal === s;
+                    return `<button type="button" class="df-pill df-pill-amber df-pill-action ${active ? "is-active" : ""}" aria-pressed="${active}" data-filter-signal="${esc(s)}" title="${esc(s)}">${esc(formatSignalLabel(s))}</button>`;
+                  })
+                  .join("")}
+              </div>`
+            : ""
+        }
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap">
+        <button type="button" class="df-btn df-btn-sm" id="tr-copy-id">${icon("copy")}<span>${esc(t("common.copyId"))}</span></button>
+        <button type="button" class="df-btn df-btn-sm" id="tr-start-compare"><span>${esc(t("traj.compareBtn"))}</span></button>
+        <button type="button" class="df-btn df-btn-sm" id="tr-export">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
+        <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm" id="tr-delete">${icon("trash")}<span>${esc(t("common.delete"))}</span></button>
+      </div>
+    </div>
+
+    ${
+      insights.length > 0
+        ? `<div class="df-insights-panel">
+            <div class="df-insights-head">
+              ${icon("alert")}
+              <span>${esc(t("traj.insightsTitle"))} (${insights.length})</span>
+            </div>
+            <div class="df-insights-list">
+              ${insights
+                .map(
+                  (ins, idx) => `
+                <div class="df-insight-item is-${esc(ins.severity)}">
+                  <div class="df-insight-text">
+                    <strong>${esc(ins.title)}</strong>
+                    <span class="muted">${esc(ins.detail)}</span>
+                  </div>
+                  ${
+                    ins.action
+                      ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-insight-idx="${idx}">${esc(ins.action.label)}</button>`
+                      : ""
+                  }
+                </div>`,
+                )
+                .join("")}
+            </div>
+          </div>`
+        : ""
+    }
+
+    <div class="df-inspector-stats">
+      <div class="df-mini-stat" title="${esc(`Input: ${formatNumber(inputTokens)} / Output: ${formatNumber(outputTokens)}`)}">
+        <div class="df-mini-stat-label">${esc(t("traj.totalTokens"))}</div>
+        <div class="df-mini-stat-val">${formatNumber(totalTokens)}</div>
+        ${inputTokens > 0 ? `<div class="df-mini-stat-sub">In ${formatNumber(inputTokens)} · Out ${formatNumber(outputTokens)}</div>` : ""}
+      </div>
+      <div class="df-mini-stat">
+        <div class="df-mini-stat-label">${esc(t("traj.peakInput"))}</div>
+        <div class="df-mini-stat-val" style="${peakPct !== null && peakPct >= 85 ? "color:var(--red-text)" : ""}">${formatNumber(peakInput)}</div>
+        ${peakPct !== null ? `<div class="df-mini-stat-sub">${peakPct}% / ${formatNumber(ctxWindow)}</div>` : ""}
+      </div>
+      <div class="df-mini-stat" title="${esc(warmCacheRate ? (isZh ? `总命中率 ${cacheRate}（含首轮冷启动）；热阶段命中率 ${warmCacheRate}（剔除首轮冷启动）` : `Overall ${cacheRate} (incl. cold start #1); Warm ${warmCacheRate} (excl. #1)`) : cacheRate)}">
+        <div class="df-mini-stat-label">${esc(t("traj.cacheHit"))}</div>
+        <div class="df-mini-stat-val">${esc(cacheRate)}</div>
+        ${
+          warmCacheRate || diag.totalCacheReadTokens
+            ? `<div class="df-mini-stat-sub">${[
+                warmCacheRate ? `${isZh ? "热态" : "Warm"} ${warmCacheRate}` : "",
+                diag.totalCacheReadTokens ? `${formatNumber(diag.totalCacheReadTokens)} read` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}</div>`
+            : ""
+        }
+      </div>
+      <div class="df-mini-stat">
+        <div class="df-mini-stat-label">${esc(t("traj.modelCalls"))}</div>
+        <div class="df-mini-stat-val">${formatNumber(modelCalls)}</div>
+        ${modelErrors > 0 ? `<div class="df-mini-stat-sub" style="color:var(--red-text)">${modelErrors} err</div>` : ""}
+      </div>
+      <div class="df-mini-stat">
+        <div class="df-mini-stat-label">${esc(t("traj.toolCalls"))}</div>
+        <div class="df-mini-stat-val">${formatNumber(toolCalls)}</div>
+        ${repeats > 0 ? `<div class="df-mini-stat-sub" style="color:var(--amber-text)">${repeats} dup</div>` : ""}
+      </div>
+      <div class="df-mini-stat">
+        <div class="df-mini-stat-label">${esc(t("traj.toolFailures"))}</div>
+        <div class="df-mini-stat-val" style="${toolFailures > 0 ? "color:var(--red-text)" : ""}">${formatNumber(toolFailures)}</div>
+        ${compactions > 0 || autoSteer > 0 || subAgents > 0 ? `<div class="df-mini-stat-sub">${[compactions ? `C:${compactions}` : "", autoSteer ? `S:${autoSteer}` : "", subAgents ? `Sub:${subAgents}` : ""].filter(Boolean).join(" · ")}</div>` : ""}
+      </div>
+      <div class="df-mini-stat">
+        <div class="df-mini-stat-label">${esc(t("traj.duration"))}</div>
+        <div class="df-mini-stat-val">${esc(formatDuration(durationMs))}</div>
+        ${modelWorkMs > 0 ? `<div class="df-mini-stat-sub">LLM ${esc(formatDuration(modelWorkMs))}</div>` : ""}
+      </div>
+    </div>
+
+    <div class="df-tabs df-tabs-sticky" role="tablist">
+      <button type="button" class="df-tab ${state.detailTab === "timeline" ? "is-active" : ""}" role="tab" id="tr-tab-timeline" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "timeline"}" data-dtab="timeline">${esc(t("traj.tabTimeline"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "diag" ? "is-active" : ""}" role="tab" id="tr-tab-diag" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "diag"}" data-dtab="diag">${esc(t("traj.tabDiag"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "defs" ? "is-active" : ""}" role="tab" id="tr-tab-defs" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "defs"}" data-dtab="defs">${esc(t("traj.tabDefs"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "payload" ? "is-active" : ""}" role="tab" id="tr-tab-payload" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "payload"}" data-dtab="payload">${esc(t("traj.tabPayload"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "triage" ? "is-active" : ""}" role="tab" id="tr-tab-triage" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "triage"}" data-dtab="triage">${esc(t("traj.tabTriage"))}</button>
+      <button type="button" class="df-tab ${state.detailTab === "raw" ? "is-active" : ""}" role="tab" id="tr-tab-raw" aria-controls="tr-detail-body" aria-selected="${state.detailTab === "raw"}" data-dtab="raw">${esc(t("traj.tabRaw"))}</button>
+    </div>
+
+    <div id="tr-detail-body" role="tabpanel" aria-labelledby="tr-tab-${esc(state.detailTab)}" class="df-view-enter">
+      ${renderDetailTabBody(doc, indexItem, renderedId)}
+    </div>
+  `;
+}
+
+function renderDetailTabBody(doc, indexItem, renderedId) {
+  if (state.detailTab === "timeline") return renderTimelineTab(doc, renderedId);
+  if (state.detailTab === "diag") return renderDiagnosticsTab(doc, renderedId);
+  if (state.detailTab === "defs") return renderDefsTab(doc, renderedId);
+  if (state.detailTab === "payload") return renderLatestPayloadTab(doc, renderedId);
+  if (state.detailTab === "triage") return renderTriageTab(doc, indexItem, renderedId);
+  return renderRawTab(doc, renderedId);
+}
+
+function switchDetailTab(pane, selectedDoc, selectedItem, renderedId, nextTab, opts = {}) {
+  const tabsBar = pane.querySelector(".df-tabs");
+  state.detailTab = nextTab;
+  pane.querySelectorAll("[data-dtab]").forEach((el) => {
+    const active = el.getAttribute("data-dtab") === nextTab;
+    el.classList.toggle("is-active", active);
+    el.setAttribute("aria-selected", String(active));
+    el.tabIndex = active ? 0 : -1;
+  });
+  const bodyEl = pane.querySelector("#tr-detail-body");
+  if (bodyEl) bodyEl.setAttribute("aria-labelledby", `tr-tab-${nextTab}`);
+  positionTabIndicator(tabsBar, true);
+  swapDetailBody(pane, selectedDoc, selectedItem, renderedId, opts);
+}
+
+function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
+  const insights = buildTrajectoryInsights(selectedDoc, selectedItem);
+
+  pane.querySelectorAll("[data-insight-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.getAttribute("data-insight-idx"));
+      const ins = insights[idx];
+      if (!ins?.action) return;
+      if (ins.action.type === "defs-diff") {
+        switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "defs");
+        pane.querySelector("#tr-prompt-diff-card")?.scrollIntoView({
+          block: "start",
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+        });
+      } else if (ins.action.type === "tab-diag") {
+        switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "diag");
+      } else if (ins.action.type === "jump-anchor" && ins.action.anchor) {
+        if (state.detailTab !== "timeline") {
+          switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "timeline");
+        }
+        revealAnchorElement(
+          pane,
+          `[data-step-anchor="${CSS.escape(ins.action.anchor)}"]`,
+          ins.action.anchor,
+        );
+      }
+    });
+  });
+
+  pane.querySelector("#tr-jump-triage")?.addEventListener("click", () => {
+    switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "triage");
+  });
+
+  pane.querySelector("#tr-start-compare")?.addEventListener("click", () => {
+    const container = state.lastContainer;
+    if (!container) return;
+    state.rightMode = "compare";
+    state.compareIds = [renderedId];
+    updateModeButtons(container);
+    renderListOnly(container, state.lastCtx || ctx);
+    renderRightPane(container, state.lastCtx || ctx);
+  });
+
+  pane.querySelectorAll("[data-filter-client]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const container = state.lastContainer;
+      const key = btn.getAttribute("data-filter-client") || "";
+      if (!container || !key) return;
+      applyDrillDownFilter(container, ctx, { client: state.client === key ? "" : key });
+      btn.classList.toggle("is-active", state.client === key);
+    });
+  });
+
+  pane.querySelectorAll("[data-filter-signal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const activeCtx = state.lastCtx || ctx;
+      const sig = btn.getAttribute("data-filter-signal") || "";
+      state.signal = state.signal === sig ? "" : sig;
+      const container = state.lastContainer;
+      if (container) {
+        syncFacetSelects(container, activeCtx.trajectories || []);
+        const sel = container.querySelector("#tr-signal-select");
+        if (sel) sel.value = state.signal;
+        syncMoreFiltersBadge(container);
+        syncInspectorSignalPills(container);
+        activeCtx.onFilterChange?.();
+        renderListOnly(container, activeCtx);
+      }
+    });
+  });
+
+  pane.querySelectorAll("[data-dtab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextTab = btn.getAttribute("data-dtab");
+      if (state.detailTab === nextTab) return;
+      switchDetailTab(pane, selectedDoc, selectedItem, renderedId, nextTab);
+    });
+  });
+
+  pane.querySelector("#tr-copy-id")?.addEventListener("click", async (e) => {
+    await safeCopy(renderedId || "", e.currentTarget);
+  });
+
+  pane.querySelector("#tr-export")?.addEventListener("click", () => {
+    downloadJson(`${renderedId}.json`, selectedDoc);
+  });
+
+  pane.querySelector("#tr-delete")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const targetId = renderedId;
+    if (!targetId || btn.disabled) return;
+    const ok = await openConfirmDialog({
+      title: t("traj.deleteTitle"),
+      description: t("traj.deleteConfirm"),
+      confirmLabel: t("common.delete"),
+      destructive: true,
+    });
+    if (!ok) return;
+    const preCtx = state.lastCtx || ctx;
+    const preFiltered = sortItems(filterItems(preCtx.trajectories || []));
+    const prevIdx = Math.max(
+      0,
+      preFiltered.findIndex((item) => item.id === targetId),
+    );
+    setButtonBusy(btn, true, t("common.deleting"));
+    try {
+      await api.deleteTrajectory(targetId);
+      const liveCtx = state.lastCtx || ctx;
+      state.detailCache.delete(targetId);
+      state.revisions.delete(targetId);
+      state.inFlight.delete(targetId);
+      state.errorCache.delete(targetId);
+      state.compareIds = state.compareIds.filter((cid) => cid !== targetId);
+      state.analyticsData = null;
+      if (state.selectedId === targetId) {
+        state.selectedId = null;
+        state.rightMode = "analytics";
+        state.lastRenderedDocId = null;
+        state.mobilePane = "list";
+        syncMobilePaneClass(state.lastContainer);
+        liveCtx.onSelectTrajectory?.(null);
+      }
+      liveCtx.removeTrajectoryLocally?.(targetId);
+      if (state.lastContainer?.isConnected && state.lastContainer.dataset.view === "trajectories") {
+        const remaining = liveCtx.trajectories || [];
+        const splitRoot = state.lastContainer.querySelector("#tr-split-root");
+        if (splitRoot) {
+          splitRoot.classList.toggle("is-empty-dataset", remaining.length === 0);
+        }
+        syncFacetSelects(state.lastContainer, remaining);
+        updateModeButtons(state.lastContainer);
+        renderListOnly(state.lastContainer, liveCtx);
+        renderRightPane(state.lastContainer, liveCtx);
+        const rows = Array.from(state.lastContainer.querySelectorAll("[data-traj-id]"));
+        const targetRow = rows.length > 0 ? rows[Math.min(prevIdx, rows.length - 1)] : null;
+        const resetBtn = state.lastContainer.querySelector("#tr-reset-empty");
+        const searchEl = state.lastContainer.querySelector("#tr-search");
+        if (targetRow) {
+          targetRow.focus();
+        } else if (resetBtn && resetBtn.offsetParent !== null) {
+          resetBtn.focus();
+        } else if (searchEl && searchEl.offsetParent !== null) {
+          searchEl.focus();
+        } else {
+          document.getElementById("df-main")?.focus();
+        }
+      }
+      showToast(t("traj.toastDeleted"), "success");
+      await liveCtx.reloadTrajectories();
+    } catch (err) {
+      if (btn.isConnected) setButtonBusy(btn, false);
+      if (err?.status === 401) return;
+      showToast(err.message || t("error.deleteFailed"), "error");
+    }
+  });
+
+  bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId);
+}
+
+function swapDetailBody(pane, selectedDoc, selectedItem, renderedId, opts = {}) {
+  const bodyEl = pane.querySelector("#tr-detail-body");
+  if (!bodyEl) return;
+  clearInspectorRegistries();
+  bodyEl.classList.remove("df-view-enter");
+  bodyEl.innerHTML = renderDetailTabBody(selectedDoc, selectedItem, renderedId);
+  void bodyEl.offsetWidth;
+  bodyEl.classList.add("df-view-enter");
+  bindTabBodyEvents(pane, state.lastCtx, selectedDoc, selectedItem, renderedId);
+  if (!opts.skipScrollClamp) {
+    const tabsBar = pane.querySelector(".df-tabs-sticky");
+    const backBar = pane.querySelector(".df-mobile-back-bar");
+    const stickyOffset =
+      backBar && getComputedStyle(backBar).display !== "none" ? backBar.offsetHeight : 0;
+    if (tabsBar && pane.scrollTop > tabsBar.offsetTop - stickyOffset) {
+      pane.scrollTop = Math.max(0, tabsBar.offsetTop - stickyOffset);
+    }
+  }
+  if (opts.restoreFocusSel) {
+    pane.querySelector(opts.restoreFocusSel)?.focus({ preventScroll: true });
+  }
+}
+
+function hydrateLazyDetails(det) {
+  if (!det || det.tagName !== "DETAILS") return;
+  const key = det.getAttribute("data-detail-key");
+  if (!key) return;
+  const renderer = state.lazyDetailRenderers.get(key);
+  if (!renderer) return;
+  const last = det.lastElementChild;
+  const body =
+    last && last.getAttribute("data-lazy-body") === key
+      ? last
+      : det.querySelector(`[data-lazy-body="${CSS.escape(key)}"]`);
+  state.lazyDetailRenderers.delete(key);
+  if (!body) return;
+  body.removeAttribute("data-lazy-body");
+  body.innerHTML = renderer();
+}
+
+function renderLazyDetails({
+  key,
+  cls = "df-details",
+  attrs = "",
+  summaryHtml,
+  renderBody,
+  bodyStyle = "",
+  defaultOpen = false,
+}) {
+  const isOpen = defaultOpen || state.openDetails.has(key);
+  const styleAttr = bodyStyle ? ` style="${esc(bodyStyle)}"` : "";
+  const extraAttrs = attrs ? ` ${attrs}` : "";
+  if (isOpen) {
+    return `
+      <details class="${cls}" data-detail-key="${esc(key)}"${extraAttrs} open>
+        <summary>${summaryHtml}</summary>
+        <div class="df-details-body"${styleAttr}>${renderBody()}</div>
+      </details>`;
+  }
+  state.lazyDetailRenderers.set(key, renderBody);
+  return `
+    <details class="${cls}" data-detail-key="${esc(key)}"${extraAttrs}>
+      <summary>${summaryHtml}</summary>
+      <div class="df-details-body" data-lazy-body="${esc(key)}"${styleAttr}></div>
+    </details>`;
+}
+
+function renderTimelinePagerHtml(rendered, total) {
+  const remaining = Math.max(0, total - rendered);
+  if (remaining <= 0) return "";
+  const nextStep = Math.min(TIMELINE_PAGE_SIZE, remaining);
+  return `
+    <div class="df-timeline-pager" id="tr-tl-pager">
+      <span>${esc(t("traj.timelineShowing"))} <strong>${formatNumber(rendered)}</strong> / ${formatNumber(total)} ${esc(t("traj.timelineItemsUnit"))}</span>
+      <div class="df-timeline-pager-actions">
+        <button type="button" class="df-btn df-btn-sm df-btn-accent-subtle" id="tr-tl-load-more">
+          ${esc(t("traj.timelineLoadMore"))} ${formatNumber(nextStep)} ${esc(t("traj.timelineItemsUnit"))}
+        </button>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-tl-jump-latest">
+          ${esc(t("traj.timelineJumpLatest"))} ↓
+        </button>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-tl-show-all">
+          ${esc(t("traj.timelineShowAll"))} (${formatNumber(total)})
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function appendTimelineItems(pane, targetCount) {
+  const total = state.timelineItems.length;
+  if (total === 0) return;
+  const clamped = Math.min(total, Math.max(state.timelineRenderedCount, targetCount));
+  if (clamped <= state.timelineRenderedCount) return;
+
+  const pager = pane.querySelector("#tr-tl-pager");
+  const container = pager?.parentElement || pane.querySelector("#tr-detail-body .df-timeline");
+  if (!container) return;
+
+  let html = "";
+  for (let i = state.timelineRenderedCount; i < clamped; i += 1) {
+    html += state.timelineItems[i].render();
+  }
+  state.timelineRenderedCount = clamped;
+  state.timelineLimit = Math.max(state.timelineLimit, clamped);
+
+  if (pager) {
+    pager.insertAdjacentHTML("beforebegin", html);
+    if (clamped >= total) {
+      pager.remove();
+    } else {
+      pager.outerHTML = renderTimelinePagerHtml(clamped, total);
+    }
+  } else {
+    container.insertAdjacentHTML("beforeend", html);
+  }
+  syncExpandAllLabel(pane);
+}
+
+function ensureTimelineRenderedUpTo(pane, matchFn) {
+  if (!Array.isArray(state.timelineItems) || state.timelineItems.length === 0) return -1;
+  const idx = state.timelineItems.findIndex(matchFn);
+  if (idx < 0) return -1;
+  if (idx >= state.timelineRenderedCount) {
+    appendTimelineItems(pane, idx + 1);
+  }
+  return idx;
+}
+
+function renderJsonSearchOrPreview(cached, blockKey, query, previewLimit) {
+  const q = String(query || "")
+    .trim()
+    .toLowerCase();
+  if (q) {
+    const lines = cached.getLines();
+    const matched = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].toLowerCase().includes(q)) {
+        matched.push(`${String(i + 1).padStart(5, " ")} │ ${lines[i]}`);
+        if (matched.length >= 400) break;
+      }
+    }
+    const matchInfo =
+      matched.length > 0
+        ? `${matched.length}${matched.length >= 400 ? "+" : ""} ${t("traj.rawMatches")}`
+        : t("traj.rawNoMatches");
+    const html =
+      matched.length > 0
+        ? `<pre class="df-pre df-pre-unbounded">${esc(matched.join("\n"))}</pre>`
+        : renderEmptyState({ iconName: "search", title: t("traj.rawNoMatches"), compact: true });
+    return { html, matchInfo };
+  }
+  return {
+    html: renderTruncatablePre(
+      cached.text,
+      blockKey,
+      previewLimit,
+      "df-pre df-pre-unbounded",
+      t("traj.showFullRawJson"),
+    ),
+    matchInfo: "",
+  };
+}
+
+function updateRawSearchResults(pane, doc, renderedId) {
+  const resultsEl = pane.querySelector("#tr-raw-results");
+  if (!resultsEl) return;
+  const cached = getCachedFormattedJson(doc, "raw-json", doc);
+  const rawKey = `${renderedId || "doc"}:raw:json`;
+  const { html, matchInfo } = renderJsonSearchOrPreview(cached, rawKey, state.rawSearch, 20000);
+  resultsEl.innerHTML = html;
+  const infoEl = pane.querySelector("#tr-raw-match-info");
+  if (infoEl) {
+    infoEl.textContent = matchInfo;
+    infoEl.style.display = matchInfo ? "" : "none";
+  }
+}
+
+function updatePayloadSearchResults(pane, doc, renderedId) {
+  const resultsEl = pane.querySelector("#tr-payload-results");
+  if (!resultsEl) return;
+  const view = projectLatestPayloadForDisplay(doc, {
+    hideSystem: state.payloadHideSystem,
+    hideTools: state.payloadHideTools,
+  });
+  if (!view) return;
+  const modeKey = `${view.hideSystem ? "hs" : "ss"}:${view.hideTools ? "ht" : "st"}`;
+  const cached = getCachedFormattedJson(doc, `payload-json:${modeKey}`, () => view.displayBody);
+  const payloadKey = `${renderedId || "doc"}:latest-payload:${modeKey}`;
+  const { html, matchInfo } = renderJsonSearchOrPreview(
+    cached,
+    payloadKey,
+    state.payloadSearch,
+    30000,
+  );
+  resultsEl.innerHTML = html;
+  const infoEl = pane.querySelector("#tr-payload-match-info");
+  if (infoEl) {
+    infoEl.textContent = matchInfo;
+    infoEl.style.display = matchInfo ? "" : "none";
+  }
+}
+
+function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
+  const bodyEl = pane.querySelector("#tr-detail-body");
+  if (!bodyEl) return;
+
+  bodyEl._dfActive = { pane, ctx, selectedDoc, selectedItem, renderedId };
+
+  if (!bodyEl._dfDelegated) {
+    bodyEl._dfDelegated = true;
+
+    // Capture-phase toggle delegation: <details> toggle does NOT bubble
+    bodyEl.addEventListener(
+      "toggle",
+      (e) => {
+        const det = e.target;
+        if (!det || det.tagName !== "DETAILS" || !det.isConnected) return;
+        const active = bodyEl._dfActive;
+        if (!active) return;
+        const key = det.getAttribute("data-detail-key");
+        if (det.open) {
+          hydrateLazyDetails(det);
+          if (key) state.openDetails.add(key);
+        } else if (key) {
+          state.openDetails.delete(key);
+        }
+        syncExpandAllLabel(active.pane);
+      },
+      true,
+    );
+
+    bodyEl.addEventListener("click", async (e) => {
+      const target = e.target;
+      if (!target || typeof target.closest !== "function") return;
+      const active = bodyEl._dfActive;
+      if (!active) return;
+      const { pane: activePane, selectedDoc: doc, selectedItem: item, renderedId: docId } = active;
+
+      // 1. Copy button (inside summary or body)
+      const copyBtn = target.closest("[data-copy-key]");
+      if (copyBtn) {
+        e.stopPropagation();
+        const key = copyBtn.getAttribute("data-copy-key") || "";
+        await safeCopy(resolveCopyText(key), copyBtn);
+        return;
+      }
+
+      // 2. Jump from LLM Call / Payload drawer to Context Definitions tab
+      const jumpDefBtn = target.closest("[data-jump-def]");
+      if (jumpDefBtn) {
+        e.stopPropagation();
+        const targetKey = jumpDefBtn.getAttribute("data-jump-def") || "";
+        switchDetailTab(activePane, doc, item, docId, "defs");
+        const det = activePane.querySelector(`[data-def-anchor="${CSS.escape(targetKey)}"]`);
+        if (det) {
+          if (det.tagName === "DETAILS") {
+            det.open = true;
+            hydrateLazyDetails(det);
+            const dKey = det.getAttribute("data-detail-key");
+            if (dKey) state.openDetails.add(dKey);
+          }
+          det.scrollIntoView({
+            block: "center",
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          });
+          det.classList.add("is-flash-highlight");
+          setTimeout(() => det.classList.remove("is-flash-highlight"), 1400);
+        }
+        return;
+      }
+
+      // 3. Timeline filter chips & reset
+      const tlFilterBtn = target.closest("[data-tl-filter]");
+      if (tlFilterBtn) {
+        const next = tlFilterBtn.getAttribute("data-tl-filter");
+        if (state.timelineFilter === next) return;
+        state.timelineFilter = next;
+        state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+        swapDetailBody(activePane, doc, item, docId, {
+          restoreFocusSel: `[data-tl-filter="${CSS.escape(next)}"]`,
+        });
+        return;
+      }
+
+      if (target.closest("#tr-tl-reset")) {
+        state.timelineFilter = "all";
+        state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+        swapDetailBody(activePane, doc, item, docId, {
+          restoreFocusSel: '[data-tl-filter="all"]',
+        });
+        return;
+      }
+
+      // 4. Timeline windowed pager actions
+      if (target.closest("#tr-tl-load-more")) {
+        appendTimelineItems(activePane, state.timelineRenderedCount + TIMELINE_PAGE_SIZE);
+        return;
+      }
+
+      if (target.closest("#tr-tl-show-all")) {
+        appendTimelineItems(activePane, state.timelineItems.length);
+        return;
+      }
+
+      if (target.closest("#tr-tl-jump-latest")) {
+        appendTimelineItems(activePane, state.timelineItems.length);
+        const timeline = activePane.querySelector("#tr-detail-body .df-timeline");
+        const lastCard = timeline?.lastElementChild;
+        if (lastCard) {
+          lastCard.scrollIntoView({
+            block: "end",
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          });
+        }
+        return;
+      }
+
+      // 5. Expand / Collapse All rendered <details>
+      if (target.closest("#tr-expand-all")) {
+        const details = activePane.querySelectorAll("details[data-detail-key]");
+        const anyClosed = Array.from(details).some((d) => !d.open);
+        details.forEach((d) => {
+          d.open = anyClosed;
+          const key = d.getAttribute("data-detail-key");
+          if (anyClosed) {
+            hydrateLazyDetails(d);
+            if (key) state.openDetails.add(key);
+          } else if (key) {
+            state.openDetails.delete(key);
+          }
+        });
+        syncExpandAllLabel(activePane);
+        return;
+      }
+
+      // 6. Jump from Waterfall / Context Trend / Heavy Message row to Timeline step
+      const jumpStepEl = target.closest("[data-jump-step]");
+      if (jumpStepEl) {
+        const anchor = jumpStepEl.getAttribute("data-jump-step") || "";
+        if (!anchor) return;
+        state.timelineFilter = "all";
+        switchDetailTab(activePane, doc, item, docId, "timeline");
+        revealAnchorElement(activePane, `[data-step-anchor="${CSS.escape(anchor)}"]`, anchor);
+        return;
+      }
+
+      // 7. Incremental expand (+80 KB) for large text/JSON blocks
+      const expandMoreBtn = target.closest("[data-expand-more]");
+      if (expandMoreBtn) {
+        const key = expandMoreBtn.getAttribute("data-expand-more");
+        if (!key) return;
+        const entry = state.largeTextRegistry.get(key);
+        const wrap = expandMoreBtn.closest("[data-large-wrap]");
+        if (wrap && entry) {
+          const nextLimit = entry.limit + LARGE_BLOCK_STEP_CHARS;
+          state.expandedLargeBlocks.set(key, nextLimit);
+          if (nextLimit >= entry.text.length) {
+            state.expandedLargeBlocks.set(key, Number.POSITIVE_INFINITY);
+            state.largeTextRegistry.delete(key);
+            wrap.innerHTML = renderPreChunks(entry.text, entry.preClass);
+          } else {
+            wrap.outerHTML = renderTruncatablePre(
+              entry.text,
+              key,
+              nextLimit,
+              entry.preClass,
+              entry.expandLabel,
+            );
+          }
+        } else {
+          swapDetailBody(activePane, doc, item, docId, { skipScrollClamp: true });
+        }
+        return;
+      }
+
+      // 8. Full expand for large text/JSON blocks (rendered as chunked <pre>s)
+      const expandFullBtn = target.closest("[data-expand-large]");
+      if (expandFullBtn) {
+        const key = expandFullBtn.getAttribute("data-expand-large");
+        if (!key) return;
+        state.expandedLargeBlocks.set(key, Number.POSITIVE_INFINITY);
+        const entry = state.largeTextRegistry.get(key);
+        state.largeTextRegistry.delete(key);
+        const wrap = expandFullBtn.closest("[data-large-wrap]");
+        if (wrap && entry && typeof entry.text === "string") {
+          wrap.innerHTML = renderPreChunks(entry.text, entry.preClass || "df-pre");
+          const focusTarget = wrap.firstElementChild;
+          if (focusTarget) {
+            focusTarget.tabIndex = 0;
+            focusTarget.focus({ preventScroll: true });
+          }
+        } else {
+          swapDetailBody(activePane, doc, item, docId, { skipScrollClamp: true });
+        }
+        return;
+      }
+
+      // 9. Raw JSON actions
+      const copyRawBtn = target.closest("#tr-copy-raw");
+      if (copyRawBtn) {
+        const cached = getCachedFormattedJson(doc, "raw-json", doc);
+        await safeCopy(cached.text, copyRawBtn);
+        return;
+      }
+
+      if (target.closest("#tr-download-raw")) {
+        downloadJson(`${docId}.json`, doc);
+        return;
+      }
+
+      // 10. Latest Payload toggles & actions
+      if (target.closest("#tr-payload-hide-system")) {
+        state.payloadHideSystem = !state.payloadHideSystem;
+        swapDetailBody(activePane, doc, item, docId, {
+          skipScrollClamp: true,
+          restoreFocusSel: "#tr-payload-hide-system",
+        });
+        return;
+      }
+
+      if (target.closest("#tr-payload-hide-tools")) {
+        state.payloadHideTools = !state.payloadHideTools;
+        swapDetailBody(activePane, doc, item, docId, {
+          skipScrollClamp: true,
+          restoreFocusSel: "#tr-payload-hide-tools",
+        });
+        return;
+      }
+
+      const copyPayloadBtn = target.closest("#tr-copy-payload");
+      if (copyPayloadBtn) {
+        const view = projectLatestPayloadForDisplay(doc, {
+          hideSystem: state.payloadHideSystem,
+          hideTools: state.payloadHideTools,
+        });
+        if (!view) return;
+        const modeKey = `${view.hideSystem ? "hs" : "ss"}:${view.hideTools ? "ht" : "st"}`;
+        const cached = getCachedFormattedJson(
+          doc,
+          `payload-json:${modeKey}`,
+          () => view.displayBody,
+        );
+        await safeCopy(cached.text, copyPayloadBtn);
+        return;
+      }
+
+      if (target.closest("#tr-download-payload")) {
+        const view = projectLatestPayloadForDisplay(doc, {
+          hideSystem: state.payloadHideSystem,
+          hideTools: state.payloadHideTools,
+        });
+        if (!view) return;
+        downloadJson(`${docId}-latest-payload.json`, view.displayBody);
+      }
+    });
+
+    // Debounced in-place search for Raw JSON & Latest Payload tabs
+    bodyEl.addEventListener("input", (e) => {
+      const el = e.target;
+      if (!el || (el.id !== "tr-raw-search" && el.id !== "tr-payload-search")) return;
+      const active = bodyEl._dfActive;
+      if (!active) return;
+
+      if (el.id === "tr-raw-search") {
+        state.rawSearch = el.value;
+      } else {
+        state.payloadSearch = el.value;
+      }
+
+      clearTimeout(state.searchDebounceTimer);
+      state.searchDebounceTimer = setTimeout(() => {
+        state.searchDebounceTimer = null;
+        if (!bodyEl.isConnected || bodyEl._dfActive !== active) return;
+        if (el.id === "tr-raw-search") {
+          updateRawSearchResults(active.pane, active.selectedDoc, active.renderedId);
+        } else {
+          updatePayloadSearchResults(active.pane, active.selectedDoc, active.renderedId);
+        }
+      }, SEARCH_DEBOUNCE_MS);
+    });
+  }
+
+  // Triage & Eval tab events (only attaches when triage form is rendered)
+  bindTriageTabEvents(pane, ctx, selectedDoc, selectedItem, renderedId);
+
+  syncExpandAllLabel(pane);
+}
+
+function bindTriageTabEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
+  const form = pane.querySelector("#tr-triage-form");
+  if (!form) return;
+
+  const selectedTags = new Set(
+    Array.isArray(selectedItem?.triageTags) ? selectedItem.triageTags : [],
+  );
+
+  const syncTagChips = () => {
+    form.querySelectorAll("[data-triage-tag]").forEach((btn) => {
+      const tag = btn.getAttribute("data-triage-tag");
+      const active = selectedTags.has(tag);
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  };
+
+  form.querySelectorAll("[data-triage-tag]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tag = btn.getAttribute("data-triage-tag");
+      if (!tag) return;
+      if (selectedTags.has(tag)) selectedTags.delete(tag);
+      else if (selectedTags.size < 12) selectedTags.add(tag);
+      syncTagChips();
+    });
+  });
+
+  const customTagInput = form.querySelector("#tr-triage-custom-tag");
+  customTagInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const val = customTagInput.value.trim().slice(0, 40);
+      if (!val) return;
+      if (selectedTags.size < 12) selectedTags.add(val);
+      customTagInput.value = "";
+      const row = form.querySelector("#tr-triage-tags-row");
+      if (row && !row.querySelector(`[data-triage-tag="${CSS.escape(val)}"]`)) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "df-filter-chip is-active";
+        chip.setAttribute("aria-pressed", "true");
+        chip.setAttribute("data-triage-tag", val);
+        chip.textContent = val;
+        chip.addEventListener("click", () => {
+          if (selectedTags.has(val)) selectedTags.delete(val);
+          else selectedTags.add(val);
+          syncTagChips();
+        });
+        row.appendChild(chip);
+      } else {
+        syncTagChips();
+      }
+    }
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const saveBtn = form.querySelector("#tr-triage-save");
+    if (!saveBtn || saveBtn.disabled) return;
+    const statusVal = form.querySelector("#tr-triage-status")?.value || "untriaged";
+    const noteVal = form.querySelector("#tr-triage-note")?.value || "";
+    setButtonBusy(saveBtn, true);
+    try {
+      const res = await api.updateTrajectoryAnnotation(renderedId, {
+        triageStatus: statusVal,
+        tags: [...selectedTags],
+        note: noteVal,
+      });
+      const liveCtx = state.lastCtx || ctx;
+      if (res?.annotation) {
+        liveCtx?.updateTrajectoryAnnotationLocally?.(renderedId, res.annotation);
+        state.analyticsData = null;
+        if (
+          state.lastContainer?.isConnected &&
+          state.lastContainer.dataset.view === "trajectories"
+        ) {
+          renderListOnly(state.lastContainer, liveCtx);
+          const headPill = pane.querySelector("#tr-jump-triage");
+          if (headPill) {
+            headPill.className = `df-pill df-pill-action df-triage-pill-${res.annotation.triageStatus}`;
+            headPill.textContent = formatTriageStatus(res.annotation.triageStatus);
+          }
+          const updatedEl = form.querySelector("#tr-triage-updated");
+          if (updatedEl) {
+            updatedEl.textContent = `${t("traj.triageUpdatedAt")}: ${formatTime(res.annotation.updatedAt)}`;
+          }
+        }
+      }
+      showToast(t("traj.triageSaved"), "success");
+    } catch (err) {
+      if (err?.status !== 401) {
+        showToast(err.message || t("traj.triageSaveFailed"), "error");
+      }
+    } finally {
+      if (saveBtn.isConnected) setButtonBusy(saveBtn, false);
+    }
+  });
+
+  pane.querySelector("#tr-export-eval")?.addEventListener("click", () => {
+    const liveItem =
+      (state.lastCtx?.trajectories || []).find((it) => it.id === renderedId) || selectedItem;
+    const payload = buildEvalFixtureExport(selectedDoc, liveItem);
+    downloadJson(`${renderedId}-eval-case.json`, payload);
+    showToast(t("traj.evalExportSuccess"), "success");
+  });
+}
+
+function revealAnchorElement(pane, selector, anchorStr = "") {
+  const stepRunMatch = /^step-run-(\d+)-/.exec(String(anchorStr || ""));
+  if (stepRunMatch) {
+    const targetRunIdx = Number(stepRunMatch[1]);
+    ensureTimelineRenderedUpTo(pane, (entry) => entry.runIdx === targetRunIdx);
+    const owningDrawer = pane.querySelector(
+      `details.df-run-trace-drawer[data-run-idx="${targetRunIdx}"]`,
+    );
+    if (owningDrawer) {
+      owningDrawer.open = true;
+      hydrateLazyDetails(owningDrawer);
+      const dKey = owningDrawer.getAttribute("data-detail-key");
+      if (dKey) state.openDetails.add(dKey);
+    }
+  }
+  const target = pane.querySelector(selector);
+  if (!target) return;
+  let ancestor = target.parentElement;
+  while (ancestor && ancestor !== pane) {
+    if (ancestor.tagName === "DETAILS") {
+      ancestor.open = true;
+      hydrateLazyDetails(ancestor);
+      const key = ancestor.getAttribute("data-detail-key");
+      if (key) state.openDetails.add(key);
+    }
+    ancestor = ancestor.parentElement;
+  }
+  if (target.tagName === "DETAILS") {
+    target.open = true;
+    hydrateLazyDetails(target);
+    const key = target.getAttribute("data-detail-key");
+    if (key) state.openDetails.add(key);
+  }
+  syncExpandAllLabel(pane);
+  target.scrollIntoView({
+    block: "center",
+    behavior: prefersReducedMotion() ? "auto" : "smooth",
+  });
+  target.classList.add("is-flash-highlight");
+  setTimeout(() => target.classList.remove("is-flash-highlight"), 1400);
+}
+
+function syncExpandAllLabel(pane) {
+  const btn = pane.querySelector("#tr-expand-all");
+  if (!btn) return;
+  const details = pane.querySelectorAll("details[data-detail-key]");
+  if (details.length === 0) {
+    btn.style.display = "none";
+    return;
+  }
+  btn.style.display = "";
+  const anyClosed = Array.from(details).some((d) => !d.open);
+  btn.textContent = anyClosed ? t("common.expandAll") : t("common.collapseAll");
+}
+
+function renderPreChunks(text, preClass = "df-pre") {
+  if (text.length <= PRE_CHUNK_CHARS) {
+    return `<pre class="${preClass}">${esc(text)}</pre>`;
+  }
+  const chunks = [];
+  let pos = 0;
+  const len = text.length;
+  while (pos < len) {
+    let end = Math.min(len, pos + PRE_CHUNK_CHARS);
+    if (end < len) {
+      const nl = text.lastIndexOf("\n", end);
+      if (nl > pos + PRE_CHUNK_CHARS - 8192) {
+        end = nl + 1;
+      }
+    }
+    chunks.push(`<pre class="${preClass} df-pre-chunk">${esc(text.slice(pos, end))}</pre>`);
+    pos = end;
+  }
+  return `<div class="df-pre-chunks">${chunks.join("")}</div>`;
+}
+
+function renderTruncatablePre(
+  text,
+  blockKey,
+  limit = 4000,
+  preClass = "df-pre",
+  expandLabel = t("common.showFull"),
+) {
+  const expandedLimit = state.expandedLargeBlocks.get(blockKey);
+  const curLimit = typeof expandedLimit === "number" ? expandedLimit : limit;
+  if (text.length <= curLimit) {
+    return renderPreChunks(text, preClass);
+  }
+  state.largeTextRegistry.set(blockKey, {
+    text,
+    limit: curLimit,
+    preClass,
+    expandLabel,
+  });
+  const remaining = text.length - curLimit;
+  const preview = `${text.slice(0, curLimit)}\n… (+${formatNumber(remaining)} ${t("traj.charsUnit")})`;
+  const showMoreBtn =
+    remaining > LARGE_BLOCK_STEP_CHARS
+      ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-more="${esc(blockKey)}">
+          ${esc(t("traj.showMoreChars"))} +${Math.round(LARGE_BLOCK_STEP_CHARS / 1000)}k
+        </button>`
+      : "";
+  return `
+    <div data-large-wrap="${esc(blockKey)}" data-pre-class="${esc(preClass)}">
+      ${renderPreChunks(preview, preClass)}
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px">
+        ${showMoreBtn}
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-large="${esc(blockKey)}">
+          ${esc(expandLabel)} (${formatNumber(text.length)} ${esc(t("traj.charsUnit"))})
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function renderLlmCallDetails(c, rIdx, cIdx, docKey) {
+  const callKey = `${docKey}:run:${rIdx}:call:${c.ordinal ?? cIdx}`;
+  const anchor = `step-run-${rIdx}-llm-${c.ordinal ?? cIdx}`;
+  const usage = normalizeUsage(c.response?.usage || c.usage);
+  const callErr = isModelCallError(c);
+  const truncated = Boolean(c.response?.truncated || c.response?.finishReason === "length");
+  const cs = c.contextStats && typeof c.contextStats === "object" ? c.contextStats : null;
+
+  const cacheHitPct =
+    typeof cs?.cacheHitRatio === "number" && Number.isFinite(cs.cacheHitRatio)
+      ? Math.round(cs.cacheHitRatio * 100)
+      : usage.inputTokens > 0 && usage.cacheReadTokens > 0
+        ? Math.round((usage.cacheReadTokens / usage.inputTokens) * 100)
+        : null;
+
+  const summaryHtml = `
+    ${icon("chevron")}
+    <span class="df-pill ${callErr ? "df-pill-red" : "df-pill-blue"}">LLM #${esc(c.ordinal ?? cIdx + 1)}</span>
+    <span class="mono truncate">${esc(c.model || "model")}</span>
+    ${c.attempt && c.attempt > 1 ? `<span class="df-pill df-pill-amber">${esc(t("traj.attemptBadge"))} #${esc(c.attempt)}</span>` : ""}
+    ${truncated ? `<span class="df-pill df-pill-red">${esc(t("traj.truncatedBadge"))}</span>` : ""}
+    ${cacheHitPct !== null ? `<span class="df-pill ${cacheHitPct < 25 ? "df-pill-amber" : "df-pill-green"} mono">cache ${cacheHitPct}%</span>` : ""}
+    <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+      ${usage.hasData ? `${formatNumber(usage.totalTokens)} ${esc(t("overview.tokUnit"))} · ` : ""}${esc(formatDuration(c.durationMs))}
+    </span>
+  `;
+
+  return renderLazyDetails({
+    key: callKey,
+    cls: "df-details df-step-card is-llm",
+    attrs: `data-step-anchor="${esc(anchor)}"`,
+    summaryHtml,
+    bodyStyle: "display:flex;flex-direction:column;gap:8px",
+    renderBody: () => {
+      const respText = typeof c.response?.text === "string" ? c.response.text.trim() : "";
+      const respReason =
+        typeof c.response?.reasoning === "string" ? c.response.reasoning.trim() : "";
+      const toolCalls = Array.isArray(c.response?.toolCalls) ? c.response.toolCalls : [];
+      const reqParams =
+        c.requestParams &&
+        typeof c.requestParams === "object" &&
+        Object.keys(c.requestParams).length > 0
+          ? c.requestParams
+          : null;
+
+      const totalChars = Number(cs?.totalRequestChars || 0);
+      const csBar =
+        totalChars > 0
+          ? (() => {
+              const pSys = Math.round(((cs.systemChars || 0) / totalChars) * 100);
+              const pTools = Math.round(((cs.toolsChars || 0) / totalChars) * 100);
+              const pObs = Math.round(((cs.toolObservationChars || 0) / totalChars) * 100);
+              const pHist = Math.max(0, 100 - pSys - pTools - pObs);
+              return `
+                <div class="df-ctx-bar-wrap">
+                  <div class="df-ctx-stacked-bar" title="${esc(`System ${pSys}% · Tools ${pTools}% · Observation ${pObs}% · History ${pHist}%`)}">
+                    <span class="is-sys" style="width:${pSys}%"></span>
+                    <span class="is-tools" style="width:${pTools}%"></span>
+                    <span class="is-obs" style="width:${pObs}%"></span>
+                    <span class="is-hist" style="width:${pHist}%"></span>
+                  </div>
+                  <div class="df-row-meta" style="margin-top:4px;font-size:11px">
+                    <span>Sys ${formatNumber(cs.systemChars || 0)}</span>
+                    <span>Tools ${formatNumber(cs.toolsChars || 0)}</span>
+                    <span>Obs ${formatNumber(cs.toolObservationChars || 0)}</span>
+                    <span>Hist ${formatNumber(cs.historyChars || 0)}</span>
+                    ${cs.imageCount ? `<span>Img ${cs.imageCount}</span>` : ""}
+                    <span>Msgs ${cs.messageCount ?? "—"}</span>
+                  </div>
+                </div>`;
+            })()
+          : "";
+
+      return `
+        <div class="df-row-meta" style="font-size:11.5px">
+          <span>status: <strong class="mono">${esc(c.status || "—")}</strong></span>
+          ${c.response?.finishReason ? `<span>finish: <strong class="mono">${esc(c.response.finishReason)}</strong></span>` : ""}
+          ${usage.hasData ? `<span class="mono">in:${formatNumber(usage.inputTokens)} out:${formatNumber(usage.outputTokens)}${usage.cacheReadTokens ? ` cache:${formatNumber(usage.cacheReadTokens)}` : ""}${usage.reasoningTokens ? ` reason:${formatNumber(usage.reasoningTokens)}` : ""}</span>` : ""}
+          ${c.providerEndpoint ? `<span class="mono truncate" style="max-width:240px" title="${esc(c.providerEndpoint)}">${esc(c.providerEndpoint)}</span>` : ""}
+          ${c.systemPromptHash ? `<button type="button" class="df-pill df-pill-action mono" data-jump-def="prompt:${esc(c.systemPromptHash)}">${esc(t("traj.promptHash"))}: ${esc(String(c.systemPromptHash).slice(0, 8))}</button>` : ""}
+          ${c.toolDefinitionsHash ? `<button type="button" class="df-pill df-pill-action mono" data-jump-def="tools:${esc(c.toolDefinitionsHash)}">${esc(t("traj.toolsHash"))}: ${esc(String(c.toolDefinitionsHash).slice(0, 8))}</button>` : ""}
+        </div>
+
+        ${csBar}
+
+        ${
+          Array.isArray(c.errors) && c.errors.length > 0
+            ? `<div>
+                <div class="df-tool-section-head" style="color:var(--red-text)"><span>${esc(t("traj.errorLabel"))}</span></div>
+                ${renderTruncatablePre(prettyJson(c.errors), `${callKey}:err`)}
+              </div>`
+            : ""
+        }
+
+        ${
+          respReason
+            ? renderLazyDetails({
+                key: `${callKey}:reason`,
+                summaryHtml: `${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(respReason.length)} ${esc(t("traj.charsUnit"))})</span>`,
+                renderBody: () => renderTruncatablePre(respReason, `${callKey}:reason:pre`),
+              })
+            : ""
+        }
+
+        ${
+          respText
+            ? `<div>
+                <div class="df-tool-section-head">
+                  <span>${esc(t("traj.responseText"))} (${formatNumber(respText.length)} ${esc(t("traj.charsUnit"))})</span>
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(registerCopyText(respText))}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                </div>
+                ${renderTruncatablePre(respText, `${callKey}:text`)}
+              </div>`
+            : ""
+        }
+
+        ${
+          toolCalls.length > 0
+            ? `<div>
+                <div class="df-tool-section-head"><span>Tool Calls (${toolCalls.length})</span></div>
+                <div class="df-signal-row" style="margin-top:0">
+                  ${toolCalls
+                    .map(
+                      (tc) =>
+                        `<span class="df-pill df-pill-accent mono">${esc(tc?.name || tc?.function?.name || String(tc))}</span>`,
+                    )
+                    .join("")}
+                </div>
+              </div>`
+            : ""
+        }
+
+        ${
+          reqParams
+            ? renderLazyDetails({
+                key: `${callKey}:params`,
+                summaryHtml: `${icon("chevron")}<span>${esc(t("traj.requestParams"))}</span>`,
+                renderBody: () => `<pre class="df-pre">${esc(prettyJson(reqParams))}</pre>`,
+              })
+            : ""
+        }
+
+        ${
+          c.request
+            ? renderLazyDetails({
+                key: `${callKey}:req`,
+                summaryHtml: `${icon("chevron")}<span>${esc(t("traj.requestMessages"))}</span>`,
+                renderBody: () =>
+                  renderTruncatablePre(
+                    prettyJson(c.request),
+                    `${callKey}:req:pre`,
+                    6000,
+                    "df-pre",
+                    t("traj.showFullRawJson"),
+                  ),
+              })
+            : ""
+        }
+      `;
+    },
+  });
+}
+
+function renderToolCallDetails(tc, rIdx, origIdx, docKey, subAgents = []) {
+  const toolKey = `${docKey}:run:${rIdx}:tool:${origIdx}`;
+  const anchor = `step-run-${rIdx}-tool-${origIdx}`;
+  const isErr = isToolCallError(tc);
+
+  const summaryHtml = `
+    ${icon("chevron")}
+    <span class="df-pill ${isErr ? "df-pill-red" : "df-pill-green"}">${isErr ? "ERR" : "OK"}</span>
+    <span class="mono truncate">${esc(tc.name || tc.toolName || "tool")}</span>
+    ${tc.callId ? `<span class="muted mono df-desktop-hint" style="font-size:10.5px">${esc(String(tc.callId).slice(0, 12))}</span>` : ""}
+    ${subAgents.length > 0 ? `<span class="df-pill df-pill-accent">${esc(t("traj.subAgents"))} ×${subAgents.length}</span>` : ""}
+    <span class="muted mono" style="margin-left:auto;flex-shrink:0">${esc(formatDuration(tc.durationMs))}</span>
+  `;
+
+  return renderLazyDetails({
+    key: toolKey,
+    cls: `df-details df-step-card is-tool ${isErr ? "is-err" : ""}`,
+    attrs: `data-step-anchor="${esc(anchor)}"`,
+    summaryHtml,
+    renderBody: () => {
+      const argsVal = tc.arguments ?? tc.args ?? tc.input ?? {};
+      const argsStr = prettyJson(argsVal);
+      const resultVal = tc.result ?? tc.output;
+      const resultStr = resultVal !== undefined && resultVal !== null ? prettyJson(resultVal) : "";
+      const errVal = getToolCallErrorValue(tc);
+      const errStr = errVal ? prettyJson(errVal) : "";
+      const argsCopyKey = registerCopyText(argsStr);
+      const fullCopyKey = registerCopyText(() =>
+        prettyJson({
+          args: argsVal,
+          result: resultVal,
+          error: errVal || undefined,
+        }),
+      );
+      const errCopyKey = errStr ? registerCopyText(errStr) : "";
+      const resCopyKey = resultStr ? registerCopyText(resultStr) : "";
+
+      return `
+        <div class="df-tool-section-head">
+          <span>${esc(t("traj.argsLabel"))}</span>
+          <div style="display:flex;gap:4px">
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(argsCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(fullCopyKey)}" style="padding:2px 7px;font-size:11px">${esc(t("traj.copyAll"))}</button>
+          </div>
+        </div>
+        ${renderTruncatablePre(argsStr, `${toolKey}:args`)}
+        ${
+          errStr
+            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:8px">
+                <span>${esc(t("traj.errorLabel"))}</span>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(errCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+              </div>
+              ${renderTruncatablePre(errStr, `${toolKey}:err`)}`
+            : ""
+        }
+        ${
+          resultStr
+            ? `<div class="df-tool-section-head" style="margin-top:8px">
+                <span>${esc(t("traj.resultLabel"))}</span>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(resCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+              </div>
+              ${renderTruncatablePre(resultStr, `${toolKey}:res`)}`
+            : ""
+        }
+        ${
+          subAgents.length > 0
+            ? `<div class="df-subagent-nested">
+                ${subAgents.map((sub, si) => renderSubAgentCard(sub, `${toolKey}:sub:${si}`)).join("")}
+              </div>`
+            : ""
+        }
+      `;
+    },
+  });
+}
+
+function renderSubAgentCard(sub, key) {
+  const usage = normalizeUsage(sub?.usage);
+  return `
+    <div class="df-subagent-card">
+      <div class="df-row-title">
+        <span class="df-pill df-pill-accent">${esc(t("traj.subAgents"))}</span>
+        <span class="df-pill ${statusPillClass(sub?.status)}">${esc(sub?.status || "unknown")}</span>
+        <span class="truncate" style="font-size:12px">${esc(sub?.task || sub?.id || "")}</span>
+        ${usage.hasData ? `<span class="muted mono" style="margin-left:auto;font-size:11px">${formatNumber(usage.totalTokens)} tok</span>` : ""}
+      </div>
+      ${sub?.stopReason ? `<div class="df-row-meta" style="margin-top:4px"><span>stopReason: ${esc(sub.stopReason)}</span><span>msgs: ${formatNumber(sub.messageCount || 0)}</span></div>` : ""}
+      ${sub?.summary ? `<div style="margin-top:6px">${renderTruncatablePre(String(sub.summary), `${key}:sum`, 1200)}</div>` : ""}
+    </div>
+  `;
+}
+
+function renderMessageCard(m, i, docKey, toolLookup) {
+  const role = m.role || "message";
+  const pillCls =
+    role === "user" ? "df-pill-accent" : role === "assistant" ? "df-pill-green" : "df-pill-blue";
+  const contentText = (
+    typeof m.content === "string" ? m.content : m.content ? prettyJson(m.content) : ""
+  ).trim();
+  const reasonKey = `${docKey}:msg:${i}:reason`;
+  const msgToolCalls =
+    role === "assistant" && Array.isArray(m.toolCalls)
+      ? m.toolCalls.filter((tc) => tc && typeof tc === "object")
+      : [];
+  const toolCallId =
+    role === "tool"
+      ? String(m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "")
+      : "";
+  const toolLookupInfo = toolCallId && toolLookup ? toolLookup.get(toolCallId) : null;
+  const resolvedToolName =
+    role === "tool" ? String(m.toolResult?.name || m.name || toolLookupInfo?.name || "") : "";
+  const isToolErr = role === "tool" && Boolean(m.toolResult?.isError || m.traceError);
+  const emptyLabel =
+    role === "assistant" && !contentText
+      ? t("traj.emptyAssistantToolTurn")
+      : t("traj.emptyContent");
+  const msgCopyKey = contentText ? registerCopyText(contentText) : "";
+  const msgTime = m.createdAt ?? m.timestamp;
+  const usage = normalizeUsage(m.usage);
+  const unexec = Array.isArray(m.unexecutedToolCalls) ? m.unexecutedToolCalls : [];
+  const looksLikeJson =
+    role === "tool" &&
+    contentText.length > 0 &&
+    contentText.length <= MAX_INLINE_JSON_PARSE_CHARS &&
+    ((contentText.startsWith("{") && contentText.endsWith("}")) ||
+      (contentText.startsWith("[") && contentText.endsWith("]")));
+  let formattedToolContent = contentText;
+  if (looksLikeJson) {
+    try {
+      formattedToolContent = JSON.stringify(JSON.parse(contentText), null, 2);
+    } catch {
+      formattedToolContent = contentText;
+    }
+  }
+
+  return `
+    <div class="df-msg-card">
+      <div class="df-msg-head">
+        <span class="df-pill ${pillCls}">${esc(role)}</span>
+        <span class="muted mono">#${i + 1}</span>
+        ${
+          role === "tool" && resolvedToolName
+            ? `<span class="df-pill ${isToolErr ? "df-pill-red" : "df-pill-green"}">${isToolErr ? "ERR" : "OK"}</span>
+               <span class="df-pill mono">${esc(resolvedToolName)}</span>`
+            : ""
+        }
+        ${toolCallId ? `<span class="muted mono df-desktop-hint" style="font-size:10.5px">${esc(toolCallId.slice(0, 12))}</span>` : ""}
+        ${m.kind ? `<span class="df-pill">${esc(m.kind)}</span>` : ""}
+        ${m.runOutcome ? `<span class="df-pill ${statusPillClass(m.runOutcome)}">${esc(formatOutcomeLabel(m.runOutcome))}</span>` : ""}
+        ${m.incompleteReason ? `<span class="df-pill df-pill-amber">${esc(m.incompleteReason)}</span>` : ""}
+        <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+          ${usage.hasData ? `<span class="muted mono" style="font-size:11px">${formatNumber(usage.totalTokens)} tok</span>` : ""}
+          ${msgTime ? `<span class="muted">${esc(formatTime(msgTime))}</span>` : ""}
+          ${msgCopyKey ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(msgCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
+        </div>
+      </div>
+      <div class="df-msg-body">
+        ${
+          m.contextSummary
+            ? `<div class="df-compaction-banner">
+                <strong>${esc(t("traj.compactionEvent"))}</strong>
+                ${renderTruncatablePre(typeof m.contextSummary === "string" ? m.contextSummary : prettyJson(m.contextSummary), `${docKey}:msg:${i}:compact`, 1600)}
+              </div>`
+            : ""
+        }
+        ${
+          role === "tool" && (looksLikeJson || contentText.length > 280)
+            ? renderTruncatablePre(formattedToolContent, `${docKey}:msg:${i}:toolres`, 2400)
+            : contentText || msgToolCalls.length === 0
+              ? `<div class="df-msg-text ${!contentText ? "muted" : ""}">${esc(contentText || emptyLabel)}</div>`
+              : ""
+        }
+        ${
+          msgToolCalls.length > 0
+            ? `<div class="df-msg-toolcalls">
+                ${msgToolCalls
+                  .map((tc, tcIdx) => {
+                    const tcId = String(tc.id || tc.callId || "");
+                    const tcLookup = tcId && toolLookup ? toolLookup.get(tcId) : null;
+                    const tcName = String(tc.name || tc.function?.name || tcLookup?.name || "tool");
+                    const tcArgs =
+                      tc.arguments ?? tc.function?.arguments ?? tcLookup?.arguments ?? {};
+                    const tcKey = `${docKey}:msg:${i}:tc:${tcIdx}`;
+                    let shortPreview = "";
+                    if (typeof tcArgs === "string") {
+                      const trimmed = tcArgs.slice(0, 140).replace(/\s+/g, " ").trim();
+                      if (trimmed && trimmed !== "{}") {
+                        shortPreview = trimmed.length > 72 ? `${trimmed.slice(0, 72)}…` : trimmed;
+                      }
+                    } else if (tcArgs && typeof tcArgs === "object") {
+                      const keys = Object.keys(tcArgs);
+                      if (keys.length > 0) {
+                        const rawPreview = keys
+                          .slice(0, 3)
+                          .map((k) => {
+                            const v = tcArgs[k];
+                            const vStr =
+                              typeof v === "string"
+                                ? JSON.stringify(v.slice(0, 28))
+                                : typeof v === "number" || typeof v === "boolean"
+                                  ? String(v)
+                                  : Array.isArray(v)
+                                    ? `[${v.length}]`
+                                    : v && typeof v === "object"
+                                      ? "{…}"
+                                      : String(v);
+                            return `${k}: ${vStr}`;
+                          })
+                          .join(", ");
+                        const combined = `{ ${rawPreview}${keys.length > 3 ? ", …" : ""} }`;
+                        shortPreview =
+                          combined.length > 72 ? `${combined.slice(0, 72)}…` : combined;
+                      }
+                    }
+                    return renderLazyDetails({
+                      key: tcKey,
+                      cls: "df-details df-msg-toolcall-item",
+                      summaryHtml: `
+                        ${icon("chevron")}
+                        <span class="df-pill df-pill-accent">${esc(t("traj.toolCallsInMsg"))}</span>
+                        <span class="mono" style="font-weight:600">${esc(tcName)}</span>
+                        ${shortPreview ? `<span class="muted mono truncate df-desktop-hint" style="font-size:11px;min-width:0">${esc(shortPreview)}</span>` : ""}
+                        ${tcId ? `<span class="muted mono df-desktop-hint" style="margin-left:auto;flex-shrink:0;font-size:10.5px">${esc(tcId.slice(0, 12))}</span>` : ""}
+                      `,
+                      renderBody: () => {
+                        const tcArgsStr = typeof tcArgs === "string" ? tcArgs : prettyJson(tcArgs);
+                        const tcCopyKey = registerCopyText(tcArgsStr);
+                        return `
+                          <div class="df-tool-section-head">
+                            <span>${esc(t("traj.argsLabel"))}</span>
+                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(tcCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                          </div>
+                          ${renderTruncatablePre(tcArgsStr, `${tcKey}:args`, 2400)}
+                        `;
+                      },
+                    });
+                  })
+                  .join("")}
+              </div>`
+            : ""
+        }
+        ${
+          m.userInput
+            ? `<div class="df-tool-section-head" style="margin-top:4px"><span>${esc(t("traj.userInputEvent"))}</span></div>
+               ${renderTruncatablePre(prettyJson(m.userInput), `${docKey}:msg:${i}:uinput`, 1200)}`
+            : ""
+        }
+        ${
+          unexec.length > 0
+            ? `<div class="df-tool-section-head" style="color:var(--amber-text);margin-top:4px"><span>${esc(t("traj.unexecutedTools"))} (${unexec.length})</span></div>
+               ${renderTruncatablePre(prettyJson(unexec), `${docKey}:msg:${i}:unexec`, 1600)}`
+            : ""
+        }
+        ${
+          m.traceError
+            ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:6px"><span>${esc(t("traj.errorLabel"))}</span></div>
+               ${renderTruncatablePre(typeof m.traceError === "string" ? m.traceError : prettyJson(m.traceError), `${docKey}:msg:${i}:err`)}`
+            : ""
+        }
+        ${
+          m.reasoning
+            ? renderLazyDetails({
+                key: reasonKey,
+                summaryHtml: `${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(String(m.reasoning).length)} ${esc(t("traj.charsUnit"))})</span>`,
+                renderBody: () =>
+                  renderTruncatablePre(String(m.reasoning).trim(), `${reasonKey}:pre`),
+              })
+            : ""
+        }
+      </div>
+    </div>
+  `;
+}
+
+function renderTimelineTab(doc, renderedId) {
+  const rawMessages = Array.isArray(doc.messages)
+    ? doc.messages
+    : Array.isArray(doc.conversation?.messages)
+      ? doc.conversation.messages
+      : [];
+  const messages = rawMessages.filter((m) => m && typeof m === "object");
+  const runs = Array.isArray(doc.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
+  const subAgentRuns = Array.isArray(doc.subAgentRuns) ? doc.subAgentRuns : [];
+  const runRecordsById = new Map(
+    (Array.isArray(doc.runRecords) ? doc.runRecords : [])
+      .filter((rr) => rr?.id)
+      .map((rr) => [rr.id, rr]),
+  );
+  const toolLookup = buildToolLookup(doc);
+  const docKey = renderedId || "doc";
+
+  const toolbarHtml =
+    messages.length > 0 || runs.length > 0
+      ? `
+      <div class="df-timeline-toolbar">
+        <div class="df-filter-chips">
+          ${[
+            ["all", t("traj.filterAll")],
+            ["conv", t("traj.filterConv")],
+            ["runs", t("traj.filterRuns")],
+            ["errors", t("traj.filterErrors")],
+          ]
+            .map(
+              ([val, label]) => `
+            <button type="button" class="df-filter-chip ${state.timelineFilter === val ? "is-active" : ""}" aria-pressed="${state.timelineFilter === val}" data-tl-filter="${val}">
+              ${esc(label)}
+            </button>`,
+            )
+            .join("")}
+        </div>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-expand-all">
+          ${esc(t("common.expandAll"))}
+        </button>
+      </div>`
+      : "";
+
+  const timelineItems = [];
+
+  if (state.timelineFilter === "conv") {
+    for (let i = 0; i < messages.length; i += 1) {
+      const m = messages[i];
+      timelineItems.push({
+        kind: "msg",
+        msgIndex: i,
+        render: () => renderMessageCard(m, i, docKey, toolLookup),
+      });
+    }
+  } else {
+    // Build lightweight run descriptors; heavy step HTML is generated lazily on render/open
+    const runCards = [];
+    for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
+      const run = runs[rIdx];
+      const runRec = runRecordsById.get(run.runId);
+      const ghostCount = (Array.isArray(run.calls) ? run.calls : []).filter(
+        isGhostModelCall,
+      ).length;
+      const causalSteps = buildRunCausalSteps(run, subAgentRuns);
+      const allCallsCount = causalSteps.filter((s) => s.kind === "llm").length;
+      const allToolsCount = causalSteps.filter((s) => s.kind === "tool").length;
+      const runErrors = Array.isArray(run.errors) ? run.errors : [];
+      const visibleSteps =
+        state.timelineFilter === "errors" ? causalSteps.filter((s) => s.isError) : causalSteps;
+      const isRunErr =
+        ["failed", "aborted"].includes(String(run.outcome || "").toLowerCase()) ||
+        runErrors.length > 0 ||
+        Boolean(runRec?.taskError);
+      if (state.timelineFilter === "errors" && visibleSteps.length === 0 && !isRunErr) {
+        continue;
+      }
+
+      const runId = run.runId || `run-${rIdx + 1}`;
+      const errToolCount = visibleSteps.filter((s) => s.kind === "tool").length;
+      const toolsMeta =
+        state.timelineFilter === "errors"
+          ? `${errToolCount} ${esc(t("traj.errOfTools"))} ${allToolsCount} ${esc(t("traj.toolsShort"))}`
+          : `${allToolsCount} ${esc(t("traj.toolsShort"))}`;
+
+      const renderRunInnerBody = (showPrompt) => {
+        const promptCopyKey =
+          showPrompt && run.input?.prompt ? registerCopyText(String(run.input.prompt)) : "";
+        const stepsHtml =
+          visibleSteps.length === 0
+            ? state.timelineFilter === "errors"
+              ? ""
+              : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
+            : visibleSteps
+                .map((step) => {
+                  if (step.kind === "llm") {
+                    return renderLlmCallDetails(step.call, rIdx, step.idx, docKey);
+                  }
+                  if (step.kind === "tool") {
+                    return renderToolCallDetails(step.tool, rIdx, step.idx, docKey, step.subAgents);
+                  }
+                  return renderSubAgentCard(step.sub, `${docKey}:run:${rIdx}:sub:${step.idx}`);
+                })
+                .join("");
+
+        return `
+          ${
+            showPrompt && run.input?.prompt
+              ? `<div class="df-prompt-box">
+                  <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
+                </div>`
+              : ""
+          }
+          ${
+            runRec?.compactionRequestedReason
+              ? `<div class="df-compaction-banner"><strong>${esc(t("traj.compactionEvent"))}</strong>: ${esc(runRec.compactionRequestedMode || "")} (${esc(runRec.compactionRequestedReason)})</div>`
+              : ""
+          }
+          ${
+            runErrors.length > 0 || runRec?.taskError
+              ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))}</span></div>
+                 ${renderTruncatablePre(prettyJson(runErrors.length > 0 ? runErrors : runRec.taskError), `${docKey}:run:${rIdx}:errors`)}`
+              : ""
+          }
+          ${stepsHtml}
+        `;
+      };
+
+      const drawerKey = `${docKey}:run-drawer:${rIdx}`;
+      runCards.push({
+        run,
+        runId,
+        runIdx: rIdx,
+        startedAt: typeof run.startedAt === "number" ? run.startedAt : Number.MAX_SAFE_INTEGER,
+        renderCard() {
+          return `
+            <div class="df-msg-card" data-run-id="${esc(runId)}" data-run-idx="${rIdx}">
+              <div class="df-msg-head">
+                <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
+                <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
+                ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
+                ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
+                ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
+                ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
+                <span class="muted" style="margin-left:auto">
+                  ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+                </span>
+              </div>
+              <div class="df-msg-body">
+                ${renderRunInnerBody(true)}
+              </div>
+            </div>`;
+        },
+        renderDrawer(defaultOpen, hasTurnPrompt) {
+          return renderLazyDetails({
+            key: drawerKey,
+            cls: "df-details df-run-trace-drawer",
+            attrs: `data-run-id="${esc(runId)}" data-run-idx="${rIdx}"`,
+            defaultOpen,
+            bodyStyle: "display:flex;flex-direction:column;gap:8px",
+            summaryHtml: `
+              ${icon("chevron")}
+              <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
+              <span class="mono" style="font-weight:600">${esc(t("traj.runTraceDrawer"))} · ${esc(runId)}</span>
+              ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
+              ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
+              ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
+              ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
+              <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+                ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+              </span>
+            `,
+            renderBody: () => renderRunInnerBody(!hasTurnPrompt),
+          });
+        },
+      });
+    }
+
+    if (state.timelineFilter === "all" && messages.length > 0) {
+      // Group messages into user-anchored turns and attach each run as a clearly
+      // scoped collapsible trace drawer at the end of its owning turn (never
+      // spliced mid-conversation as a pseudo nested workflow).
+      const turns = [];
+      let currentTurn = null;
+      for (let i = 0; i < messages.length; i += 1) {
+        const m = messages[i];
+        if (m.role === "user" || !currentTurn) {
+          const rawTs = m.createdAt ?? m.timestamp;
+          currentTurn = {
+            userPrompt: m.role === "user" && typeof m.content === "string" ? m.content.trim() : "",
+            startedAt: typeof rawTs === "number" && Number.isFinite(rawTs) ? rawTs : null,
+            items: [],
+            runs: [],
+          };
+          turns.push(currentTurn);
+        }
+        currentTurn.items.push({ m, i });
+      }
+
+      for (const rc of runCards) {
+        const runPrompt =
+          typeof rc.run.input?.prompt === "string" ? rc.run.input.prompt.trim() : "";
+        let targetTurn = null;
+        if (runPrompt) {
+          const promptMatches = turns.filter((tr) => tr.userPrompt && tr.userPrompt === runPrompt);
+          if (promptMatches.length === 1) {
+            targetTurn = promptMatches[0];
+          } else if (promptMatches.length > 1 && rc.startedAt !== Number.MAX_SAFE_INTEGER) {
+            let bestDiff = Number.POSITIVE_INFINITY;
+            for (const tr of promptMatches) {
+              if (tr.startedAt === null) continue;
+              const diff = Math.abs(rc.startedAt - tr.startedAt);
+              if (diff < bestDiff) {
+                bestDiff = diff;
+                targetTurn = tr;
+              }
+            }
+            if (!targetTurn) targetTurn = promptMatches[promptMatches.length - 1];
+          } else if (promptMatches.length > 1) {
+            targetTurn = promptMatches[promptMatches.length - 1];
+          }
+        }
+        if (!targetTurn && rc.startedAt !== Number.MAX_SAFE_INTEGER) {
+          for (let tIdx = turns.length - 1; tIdx >= 0; tIdx -= 1) {
+            const tr = turns[tIdx];
+            if (tr.startedAt !== null && tr.startedAt <= rc.startedAt + 2000) {
+              targetTurn = tr;
+              break;
+            }
+          }
+        }
+        if (!targetTurn && turns.length > 0) {
+          targetTurn = turns[turns.length - 1];
+        }
+        if (targetTurn) {
+          targetTurn.runs.push(rc);
+        }
+      }
+
+      const autoOpenDrawer = turns.length <= 2 && runCards.length <= 2;
+      for (const tr of turns) {
+        const hasTurnPrompt = Boolean(tr.userPrompt);
+        for (const { m, i } of tr.items) {
+          timelineItems.push({
+            kind: "msg",
+            msgIndex: i,
+            render: () => renderMessageCard(m, i, docKey, toolLookup),
+          });
+        }
+        for (const rc of tr.runs) {
+          timelineItems.push({
+            kind: "run",
+            runId: rc.runId,
+            runIdx: rc.runIdx,
+            render: () => rc.renderDrawer(autoOpenDrawer, hasTurnPrompt),
+          });
+        }
+      }
+    } else {
+      if (state.timelineFilter === "errors") {
+        // Also surface messages with traceError / incompleteReason / unexecutedToolCalls
+        messages.forEach((m, i) => {
+          if (
+            m.traceError ||
+            m.incompleteReason ||
+            (Array.isArray(m.unexecutedToolCalls) && m.unexecutedToolCalls.length > 0)
+          ) {
+            timelineItems.push({
+              kind: "msg",
+              msgIndex: i,
+              render: () => renderMessageCard(m, i, docKey, toolLookup),
+            });
+          }
+        });
+      }
+      for (const rc of runCards) {
+        timelineItems.push({
+          kind: "run",
+          runId: rc.runId,
+          runIdx: rc.runIdx,
+          render: () => rc.renderCard(),
+        });
+      }
+    }
+  }
+
+  state.timelineItems = timelineItems;
+
+  if (timelineItems.length === 0) {
+    state.timelineRenderedCount = 0;
+    const emptyTitle =
+      state.timelineFilter === "errors"
+        ? t("traj.emptyErrors")
+        : state.timelineFilter === "runs"
+          ? t("traj.emptyRuns")
+          : t("traj.emptyTimeline");
+    const resetAction =
+      state.timelineFilter !== "all"
+        ? `<button type="button" class="df-btn df-btn-sm" id="tr-tl-reset">${esc(t("traj.showAllEvents"))}</button>`
+        : "";
+    return `<div class="df-timeline">${toolbarHtml}${renderEmptyState({ title: emptyTitle, actionHtml: resetAction, compact: true })}</div>`;
+  }
+
+  const initialCount = Math.min(timelineItems.length, Math.max(1, state.timelineLimit));
+  const initialHtml = [];
+  for (let i = 0; i < initialCount; i += 1) {
+    initialHtml.push(timelineItems[i].render());
+  }
+  state.timelineRenderedCount = initialCount;
+  const pagerHtml = renderTimelinePagerHtml(initialCount, timelineItems.length);
+
+  return `<div class="df-timeline">${toolbarHtml}${initialHtml.join("")}${pagerHtml}</div>`;
+}
+
+function renderDiagnosticsTab(doc, renderedId) {
+  const waterfallRuns = buildWaterfallData(doc);
+  const ctxTrend = buildContextTrendData(doc);
+  const meta = doc.meta || {};
+  const subAgentRuns = Array.isArray(doc.subAgentRuns) ? doc.subAgentRuns : [];
+  const artifacts = Array.isArray(doc.artifacts) ? doc.artifacts : [];
+  const runRecords = Array.isArray(doc.runRecords) ? doc.runRecords : [];
+  const settingsEntries = Object.entries(meta.settingsSummary || {});
+  const providerEntries = Object.entries(meta.provider || {});
+  const docKey = renderedId || "doc";
+
+  return `
+    <div class="df-timeline">
+      <div class="df-card df-card-tight">
+        <div class="df-card-header">
+          <div class="df-card-title">${esc(t("traj.waterfallTitle"))}</div>
+          <span class="df-nav-badge">${waterfallRuns.length}</span>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:14px">
+          ${
+            waterfallRuns.length === 0
+              ? `<div class="muted" style="font-size:12px">${esc(t("traj.waterfallNoTiming"))}</div>`
+              : waterfallRuns
+                  .map(
+                    (wf) => `
+                <div class="df-wf-run">
+                  <div class="df-row-meta" style="margin-bottom:6px">
+                    <span class="df-pill ${statusPillClass(wf.outcome)}">${esc(formatOutcomeLabel(wf.outcome))}</span>
+                    <strong class="mono">${esc(t("traj.runLabel"))} #${wf.runIndex + 1} · ${esc(wf.runId)}</strong>
+                    <span class="muted mono" style="margin-left:auto">Total ${esc(formatDuration(wf.totalSpanMs))} · LLM ${esc(formatDuration(wf.llmTotalMs))} · Tool ${esc(formatDuration(wf.toolTotalMs))}</span>
+                  </div>
+                  <div class="df-wf-rows">
+                    ${wf.spans
+                      .map(
+                        (sp) => `
+                      <button type="button" class="df-wf-row" data-jump-step="${esc(sp.stepAnchor)}">
+                        <span class="df-wf-label mono truncate" title="${esc(sp.label)}">${esc(sp.label)}</span>
+                        <span class="df-wf-track">
+                          <span class="df-wf-bar is-${esc(sp.kind)} ${sp.isError ? "is-err" : ""}" style="left:${sp.leftPct.toFixed(2)}%;width:${sp.widthPct.toFixed(2)}%"></span>
+                        </span>
+                        <span class="df-wf-dur mono">${esc(formatDuration(sp.dur))}</span>
+                      </button>`,
+                      )
+                      .join("")}
+                  </div>
+                </div>`,
+                  )
+                  .join("")
+          }
+        </div>
+      </div>
+
+      ${
+        ctxTrend.steps.length > 0
+          ? `<div class="df-card df-card-tight">
+              <div class="df-card-header">
+                <div class="df-card-title">${esc(t("traj.contextTrendTitle"))}</div>
+                <span class="df-nav-badge">${ctxTrend.steps.length}</span>
+              </div>
+              <div class="df-table-wrap">
+                <table class="df-table">
+                  <thead>
+                    <tr>
+                      <th>Step</th>
+                      <th>Input / Cache</th>
+                      <th class="num">Out / Reason</th>
+                      <th class="num">Cache %</th>
+                      <th class="num">Chars</th>
+                      <th class="num">Prompt Hash</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${ctxTrend.steps
+                      .map((st) => {
+                        const inPct = Math.max(
+                          4,
+                          Math.round((st.usage.inputTokens / ctxTrend.maxInput) * 100),
+                        );
+                        const cachePctOfIn =
+                          st.usage.inputTokens > 0
+                            ? Math.min(
+                                100,
+                                Math.round((st.usage.cacheReadTokens / st.usage.inputTokens) * 100),
+                              )
+                            : 0;
+                        return `
+                      <tr class="is-clickable" data-jump-step="${esc(st.stepAnchor)}">
+                        <td class="mono">#${st.seq}${st.truncated ? ' <span class="df-pill df-pill-red">trunc</span>' : ""}</td>
+                        <td style="min-width:170px">
+                          <div class="df-bar-track" style="height:8px">
+                            <span class="df-bar-fill is-blue" style="width:${inPct}%">
+                              ${cachePctOfIn > 0 ? `<span class="df-bar-fill-inner" style="width:${cachePctOfIn}%"></span>` : ""}
+                            </span>
+                          </div>
+                          <div class="muted mono" style="font-size:10.5px;margin-top:2px">${formatNumber(st.usage.inputTokens)}${st.usage.cacheReadTokens ? ` (${formatNumber(st.usage.cacheReadTokens)} cached)` : ""}</div>
+                        </td>
+                        <td class="num mono">${formatNumber(st.usage.outputTokens)}${st.usage.reasoningTokens ? ` / ${formatNumber(st.usage.reasoningTokens)}` : ""}</td>
+                        <td class="num mono" style="${st.cacheHitRatio !== null && st.cacheHitRatio < 0.25 ? "color:var(--amber-text)" : ""}">
+                          <div>${st.cacheHitRatio !== null ? `${Math.round(st.cacheHitRatio * 100)}%` : "—"}</div>
+                          ${st.cacheDropReason ? `<div style="margin-top:2px"><span class="df-pill ${st.cacheDropReason.tone === "red" ? "df-pill-red" : "df-pill-amber"}" style="font-size:10px;padding:1px 5px">${esc(st.cacheDropReason.label)}</span></div>` : ""}
+                        </td>
+                        <td class="num mono">${st.contextStats?.totalRequestChars ? formatNumber(st.contextStats.totalRequestChars) : "—"}</td>
+                        <td class="num mono">${st.systemPromptHash ? esc(String(st.systemPromptHash).slice(0, 8)) : "—"}</td>
+                      </tr>`;
+                      })
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        ctxTrend.heavyMessages.length > 0
+          ? `<div class="df-card df-card-tight">
+              <div class="df-card-header">
+                <div class="df-card-title">${esc(t("traj.heavyMessagesTitle"))}</div>
+                <span class="df-nav-badge">${ctxTrend.heavyMessages.length}</span>
+              </div>
+              <div class="df-table-wrap">
+                <table class="df-table">
+                  <thead>
+                    <tr>
+                      <th>Msg #</th>
+                      <th>Role</th>
+                      <th>Tool</th>
+                      <th class="num">Chars</th>
+                      <th class="num">Step</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${ctxTrend.heavyMessages
+                      .map(
+                        (hm) => `
+                      <tr class="is-clickable" data-jump-step="${esc(hm.stepAnchor)}">
+                        <td class="mono">#${hm.index}</td>
+                        <td><span class="df-pill">${esc(hm.role)}</span></td>
+                        <td class="mono">${esc(hm.toolName || "—")}</td>
+                        <td class="num mono" style="${hm.chars >= 12000 ? "color:var(--amber-text);font-weight:600" : ""}">${formatNumber(hm.chars)}</td>
+                        <td class="num mono">LLM #${hm.stepSeq}</td>
+                      </tr>`,
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        subAgentRuns.length > 0
+          ? `<div class="df-card df-card-tight">
+              <div class="df-card-header">
+                <div class="df-card-title">${esc(t("traj.subAgentRunsTitle"))}</div>
+                <span class="df-nav-badge">${subAgentRuns.length}</span>
+              </div>
+              <div style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+                ${subAgentRuns.map((sub, i) => renderSubAgentCard(sub, `${docKey}:diag:sub:${i}`)).join("")}
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        artifacts.length > 0
+          ? `<div class="df-card df-card-tight">
+              <div class="df-card-header">
+                <div class="df-card-title">${esc(t("traj.artifactsTitle"))}</div>
+                <span class="df-nav-badge">${artifacts.length}</span>
+              </div>
+              <div class="df-table-wrap">
+                <table class="df-table">
+                  <thead>
+                    <tr>
+                      <th>Name / ID</th>
+                      <th>Kind</th>
+                      <th>MIME</th>
+                      <th class="num">Size</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${artifacts
+                      .map(
+                        (a) => `
+                      <tr>
+                        <td class="mono">${esc(a.name || a.id || "—")}</td>
+                        <td><span class="df-pill">${esc(a.kind || "—")}</span></td>
+                        <td class="mono muted">${esc(a.mimeType || "—")}</td>
+                        <td class="num mono">${esc(formatBytes(a.size))}</td>
+                      </tr>`,
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>`
+          : ""
+      }
+
+      <div class="df-card df-card-tight">
+        <div class="df-card-header">
+          <div class="df-card-title">${esc(t("traj.envSettingsTitle"))}</div>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+          ${
+            meta.payloadStats && meta.payloadStats.truncatedFields > 0
+              ? `<div class="df-alert df-alert-error is-compact">
+                  ${icon("alert")}
+                  <span>${esc(t("traj.payloadTruncatedWarn"))}: ${formatNumber(meta.payloadStats.truncatedFields || 0)} · ${esc(t("traj.omittedDataUris"))}: ${formatNumber(meta.payloadStats.omittedDataUris || 0)} · ${esc(formatBytes(meta.payloadStats.serializedBytes))}</span>
+                </div>`
+              : meta.payloadStats && meta.payloadStats.omittedDataUris > 0
+                ? `<div class="df-alert df-alert-info is-compact">
+                    ${icon("alert")}
+                    <span>${esc(t("traj.omittedDataUrisInfo"))} (${formatNumber(meta.payloadStats.omittedDataUris || 0)}) · ${esc(formatBytes(meta.payloadStats.serializedBytes))}</span>
+                  </div>`
+                : ""
+          }
+          <div class="df-kv-grid">
+            ${meta.extensionVersion ? `<div class="df-kv-item"><span class="muted">extensionVersion</span><span class="mono">v${esc(meta.extensionVersion)}</span></div>` : ""}
+            ${meta.clientName ? `<div class="df-kv-item"><span class="muted">clientName</span><span>${esc(meta.clientName)}</span></div>` : ""}
+            ${meta.siteUrl ? `<div class="df-kv-item"><span class="muted">siteUrl</span><span class="mono truncate" title="${esc(meta.siteUrl)}">${esc(meta.siteUrl)}</span></div>` : ""}
+            ${meta.environment?.timezone ? `<div class="df-kv-item"><span class="muted">timezone</span><span class="mono">${esc(meta.environment.timezone)}</span></div>` : ""}
+            ${meta.environment?.language ? `<div class="df-kv-item"><span class="muted">language</span><span class="mono">${esc(meta.environment.language)}</span></div>` : ""}
+            ${providerEntries.map(([k, v]) => `<div class="df-kv-item"><span class="muted">provider.${esc(k)}</span><span class="mono truncate" title="${esc(String(v))}">${esc(String(v))}</span></div>`).join("")}
+          </div>
+          ${
+            settingsEntries.length > 0
+              ? renderLazyDetails({
+                  key: `${docKey}:diag:settings`,
+                  summaryHtml: `${icon("chevron")}<span>settingsSummary (${settingsEntries.length})</span>`,
+                  renderBody: () => `
+                    <div class="df-kv-grid">
+                      ${settingsEntries.map(([k, v]) => `<div class="df-kv-item"><span class="muted">${esc(k)}</span><span class="mono">${esc(String(v))}</span></div>`).join("")}
+                    </div>`,
+                })
+              : ""
+          }
+          ${
+            runRecords.length > 0
+              ? renderLazyDetails({
+                  key: `${docKey}:diag:runrecs`,
+                  summaryHtml: `${icon("chevron")}<span>${esc(t("traj.runRecordsTitle"))} (${runRecords.length})</span>`,
+                  renderBody: () =>
+                    renderTruncatablePre(
+                      prettyJson(runRecords),
+                      `${docKey}:diag:runrecs:pre`,
+                      4000,
+                      "df-pre",
+                      t("traj.showFullRawJson"),
+                    ),
+                })
+              : ""
+          }
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderDefsTab(doc, renderedId) {
+  const defs = doc.contextDefinitions;
+  const promptEntries =
+    defs && typeof defs === "object"
+      ? Object.entries(defs.systemPrompts || {}).map(([key, val]) =>
+          extractSystemPromptEntry(key, val),
+        )
+      : [];
+  const toolSetEntries =
+    defs && typeof defs === "object"
+      ? Object.entries(defs.toolDefinitions || defs.toolSets || {}).map(([key, val]) =>
+          extractToolSetEntry(key, val),
+        )
+      : [];
+  if (promptEntries.length === 0 && toolSetEntries.length === 0) {
+    const anyIncomplete = (Array.isArray(doc.runs) ? doc.runs : []).some(
+      (r) => r?.recordingComplete === false,
+    );
+    const isV2 = Number(doc.meta?.schemaVersion || 0) >= 2;
+    const reqRecordingDisabled =
+      doc.meta?.settingsSummary?.llmRequestRecordingEnabled === false ||
+      doc.meta?.settingsSummary?.trajectoryRecordingMode === "lite";
+    const emptyTitle = reqRecordingDisabled
+      ? t("traj.defsMissingDisabled")
+      : anyIncomplete || isV2
+        ? t("traj.defsMissingIncomplete")
+        : t("traj.legacyDefsEmpty");
+    return renderEmptyState({
+      iconName: "docs",
+      title: emptyTitle,
+      compact: true,
+    });
+  }
+  const docKey = renderedId || "doc";
+
+  // Compute inline System Prompt diff if multiple prompts exist
+  const promptDiff =
+    promptEntries.length >= 2
+      ? computeLineDiff(promptEntries[0].text, promptEntries[promptEntries.length - 1].text)
+      : null;
+
+  return `
+    <div class="df-timeline">
+      ${
+        promptEntries.length + toolSetEntries.length > 0
+          ? `<div style="display:flex;justify-content:flex-end">
+              <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-expand-all">${esc(t("common.expandAll"))}</button>
+            </div>`
+          : ""
+      }
+
+      ${
+        promptDiff && !promptDiff.identical
+          ? `<div class="df-msg-card" id="tr-prompt-diff-card">
+              <div class="df-msg-head">
+                <span class="df-pill df-pill-amber">DIFF</span>
+                <strong>${esc(t("traj.promptDiffTitle"))}</strong>
+                <span class="muted mono" style="margin-left:auto">${esc(promptEntries[0].hash.slice(0, 8))} → ${esc(promptEntries[promptEntries.length - 1].hash.slice(0, 8))}</span>
+              </div>
+              <div class="df-msg-body">
+                <div class="muted" style="font-size:12px">${esc(t("traj.promptDiffHint"))}</div>
+                ${renderDiffLinesHtml(promptDiff)}
+              </div>
+            </div>`
+          : ""
+      }
+
+      <div class="df-msg-card">
+        <div class="df-msg-head">
+          <strong>${esc(t("traj.systemPrompts"))}</strong>
+          <span class="df-nav-badge">${promptEntries.length}</span>
+        </div>
+        <div class="df-msg-body">
+          ${
+            promptEntries.length === 0
+              ? `<div class="muted" style="font-size:12px">${esc(t("common.noData"))}</div>`
+              : promptEntries
+                  .map((entry, idx) => {
+                    const detKey = `${docKey}:defs:prompt:${idx}`;
+                    return renderLazyDetails({
+                      key: detKey,
+                      attrs: `data-def-anchor="prompt:${esc(entry.hash)}"`,
+                      summaryHtml: `
+                        ${icon("chevron")}
+                        <span class="mono truncate">${esc(entry.hash)}</span>
+                        <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(entry.chars)} ${esc(t("traj.charsUnit"))}</span>
+                      `,
+                      renderBody: () => {
+                        const copyKey = registerCopyText(entry.text);
+                        return `
+                          <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
+                            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                          </div>
+                          ${renderTruncatablePre(entry.text, `${detKey}:pre`, 6000)}
+                        `;
+                      },
+                    });
+                  })
+                  .join("")
+          }
+        </div>
+      </div>
+
+      <div class="df-msg-card">
+        <div class="df-msg-head">
+          <strong>${esc(t("traj.toolSets"))}</strong>
+          <span class="df-nav-badge">${toolSetEntries.length}</span>
+        </div>
+        <div class="df-msg-body">
+          ${
+            toolSetEntries.length === 0
+              ? `<div class="muted" style="font-size:12px">${esc(t("common.noData"))}</div>`
+              : toolSetEntries
+                  .map((entry, idx) => {
+                    const detKey = `${docKey}:defs:toolset:${idx}`;
+                    return renderLazyDetails({
+                      key: detKey,
+                      attrs: `data-def-anchor="tools:${esc(entry.hash)}"`,
+                      summaryHtml: `
+                        ${icon("chevron")}
+                        <span class="mono truncate">${esc(entry.hash)}</span>
+                        <span class="muted" style="margin-left:auto;flex-shrink:0">${formatNumber(entry.count)} ${esc(t("traj.toolsCountUnit"))} · ${formatNumber(entry.chars)} ${esc(t("traj.charsUnit"))}</span>
+                      `,
+                      renderBody: () => {
+                        const text = prettyJson(entry.tools);
+                        return `
+                          ${
+                            entry.names.length > 0
+                              ? `<div class="df-signal-row" style="margin:0 0 8px">
+                                  ${entry.names.map((n) => `<span class="df-pill mono">${esc(n)}</span>`).join("")}
+                                </div>`
+                              : ""
+                          }
+                          ${renderTruncatablePre(text, `${detKey}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
+                        `;
+                      },
+                    });
+                  })
+                  .join("")
+          }
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function formatCompactChars(chars) {
+  const n = Number(chars || 0);
+  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  return String(n);
+}
+
+function renderLatestPayloadTab(doc, renderedId) {
+  const view = projectLatestPayloadForDisplay(doc, {
+    hideSystem: state.payloadHideSystem,
+    hideTools: state.payloadHideTools,
+  });
+
+  if (!view) {
+    const reqRecordingDisabled =
+      doc.meta?.settingsSummary?.llmRequestRecordingEnabled === false ||
+      doc.meta?.settingsSummary?.trajectoryRecordingMode === "lite";
+    const extVer = String(doc.meta?.extensionVersion || "");
+    const anyIncomplete = (Array.isArray(doc.runs) ? doc.runs : []).some(
+      (r) => r?.recordingComplete === false,
+    );
+    const hint = reqRecordingDisabled
+      ? t("traj.payloadMissingDisabledHint")
+      : anyIncomplete &&
+          extVer &&
+          extVer.localeCompare("0.101.2", undefined, { numeric: true }) >= 0
+        ? t("traj.payloadMissingIncompleteHint")
+        : t("traj.payloadMissingLegacyHint");
+    return renderEmptyState({
+      iconName: "docs",
+      title: t("traj.payloadMissingTitle"),
+      hint,
+      compact: true,
+    });
+  }
+
+  const { context, systemSummary, toolsSummary } = view;
+  const docKey = renderedId || "doc";
+  const modeKey = `${view.hideSystem ? "hs" : "ss"}:${view.hideTools ? "ht" : "st"}`;
+  const cached = getCachedFormattedJson(doc, `payload-json:${modeKey}`, () => view.displayBody);
+  const payloadKey = `${docKey}:latest-payload:${modeKey}`;
+  const { html: jsonBodyHtml, matchInfo } = renderJsonSearchOrPreview(
+    cached,
+    payloadKey,
+    state.payloadSearch,
+    30000,
+  );
+
+  const callPosLabel =
+    context.callPosition !== null && context.totalCalls > 0
+      ? `#${context.callPosition} / ${context.totalCalls}`
+      : context.callOrdinal !== null
+        ? `#${context.callOrdinal}`
+        : "";
+  const cachePct =
+    context.usage.inputTokens > 0 && context.usage.cacheReadTokens > 0
+      ? Math.round((context.usage.cacheReadTokens / context.usage.inputTokens) * 100)
+      : null;
+
+  const msgSummaryText =
+    view.totalMessages > 0
+      ? view.hiddenSystemMessages > 0
+        ? `${view.visibleMessages} / ${view.totalMessages} ${t("traj.payloadMessagesUnit")} (${view.hiddenSystemMessages} ${t("traj.payloadHiddenMsgsSuffix")})`
+        : `${view.totalMessages} ${t("traj.payloadMessagesUnit")}`
+      : "";
+
+  const hiddenSystemDrawer =
+    view.hideSystem && systemSummary.present
+      ? (() => {
+          const detKey = `${docKey}:payload:hidden-sys`;
+          return renderLazyDetails({
+            key: detKey,
+            bodyStyle: "display:flex;flex-direction:column;gap:8px",
+            summaryHtml: `
+              ${icon("chevron")}
+              <span class="df-pill">${esc(t("traj.payloadHiddenSystemSummary"))}</span>
+              <span class="muted mono" style="font-size:11.5px">${systemSummary.count} · ${formatNumber(systemSummary.chars)} ${esc(t("traj.charsUnit"))}</span>
+              ${
+                systemSummary.hash
+                  ? `<button type="button" class="df-pill df-pill-action mono" style="margin-left:auto" data-jump-def="prompt:${esc(systemSummary.hash)}">${esc(t("traj.payloadViewInDefs"))}</button>`
+                  : ""
+              }
+            `,
+            renderBody: () => {
+              const combinedText = systemSummary.entries
+                .map((entry) =>
+                  typeof entry.value === "string" ? entry.value : prettyJson(entry.value),
+                )
+                .join("\n\n");
+              const copyKey = registerCopyText(combinedText);
+              return `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <span class="muted mono" style="font-size:11px">${esc(systemSummary.entries.map((e) => e.source).join(" · "))}</span>
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                </div>
+                ${renderTruncatablePre(combinedText, `${detKey}:pre`, 6000)}
+              `;
+            },
+          });
+        })()
+      : "";
+
+  const hiddenToolsDrawer =
+    view.hideTools && toolsSummary.present
+      ? (() => {
+          const detKey = `${docKey}:payload:hidden-tools`;
+          return renderLazyDetails({
+            key: detKey,
+            bodyStyle: "display:flex;flex-direction:column;gap:8px",
+            summaryHtml: `
+              ${icon("chevron")}
+              <span class="df-pill">${esc(t("traj.payloadHiddenToolsSummary"))}</span>
+              <span class="muted mono" style="font-size:11.5px">${formatNumber(toolsSummary.count)} ${esc(t("traj.toolsCountUnit"))} · ${formatNumber(toolsSummary.chars)} ${esc(t("traj.charsUnit"))}</span>
+              ${
+                toolsSummary.hash
+                  ? `<button type="button" class="df-pill df-pill-action mono" style="margin-left:auto" data-jump-def="tools:${esc(toolsSummary.hash)}">${esc(t("traj.payloadViewInDefs"))}</button>`
+                  : ""
+              }
+            `,
+            renderBody: () => {
+              const toolsJson = prettyJson(toolsSummary.tools);
+              const copyKey = registerCopyText(toolsJson);
+              return `
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                  ${
+                    toolsSummary.names.length > 0
+                      ? `<div class="df-signal-row" style="margin:0;flex:1">
+                          ${toolsSummary.names.map((n) => `<span class="df-pill mono">${esc(n)}</span>`).join("")}
+                        </div>`
+                      : `<span></span>`
+                  }
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}" style="flex-shrink:0">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                </div>
+                ${renderTruncatablePre(toolsJson, `${detKey}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
+              `;
+            },
+          });
+        })()
+      : "";
+
+  return `
+    <div class="df-timeline">
+      <div class="df-msg-card">
+        <div class="df-msg-head" style="flex-wrap:wrap;gap:6px">
+          <span class="df-pill df-pill-blue">${esc(t("traj.payloadCallBadge"))}${callPosLabel ? ` ${esc(callPosLabel)}` : ""}</span>
+          ${context.model ? `<span class="df-pill mono">${esc(context.model)}</span>` : ""}
+          ${context.attempt && context.attempt > 1 ? `<span class="df-pill df-pill-amber">${esc(t("traj.attemptBadge"))} #${context.attempt}</span>` : ""}
+          ${context.incomplete ? `<span class="df-pill df-pill-amber">${esc(t("traj.payloadIncompleteBadge"))}</span>` : ""}
+          ${
+            context.usage.hasData
+              ? `<span class="muted mono" style="font-size:11.5px">In ${formatNumber(context.usage.inputTokens)}${context.usage.cacheReadTokens ? ` · Cache ${formatNumber(context.usage.cacheReadTokens)}${cachePct !== null ? ` (${cachePct}%)` : ""}` : ""}</span>`
+              : ""
+          }
+          ${msgSummaryText ? `<span class="muted mono" style="font-size:11.5px">${esc(msgSummaryText)}</span>` : ""}
+          <span class="muted mono" style="margin-left:auto;font-size:11.5px">${esc(t("traj.payloadDisplayedSize"))} ${esc(formatBytes(cached.getByteLength()))}</span>
+        </div>
+        ${
+          context.providerEndpoint || context.capturedAt
+            ? `<div class="df-row-meta" style="padding:6px 12px;border-top:1px solid var(--border);font-size:11px">
+                ${context.providerEndpoint ? `<span class="mono truncate" title="${esc(context.providerEndpoint)}">${esc(context.providerEndpoint)}</span>` : ""}
+                ${context.capturedAt ? `<span class="muted" style="margin-left:auto">${esc(formatTime(context.capturedAt))}</span>` : ""}
+              </div>`
+            : ""
+        }
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="df-search-wrap" style="flex:1 1 220px">
+          <span class="df-search-icon">${icon("search")}</span>
+          <input class="df-input" id="tr-payload-search" value="${esc(state.payloadSearch)}" placeholder="${esc(t("traj.payloadSearchPlaceholder"))}" aria-label="${esc(t("traj.payloadSearchPlaceholder"))}">
+        </div>
+        <div class="df-filter-chips" style="margin:0">
+          <button type="button" class="df-filter-chip ${view.hideSystem ? "is-active" : ""}" id="tr-payload-hide-system" aria-pressed="${view.hideSystem}">
+            ${esc(t("traj.payloadHideSystem"))}${systemSummary.present ? ` (${esc(formatCompactChars(systemSummary.chars))})` : ""}
+          </button>
+          <button type="button" class="df-filter-chip ${view.hideTools ? "is-active" : ""}" id="tr-payload-hide-tools" aria-pressed="${view.hideTools}">
+            ${esc(t("traj.payloadHideTools"))}${toolsSummary.present ? ` (${toolsSummary.count})` : ""}
+          </button>
+        </div>
+        <span class="muted mono" id="tr-payload-match-info" style="font-size:11.5px;${matchInfo ? "" : "display:none"}">${esc(matchInfo)}</span>
+        <button type="button" class="df-btn df-btn-sm" id="tr-copy-payload">${icon("copy")}<span>${esc(t("common.copy"))} JSON</span></button>
+        <button type="button" class="df-btn df-btn-sm" id="tr-download-payload">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
+      </div>
+
+      ${hiddenSystemDrawer}
+      ${hiddenToolsDrawer}
+      <div id="tr-payload-results">${jsonBodyHtml}</div>
+    </div>
+  `;
+}
+
+function renderTriageTab(_doc, indexItem) {
+  const status = indexItem?.triageStatus || "untriaged";
+  const existingTags = Array.isArray(indexItem?.triageTags) ? indexItem.triageTags : [];
+  const allTags = [...new Set([...TRIAGE_TAG_PRESETS, ...existingTags])];
+  const note = indexItem?.triageNote || "";
+
+  return `
+    <div class="df-timeline">
+      <form class="df-card df-card-tight" id="tr-triage-form">
+        <div class="df-card-header">
+          <div class="df-card-title">${esc(t("traj.triageTitle"))}</div>
+          <span class="muted" id="tr-triage-updated" style="font-size:11.5px">${indexItem?.triageUpdatedAt ? `${esc(t("traj.triageUpdatedAt"))}: ${esc(formatTime(indexItem.triageUpdatedAt))}` : ""}</span>
+        </div>
+        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:12px">
+          <div>
+            <label class="df-field-label" for="tr-triage-status">${esc(t("traj.triageStatusLabel"))}</label>
+            <select class="df-select" id="tr-triage-status" style="max-width:260px">
+              ${["untriaged", "investigating", "identified", "resolved", "ignored"]
+                .map(
+                  (st) =>
+                    `<option value="${st}" ${status === st ? "selected" : ""}>${esc(formatTriageStatus(st))}</option>`,
+                )
+                .join("")}
+            </select>
+          </div>
+          <div>
+            <div class="df-field-label">${esc(t("traj.triageTagsLabel"))}</div>
+            <div class="df-filter-chips" id="tr-triage-tags-row" style="margin-bottom:8px">
+              ${allTags
+                .map((tag) => {
+                  const active = existingTags.includes(tag);
+                  return `<button type="button" class="df-filter-chip ${active ? "is-active" : ""}" aria-pressed="${active}" data-triage-tag="${esc(tag)}">${esc(tag)}</button>`;
+                })
+                .join("")}
+            </div>
+            <input class="df-input" id="tr-triage-custom-tag" style="max-width:280px" placeholder="${esc(t("traj.triageCustomTag"))}" aria-label="${esc(t("traj.triageCustomTag"))}">
+          </div>
+          <div>
+            <label class="df-field-label" for="tr-triage-note">${esc(t("traj.triageNoteLabel"))}</label>
+            <textarea class="df-textarea" id="tr-triage-note" rows="5" placeholder="${esc(t("traj.triageNotePlaceholder"))}">${esc(note)}</textarea>
+          </div>
+          <div style="display:flex;justify-content:flex-end">
+            <button type="submit" class="df-btn df-btn-primary" id="tr-triage-save">${esc(t("traj.triageSave"))}</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="df-card df-card-tight">
+        <div class="df-card-header">
+          <div class="df-card-title">${esc(t("traj.evalExportTitle"))}</div>
+        </div>
+        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+          <p class="muted" style="margin:0;font-size:12.5px;line-height:1.55">${esc(t("traj.evalExportDesc"))}</p>
+          <div>
+            <button type="button" class="df-btn df-btn-accent-subtle" id="tr-export-eval">
+              ${icon("download")}<span>${esc(t("traj.evalExportBtn"))}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderRawTab(doc, renderedId) {
+  const cached = getCachedFormattedJson(doc, "raw-json", doc);
+  const rawKey = `${renderedId || "doc"}:raw:json`;
+  const { html: bodyHtml, matchInfo } = renderJsonSearchOrPreview(
+    cached,
+    rawKey,
+    state.rawSearch,
+    20000,
+  );
+
+  return `
+    <div class="df-timeline">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="df-search-wrap" style="flex:1 1 220px">
+          <span class="df-search-icon">${icon("search")}</span>
+          <input class="df-input" id="tr-raw-search" value="${esc(state.rawSearch)}" placeholder="${esc(t("traj.rawSearchPlaceholder"))}" aria-label="${esc(t("traj.rawSearchPlaceholder"))}">
+        </div>
+        <span class="muted mono" id="tr-raw-match-info" style="font-size:11.5px;${matchInfo ? "" : "display:none"}">${esc(matchInfo)}</span>
+        <button type="button" class="df-btn df-btn-sm" id="tr-copy-raw">${icon("copy")}<span>${esc(t("common.copy"))} JSON</span></button>
+        <button type="button" class="df-btn df-btn-sm" id="tr-download-raw">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
+      </div>
+      <div id="tr-raw-results">${bodyHtml}</div>
+    </div>
+  `;
+}

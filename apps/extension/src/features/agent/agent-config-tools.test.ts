@@ -228,6 +228,23 @@ describe("manage_agent_config", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(current.agent.settingsDensity).toBe("medium");
   });
+  it("reports an omitted provider key as unconfigured", async () => {
+    const settings = snapshot();
+    const profile = settings.providers.profiles[0];
+    if (!profile) throw new Error("Missing test profile");
+    delete profile.apiKey;
+    const tool = registerAgentConfigTool(new ToolRegistry(), {
+      ...setup().adapter,
+      load: async () => settings,
+    }).get("manage_agent_config");
+    if (!tool) throw new Error("Missing config tool");
+    const result = await tool.execute({ arguments: { action: "get", scope: "global" } } as never, {
+      site: "https://example.test",
+      source: "user",
+    });
+    expect(JSON.parse(result.observation).services.providers.profiles[0].hasApiKey).toBe(false);
+  });
+
   it("reads effective site values without exposing provider credentials", async () => {
     const { tool } = setup();
     const result = await tool.execute(
@@ -445,6 +462,189 @@ describe("manage_agent_config", () => {
         attachActivePageByDefault: true,
         runningSendMode: "queue",
       }),
+    );
+  });
+
+  it("exposes sanitized service status, probes each AnySearch key, prunes invalid keys, and supports rollback without leaking secrets", async () => {
+    const rawKeyGood = "as_live_good_key_111111";
+    const rawKeyBad = "as_live_dead_key_222222";
+    const rawKeyLimit = "as_live_rate_key_333333";
+    const rawServerToken = "srv_secret_token_999999";
+    let current = SettingsSnapshotSchema.parse({
+      ...snapshot(),
+      services: {
+        search: {
+          provider: "anysearch",
+          apiKey: `${rawKeyGood}\n${rawKeyBad}\n${rawKeyLimit}`,
+          apiKeys: {
+            anysearch: `${rawKeyGood}\n${rawKeyBad}\n${rawKeyLimit}`,
+            tavily: "tvly-secret-8888",
+          },
+          endpoint: "",
+        },
+        server: {
+          url: "https://duoflow.example.com/duoflow/api",
+          authMode: "token",
+          token: rawServerToken,
+          username: "",
+          password: "",
+        },
+      },
+    });
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
+      if (auth === `Bearer ${rawKeyGood}`) {
+        return new Response(
+          JSON.stringify({
+            data: { results: [{ title: "ok", url: "https://a.test", snippet: "s" }] },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (auth === `Bearer ${rawKeyBad}`) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+      }
+      if (auth === `Bearer ${rawKeyLimit}`) {
+        return new Response(JSON.stringify({ error: "rate limited" }), { status: 429 });
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+
+    const adapter: AgentConfigSettingsAdapter = {
+      ...setup().adapter,
+      load: async () => current,
+      fetch: mockFetch as typeof fetch,
+      updateSnapshot: async (update, beforeCommit) => {
+        const next = await update(current);
+        await beforeCommit?.();
+        current = next;
+        return current;
+      },
+    };
+    const registry = registerAgentConfigTool(new ToolRegistry(), adapter);
+    const tool = registry.get("manage_agent_config");
+    if (!tool) throw new Error("manage_agent_config missing");
+
+    // 1. Tool description is discoverable by "anysearch"
+    expect(tool.definition.description.toLowerCase()).toContain("anysearch");
+
+    // 2. action=get exposes sanitized service summary with zero raw secrets
+    const getRes = await tool.execute(
+      { name: "manage_agent_config", arguments: { action: "get", scope: "global" } } as never,
+      { site: "https://example.test", source: "user" },
+    );
+    for (const secret of [rawKeyGood, rawKeyBad, rawKeyLimit, rawServerToken, "tvly-secret-8888"]) {
+      expect(getRes.observation).not.toContain(secret);
+    }
+    const parsedGet = JSON.parse(getRes.observation);
+    expect(parsedGet.services.search.provider).toBe("anysearch");
+    expect(parsedGet.services.search.providers.anysearch.keyCount).toBe(3);
+    expect(parsedGet.services.search.providers.tavily.configured).toBe(true);
+    expect(parsedGet.services.server.host).toBe("https://duoflow.example.com");
+
+    // 3. action=probe is read-only (works without approvalGranted, even for subagent) and classifies every key
+    const probeRes = await tool.execute(
+      {
+        name: "manage_agent_config",
+        arguments: { action: "probe", target: "search", searchProvider: "anysearch" },
+      } as never,
+      { site: "https://example.test", source: "subagent", approvalGranted: false },
+    );
+    for (const secret of [rawKeyGood, rawKeyBad, rawKeyLimit]) {
+      expect(probeRes.observation).not.toContain(secret);
+    }
+    const parsedProbe = JSON.parse(probeRes.observation);
+    expect(parsedProbe).toMatchObject({
+      ok: true,
+      action: "probe",
+      provider: "anysearch",
+      totalKeys: 3,
+      healthyCount: 1,
+      unhealthyCount: 2,
+      invalidKeyCount: 1,
+      rateLimitedCount: 1,
+    });
+    expect(parsedProbe.keys[0]).toMatchObject({ index: 1, ok: true });
+    expect(parsedProbe.keys[1]).toMatchObject({
+      index: 2,
+      ok: false,
+      httpStatus: 401,
+      failureKind: "invalid-key",
+    });
+    expect(parsedProbe.keys[2]).toMatchObject({
+      index: 3,
+      ok: false,
+      httpStatus: 429,
+      failureKind: "rate-limit",
+    });
+    expect(parsedProbe.suggestedPruneFingerprints).toEqual([parsedProbe.keys[1].fingerprint]);
+    expect(parsedProbe.allFailedFingerprints).toEqual([
+      parsedProbe.keys[1].fingerprint,
+      parsedProbe.keys[2].fingerprint,
+    ]);
+
+    // 4. action=set prunes the invalid key by fingerprint (requires approval) and preserves remaining keys
+    const setRes = await tool.execute(
+      {
+        name: "manage_agent_config",
+        arguments: {
+          action: "set",
+          scope: "global",
+          changes: {
+            pruneAnySearchKeyFingerprints: [parsedProbe.keys[1].fingerprint],
+          },
+        },
+      } as never,
+      { site: "https://example.test", source: "user", approvalGranted: true },
+    );
+    for (const secret of [rawKeyGood, rawKeyBad, rawKeyLimit]) {
+      expect(setRes.observation).not.toContain(secret);
+    }
+    const parsedSet = JSON.parse(setRes.observation);
+    expect(parsedSet.canRollback).toBe(true);
+    expect(parsedSet.values.anysearchKeyCount).toBe(2);
+    expect(current.services.search.apiKey).toBe(`${rawKeyGood}\n${rawKeyLimit}`);
+    expect(current.services.search.apiKeys?.anysearch).toBe(`${rawKeyGood}\n${rawKeyLimit}`);
+
+    // 5. Rejects unknown fingerprint and credentialed searchEndpoint
+    await expect(
+      tool.execute(
+        {
+          name: "manage_agent_config",
+          arguments: {
+            action: "set",
+            scope: "global",
+            changes: { pruneAnySearchKeyFingerprints: ["k_00000000"] },
+          },
+        } as never,
+        { site: "https://example.test", source: "user", approvalGranted: true },
+      ),
+    ).rejects.toThrow("未找到对应的 AnySearch Key 指纹");
+    await expect(
+      tool.execute(
+        {
+          name: "manage_agent_config",
+          arguments: {
+            action: "set",
+            scope: "global",
+            changes: { searchEndpoint: "https://user:pass@searx.example.com" },
+          },
+        } as never,
+        { site: "https://example.test", source: "user", approvalGranted: true },
+      ),
+    ).rejects.toThrow("不含凭据");
+
+    // 6. action=rollback restores all 3 original AnySearch keys cleanly without exposing raw secrets
+    const rollbackRes = await tool.execute(
+      { name: "manage_agent_config", arguments: { action: "rollback" } } as never,
+      { site: "https://example.test", source: "user", approvalGranted: true },
+    );
+    for (const secret of [rawKeyGood, rawKeyBad, rawKeyLimit]) {
+      expect(rollbackRes.observation).not.toContain(secret);
+    }
+    expect(current.services.search.apiKey).toBe(`${rawKeyGood}\n${rawKeyBad}\n${rawKeyLimit}`);
+    expect(current.services.search.apiKeys?.anysearch).toBe(
+      `${rawKeyGood}\n${rawKeyBad}\n${rawKeyLimit}`,
     );
   });
 });

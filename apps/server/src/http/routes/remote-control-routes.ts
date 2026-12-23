@@ -21,6 +21,8 @@ import {
   RemotePullResponseSchema,
   RemoteResumeBodySchema,
   RemoteTaskCreateBodySchema,
+  RemoteTaskListQuerySchema,
+  RemoteTaskListResponseSchema,
   RemoteTaskResponseSchema,
   RemoteWsTicketResponseSchema,
   TaskParamsSchema,
@@ -128,6 +130,19 @@ export async function registerRemoteControlRoutes(
       return;
     },
   );
+  api.get(
+    `${apiMount}/remote-control/tasks`,
+    {
+      schema: {
+        querystring: RemoteTaskListQuerySchema,
+        response: { 200: RemoteTaskListResponseSchema },
+      },
+    },
+    async (request) => {
+      const page = await context.getTenant(request).remote.page(request.query);
+      return RemoteTaskListResponseSchema.parse({ ok: true, ...page });
+    },
+  );
   api.post(
     `${apiMount}/remote-control/tasks`,
     {
@@ -138,7 +153,15 @@ export async function registerRemoteControlRoutes(
       },
     },
     async (request, reply) => {
-      const created = await context.getTenant(request).remote.create(request.body);
+      const created = await context
+        .getTenant(request)
+        .remote.create(
+          request.body,
+          "remote",
+          request.body.notBefore,
+          undefined,
+          request.body.parentTaskId,
+        );
       return reply
         .code(created.created ? 201 : 200)
         .send(RemoteTaskResponseSchema.parse({ ok: true, task: created.task }));

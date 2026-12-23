@@ -1176,6 +1176,7 @@ export const MessageList = memo(function MessageList({
                               reasoning={mergedTrace ? mergedTrace.reasoning : message.reasoning}
                               toolCalls={mergedTrace ? mergedTrace.toolCalls : message.toolCalls}
                               toolResults={mergedTrace ? mergedTrace.toolResults : toolResults}
+                              segments={mergedTrace?.segments}
                               runOutcome={mergedTrace ? mergedTrace.runOutcome : message.runOutcome}
                               incompleteReason={
                                 mergedTrace

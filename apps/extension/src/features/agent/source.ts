@@ -39,7 +39,7 @@ export type HistorySearchHit = AgentHistorySearchHit;
 
 export interface ActiveBackgroundTabTask {
   state?: BackgroundState;
-  channel?: "remote" | "a2a";
+  channel?: "remote" | "a2a" | "window" | "tab";
   id: string;
   sourceRunId: AgentRun["id"];
   childRunId?: AgentRun["id"];
@@ -53,6 +53,7 @@ export interface ActiveBackgroundTabTask {
 
 export interface AgentSource {
   getStatusSummary?(tabId?: number): Promise<AgentStatusSummary>;
+  detachTask?(run: AgentRun, environment: "tab" | "window"): Promise<void>;
   listBackgroundTabTasks?(): Promise<ActiveBackgroundTabTask[]>;
   stopBackgroundTabTask?(id: string): Promise<boolean>;
   getTabId?(): Promise<number | undefined>;
@@ -215,6 +216,13 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
         await client().call("agent.status.summary", tabId === undefined ? {} : { tabId }),
       );
     },
+    async detachTask(run, environment) {
+      await client().call("system.background-tabs.detach", {
+        runId: run.id,
+        environment,
+        ...(run.target ? { tabId: run.target.tabId, documentId: run.target.documentId } : {}),
+      });
+    },
     async listBackgroundTabTasks() {
       const schema = z.array(
         z
@@ -227,7 +235,7 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
             host: z.string(),
             status: z.enum(["preparing", "active"]),
             state: BackgroundStateSchema.optional(),
-            channel: z.enum(["remote", "a2a"]).optional(),
+            channel: z.enum(["remote", "a2a", "window", "tab"]).optional(),
             phase: z.string(),
             createdAt: z.number(),
           })

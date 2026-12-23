@@ -62,6 +62,7 @@ const RemoteTabSchema = z.looseObject({
   recentConversations: z.array(RecentConversationSchema).max(20).optional(),
 });
 const RemoteClientSchema = z.object({
+  a2aVersion: z.literal("1.0").optional(),
   clientId: NonEmptyStringSchema,
   clientName: OptionalStringSchema,
   tabs: z.array(RemoteTabSchema).max(100),
@@ -93,6 +94,11 @@ export const RemoteTaskCreateBodySchema = z.looseObject({
     })
     .optional(),
   input: z.looseObject({ text: NonEmptyStringSchema, url: OptionalStringSchema }),
+  parentTaskId: z
+    .string()
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/)
+    .optional(),
+  notBefore: z.number().int().positive().optional(),
   expiresInMs: z
     .number()
     .int()
@@ -185,6 +191,27 @@ export const PublicRemoteTaskSchema = z.looseObject({
 export const RemoteTaskResponseSchema = z.object({
   ok: z.literal(true),
   task: PublicRemoteTaskSchema,
+});
+export const RemoteTaskListQuerySchema = z.object({
+  taskId: z.string().trim().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+  group: z.enum(["active", "scheduled", "attention", "history"]).optional(),
+  source: z.enum(["a2a", "remote"]).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  status: PublicRemoteTaskSchema.shape.status.optional(),
+  clientId: z.string().trim().min(1).max(200).optional(),
+});
+export const RemoteTaskListResponseSchema = z.object({
+  summary: z.object({
+    activeCount: z.number(),
+    a2aTaskCount: z.number(),
+    a2aActiveCount: z.number(),
+    scheduledCount: z.number(),
+    attentionCount: z.number(),
+  }),
+  ok: z.literal(true),
+  total: z.number().int().nonnegative(),
+  tasks: z.array(PublicRemoteTaskSchema),
 });
 export const RemoteClientsResponseSchema = z.object({
   ok: z.literal(true),

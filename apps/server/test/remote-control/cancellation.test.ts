@@ -114,6 +114,11 @@ test("Remote Control 为 uncertain 和 cancel_requested 限定迟到窗口并释
   const expiredCancel = await store.get(second.task.taskId);
   assert.equal(expiredCancel?.status, "uncertain");
   assert.equal(expiredCancel?.finishedAt, now);
+  const attention = await store.page({ group: "attention" });
+  assert.equal(attention.summary.activeCount, 0);
+  assert.equal(attention.summary.attentionCount, 1);
+  assert.equal(attention.tasks[0]?.taskId, second.task.taskId);
+  assert.equal((await store.page({ group: "active" })).total, 0);
   assert.match(expiredCancel?.error ?? "", /取消请求超时/);
   assert.match(expiredCancel?.blockedReason ?? "", /超过 5 分钟/);
   await assert.rejects(

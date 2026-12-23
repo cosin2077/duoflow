@@ -8,6 +8,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RpcClientError } from "../../platform/messaging/client";
+import { peerAccess } from "../a2a/peer";
 import { UserScriptExecutor, type UserScriptsApi } from "../enhanced-control/user-scripts";
 import { resolveToolTimeoutMs, ToolDispatcher } from "./dispatcher";
 import { GrantService } from "./grants";
@@ -361,6 +362,32 @@ describe("the common tool execution boundary", () => {
       expect(execute).not.toHaveBeenCalled();
     },
   );
+  it("requires approval for A2A dispatch even with autonomous Full Access", async () => {
+    const registry = new ToolRegistry();
+    const get = vi.fn();
+    peerAccess({ get } as unknown as chrome.storage.StorageArea).tool(registry);
+    const tool = registry.get("delegate_a2a");
+    if (!tool) throw new Error("Missing delegate tool");
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const context = {
+      mode: "autonomous" as const,
+      fullAccessEnabled: true,
+      surface: "agent" as const,
+      source: "user" as const,
+      site: "https://fixture.test",
+    };
+    const call = await callFor(tool.definition, {
+      action: "send",
+      text: "test",
+      endpoint: "https://example.test/agent",
+    });
+    expect(await dispatcher.requiresApproval(call, context)).toBe(true);
+    expect(await dispatcher.dispatch(call, context)).toMatchObject({
+      ok: false,
+      error: { code: "APPROVAL_REQUIRED" },
+    });
+    expect(get).not.toHaveBeenCalled();
+  });
   it("uses a dynamic tool's mandatory approval predicate before granting autonomous execution", async () => {
     const tool = definition("resolved_confirmation", "read"),
       execute = vi.fn(async () => ({ observation: "unexpected" }));

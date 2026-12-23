@@ -12,6 +12,7 @@ import type {
   SubAgentRunRecord,
 } from "../../platform/storage/database";
 import { DUOFLOW_VERSION } from "../../version";
+import { parseAnySearchKeys } from "../search/anysearch";
 import type { ServerClient } from "../server/client";
 import {
   buildTrajectoryReport,
@@ -28,9 +29,9 @@ import {
   type TrajectorySnapshot,
 } from "./recorder";
 
-export const TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS = 20_000;
+export const TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS = 45_000;
 export const MAX_INLINE_DATA_URI_CHARS = 1024;
-export const SAFE_TRAJECTORY_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const SAFE_TRAJECTORY_UPLOAD_BYTES = 24 * 1024 * 1024;
 
 const DATA_URI_PATTERN =
   /data:([a-zA-Z0-9.+_-]+\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=\s]{256,})/gu;
@@ -59,6 +60,7 @@ export interface ServerTrajectoryDiagnostics {
   totalReasoningTokens: number;
   peakInputTokens: number;
   avgCacheHitRatio: number | null;
+  warmCacheHitRatio: number | null;
   totalDurationMs: number;
   totalModelWorkMs: number;
   toolFailureCount: number;
@@ -106,6 +108,7 @@ export interface ServerTrajectoryUploadPayload extends TrajectoryReport {
     origin: string;
     siteUrl?: string;
     extensionVersion: string;
+    clientId?: string;
     clientName?: string;
     uploadedAt: number;
     provider?: ServerTrajectoryProviderMeta;
@@ -151,6 +154,12 @@ function collectSettingsSecrets(settings: SettingsSnapshot): string[] {
   for (const key of Object.values(settings.services.search.apiKeys ?? {})) {
     if (key?.trim()) candidates.push(key.trim());
   }
+  candidates.push(
+    ...parseAnySearchKeys(settings.services.search.apiKeys?.anysearch).keys,
+    ...(settings.services.search.provider === "anysearch"
+      ? parseAnySearchKeys(settings.services.search.apiKey).keys
+      : []),
+  );
   const duplexKey = settings.capabilities.visionStream?.duplexModel?.apiKey?.trim();
   if (duplexKey) candidates.push(duplexKey);
   return [...new Set(candidates)]
@@ -307,6 +316,9 @@ function computeDiagnostics(input: {
   let repeatedToolCallCount = 0;
   let incompleteRecording = false;
   let cacheDenominator = 0;
+  let cacheScoredCalls = 0;
+  let warmCacheDenominator = 0;
+  let warmCacheReadTokens = 0;
 
   for (const run of runs) {
     if (!run.recordingComplete) incompleteRecording = true;
@@ -331,7 +343,14 @@ function computeDiagnostics(input: {
       totalCacheReadTokens += cacheTok;
       totalReasoningTokens += reasonTok;
       if (inTok > peakInputTokens) peakInputTokens = inTok;
-      if (inTok > 0 && usage && "cacheReadTokens" in usage) cacheDenominator += inTok;
+      if (inTok > 0 && usage && "cacheReadTokens" in usage) {
+        cacheDenominator += inTok;
+        cacheScoredCalls += 1;
+        if (cacheScoredCalls > 1) {
+          warmCacheDenominator += inTok;
+          warmCacheReadTokens += cacheTok;
+        }
+      }
     }
 
     const seenToolSignatures = new Set<string>();
@@ -372,6 +391,10 @@ function computeDiagnostics(input: {
     cacheDenominator > 0
       ? Math.round((totalCacheReadTokens / cacheDenominator) * 10_000) / 10_000
       : null;
+  const warmCacheHitRatio =
+    warmCacheDenominator > 0
+      ? Math.round((warmCacheReadTokens / warmCacheDenominator) * 10_000) / 10_000
+      : null;
 
   const signals: string[] = [];
   if (toolFailureCount > 0) signals.push("tool_failures");
@@ -384,7 +407,8 @@ function computeDiagnostics(input: {
   if (incompleteMessageCount > 0) signals.push("incomplete_messages");
   if (incompleteRecording) signals.push("incomplete_recording");
   if (peakInputTokens >= 64_000) signals.push("high_input_tokens");
-  if (avgCacheHitRatio !== null && modelCalls >= 3 && avgCacheHitRatio < 0.25) {
+  const effectiveCacheHitRatio = warmCacheHitRatio ?? avgCacheHitRatio;
+  if (effectiveCacheHitRatio !== null && modelCalls >= 3 && effectiveCacheHitRatio < 0.25) {
     signals.push("low_cache_hit");
   }
 
@@ -401,6 +425,7 @@ function computeDiagnostics(input: {
     totalReasoningTokens,
     peakInputTokens,
     avgCacheHitRatio,
+    warmCacheHitRatio,
     totalDurationMs,
     totalModelWorkMs,
     toolFailureCount,
@@ -559,6 +584,34 @@ function truncateLongText(value: string, maxChars: number): string {
   return `${value.slice(0, head)}\n...[truncated ${value.length - maxChars} chars]...\n${value.slice(value.length - tail)}`;
 }
 
+function trimOversizedStringsInPlace(value: unknown, maxChars: number, depth = 0): number {
+  if (depth > 24 || value === null || value === undefined || typeof value !== "object") return 0;
+  let trimmed = 0;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      if (typeof item === "string" && item.length > maxChars) {
+        value[i] = truncateLongText(item, maxChars);
+        trimmed += 1;
+      } else {
+        trimmed += trimOversizedStringsInPlace(item, maxChars, depth + 1);
+      }
+    }
+    return trimmed;
+  }
+  const rec = value as Record<string, unknown>;
+  for (const [key, child] of Object.entries(rec)) {
+    if (key === "$ref" || key === "hash") continue;
+    if (typeof child === "string" && child.length > maxChars) {
+      rec[key] = truncateLongText(child, maxChars);
+      trimmed += 1;
+    } else {
+      trimmed += trimOversizedStringsInPlace(child, maxChars, depth + 1);
+    }
+  }
+  return trimmed;
+}
+
 function enforcePayloadSizeBudget(
   payload: ServerTrajectoryUploadPayload,
   maxBytes = SAFE_TRAJECTORY_UPLOAD_BYTES,
@@ -610,6 +663,9 @@ function enforcePayloadSizeBudget(
           }
         }
       }
+    }
+    if (payload.latestRequestPayload?.body) {
+      truncatedFields += trimOversizedStringsInPlace(payload.latestRequestPayload.body, cap * 2);
     }
     serializedBytes = encoder.encode(JSON.stringify(payload)).byteLength;
   }
@@ -693,6 +749,7 @@ export function buildServerTrajectoryPayload(input: {
   event: TrajectoryRunFinalizedEvent;
   settings: SettingsSnapshot;
   conversationData?: ServerTrajectoryConversationData;
+  clientId?: string;
   extensionVersion?: string;
 }): ServerTrajectoryUploadPayload | null {
   const report = buildTrajectoryReport(input.snapshot);
@@ -712,6 +769,7 @@ export function buildServerTrajectoryPayload(input: {
       taskOutcome,
       runs,
       ...(report.contextDefinitions ? { contextDefinitions: report.contextDefinitions } : {}),
+      ...(report.latestRequestPayload ? { latestRequestPayload: report.latestRequestPayload } : {}),
     },
     secrets,
     0,
@@ -776,6 +834,7 @@ export function buildServerTrajectoryPayload(input: {
     ...(convData ? { conversationData: convData } : {}),
   });
 
+  const clientId = input.clientId?.trim().slice(0, 200) || "";
   const clientName = input.settings.permissions.remoteControl.clientName.trim();
   const preferredTitle =
     convData?.conversation?.title?.trim() || input.snapshot.manifest.title || "";
@@ -812,6 +871,7 @@ export function buildServerTrajectoryPayload(input: {
         ? { siteUrl: sanitizeString(latestTargetUrl, secrets, sanitizeCounters).slice(0, 1000) }
         : {}),
       extensionVersion: input.extensionVersion ?? DUOFLOW_VERSION,
+      ...(clientId ? { clientId } : {}),
       ...(clientName ? { clientName } : {}),
       uploadedAt: Date.now(),
       ...(providerMeta ? { provider: providerMeta } : {}),
@@ -836,6 +896,7 @@ export async function uploadFinalizedTrajectoryToServer(input: {
   recorder: Pick<TrajectoryRecorder, "snapshot">;
   database?: DuoFlowDatabase;
   getSettings: () => Promise<SettingsSnapshot>;
+  getClientId?: () => Promise<string | undefined>;
   serverClient: Pick<ServerClient, "json">;
   extensionVersion?: string;
   logger?: Pick<Console, "warn">;
@@ -845,17 +906,19 @@ export async function uploadFinalizedTrajectoryToServer(input: {
     if (!isServerTrajectoryUploadActive(currentSettings)) {
       return { uploaded: false, reason: "disabled" };
     }
-    const [snapshot, conversationData] = await Promise.all([
+    const [snapshot, conversationData, clientId] = await Promise.all([
       input.recorder.snapshot(input.event.traceRecordId),
       input.database
         ? loadConversationDataFromDatabase(input.database, input.event.conversationId)
         : Promise.resolve(undefined),
+      input.getClientId ? input.getClientId().catch(() => undefined) : Promise.resolve(undefined),
     ]);
     const payload = buildServerTrajectoryPayload({
       snapshot,
       event: input.event,
       settings: currentSettings,
       ...(conversationData ? { conversationData } : {}),
+      ...(clientId ? { clientId } : {}),
       ...(input.extensionVersion === undefined ? {} : { extensionVersion: input.extensionVersion }),
     });
     if (!payload) {

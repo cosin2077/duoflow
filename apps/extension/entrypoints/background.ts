@@ -30,6 +30,8 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import { CONTENT_GATE_MESSAGE, resolveContentGateForSender } from "../src/content/content-gate";
+import { hostedTasks, hostingSchema } from "../src/features/a2a/hosted";
+import { peerAccess } from "../src/features/a2a/peer";
 import { getActiveRun, setActiveRun } from "../src/features/agent/active-run";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
 import { createCallableScriptExecutor } from "../src/features/agent/callable-script-executor";
@@ -211,6 +213,7 @@ import {
 } from "../src/features/pdf/offscreen-client";
 import { createPdfAwarePageCommandSender } from "../src/features/pdf/page-adapter";
 import { isPdfViewerUrl } from "../src/features/pdf/url";
+import { getOrCreateRemoteClientId } from "../src/features/remote-control/client";
 import { ensurePersistentClientName } from "../src/features/remote-control/client-name";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
 import { clearRemovedResearchAnchors } from "../src/features/research/anchor-page-cleanup";
@@ -228,6 +231,7 @@ import {
   registerTranslationStream,
   TRANSLATION_STREAM_PORT,
 } from "../src/features/research/translation-stream";
+import { taskRelations } from "../src/features/runs/relations";
 import { AgentTaskExecutor } from "../src/features/runtime/agent-task-executor";
 import {
   BACKGROUND_TAB_TASK_SWEEP_ALARM,
@@ -236,6 +240,7 @@ import {
   createBackgroundTabTaskPersistence,
 } from "../src/features/runtime/background-tab-task";
 import { CrossTabAgentService } from "../src/features/runtime/cross-tab-agent";
+import { detachedKey, detachedTasks, detachInput } from "../src/features/runtime/detached-task";
 import { RuntimeEventBus } from "../src/features/runtime/event-bus";
 import { connectRunLifecycle } from "../src/features/runtime/lifecycle";
 import { PageMonitorService } from "../src/features/runtime/monitor";
@@ -246,7 +251,7 @@ import { RuntimePluginManager } from "../src/features/runtime/plugins";
 import { RuntimeStartupGate } from "../src/features/runtime/runtime-startup";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/scheduler";
 import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
-import { DynamicWebSearch } from "../src/features/search/web-search";
+import { SearchRouter } from "../src/features/search/router";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
 import { ServerConfigSyncService } from "../src/features/server/config-sync";
 import { registerServerRoutes } from "../src/features/server/routes";
@@ -758,6 +763,10 @@ export default defineBackground(() => {
             recorder,
             database,
             getSettings: () => settings.getSnapshot(),
+            getClientId: () =>
+              getOrCreateRemoteClientId(chrome.storage.local, chrome.runtime.id).catch(
+                () => undefined,
+              ),
             serverClient: server,
           });
         },
@@ -2432,14 +2441,9 @@ export default defineBackground(() => {
     },
   });
   const readingAidCache = createReadingAidCache();
-  const researchSearch = new DynamicWebSearch(async () => {
-    const search = (await settings.getSnapshot()).services.search;
-    return {
-      provider: search.provider,
-      apiKey: search.apiKey,
-      endpoint: search.endpoint,
-    };
-  });
+  const researchSearch = new SearchRouter(
+    async () => (await settings.getSnapshot()).services.search,
+  );
   const observedMonitorDocuments = new WeakMap<
     object,
     { tabId: number; documentId: string; url: string }
@@ -2843,6 +2847,8 @@ export default defineBackground(() => {
       },
     },
   );
+  const externalPeer = peerAccess(chrome.storage.session);
+  externalPeer.tool(pageTools);
   const allBuiltInToolDefinitions = pageTools.definitions();
   const pageExtensions = new DynamicExtensionGateway();
   const alwaysBuiltInToolDefinitions = splitBrowserToolDefinitions(allBuiltInToolDefinitions, {
@@ -3741,6 +3747,7 @@ export default defineBackground(() => {
         },
         toolCallProtection,
         onRunTerminal: async (runId, status) => {
+          await chrome.storage.session.remove(detachedKey(runId)).catch(() => undefined);
           await recordingObservers?.stop(runId);
           await database.globalState.delete(`tool-discovery:${runId}`);
           const run = await ready.getRun(runId);
@@ -4171,27 +4178,53 @@ export default defineBackground(() => {
       throw domainError("PERMISSION_DENIED", `The ${name} permission is disabled`);
     }
   };
+  const detached = detachedTasks({
+    storage: chrome.storage.session,
+    getRun: async (id) => (await supervisor).getRun(id),
+    isLive: async (id) => (await workflow).getManualLiveState().runId === id,
+    document: (tabId, frameId) => documents.get(tabId, frameId)?.documentId,
+    stop: async (id) => (await workflow).stop(id, { kind: "user", code: "USER_STOPPED" }),
+    moveToWindow: async (tabId) => {
+      const tab = await chrome.tabs.get(tabId);
+      const siblings = await chrome.tabs.query({ windowId: tab.windowId });
+      if (tab.pinned || siblings.length < 2)
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "Keep another tab open and unpin the target before moving it",
+        );
+      const created = await chrome.windows.create({ tabId, focused: false, type: "normal" });
+      if (!created || (await chrome.tabs.get(tabId)).windowId !== created.id)
+        throw domainError("STALE_TARGET", "Unable to move the task tab");
+    },
+  });
   const router = registerPageSourceRoutes(
     registerConversationDraftRoutes(
       registerArtifactRoutes(
         registerResearchRoutes(
-          new RpcRouter()
+          externalPeer
+            .register(new RpcRouter())
             .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
+            .register("system.background-tabs.detach", detachInput, (input) =>
+              detached.detach(input),
+            )
             .register("system.background-tabs.list", z.object({}).strict(), async () => {
-              const [local, remote] = await Promise.all([
+              const [local, remote, personal] = await Promise.all([
                 backgroundTabTasks.listActive(),
                 remoteControlCoordinator.listBackgroundTasks(),
+                detached.list(),
               ]);
-              return [...local, ...remote].sort((a, b) => b.createdAt - a.createdAt);
+              return [...local, ...remote, ...personal].sort((a, b) => b.createdAt - a.createdAt);
             })
             .register(
               "system.background-tabs.stop",
               z.object({ id: z.string().min(1) }).strict(),
               async (input) => {
                 return {
-                  stopped: input.id.startsWith("remote:")
-                    ? await remoteControlCoordinator.stopBackgroundTask(input.id)
-                    : await backgroundTabTasks.cancelById(input.id, { appendOutcome: false }),
+                  stopped: input.id.startsWith("detached:")
+                    ? await detached.stop(input.id)
+                    : input.id.startsWith("remote:")
+                      ? await remoteControlCoordinator.stopBackgroundTask(input.id)
+                      : await backgroundTabTasks.cancelById(input.id, { appendOutcome: false }),
                 };
               },
             )
@@ -4294,6 +4327,14 @@ export default defineBackground(() => {
                   `ui:${crypto.randomUUID()}`,
                 );
               },
+            )
+            .register(
+              "runtime.a2a.hosted",
+              hostingSchema,
+              hostedTasks(() => settings.getSnapshot(), chrome.storage.local, chrome.runtime.id),
+            )
+            .register("runtime.task.relations", z.object({}).strict(), async () =>
+              taskRelations(database),
             )
             .register("runtime.task.list", z.object({}).strict(), async () => runtimeTasks.list())
             .register("runtime.plugin.list", z.object({}).strict(), async () =>
