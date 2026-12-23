@@ -44,6 +44,10 @@ const state = {
   prevSelectedOnline: null,
   offlineRailOpen: null,
   agentsFilter: "all", // all | online | offline | archived
+  a2aGuideOpen: null,
+  a2aGuideClientId: "",
+  a2aGuideUrl: "https://example.com",
+  a2aGuidePrompt: "",
   subTab: "agent", // agent | tabs | convs | trajectories
   action: "agent.run",
   tabId: "",
@@ -133,6 +137,10 @@ export function resetRemoteState() {
   state.prevSelectedOnline = null;
   state.offlineRailOpen = null;
   state.agentsFilter = "all";
+  state.a2aGuideOpen = null;
+  state.a2aGuideClientId = "";
+  state.a2aGuideUrl = "https://example.com";
+  state.a2aGuidePrompt = "";
   state.subTab = "agent";
   state.action = "agent.run";
   state.convMode = "last";
@@ -2923,14 +2931,55 @@ export function renderTaskCenter(container, ctx, isPoll = false) {
   if (!state.tasksLoaded && !state.tasksLoading) void loadTasks(patchActiveRecentTasks);
 }
 
-export function renderAgents(container, ctx) {
+function buildA2aCurlSend(endpointUrl, clientId, targetUrl, promptText) {
+  const payload = {
+    message: {
+      messageId: "msg-001",
+      role: "ROLE_USER",
+      parts: [{ text: promptText || t("a2a.defaultPrompt") }],
+    },
+    configuration: { returnImmediately: true },
+    metadata: {
+      duoflow: {
+        clientId: clientId || "<CLIENT_ID>",
+        url: targetUrl || "https://example.com",
+      },
+    },
+  };
+  const body = JSON.stringify(payload, null, 2).replace(/'/g, "'\\''");
+  return `curl -X POST '${endpointUrl}/message:send' \\\n  -H 'Authorization: Bearer <YOUR_BEARER_TOKEN>' \\\n  -H 'A2A-Version: 1.0' \\\n  -H 'Content-Type: application/a2a+json' \\\n  -d '${body}'`;
+}
+
+function buildA2aCurlNodes(endpointUrl) {
+  return `curl -sS '${endpointUrl}/duoflow/nodes' \\\n  -H 'Authorization: Bearer <YOUR_BEARER_TOKEN>' \\\n  -H 'A2A-Version: 1.0'`;
+}
+
+export function renderAgents(container, ctx, isPoll = false) {
+  if (isPoll && container.querySelector("#df-a2a-guide") && isEditingInside(container)) return;
   const a2a = ctx.overview?.a2a;
   const allClients = ctx.allClients || ctx.clients || [];
   const activeClients = allClients.filter((c) => !c.archived);
   const onlineClients = activeClients.filter((c) => c.online);
   const offlineClients = activeClients.filter((c) => !c.online);
   const archivedClients = allClients.filter((c) => c.archived);
+  const realClients = activeClients.filter((c) => !c.synthetic);
   const locale = getLocale();
+
+  if (!state.a2aGuideClientId || !realClients.some((c) => c.clientId === state.a2aGuideClientId)) {
+    const preferred =
+      realClients.find((c) => c.online && c.a2aVersion === "1.0") ||
+      realClients.find((c) => c.online) ||
+      realClients[0];
+    state.a2aGuideClientId = preferred?.clientId || "";
+  }
+  const effectivePrompt = state.a2aGuidePrompt || t("a2a.defaultPrompt");
+  const a2aEnabled = Boolean(a2a?.enabled && a2a?.endpointUrl);
+  const a2aGuideOpen =
+    state.a2aGuideOpen !== null ? state.a2aGuideOpen : (a2a?.taskCount ?? 0) === 0;
+  const sendCurl = a2aEnabled
+    ? buildA2aCurlSend(a2a.endpointUrl, state.a2aGuideClientId, state.a2aGuideUrl, effectivePrompt)
+    : "";
+  const nodesCurl = a2aEnabled ? buildA2aCurlNodes(a2a.endpointUrl) : "";
 
   const visible =
     state.agentsFilter === "online"
@@ -2951,9 +3000,98 @@ export function renderAgents(container, ctx) {
   ];
 
   container.innerHTML = `<div class="df-page df-agents">
- <section class="df-card"><div class="df-card-header"><div class="df-card-title">A2A <span class="df-pill ${a2a?.nodeCount ? "df-pill-green" : ""}">${a2a?.nodeCount ?? 0} ${esc(t("common.online"))}</span></div>
- <button class="df-btn df-btn-sm" id="df-a2a-tasks">${esc(t("nav.tasks"))} · ${a2a?.taskCount ?? 0}</button></div>
- ${a2a?.endpointUrl ? `<div class="df-row mono">${esc(a2a.endpointUrl)}</div>` : ""}</section>
+ <section class="df-card df-card-tight">
+   <div class="df-card-header">
+     <div class="df-card-title">
+       <span>A2A 1.0</span>
+       <span class="df-pill ${a2aEnabled ? (a2a?.nodeCount ? "df-pill-green" : "df-pill-accent") : "df-pill-amber"}">
+         ${esc(a2aEnabled ? `${a2a?.nodeCount ?? 0} ${t("common.online")}` : t("overview.a2aDisabled"))}
+       </span>
+     </div>
+     <div style="display:flex;gap:6px;flex-wrap:wrap">
+       <button type="button" class="df-btn df-btn-sm" id="df-a2a-access">${esc(t("a2a.accessBtn"))}</button>
+       <button type="button" class="df-btn df-btn-sm" id="df-a2a-tasks">${esc(t("nav.tasks"))} · ${a2a?.taskCount ?? 0}</button>
+     </div>
+   </div>
+   ${
+     a2aEnabled
+       ? `<div class="df-a2a-endpoints">
+           ${
+             a2a.cardUrl
+               ? `<div class="df-a2a-ep-row">
+                   <span class="df-a2a-ep-label">${esc(t("a2a.cardUrlLabel"))}</span>
+                   <code class="mono truncate" title="${esc(a2a.cardUrl)}">${esc(a2a.cardUrl)}</code>
+                   <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-a2a-copy-card">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                 </div>`
+               : ""
+}
+           <div class="df-a2a-ep-row">
+             <span class="df-a2a-ep-label">${esc(t("a2a.endpointUrlLabel"))}</span>
+             <code class="mono truncate" title="${esc(a2a.endpointUrl)}">${esc(a2a.endpointUrl)}</code>
+             <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-a2a-copy-endpoint">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+           </div>
+         </div>
+         <details class="df-details df-a2a-guide" id="df-a2a-guide" ${a2aGuideOpen ? "open" : ""}>
+           <summary>${icon("chevron")}<span>${esc(t("a2a.guideSummary"))}</span></summary>
+           <div class="df-details-body df-a2a-guide-body">
+             <div class="df-a2a-guide-col">
+               <div class="df-a2a-guide-title">${esc(t("a2a.extFlowTitle"))}</div>
+               <ol class="df-a2a-steps">
+                 <li>${esc(t("a2a.extStep1"))}</li>
+                 <li>${esc(t("a2a.extStep2"))}</li>
+                 <li>${esc(t("a2a.extStep3"))}</li>
+               </ol>
+             </div>
+             <div class="df-a2a-guide-col">
+               <div class="df-a2a-guide-title">${esc(t("a2a.apiFlowTitle"))}</div>
+               <p class="df-a2a-note">${esc(t("a2a.apiAuthNote"))}</p>
+               <div class="df-a2a-form">
+                 <label class="df-a2a-field">
+                   <span>${esc(t("a2a.targetDevice"))}</span>
+                   <select class="df-select" id="df-a2a-target-client">
+                     ${
+                       realClients.length === 0
+                         ? `<option value="">${esc(t("a2a.noRealDeviceOption"))}</option>`
+                         : realClients
+                             .map(
+                               (c) =>
+                                 `<option value="${esc(c.clientId)}" ${c.clientId === state.a2aGuideClientId ? "selected" : ""}>${esc(formatClientLabel(c, allClients))} · ${esc(c.online ? t("common.online") : t("common.offline"))}${c.a2aVersion === "1.0" ? " · A2A 1.0" : ""}</option>`,
+                             )
+                             .join("")
+}
+                   </select>
+                 </label>
+                 <label class="df-a2a-field">
+                   <span>${esc(t("a2a.targetUrlLabel"))}</span>
+                   <input class="df-input mono" id="df-a2a-target-url" value="${esc(state.a2aGuideUrl)}" placeholder="https://example.com">
+                 </label>
+                 <label class="df-a2a-field df-a2a-field-wide">
+                   <span>${esc(t("a2a.promptLabel"))}</span>
+                   <input class="df-input" id="df-a2a-prompt" value="${esc(state.a2aGuidePrompt)}" placeholder="${esc(t("a2a.defaultPrompt"))}">
+                 </label>
+               </div>
+               <div class="df-a2a-snippet">
+                 <div class="df-a2a-snippet-head">
+                   <span>${esc(t("a2a.sendCmdLabel"))}</span>
+                   <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-a2a-copy-send">${icon("copy")}<span>${esc(t("a2a.copyCmd"))}</span></button>
+                 </div>
+                 <pre class="df-pre" id="df-a2a-send-pre">${esc(sendCurl)}</pre>
+               </div>
+               <div class="df-a2a-snippet">
+                 <div class="df-a2a-snippet-head">
+                   <span>${esc(t("a2a.nodesCmdLabel"))}</span>
+                   <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="df-a2a-copy-nodes">${icon("copy")}<span>${esc(t("a2a.copyCmd"))}</span></button>
+                 </div>
+                 <pre class="df-pre" id="df-a2a-nodes-pre">${esc(nodesCurl)}</pre>
+               </div>
+             </div>
+           </div>
+         </details>`
+       : `<div class="df-a2a-disabled-box">
+           <span>${esc(t("a2a.disabledConfigHint"))}</span>
+         </div>`
+}
+ </section>
  <section class="df-card df-card-tight">
    <div class="df-card-header">
      <div class="df-card-title">
@@ -3024,6 +3162,50 @@ export function renderAgents(container, ctx) {
 
   container.querySelector("#df-a2a-tasks").onclick = () =>
     ctx.navigate("tasks", { taskScope: { source: "a2a" } });
+  container.querySelector("#df-a2a-access").onclick = () => ctx.navigate("access");
+
+  if (a2aEnabled) {
+    container.querySelector("#df-a2a-guide")?.addEventListener("toggle", (e) => {
+      state.a2aGuideOpen = e.currentTarget.open;
+    });
+    container.querySelector("#df-a2a-copy-card")?.addEventListener("click", (e) => {
+      if (a2a.cardUrl) void safeCopy(a2a.cardUrl, e.currentTarget);
+    });
+    container.querySelector("#df-a2a-copy-endpoint")?.addEventListener("click", (e) => {
+      void safeCopy(a2a.endpointUrl, e.currentTarget);
+    });
+    const refreshSendSnippet = () => {
+      const pre = container.querySelector("#df-a2a-send-pre");
+      if (pre) {
+        pre.textContent = buildA2aCurlSend(
+          a2a.endpointUrl,
+          state.a2aGuideClientId,
+          state.a2aGuideUrl,
+          state.a2aGuidePrompt || t("a2a.defaultPrompt"),
+        );
+      }
+    };
+    container.querySelector("#df-a2a-target-client")?.addEventListener("change", (e) => {
+      state.a2aGuideClientId = e.target.value;
+      refreshSendSnippet();
+    });
+    container.querySelector("#df-a2a-target-url")?.addEventListener("input", (e) => {
+      state.a2aGuideUrl = e.target.value;
+      refreshSendSnippet();
+    });
+    container.querySelector("#df-a2a-prompt")?.addEventListener("input", (e) => {
+      state.a2aGuidePrompt = e.target.value;
+      refreshSendSnippet();
+    });
+    container.querySelector("#df-a2a-copy-send")?.addEventListener("click", (e) => {
+      const text = container.querySelector("#df-a2a-send-pre")?.textContent || "";
+      if (text) void safeCopy(text, e.currentTarget);
+    });
+    container.querySelector("#df-a2a-copy-nodes")?.addEventListener("click", (e) => {
+      const text = container.querySelector("#df-a2a-nodes-pre")?.textContent || "";
+      if (text) void safeCopy(text, e.currentTarget);
+    });
+  }
 
   for (const btn of container.querySelectorAll("[data-agents-filter]")) {
     btn.onclick = () => {

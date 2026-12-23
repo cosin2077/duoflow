@@ -1385,7 +1385,7 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
 
   if (store.view === "overview") renderOverviewView(content, ctx, { isPoll });
   else if (store.view === "tasks") renderTaskCenter(content, ctx, isPoll);
-  else if (store.view === "agents") renderAgents(content, ctx);
+  else if (store.view === "agents") renderAgents(content, ctx, isPoll);
   else if (["access", "collaboration"].includes(store.view))
     void renderCollaboration(content, ctx, store.view, store.traceId, isPoll);
   else if (store.view === "remote") renderRemoteView(content, ctx, { isPoll });

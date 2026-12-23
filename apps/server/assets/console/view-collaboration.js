@@ -52,7 +52,8 @@ function graph(nodes, clientMap) {
    )
    .join("")}</details>`;
      })
-     .join("") || `<p class="df-flow-note">${tr("暂无 A2A 任务", "No A2A tasks yet")}</p>`
+     .join("") ||
+   `<div class="df-flow-note" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>${tr("暂无 A2A 任务", "No A2A tasks yet")}</span><a class="df-btn df-btn-sm" href="#/agents">${tr("前往「设备」查看 A2A 接入与调用指南 →", "Open Devices for A2A setup & curl guide →")}</a></div>`
 }</section>`;
 }
 
