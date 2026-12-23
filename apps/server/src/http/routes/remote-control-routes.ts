@@ -139,16 +139,8 @@ export async function registerRemoteControlRoutes(
       },
     },
     async (request) => {
-      const tasks = await context.getTenant(request).remote.list({
-        limit: request.query.limit,
-        status: request.query.status,
-        clientId: request.query.clientId,
-      });
-      return RemoteTaskListResponseSchema.parse({
-        ok: true,
-        total: tasks.length,
-        tasks,
-      });
+      const page = await context.getTenant(request).remote.page(request.query);
+      return RemoteTaskListResponseSchema.parse({ ok: true, ...page });
     },
   );
   api.post(

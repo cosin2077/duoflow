@@ -12,7 +12,7 @@ const DICT = {
     "login.tokenPlaceholder": "粘贴 DuoFlow Server Token",
     "login.submit": "登录控制台",
     "login.signingIn": "验证中…",
-    "login.hint": "直接复用 DuoFlow Server 已配置的鉴权凭据，按租户自动隔离。",
+    "login.hint": "登录状态可保留 30 天并自动续期。在共享设备上使用后请退出登录。",
     "login.emptyCreds": "请输入有效的用户名和密码",
     "login.emptyToken": "请输入有效的 Access Token",
     "login.showSecret": "显示明文",
@@ -30,6 +30,13 @@ const DICT = {
     "error.deleteFailed": "删除失败",
     "nav.workspace": "工作台",
     "nav.overview": "概览",
+    "page.prev": "上一页",
+    "page.next": "下一页",
+    "tasks.find": "查找任务 ID",
+    "tasks.allDevices": "所有设备",
+    "nav.tasks": "任务中心",
+    "tasks.history": "已结束",
+    "nav.agents": "Agent 与设备",
     "nav.remote": "远程操控",
     "nav.trajectories": "运行轨迹",
     "nav.sync": "同步与归档",
@@ -475,7 +482,7 @@ const DICT = {
     "login.tokenPlaceholder": "Paste DuoFlow Server token",
     "login.submit": "Sign in",
     "login.signingIn": "Signing in…",
-    "login.hint": "Uses your existing DuoFlow Server credentials with automatic tenant isolation.",
+    "login.hint": "Sign-in lasts 30 days and renews automatically. Sign out on shared devices.",
     "login.emptyCreds": "Please enter both username and password",
     "login.emptyToken": "Please enter a valid access token",
     "login.showSecret": "Show secret",
@@ -493,6 +500,13 @@ const DICT = {
     "error.deleteFailed": "Delete failed",
     "nav.workspace": "Workspace",
     "nav.overview": "Overview",
+    "page.prev": "Previous",
+    "page.next": "Next",
+    "tasks.find": "Find task ID",
+    "tasks.allDevices": "All devices",
+    "nav.tasks": "Tasks",
+    "tasks.history": "Finished",
+    "nav.agents": "Agents & devices",
     "nav.remote": "Remote Control",
     "nav.trajectories": "Trajectories",
     "nav.sync": "Sync & Backups",
@@ -986,6 +1000,7 @@ export function formatOutcomeLabel(val) {
 export function formatTaskStatus(status) {
   const s = String(status ?? "").toLowerCase();
   if (currentLocale !== "zh-CN") return status || "unknown";
+  if (s === "uncertain") return "结果未确认";
   if (s === "running") return "运行中";
   if (s === "queued") return "排队中";
   if (s === "claimed") return "已领取";

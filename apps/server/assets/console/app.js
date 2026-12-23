@@ -22,9 +22,14 @@ import { renderOverviewView } from "./view-overview.js";
 import {
   closeRemoteStream,
   getSelectedRemoteClientId,
+  refreshTasks,
+  renderAgents,
   renderRemoteView,
+  renderTaskCenter,
   resetRemoteState,
   selectRemoteClient,
+  selectTaskScope,
+  taskScopeHash,
 } from "./view-remote.js";
 import { loadSyncData, renderSyncView, resetSyncState } from "./view-sync.js";
 import {
@@ -196,6 +201,8 @@ function parseHashRoute() {
   const first = parts[0];
   const params = new URLSearchParams(queryPart);
 
+  if (["tasks", "agents"].includes(first))
+    return { view: first, recognized: true, taskScope: Object.fromEntries(params) };
   if (first === "overview") return { view: "overview", recognized: true };
   if (first === "remote") {
     const decoded = parts[1] ? safeDecode(parts[1]) : null;
@@ -219,6 +226,11 @@ function parseHashRoute() {
       recognized: !(parts[1] && decoded === null) && rawOutcome === outcome,
       trajectoryId: decoded,
       filters: {
+        model: params.get("model"),
+        origin: params.get("origin"),
+        version: params.get("version"),
+        triageStatus: params.get("triageStatus"),
+        sortBy: params.get("sortBy"),
         search: params.get("q") || "",
         outcome,
         issuesOnly: params.get("issues") === "1",
@@ -231,7 +243,8 @@ function parseHashRoute() {
 }
 
 function syncHashFromState(replace = false) {
-  let nextHash = "#/overview";
+  let nextHash =
+    store.view === "tasks" ? taskScopeHash() : store.view === "agents" ? "#/agents" : "#/overview";
   if (store.view === "remote") {
     const cid = getSelectedRemoteClientId();
     nextHash = cid ? `#/remote/${encodeURIComponent(cid)}` : "#/remote";
@@ -243,6 +256,8 @@ function syncHashFromState(replace = false) {
     if (f.search.trim()) qs.set("q", f.search.trim());
     if (f.outcome && f.outcome !== "all") qs.set("outcome", f.outcome);
     if (f.issuesOnly) qs.set("issues", "1");
+    for (const key of ["model", "origin", "version", "triageStatus", "sortBy"])
+      if (f[key] && !(key === "sortBy" && f[key] === "newest")) qs.set(key, f[key]);
     if (f.signal) qs.set("signal", f.signal);
     const qstr = qs.toString();
     nextHash = qstr ? `${base}?${qstr}` : base;
@@ -268,7 +283,7 @@ window.addEventListener("hashchange", () => {
     selectTrajectoryId(route.trajectoryId || null);
     if (route.filters) setTrajectoryFilters(route.filters);
   }
-  navigate(route.view, { fromHash: true });
+  navigate(route.view, { fromHash: true, taskScope: route.taskScope });
   if (
     !route.recognized ||
     (route.view === "remote" && !route.clientId && getSelectedRemoteClientId())
@@ -368,14 +383,18 @@ async function refreshLiveData(manual = true) {
   const startedAt = Date.now();
   if (manual) setRefreshingState(true);
   try {
-    const [ovRes, cliRes, trajRes] = await Promise.allSettled([
+    const [ovRes, cliRes, trajRes, taskRes] = await Promise.allSettled([
       api.overview(),
       api.listClients(),
       api.listTrajectories({ limit: 500 }),
+      ["remote", "tasks"].includes(store.view) ? refreshTasks() : null,
     ]);
     if (gen !== authGeneration || !store.auth?.authenticated) return;
 
     const errors = [];
+    if (taskRes.status === "rejected")
+      errors.push(captureError(taskRes.reason, "error.tasksLoadFailed"));
+    else if (taskRes.value) errors.push(taskRes.value);
     let anyFulfilled = false;
     let saw401 = false;
 
@@ -413,7 +432,7 @@ async function refreshLiveData(manual = true) {
     const changed = nextSig !== store.lastDataSignature;
     if (anyFulfilled) {
       store.lastDataSignature = nextSig;
-      store.lastSyncedAt = Date.now();
+      if (!errors.length) store.lastSyncedAt = Date.now();
     }
 
     store.pollErrors = errors;
@@ -539,6 +558,8 @@ function navigate(nextView, opts = {}) {
   if (nextView !== "remote" && store.view === "remote") {
     closeRemoteStream();
   }
+  if ((viewChanged || opts.fromHash) && ["tasks", "remote"].includes(nextView))
+    selectTaskScope(opts.taskScope);
   store.view = nextView;
   setNavOpen(false);
 
@@ -735,6 +756,7 @@ function mountLoginShell(opts = {}) {
       setCsrfToken(res.csrfToken || "");
       const initialRoute = parseHashRoute();
       store.view = initialRoute.view;
+      if (store.view === "tasks") selectTaskScope(initialRoute.taskScope);
       if (initialRoute.clientId) selectRemoteClient(initialRoute.clientId);
       if (initialRoute.view === "trajectories") {
         selectTrajectoryId(initialRoute.trajectoryId || null);
@@ -932,6 +954,7 @@ function updateLoginFields(focusTarget = null, animateHeight = false, opts = {})
 
 /* ==================== Persistent Authenticated Shell ==================== */
 function viewTitle(view) {
+  if (["tasks", "agents"].includes(view)) return t("nav." + view);
   if (view === "remote") return t("nav.remote");
   if (view === "trajectories") return t("nav.trajectories");
   if (view === "sync") return t("nav.sync");
@@ -1002,6 +1025,7 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
             ${icon("overview")}
             <span>${esc(t("nav.overview"))}</span>
           </button>
+          ${["tasks", "agents"].map((view) => `<button type="button" class="df-nav-item ${store.view === view ? "is-active" : ""}" ${store.view === view ? 'aria-current="page"' : ""} data-nav="${view}">${icon(view === "tasks" ? "trajectories" : "remote")}<span>${esc(t("nav." + view))}</span></button>`).join("")}
           <button type="button" class="df-nav-item ${store.view === "remote" ? "is-active" : ""}" ${store.view === "remote" ? 'aria-current="page"' : ""} data-nav="remote">
             ${icon("remote")}
             <span>${esc(t("nav.remote"))}</span>
@@ -1300,6 +1324,8 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
   }
 
   if (store.view === "overview") renderOverviewView(content, ctx, { isPoll });
+  else if (store.view === "tasks") renderTaskCenter(content, ctx, isPoll);
+  else if (store.view === "agents") renderAgents(content, ctx);
   else if (store.view === "remote") renderRemoteView(content, ctx, { isPoll });
   else if (store.view === "trajectories") renderTrajectoriesView(content, ctx, { isPoll });
   else renderSyncView(content, ctx, { isPoll });
@@ -1308,6 +1334,12 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
 /* ==================== Independent Command Palette ==================== */
 function buildCommandItems() {
   const items = [
+    ...["tasks", "agents"].map((view) => ({
+      group: t("cmd.groupNav"),
+      iconName: "remote",
+      label: t("nav." + view),
+      run: () => navigate(view),
+    })),
     {
       group: t("cmd.groupNav"),
       iconName: "overview",
@@ -1872,6 +1904,7 @@ async function boot() {
       setCsrfToken(me.csrfToken || "");
       const initialRoute = parseHashRoute();
       store.view = initialRoute.view;
+      if (store.view === "tasks") selectTaskScope(initialRoute.taskScope);
       if (initialRoute.clientId) selectRemoteClient(initialRoute.clientId);
       if (initialRoute.view === "trajectories") {
         selectTrajectoryId(initialRoute.trajectoryId || null);

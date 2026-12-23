@@ -67,12 +67,27 @@ export type RemoteStoreEvent =
     };
 
 export interface RemoteTaskListOptions {
+  readonly taskId?: string | undefined;
+  readonly offset?: number | undefined;
+  readonly group?: "active" | "scheduled" | "attention" | "history" | undefined;
+  readonly source?: "a2a" | "remote" | undefined;
   readonly limit?: number | undefined;
   readonly status?: RemoteTaskStatus | undefined;
   readonly clientId?: string | undefined;
 }
 
 export interface RemoteTaskStore {
+  page(options?: RemoteTaskListOptions): Promise<{
+    total: number;
+    tasks: PublicRemoteTask[];
+    summary: {
+      activeCount: number;
+      a2aTaskCount: number;
+      a2aActiveCount: number;
+      scheduledCount: number;
+      attentionCount: number;
+    };
+  }>;
   listHosted(controllerId: string): Promise<Array<{ task: PublicRemoteTask; notBefore?: number }>>;
   listA2A(): Promise<PublicRemoteTask[]>;
   create(
@@ -288,13 +303,26 @@ function enterState(task: RemoteTask, status: RemoteTaskStatus, timestamp: numbe
   }
 }
 
+function publicBlockedReason(task: RemoteTask) {
+  const { runProgress, notBefore } = task;
+  if (
+    runProgress &&
+    runProgress.state !== "working" &&
+    ["dispatched", "running"].includes(task.status)
+  )
+    return `run:${runProgress.state}`;
+  if (notBefore !== undefined && task.status === "queued" && task.blockedReason === "scheduled")
+    return `scheduled:${notBefore}`;
+  return task.blockedReason;
+}
+
 export function publicRemoteTask(task: RemoteTask | null): PublicRemoteTask | null {
   if (!task) return null;
   const {
     requestHash: _requestHash,
-    notBefore,
+    notBefore: _notBefore,
     controllerId: _controllerId,
-    runProgress,
+    runProgress: _runProgress,
     claim: rawClaim,
     execution: rawExecution,
     ...rest
@@ -305,15 +333,7 @@ export function publicRemoteTask(task: RemoteTask | null): PublicRemoteTask | nu
         rawExecution,
       )
     : null;
-  if (
-    runProgress &&
-    runProgress.state !== "working" &&
-    ["dispatched", "running"].includes(task.status)
-  ) {
-    rest.blockedReason = `run:${runProgress.state}`;
-  }
-  if (notBefore !== undefined && task.status === "queued" && task.blockedReason === "scheduled")
-    rest.blockedReason = `scheduled:${notBefore}`;
+  rest.blockedReason = publicBlockedReason(task);
   return { ...rest, claim, execution };
 }
 
@@ -563,6 +583,69 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     }
   };
 
+  async function page(options?: RemoteTaskListOptions) {
+    await initialize();
+    await ensureFresh();
+    const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 50)));
+    const statusFilter = options?.status;
+    const clientFilter = options?.clientId?.trim();
+    const rows = [...tasks.values()]
+      .filter((task) => {
+        if (options?.taskId && !task.taskId.includes(options.taskId)) return false;
+        if (statusFilter && task.status !== statusFilter) return false;
+        if (
+          clientFilter &&
+          task.resolvedClientId !== clientFilter &&
+          task.target.clientId !== clientFilter &&
+          task.execution?.clientId !== clientFilter &&
+          task.claim?.clientId !== clientFilter
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.createdAt - a.createdAt || b.taskId.localeCompare(a.taskId));
+    const offset = Math.max(0, options?.offset ?? 0);
+    const summary = {
+      activeCount: 0,
+      a2aTaskCount: 0,
+      a2aActiveCount: 0,
+      scheduledCount: 0,
+      attentionCount: 0,
+    };
+    const matches = rows.filter((task) => {
+      const a2a = task.taskId.startsWith("a2a_");
+      const active = task.finishedAt === null;
+      const reason = publicBlockedReason(task);
+      const scheduled = active && reason.startsWith("scheduled:");
+      const attention =
+        task.status === "uncertain" ||
+        (active && ["run:approval", "run:paused", "run:uncertain"].includes(reason));
+      if (a2a) summary.a2aTaskCount++;
+      if (a2a && active) summary.a2aActiveCount++;
+      if (options?.source && options.source !== (a2a ? "a2a" : "remote")) return false;
+      if (active) summary.activeCount++;
+      if (scheduled) summary.scheduledCount++;
+      if (attention) summary.attentionCount++;
+      switch (options?.group) {
+        case "active":
+          return active;
+        case "scheduled":
+          return scheduled;
+        case "attention":
+          return attention;
+        case "history":
+          return !active;
+        default:
+          return true;
+      }
+    });
+    return {
+      summary,
+      total: matches.length,
+      tasks: matches.slice(offset, offset + limit).map((task) => exposeTask(task)),
+    };
+  }
   return {
     async listHosted(controllerId) {
       await initialize();
@@ -1335,29 +1418,9 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       await ensureFresh();
       return registry.clients();
     },
+    page,
     async list(options) {
-      await initialize();
-      await ensureFresh();
-      const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 50)));
-      const statusFilter = options?.status;
-      const clientFilter = options?.clientId?.trim();
-      const rows = [...tasks.values()]
-        .filter((task) => {
-          if (statusFilter && task.status !== statusFilter) return false;
-          if (
-            clientFilter &&
-            task.resolvedClientId !== clientFilter &&
-            task.target.clientId !== clientFilter &&
-            task.execution?.clientId !== clientFilter &&
-            task.claim?.clientId !== clientFilter
-          ) {
-            return false;
-          }
-          return true;
-        })
-        .sort((a, b) => b.createdAt - a.createdAt || b.taskId.localeCompare(a.taskId))
-        .slice(0, limit);
-      return rows.map((task) => exposeTask(task));
+      return (await page(options)).tasks;
     },
     async sweep() {
       await initialize();

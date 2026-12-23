@@ -42,14 +42,7 @@ function computeOverviewData(ctx) {
     (sum, n) => sum + Number(n || 0),
     0,
   );
-  const runningTasks =
-    Number(remote.statusCounts?.running || 0) +
-    Number(remote.statusCounts?.queued || 0) +
-    Number(remote.statusCounts?.claimed || 0) +
-    Number(remote.statusCounts?.opening || 0) +
-    Number(remote.statusCounts?.dispatched || 0) +
-    Number(remote.statusCounts?.cancel_requested || 0) +
-    Number(remote.statusCounts?.uncertain || 0);
+  const runningTasks = Number(remote.activeCount ?? 0);
   const scheduledCount = Number(remote.scheduledCount ?? a2a.scheduledCount ?? 0);
   const attentionCount = Number(remote.attentionCount ?? a2a.attentionCount ?? 0);
   const quotaPct =
@@ -345,7 +338,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
           <div class="df-kpi-sub" id="ov-sub-traj">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesCount"))}</div>
         </div>
 
-        <button type="button" class="df-card df-kpi-card" data-kpi-nav="remote">
+        <button type="button" class="df-card df-kpi-card" data-kpi-nav="tasks">
           <div>
             <div class="df-kpi-label">
               <span>${esc(t("overview.remoteTasks"))}</span>

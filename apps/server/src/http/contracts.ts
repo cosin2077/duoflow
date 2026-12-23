@@ -189,11 +189,22 @@ export const RemoteTaskResponseSchema = z.object({
   task: PublicRemoteTaskSchema,
 });
 export const RemoteTaskListQuerySchema = z.object({
+  taskId: z.string().trim().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+  group: z.enum(["active", "scheduled", "attention", "history"]).optional(),
+  source: z.enum(["a2a", "remote"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   status: PublicRemoteTaskSchema.shape.status.optional(),
   clientId: z.string().trim().min(1).max(200).optional(),
 });
 export const RemoteTaskListResponseSchema = z.object({
+  summary: z.object({
+    activeCount: z.number(),
+    a2aTaskCount: z.number(),
+    a2aActiveCount: z.number(),
+    scheduledCount: z.number(),
+    attentionCount: z.number(),
+  }),
   ok: z.literal(true),
   total: z.number().int().nonnegative(),
   tasks: z.array(PublicRemoteTaskSchema),

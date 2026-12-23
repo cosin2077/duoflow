@@ -39,6 +39,7 @@ systemd 单元会由脚本按实际目录和远端 `node` 路径生成，避免�
 - 默认关闭的 [A2A 1.0 HTTP+JSON 后台任务](../../docs/background-agent-a2a.md)，通过 WA_A2A_ORIGIN 启用，要求 Bearer 鉴权
 - Remote Control 物理 Tab 登记、Per-Client WebSocket 复用通道（`ws-ticket` + `/remote-control/ws`）、HTTP `/pull` 降级兼容、create/claim/accept/handoff/open/navigate/resume/event/cancel、SSE 任务流（`/tasks/:taskId/stream`）、任务列表（`GET /tasks`）及按需会话查询 RPC（`/clients/:clientId/conversations`）
 - 内置 Linear 风格 Web 管理控制台（`/duoflow/console`、`/console`、`/duoflow/api/console`）：复用多用户 Basic/Bearer 鉴权（`HttpOnly` Cookie + CSRF 保护），提供运行概览、在线浏览器远控（截图/读页/导航/JS 评估/会话管理/Agent 实时 SSE 派发与取消）、Agent 轨迹检索与时间线检视、配置同步与归档快照管理
+- 任务中心支持按设备、任务 ID、A2A 来源、待处理、预约、进行中和已结束筛选。GET `/remote-control/tasks` 支持 `clientId`、`taskId`（部分匹配）、`source=a2a|remote`、`group=attention|scheduled|active|history`、`limit`、`offset`。返回的 `total` 是筛选后分页前的总数，`summary` 中的状态计数按所选来源统计，A2A 来源计数独立于分组和来源筛选。预约属于进行中，结果未确认的终态也会出现在待处理中。
 - 可选托管 Google Drive OAuth broker
 - Edge TTS、OpenAPI/Scalar、metrics/readiness
 - 默认关闭、审批和 fail-closed 的 VPS 执行网关

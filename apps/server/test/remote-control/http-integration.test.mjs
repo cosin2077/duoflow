@@ -731,3 +731,21 @@ test("RemoteTaskStore 清理保留超过 7 天的终态任务和幂等索引", a
   assert.equal(recreated.created, true);
   assert.notEqual(recreated.task.taskId, created.task.taskId);
 });
+
+test("task groups filter before pagination and total covers every matching task", async (t) => {
+  const { url } = await startServer(t);
+  const first = (await createTask(url)).body.task;
+  const second = (await createTask(url, {}, { idempotencyKey: "next" })).body.task;
+  await post(`${url}/remote-control/tasks/${second.taskId}/cancel`, {});
+  const list = async (query) =>
+    (await fetch(`${url}/remote-control/tasks?limit=1&${query}`)).json();
+  const page = await list("source=remote");
+  assert.equal(page.total, 2);
+  assert.equal(page.tasks.length, 1);
+  assert.equal((await list("offset=1")).tasks[0].taskId, first.taskId);
+  assert.equal((await list("group=active")).tasks[0].taskId, first.taskId);
+  assert.equal((await list("group=history")).tasks[0].taskId, second.taskId);
+  assert.equal((await list("source=a2a")).total, 0);
+  assert.equal((await list("taskId=" + first.taskId)).total, 1);
+  assert.equal((await list("group=scheduled")).total, 0);
+});

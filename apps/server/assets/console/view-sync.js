@@ -24,6 +24,8 @@ const state = {
   archiveError: null,
   configMeta: null,
   archives: [],
+  nextCursor: null,
+  cursors: [],
   requestSeq: 0,
   lastContainer: null,
   lastCtx: null,
@@ -37,6 +39,8 @@ export function resetSyncState() {
   state.archiveError = null;
   state.configMeta = null;
   state.archives = [];
+  state.cursors = [];
+  state.nextCursor = null;
 }
 
 function rerenderActiveSyncView() {
@@ -57,7 +61,7 @@ export async function loadSyncData(onDone, opts = {}) {
   try {
     const [cfgResult, archResult] = await Promise.allSettled([
       api.getConfigSyncMeta(),
-      api.listArchiveSnapshots(30),
+      api.listArchiveSnapshots(30, (opts.cursors ?? state.cursors).at(-1)),
     ]);
     if (seq !== state.requestSeq) return;
     if (cfgResult.status === "fulfilled") {
@@ -68,6 +72,8 @@ export async function loadSyncData(onDone, opts = {}) {
       state.configError = captureError(cfgResult.reason, "sync.configLoadFailed");
     }
     if (archResult.status === "fulfilled") {
+      state.cursors = opts.cursors ?? state.cursors;
+      state.nextCursor = archResult.value.nextCursor;
       state.archives = Array.isArray(archResult.value?.snapshots)
         ? archResult.value.snapshots.filter((s) => s && typeof s === "object")
         : [];
@@ -210,6 +216,8 @@ export function renderSyncView(container, ctx, opts = {}) {
               ${icon("archive")}
               <span>${esc(t("sync.archiveTitle"))}</span>
               <span class="df-nav-badge">${snapshots.length}</span>
+              ${state.cursors.length ? '<button class="df-btn df-btn-sm" id="sy-prev">' + esc(t("page.prev")) + "</button>" : ""}
+              ${state.nextCursor ? '<button class="df-btn df-btn-sm" id="sy-next">' + esc(t("page.next")) + "</button>" : ""}
             </div>
             <div style="display:flex;align-items:center;gap:6px">
               <a class="df-btn df-btn-ghost df-btn-sm" href="${esc(DOCS_URL)}" target="_blank" rel="noopener">
@@ -293,6 +301,16 @@ export function renderSyncView(container, ctx, opts = {}) {
     }
   };
 
+  container
+    .querySelector("#sy-prev")
+    ?.addEventListener("click", () =>
+      loadSyncData(rerender, { cursors: state.cursors.slice(0, -1) }),
+    );
+  container
+    .querySelector("#sy-next")
+    ?.addEventListener("click", () =>
+      loadSyncData(rerender, { cursors: [...state.cursors, state.nextCursor] }),
+    );
   const csBtns = Array.from(container.querySelectorAll("[data-del-cs]"));
   csBtns.forEach((btn, idx) => {
     btn.addEventListener("click", async () => {
@@ -308,6 +326,7 @@ export function renderSyncView(container, ctx, opts = {}) {
       setButtonBusy(btn, true);
       try {
         await api.deleteConfigSyncVersion(id);
+        state.configMeta = null;
         showToast(t("sync.toastConfigDeleted"), "success");
         await loadSyncData(rerender, { force: true });
         restoreFocusAfterDelete("[data-del-cs]", idx, "#sy-reload");
@@ -334,6 +353,8 @@ export function renderSyncView(container, ctx, opts = {}) {
       setButtonBusy(btn, true);
       try {
         await api.deleteArchiveSnapshot(id);
+        state.archives = state.archives.filter((item) => item.id !== id);
+        if (!state.archives.length) state.cursors.pop();
         showToast(t("sync.toastArchiveDeleted"), "success");
         await loadSyncData(rerender, { force: true });
         restoreFocusAfterDelete("[data-del-arch]", idx, "#sy-reload");

@@ -123,6 +123,9 @@ export const api = {
   listTasks: (params = {}) => {
     const qs = new URLSearchParams();
     if (params.limit) qs.set("limit", String(params.limit));
+    for (const key of ["offset", "group", "source"])
+      if (params[key] && params[key] !== "all") qs.set(key, String(params[key]));
+    if (params.taskId) qs.set("taskId", params.taskId);
     if (params.status) qs.set("status", params.status);
     if (params.clientId) qs.set("clientId", params.clientId);
     const suffix = qs.toString() ? `?${qs}` : "";
@@ -250,7 +253,10 @@ export const api = {
     apiRequest(`/config-sync${version ? `?version=${encodeURIComponent(version)}` : ""}`, {
       method: "DELETE",
     }),
-  listArchiveSnapshots: (limit = 50) => apiRequest(`/backups/snapshots?limit=${limit}`),
+  listArchiveSnapshots: (limit = 50, cursor = "") =>
+    apiRequest(
+      `/backups/snapshots?limit=${limit}${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`,
+    ),
   deleteArchiveSnapshot: (id) =>
     apiRequest(`/backups/snapshots/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

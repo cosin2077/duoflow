@@ -3818,3 +3818,125 @@ textarea {
     background: Mark;
   }
 }
+
+/* Shared alignment for task, device and archive controls. */
+.df-card-header {
+  min-height: 52px;
+}
+.df-card-title {
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.df-task-tools,
+.df-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.df-task-tools {
+  margin-bottom: 16px;
+}
+.df-task-tools .df-input {
+  flex: 1;
+  min-width: 140px;
+  max-width: 440px;
+}
+.df-task-tools .df-btn,
+.df-task-tools .df-input {
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+.df-pager {
+  justify-content: flex-end;
+  padding: 8px 15px;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.df-agents {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.df-task-filters .df-filter-chip {
+  min-height: 30px;
+  font-size: 12px;
+}
+.df-setup-card summary {
+  cursor: pointer;
+  list-style: none;
+}
+.df-setup-card summary::after {
+  content: "⌄";
+  float: right;
+  margin-top: -22px;
+}
+.df-setup-card[open] summary::after {
+  transform: rotate(180deg);
+}
+.df-remote-body:has(.df-setup-card) #rc-tasks-slot:has([data-inspect-task]) {
+  order: -1;
+}
+.df-task-group .df-row-meta {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .df-task-filters,
+  .df-card-header,
+  .df-pager {
+    padding: 10px 12px;
+  }
+  .df-remote-body {
+    padding: 14px;
+  }
+  .df-task-filters .df-filter-chip,
+  .df-pager .df-btn,
+  .df-task-tools .df-btn,
+  .df-task-tools .df-input,
+  .df-task-group .df-btn,
+  .df-agents .df-btn {
+    min-height: 44px;
+  }
+  .df-task-group .df-row-main {
+    flex-basis: 100%;
+  }
+  .df-task-group .df-row-right:empty {
+    display: none;
+  }
+  .df-remote-layout:has(.df-setup-card) .df-fleet-rail {
+    display: none;
+  }
+  .df-task-group .df-row-meta .mono {
+    white-space: normal;
+  }
+}
+.df-task-group .df-row-title,
+.df-agents .df-row-title {
+  flex-wrap: wrap;
+}
+.df-task-group .df-row-title .df-pill {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.df-task-group .df-row-title .truncate {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .df-task-group .df-row-title .truncate {
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .df-task-group .df-row-meta {
+    margin-top: 6px;
+  }
+  .df-task-group .df-row {
+    padding: 12px;
+  }
+  .df-task-tools .df-btn {
+    max-width: 100%;
+    white-space: normal;
+  }
+}

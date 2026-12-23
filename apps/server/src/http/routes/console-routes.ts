@@ -280,10 +280,10 @@ export async function registerConsoleRoutes(
   // Authenticated Overview aggregation endpoint for fast Console rendering.
   app.get(`${apiMount}/console/overview`, { schema: { hide: true } }, async (request) => {
     const tenant = context.getTenant(request);
-    const [clients, remoteStats, allTasks, usageBytes, availableBytes] = await Promise.all([
+    const [clients, remoteStats, taskPage, usageBytes, availableBytes] = await Promise.all([
       tenant.remote.clients(),
       tenant.remote.stats(),
-      tenant.remote.list({ limit: 500 }),
+      tenant.remote.page({ limit: 1 }),
       tenant.storagePolicy.usageBytes(),
       tenant.storagePolicy.availableBytes(),
     ]);
@@ -328,18 +328,7 @@ export async function registerConsoleRoutes(
     const a2aOrigin = context.config.a2aOrigin || null;
     const a2aEnabled = Boolean(a2aOrigin);
     const a2aNodeCount = clients.filter((c) => c.a2aVersion === "1.0").length;
-    const a2aTaskCount = allTasks.filter((task) => task.taskId.startsWith("a2a_")).length;
-    const a2aActiveCount = allTasks.filter(
-      (task) => task.taskId.startsWith("a2a_") && task.finishedAt === null,
-    ).length;
-    const scheduledCount = allTasks.filter(
-      (task) => task.finishedAt === null && task.blockedReason.startsWith("scheduled:"),
-    ).length;
-    const attentionCount = allTasks.filter(
-      (task) =>
-        task.finishedAt === null &&
-        (task.blockedReason.startsWith("run:") || task.status === "uncertain"),
-    ).length;
+    const { a2aTaskCount, a2aActiveCount, scheduledCount, attentionCount } = taskPage.summary;
     const capabilities = [
       "fetch",
       "fetch_batch",
@@ -385,6 +374,7 @@ export async function registerConsoleRoutes(
         a2aNodeCount,
         totalTabs: clients.reduce((sum, c) => sum + c.tabs.length, 0),
         activePulls: remoteStats.activePulls,
+        activeCount: taskPage.summary.activeCount,
         statusCounts: remoteStats.statusCounts,
         scheduledCount,
         attentionCount,

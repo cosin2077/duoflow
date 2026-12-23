@@ -158,6 +158,11 @@ export function getSelectedTrajectoryId() {
 
 export function getTrajectoryFilters() {
   return {
+    model: state.model,
+    origin: state.origin,
+    version: state.version,
+    triageStatus: state.triageStatus,
+    sortBy: state.sortBy,
     search: state.search,
     outcome: state.outcome,
     issuesOnly: state.issuesOnly,
@@ -167,6 +172,10 @@ export function getTrajectoryFilters() {
 
 export function setTrajectoryFilters(partial) {
   if (!partial) return;
+  if ("sortBy" in partial)
+    state.sortBy = ["duration", "tokens", "failures", "cacheAsc"].includes(partial.sortBy)
+      ? partial.sortBy
+      : "newest";
   if ("search" in partial) state.search = partial.search || "";
   if ("outcome" in partial) state.outcome = partial.outcome || "all";
   if ("issuesOnly" in partial) state.issuesOnly = Boolean(partial.issuesOnly);
@@ -685,6 +694,7 @@ function bindFilterChrome(container, ctx) {
 
   container.querySelector("#tr-sort-select")?.addEventListener("change", (e) => {
     state.sortBy = e.target.value || "newest";
+    getCtx().onFilterChange?.();
     renderListOnly(container, getCtx());
   });
 
