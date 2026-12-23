@@ -81,7 +81,8 @@ const state = {
   mobilePane: "list", // list | detail
   detailCache: new Map(),
   errorCache: new Map(),
-  inFlight: new Set(),
+  inFlight: new Map(),
+  revisions: new Map(),
   openDetails: new Set(),
   expandedLargeBlocks: new Set(),
   largeTextRegistry: new Map(),
@@ -127,6 +128,7 @@ export function resetTrajectoriesState() {
   state.detailCache.clear();
   state.errorCache.clear();
   state.inFlight.clear();
+  state.revisions.clear();
   state.openDetails.clear();
   state.expandedLargeBlocks.clear();
   state.largeTextRegistry.clear();
@@ -203,11 +205,11 @@ function syncMobilePaneClass(container) {
   splitRoot.classList.toggle("is-mobile-detail", showDetail);
 }
 
-function rerenderActiveInspector() {
+function rerenderActiveInspector(previous) {
   const container = state.lastContainer;
   const ctx = state.lastCtx;
   if (!container?.isConnected || container.dataset.view !== "trajectories" || !ctx) return;
-  renderRightPane(container, ctx);
+  renderRightPane(container, ctx, previous);
 }
 
 async function loadAnalytics(force = false) {
@@ -289,69 +291,168 @@ function selectAndLoadDetail(id, container, ctx) {
   void loadDetail(id);
 }
 
-async function loadDetail(id, force = false) {
-  if (!id) return;
+function revision(item) {
+  return item && JSON.stringify([item.receivedAt, item.runId, item.runCount, item.sizeBytes]);
+}
+
+export async function refreshTrajectoryDetails(items, manual, visible) {
+  const active = new Set(
+    !visible
+      ? []
+      : state.rightMode === "compare"
+        ? state.compareIds
+        : state.rightMode === "inspector" && state.selectedId
+          ? [state.selectedId]
+          : [],
+  );
+  const requests = [];
+  for (const item of items) {
+    const id = item.id;
+    const cached = state.detailCache.get(id);
+    const pending = state.inFlight.get(id);
+    const stale = (pending?.revision ?? state.revisions.get(id)) !== revision(item);
+    if (!active.has(id)) {
+      if (stale) {
+        state.detailCache.delete(id);
+        state.errorCache.delete(id);
+        state.revisions.delete(id);
+        state.inFlight.delete(id);
+      }
+      continue;
+    }
+    if (
+      manual ||
+      (stale && (cached || pending || state.errorCache.has(id))) ||
+      (cached && state.errorCache.has(id))
+    ) {
+      requests.push(loadDetail(id, true, item));
+    }
+    active.delete(id);
+  }
+  if (manual) for (const id of active) requests.push(loadDetail(id, true));
+  return (await Promise.all(requests)).filter(Boolean);
+}
+
+async function loadDetail(id, force = false, summary) {
+  if (!id || (!force && state.inFlight.has(id))) return;
   if (!force && (state.detailCache.has(id) || state.errorCache.has(id))) {
     rerenderActiveInspector();
     return;
   }
-  if (force) state.errorCache.delete(id);
-  state.loadingId = id;
-  clearTimeout(state.skeletonTimer);
-  state.skeletonTimer = setTimeout(() => {
-    if (state.loadingId === id && (state.selectedId === id || state.compareIds.includes(id))) {
-      rerenderActiveInspector();
-    }
-  }, 120);
-  if (!force && state.inFlight.has(id)) return;
-  state.inFlight.add(id);
+  const previous = state.detailCache.get(id);
+  const item = summary ?? state.lastCtx?.trajectories?.find((row) => row.id === id);
+  const request = { revision: revision(item) };
+  state.inFlight.set(id, request);
+  if (!previous) {
+    state.errorCache.delete(id);
+    state.loadingId = id;
+    clearTimeout(state.skeletonTimer);
+    state.skeletonTimer = setTimeout(() => {
+      if (state.loadingId === id && (state.selectedId === id || state.compareIds.includes(id)))
+        rerenderActiveInspector();
+    }, 120);
+  }
+  let updated = false;
   try {
     const res = await api.getTrajectory(id);
-    const doc =
-      res && typeof res === "object" && !Array.isArray(res)
-        ? res.trajectory && typeof res.trajectory === "object" && !Array.isArray(res.trajectory)
-          ? res.trajectory
-          : res.format === "duoflow-trajectory-report" || Array.isArray(res.runs)
-            ? res
-            : null
-        : null;
-    if (!doc) {
-      state.errorCache.set(id, {
-        i18nKey: "traj.invalidData",
-        message: "",
-        fallbackKey: "traj.invalidData",
-        isNotFound: false,
-      });
-      return;
-    }
+    if (state.inFlight.get(id) !== request) return;
+    const doc = res?.trajectory ?? res;
+    if (!Array.isArray(doc?.runs)) throw new Error(t("traj.invalidData"));
+    if (
+      Number(doc.meta?.receivedAt) <
+      Math.max(item?.receivedAt ?? 0, previous?.meta?.receivedAt ?? 0)
+    )
+      throw new Error(t("error.loadFailed"));
     state.detailCache.set(id, doc);
+    if (!item?.runSources && state.lastContainer?.dataset.view === "trajectories") {
+      const badge = state.lastContainer.querySelector(
+        `[data-traj-id="${CSS.escape(id)}"] .df-run-count`,
+      );
+      if (badge && item) badge.outerHTML = runBadge(item);
+    }
+    state.revisions.set(id, request.revision);
     state.errorCache.delete(id);
+    updated = true;
   } catch (err) {
-    const isNotFound = err.status === 400 || err.status === 404;
-    if (isNotFound) {
-      state.errorCache.set(id, {
-        i18nKey: "traj.notFoundTitle",
-        message: "",
-        fallbackKey: "traj.notFoundTitle",
-        isNotFound: true,
-      });
-    } else {
-      state.errorCache.set(id, {
-        ...captureError(err, "error.loadFailed"),
-        isNotFound: false,
-      });
-    }
+    if (state.inFlight.get(id) !== request) return;
+    const missing = err.status === 400 || err.status === 404;
+    if (missing) state.detailCache.delete(id);
+    if (!previous) state.revisions.set(id, request.revision);
+    const error = missing
+      ? {
+          i18nKey: "traj.notFoundTitle",
+          message: "",
+          fallbackKey: "traj.notFoundTitle",
+          isNotFound: true,
+        }
+      : { ...captureError(err, "error.loadFailed"), isNotFound: false };
+    state.errorCache.set(id, error);
+    return error;
   } finally {
-    state.inFlight.delete(id);
-    if (state.loadingId === id) {
-      clearTimeout(state.skeletonTimer);
-      state.skeletonTimer = null;
-      state.loadingId = null;
-    }
-    if (state.selectedId === id || state.compareIds.includes(id)) {
-      rerenderActiveInspector();
+    if (state.inFlight.get(id) === request) {
+      state.inFlight.delete(id);
+      if (state.loadingId === id) {
+        clearTimeout(state.skeletonTimer);
+        state.skeletonTimer = null;
+        state.loadingId = null;
+      }
+      if (
+        (updated || !state.detailCache.has(id)) &&
+        ((state.rightMode === "inspector" && state.selectedId === id) ||
+          (state.rightMode === "compare" && state.compareIds.includes(id)))
+      ) {
+        rerenderActiveInspector(previous);
+      }
     }
   }
+}
+
+function runBadge(item) {
+  const doc = state.detailCache.get(item.id);
+  const sources = item.runSources ?? doc?.runs?.map((run) => run.source) ?? [];
+  const count = item.runCount ?? doc?.runs?.length;
+  if (count == null) return "";
+  const zh = getLocale() === "zh-CN";
+  const labels = new Set(
+    sources
+      .map(
+        (source) =>
+          ({
+            "server-remote": zh ? "远控" : "Remote",
+            user: zh ? "手动" : "Manual",
+            a2a: "A2A",
+            runtime: zh ? "运行时" : "Runtime",
+            system: zh ? "系统" : "System",
+          })[source],
+      )
+      .filter((v) => typeof v === "string"),
+  );
+  const source = labels.size > 1 ? (zh ? "混合" : "Mixed") : [...labels][0];
+  return `<span class="df-pill df-run-count">${source ? esc(source) + " · " : ""}${formatNumber(count)} ${zh ? "轮" : count === 1 ? "run" : "runs"}</span>`;
+}
+
+function showNewRuns(pane, added, doc, item, id) {
+  const zh = getLocale() === "zh-CN";
+  const notice = document.createElement("div");
+  notice.className = "df-new-runs";
+  notice.unread = new Set(added.map((run) => run.runId));
+  notice.setAttribute("role", "status");
+  notice.innerHTML = `<button type="button" class="df-btn df-btn-sm df-btn-accent-subtle" data-jump-new>${zh ? `已更新 ${added.length} 轮 · 查看新增` : `${added.length} new run(s) · View updates`} ↓</button><button type="button" class="df-btn df-btn-sm df-btn-ghost" aria-label="${esc(t("common.close"))}">×</button>`;
+  notice.lastElementChild.onclick = () => notice.remove();
+  notice.firstElementChild.onclick = () => {
+    notice.remove();
+    const resetFilter = !["all", "runs"].includes(state.timelineFilter);
+    if (resetFilter) state.timelineFilter = "all";
+    if (state.detailTab !== "timeline") switchDetailTab(pane, doc, item, id, "timeline");
+    else if (resetFilter) swapDetailBody(pane, doc, item, id);
+    const target = pane.querySelector(`[data-run-id="${CSS.escape(added[0].runId)}"]`);
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+    }
+  };
+  pane.append(notice);
 }
 
 function filterItems(items) {
@@ -925,6 +1026,7 @@ function renderListOnly(container, ctx) {
           <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
           ${triage ? `<span class="df-pill df-triage-pill-${esc(triage)}">${esc(formatTriageStatus(triage))}</span>` : ""}
           <span class="truncate" title="${esc(item.title || item.id)}">${esc(item.title || item.id)}</span>
+          ${runBadge(item)}
         </div>
         <div class="df-row-meta">
           <span class="truncate" style="max-width:150px" title="${esc(item.origin || "")}">${esc(item.origin || "—")}</span>
@@ -1042,7 +1144,7 @@ function renderMobileBackBar(title) {
   `;
 }
 
-function renderRightPane(container, ctx) {
+function renderRightPane(container, ctx, previous) {
   const pane = container.querySelector("#tr-inspector-pane");
   if (!pane) return;
 
@@ -1101,6 +1203,22 @@ function renderRightPane(container, ctx) {
     const [idA, idB] = state.compareIds;
     const docA = state.detailCache.get(idA);
     const docB = state.detailCache.get(idB);
+    const failedId = [idA, idB].find(
+      (id) => !state.detailCache.has(id) && state.errorCache.has(id),
+    );
+    if (failedId) {
+      pane.innerHTML =
+        renderMobileBackBar(t("traj.compareTitle")) +
+        renderErrorBanner({
+          message: formatCapturedError(state.errorCache.get(failedId)),
+          retryId: "tr-compare-retry",
+        });
+      bindBackBtn();
+      pane
+        .querySelector("#tr-compare-retry")
+        ?.addEventListener("click", () => void loadDetail(failedId, true));
+      return;
+    }
     if (!docA || !docB) {
       pane.innerHTML = renderMobileBackBar(t("traj.compareTitle")) + renderInspectorSkeleton();
       bindBackBtn();
@@ -1221,18 +1339,60 @@ function renderRightPane(container, ctx) {
 
   const sameDoc = state.lastRenderedDocId === selectedId;
   const prevScroll = sameDoc ? pane.scrollTop : 0;
+  const preserve = sameDoc && previous;
+  const atBottom =
+    preserve &&
+    pane.scrollHeight > pane.clientHeight + 1 &&
+    pane.scrollHeight - pane.clientHeight - prevScroll < 24;
+  const expanded = preserve
+    ? new Map(
+        [...pane.querySelectorAll("details[data-detail-key]")].map((el) => [
+          el.dataset.detailKey,
+          el.open,
+        ]),
+      )
+    : null;
+  const draft = preserve ? pane.querySelector("#tr-triage-form") : null;
+  const focus = preserve && pane.contains(document.activeElement) ? document.activeElement : null;
+  const selection =
+    focus?.selectionStart != null ? [focus.selectionStart, focus.selectionEnd] : null;
+  const priorIds = new Set(previous?.runs?.map((run) => run.runId));
+  const unread = pane.querySelector(".df-new-runs")?.unread;
+  const added = preserve
+    ? selectedDoc.runs.filter((run) => !priorIds.has(run.runId) || unread?.has(run.runId))
+    : [];
+
   state.lastRenderedDocId = selectedId;
   state.largeTextRegistry.clear();
   state.copyTextRegistry.clear();
 
   pane.innerHTML = renderDetailMarkup(selectedDoc, selectedItem, selectedId);
-  pane.scrollTop = prevScroll;
+  if (expanded)
+    for (const el of pane.querySelectorAll("details[data-detail-key]")) {
+      if (expanded.has(el.dataset.detailKey)) el.open = expanded.get(el.dataset.detailKey);
+    }
 
   const tabsBar = pane.querySelector(".df-tabs");
   bindTablistKeys(tabsBar);
   positionTabIndicator(tabsBar, false);
   bindBackBtn();
   bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, selectedId);
+  if (draft) pane.querySelector("#tr-triage-form")?.replaceWith(draft);
+  if (focus?.id) {
+    const target = pane.querySelector("#" + CSS.escape(focus.id));
+    target?.focus({ preventScroll: true });
+    if (selection) target?.setSelectionRange(...selection);
+  }
+  pane.scrollTop = prevScroll;
+  if (added.length) {
+    showNewRuns(pane, added, selectedDoc, selectedItem, selectedId);
+    if (
+      atBottom &&
+      state.detailTab === "timeline" &&
+      ["all", "runs"].includes(state.timelineFilter)
+    )
+      pane.scrollTop = pane.scrollHeight;
+  }
 }
 
 function bindAnalyticsEvents(pane, container, ctx) {
@@ -1574,6 +1734,8 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
       await api.deleteTrajectory(targetId);
       const liveCtx = state.lastCtx || ctx;
       state.detailCache.delete(targetId);
+      state.revisions.delete(targetId);
+      state.inFlight.delete(targetId);
       state.errorCache.delete(targetId);
       state.compareIds = state.compareIds.filter((cid) => cid !== targetId);
       state.analyticsData = null;
@@ -1652,7 +1814,7 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
   pane.querySelectorAll("details[data-detail-key]").forEach((det) => {
     det.addEventListener("toggle", () => {
       const key = det.getAttribute("data-detail-key");
-      if (!key) return;
+      if (!key || !det.isConnected) return;
       if (det.open) state.openDetails.add(key);
       else state.openDetails.delete(key);
       syncExpandAllLabel(pane);
@@ -2453,7 +2615,7 @@ function renderTimelineTab(doc, renderedId) {
         run,
         startedAt: typeof run.startedAt === "number" ? run.startedAt : Number.MAX_SAFE_INTEGER,
         html: `
-          <div class="df-msg-card">
+          <div class="df-msg-card" data-run-id="${esc(runId)}">
             <div class="df-msg-head">
               <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
               <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
@@ -2472,7 +2634,7 @@ function renderTimelineTab(doc, renderedId) {
         renderDrawer(defaultOpen, hasTurnPrompt) {
           const isOpen = state.openDetails.has(drawerKey) || defaultOpen;
           return `
-            <details class="df-details df-run-trace-drawer" data-detail-key="${esc(drawerKey)}" ${isOpen ? "open" : ""}>
+            <details class="df-details df-run-trace-drawer" data-run-id="${esc(runId)}" data-detail-key="${esc(drawerKey)}" ${isOpen ? "open" : ""}>
               <summary>
                 ${icon("chevron")}
                 <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>

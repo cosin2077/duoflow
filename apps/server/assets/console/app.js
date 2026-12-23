@@ -37,6 +37,7 @@ import {
   focusTrajectorySearch,
   getSelectedTrajectoryId,
   getTrajectoryFilters,
+  refreshTrajectoryDetails,
   renderTrajectoriesView,
   resetTrajectoriesState,
   selectTrajectoryId,
@@ -90,6 +91,7 @@ let loginFieldsAnim = null;
 let loginErrorClearTimer = null;
 let authGeneration = 0;
 let pollInFlight = false;
+let refreshSeq = 0;
 let booting = false;
 let refreshFocusRestore = false;
 let currentCmdItems = [];
@@ -373,6 +375,9 @@ function computeDataSignature(overview, clients, trajectories) {
       tr: (trajectories || []).map((it) => [
         it.id,
         it.receivedAt,
+        it.runId,
+        it.runCount,
+        it.sizeBytes,
         it.outcome,
         it.hasIssues,
         it.triageStatus || "",
@@ -388,6 +393,7 @@ async function refreshLiveData(manual = true) {
   if (!store.auth?.authenticated) return;
   if (!manual && pollInFlight) return;
   const gen = authGeneration;
+  const seq = ++refreshSeq;
   pollInFlight = true;
   const startedAt = Date.now();
   if (manual) setRefreshingState(true);
@@ -398,7 +404,7 @@ async function refreshLiveData(manual = true) {
       api.listTrajectories({ limit: 500 }),
       ["remote", "tasks"].includes(store.view) ? refreshTasks() : null,
     ]);
-    if (gen !== authGeneration || !store.auth?.authenticated) return;
+    if (seq !== refreshSeq || gen !== authGeneration || !store.auth?.authenticated) return;
 
     const errors = [];
     if (taskRes.status === "rejected")
@@ -435,8 +441,16 @@ async function refreshLiveData(manual = true) {
       else errors.push(captureError(trajRes.reason, "error.loadFailed"));
     }
 
-    if (saw401 || gen !== authGeneration || !store.auth?.authenticated) return;
+    if (saw401 || seq !== refreshSeq || gen !== authGeneration || !store.auth?.authenticated)
+      return;
 
+    const detailErrors = await refreshTrajectoryDetails(
+      store.trajectories,
+      manual && store.view === "trajectories",
+      store.view === "trajectories",
+    );
+    if (seq !== refreshSeq || gen !== authGeneration || !store.auth?.authenticated) return;
+    errors.push(...detailErrors);
     const nextSig = computeDataSignature(store.overview, store.clients, store.trajectories);
     const changed = nextSig !== store.lastDataSignature;
     if (anyFulfilled) {
@@ -452,7 +466,7 @@ async function refreshLiveData(manual = true) {
       patchShellBadges();
       patchSyncFreshness();
       if (anyFulfilled && (manual || changed)) {
-        renderCurrentView({ isPoll: !manual, animate: false });
+        renderCurrentView({ isPoll: !manual || store.view === "trajectories", animate: false });
       }
       if (store.cmdOpen && changed) {
         renderCommandList();
@@ -462,13 +476,13 @@ async function refreshLiveData(manual = true) {
       showToast(formatCapturedError(errors[0]) || t("error.refreshFailed"), "error");
     }
   } finally {
-    pollInFlight = false;
+    if (seq === refreshSeq) pollInFlight = false;
     if (manual) {
       const elapsed = Date.now() - startedAt;
       if (elapsed < 480) {
         await new Promise((r) => setTimeout(r, 480 - elapsed));
       }
-      setRefreshingState(false);
+      if (seq === refreshSeq) setRefreshingState(false);
     }
   }
 }

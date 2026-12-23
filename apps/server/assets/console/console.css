@@ -4018,3 +4018,30 @@ textarea {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.df-run-count {
+  flex: none;
+  margin-inline-start: auto;
+}
+#tr-inspector-pane [data-run-id] {
+  scroll-margin-top: 88px;
+}
+.df-new-runs {
+  position: sticky;
+  bottom: 14px;
+  z-index: 5;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  margin: 6px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+@media (max-width: 640px) {
+  .df-new-runs button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

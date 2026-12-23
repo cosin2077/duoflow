@@ -368,6 +368,7 @@ test("trajectory routes overwrite by conversationId, preserve deduplicated conte
         {
           ...turn1Payload.runs[0],
           runId: "run_turn_002",
+          source: "server-remote",
           outcome: "completed",
         },
       ],
@@ -413,6 +414,7 @@ test("trajectory routes overwrite by conversationId, preserve deduplicated conte
     assert.equal(summary.id, `conv-${convId}`);
     assert.equal(summary.uploadMode, "conversation-overwrite");
     assert.equal(summary.runCount, 2);
+    assert.ok(summary.runSources.includes("server-remote"));
     assert.equal(summary.turnCount, 2);
     assert.equal(summary.totalTokens, 85000);
     assert.equal(summary.hasIssues, true);

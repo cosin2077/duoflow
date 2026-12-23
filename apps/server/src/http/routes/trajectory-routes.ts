@@ -170,6 +170,7 @@ export const TrajectoryIndexItemSchema = z
     receivedAt: z.number().int().positive(),
     uploadMode: z.enum(["run", "conversation-overwrite"]).optional(),
     runId: z.string().max(120),
+    runSources: z.array(z.string().max(60)).max(16).optional(),
     traceId: z.string().max(160),
     conversationId: z.string().max(160).optional(),
     title: z.string().max(300).optional(),
@@ -435,6 +436,10 @@ function summarizeTrajectory(
     taskOutcome: body.taskOutcome,
     recordingComplete,
     runCount: body.diagnostics?.runCount ?? body.runs.length,
+    runSources: [...new Set(body.runs.flatMap((run) => (run.source ? [run.source] : [])))].slice(
+      0,
+      16,
+    ),
     ...(body.diagnostics?.turnCount !== undefined ? { turnCount: body.diagnostics.turnCount } : {}),
     ...(body.diagnostics?.messageCount !== undefined
       ? { messageCount: body.diagnostics.messageCount }
