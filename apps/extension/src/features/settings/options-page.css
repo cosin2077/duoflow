@@ -1240,10 +1240,10 @@
   grid-row: 3;
   display: grid;
   min-width: 0;
-  gap: var(--wa-space-10);
+  gap: 8px;
   width: 100%;
   max-width: 480px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .wa-settings-options .wa-provider-form .wa-search-protocol {
   display: grid;
@@ -1315,7 +1315,7 @@
   display: grid;
   min-width: 0;
   justify-items: start;
-  gap: var(--wa-space-10);
+  gap: 6px;
 }
 .wa-settings-options
   .wa-provider-form
@@ -1327,8 +1327,8 @@
 }
 .wa-settings-options .wa-provider-form .wa-search-details > input {
   box-sizing: border-box;
-  height: 36px;
-  min-height: 36px;
+  height: 34px;
+  min-height: 34px;
 }
 .wa-settings-options .wa-provider-form .wa-search-endpoint,
 .wa-settings-options .wa-provider-form .wa-search-key-feedback {
@@ -1336,7 +1336,7 @@
   margin: 0;
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
-  line-height: 18px;
+  line-height: 16px;
 }
 .wa-settings-options .wa-provider-form .wa-search-details .wa-secret-textarea textarea {
   box-sizing: border-box;
@@ -4028,54 +4028,106 @@
 .wa-search-routing {
   display: grid;
   width: 100%;
-  gap: var(--wa-space-8);
+  gap: 6px;
   border-top: 1px solid var(--wa-line-subtle);
-  padding-top: var(--wa-space-12);
+  padding-top: 8px;
   min-width: 0;
+}
+.wa-search-routing-head {
+  display: grid;
+  gap: 2px;
 }
 .wa-search-routing small {
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
-  line-height: 1.55;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .wa-search-routing small[data-failed="true"] {
-  color: var(--wa-danger, #c2413b);
+  color: var(--wa-error-ink, #c2413b);
+}
+.wa-search-route-list {
+  display: grid;
+  min-width: 0;
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-md);
+  overflow: hidden;
+  background: var(--wa-surface);
 }
 .wa-search-route,
 .wa-search-routing label {
   display: flex;
   align-items: center;
-  gap: var(--wa-space-8);
+  gap: 6px;
   font-size: var(--wa-font-sm);
 }
 .wa-search-route {
-  padding: 6px 0;
-  border-top: 1px solid var(--wa-line-subtle);
+  padding: 5px 8px;
+  justify-content: space-between;
   flex-wrap: wrap;
 }
+.wa-search-route[data-primary="true"] {
+  background: var(--wa-fill);
+}
 .wa-search-route-info {
-  flex: 1;
-  min-width: 96px;
-  display: grid;
-  gap: 4px;
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+}
+.wa-search-route-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  white-space: nowrap;
+}
+.wa-search-primary-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  height: 18px;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-ink);
+  font-size: var(--wa-font-2xs);
+  font-weight: 600;
+  line-height: 1;
 }
 .wa-search-routing label {
-  min-height: 26px;
+  min-height: 22px;
   cursor: pointer;
 }
 .wa-search-routing input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
   margin: 0;
 }
 .wa-search-route[draggable="true"] {
   cursor: grab;
 }
+.wa-search-route-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
 .wa-search-route button {
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 26px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: var(--wa-font-xs);
+  line-height: 1;
+  border-radius: var(--wa-radius-sm);
+}
+.wa-search-route button.wa-search-route-icon-btn {
+  padding: 0 6px;
 }
 .wa-search-routing fieldset.wa-search-route {
   margin: 0;
@@ -4083,13 +4135,17 @@
   border: 0;
   border-top: 1px solid var(--wa-line-subtle);
 }
+.wa-search-routing fieldset.wa-search-route:first-child {
+  border-top: 0;
+}
 
 @media (max-width: 440px) {
   .wa-search-routing .wa-search-route {
     gap: 4px;
+    padding: 5px 6px;
   }
   .wa-search-routing .wa-search-route button {
-    padding-inline: 7px;
-    min-width: 32px;
+    padding-inline: 6px;
+    min-width: 26px;
   }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ProviderId, SearchSettings } from "../search/config";
+import { type ProviderId, type SearchSettings, switchSearchProvider } from "../search/config";
 import { configured, probeSearch, readHealth, type SearchHealth } from "../search/router";
 import { WEB_SEARCH_PROVIDERS } from "../search/web-search";
 
@@ -23,10 +23,12 @@ const failures = {
 export function SearchRouting({
   search,
   save,
+  onSelectPrimary,
   zh,
 }: {
   search: SearchSettings;
   save: (s: SearchSettings) => void;
+  onSelectPrimary?: (id: ProviderId) => void;
   zh: boolean;
 }) {
   const [health, setHealth] = useState<Partial<Record<ProviderId, SearchHealth>>>({});
@@ -39,6 +41,16 @@ export function SearchRouting({
     const next = order.filter((item) => item !== id);
     if (index >= 0) next.splice(index, 0, id);
     save({ ...search, fallbackProviders: next });
+  }
+  function makePrimary(id: ProviderId) {
+    if (id === primary) return;
+    if (onSelectPrimary) {
+      onSelectPrimary(id);
+      return;
+    }
+    const switched = switchSearchProvider(search, id);
+    const fallbackProviders = (switched.fallbackProviders ?? []).filter((item) => item !== id);
+    save({ ...switched, fallbackProviders });
   }
   useEffect(() => {
     let active = true;
@@ -67,139 +79,166 @@ export function SearchRouting({
   }, [search]);
   return (
     <div className="wa-search-routing">
-      <label className="wa-search-fallback">
-        <input
-          type="checkbox"
-          checked={search.fallbackEnabled ?? false}
-          onChange={(e) => save({ ...search, fallbackEnabled: e.target.checked })}
-        />
-        {zh ? "主搜索失败时使用备用服务" : "Use backups when the primary fails"}
-      </label>
-      <small>
-        {zh
-          ? "上方选择主服务。开启后，失败的查询或网址将按顺序发送给勾选的备用服务。拖动或用箭头排序。"
-          : "Select the primary above. Failed queries or URLs may be sent to checked backups in order. Drag or use arrows to reorder."}
-      </small>
-      {[primary, ...order, ...remaining].map((id) => {
-        const status = health[id];
-        const index = order.indexOf(id);
-        const ready = configured(search, id);
-        const reason = status?.failure;
-        const summary = reason
-          ? zh
-            ? failures[reason]
-            : reason
-          : status
+      <div className="wa-search-routing-head">
+        <label className="wa-search-fallback">
+          <input
+            type="checkbox"
+            checked={search.fallbackEnabled ?? false}
+            onChange={(e) => save({ ...search, fallbackEnabled: e.target.checked })}
+          />
+          {zh ? "主搜索失败时使用备用服务" : "Use backups when the primary fails"}
+        </label>
+        <small>
+          {zh
+            ? "任意服务均可设为主服务；开启后，失败请求将按顺序发送给勾选的备用服务（可拖动或用箭头排序）。"
+            : "Any provider can be set as primary. When enabled, failed requests fall back to checked backups in order (drag or use arrows)."}
+        </small>
+      </div>
+      <div className="wa-search-route-list">
+        {[primary, ...order, ...remaining].map((id) => {
+          const status = health[id];
+          const index = order.indexOf(id);
+          const ready = configured(search, id);
+          const reason = status?.failure;
+          const summary = reason
             ? zh
-              ? "可用"
-              : "Healthy"
-            : ready
+              ? failures[reason]
+              : reason
+            : status
               ? zh
-                ? "已配置"
-                : "Configured"
-              : id === "anysearch" && primary === id
+                ? "可用"
+                : "Healthy"
+              : ready
                 ? zh
-                  ? "匿名 MCP"
-                  : "Anonymous MCP"
-                : zh
-                  ? "未配置"
-                  : "Not configured";
-        const test = async () => {
-          setTesting(id);
-          try {
-            const result = await probeSearch(search, id, AbortSignal.timeout(12000));
-            setHealth((prev) => ({ ...prev, [id]: result }));
-          } finally {
-            setTesting(undefined);
-          }
-        };
-        return (
-          <fieldset
-            aria-label={names[id]}
-            key={id}
-            className="wa-search-route"
-            draggable={index >= 0}
-            onDragStart={() => setDragging(id)}
-            onDragEnd={() => setDragging(undefined)}
-            onDragOver={(e) => {
-              if (index >= 0) e.preventDefault();
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (dragging && index >= 0) reorder(dragging, index);
-              setDragging(undefined);
-            }}
-          >
-            <div className="wa-search-route-info">
-              {id === primary ? (
-                <strong>
-                  {zh ? "主服务" : "Primary"} · {names[id]}
-                </strong>
-              ) : (
-                <label>
-                  <input
-                    type="checkbox"
-                    aria-label={(zh ? "备用 " : "Backup ") + names[id]}
-                    checked={index >= 0}
-                    disabled={!ready && index < 0}
-                    onChange={(e) => reorder(id, e.target.checked ? order.length : -1)}
-                  />
-                  {names[id]} {index >= 0 ? `· ${index + 1}` : ""}
-                </label>
-              )}
-              <small data-failed={!!reason}>
-                {summary}
-                {reason && status?.until && status.until > Date.now()
-                  ? status.until === Number.MAX_SAFE_INTEGER
-                    ? zh
-                      ? " · 已暂停，请复测"
-                      : " · Paused, retest"
-                    : zh
-                      ? " · 冷却中"
-                      : " · Cooling down"
-                  : ""}
-                {status ? ` · ${status.latencyMs} ms` : ""}
-                {status?.lastSuccess
-                  ? ` · ${zh ? "上次成功" : "Last success"} ${new Date(status.lastSuccess).toLocaleTimeString()}`
-                  : ""}
-              </small>
-            </div>
-            {index >= 0 ? (
-              <>
-                <button
-                  type="button"
-                  className="wa-outline-command"
-                  aria-label={(zh ? "上移 " : "Move up ") + names[id]}
-                  disabled={!index}
-                  onClick={() => reorder(id, index - 1)}
+                  ? "已配置"
+                  : "Configured"
+                : id === "anysearch" && primary === id
+                  ? zh
+                    ? "匿名 MCP"
+                    : "Anonymous MCP"
+                  : zh
+                    ? "未配置"
+                    : "Not configured";
+          const lastSuccessTime = status?.lastSuccess
+            ? new Date(status.lastSuccess).toLocaleTimeString()
+            : undefined;
+          const test = async () => {
+            setTesting(id);
+            try {
+              const result = await probeSearch(search, id, AbortSignal.timeout(12000));
+              setHealth((prev) => ({ ...prev, [id]: result }));
+            } finally {
+              setTesting(undefined);
+            }
+          };
+          return (
+            <fieldset
+              aria-label={names[id]}
+              key={id}
+              className="wa-search-route"
+              data-primary={id === primary ? "true" : undefined}
+              draggable={index >= 0}
+              onDragStart={() => setDragging(id)}
+              onDragEnd={() => setDragging(undefined)}
+              onDragOver={(e) => {
+                if (index >= 0) e.preventDefault();
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragging && index >= 0) reorder(dragging, index);
+                setDragging(undefined);
+              }}
+            >
+              <div className="wa-search-route-info">
+                {id === primary ? (
+                  <span className="wa-search-route-name">
+                    <span className="wa-search-primary-badge">{zh ? "主" : "Primary"}</span>
+                    <strong>{names[id]}</strong>
+                  </span>
+                ) : (
+                  <label className="wa-search-route-name">
+                    <input
+                      type="checkbox"
+                      aria-label={(zh ? "备用 " : "Backup ") + names[id]}
+                      checked={index >= 0}
+                      disabled={!ready && index < 0}
+                      onChange={(e) => reorder(id, e.target.checked ? order.length : -1)}
+                    />
+                    <span>
+                      {names[id]}
+                      {index >= 0 ? ` · ${index + 1}` : ""}
+                    </span>
+                  </label>
+                )}
+                <small
+                  data-failed={!!reason}
+                  title={
+                    lastSuccessTime
+                      ? `${zh ? "上次成功" : "Last success"} ${lastSuccessTime}`
+                      : undefined
+                  }
                 >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="wa-outline-command"
-                  aria-label={(zh ? "下移 " : "Move down ") + names[id]}
-                  disabled={index === order.length - 1}
-                  onClick={() => reorder(id, index + 1)}
-                >
-                  ↓
-                </button>
-              </>
-            ) : null}
-            {id !== primary ? (
-              <button
-                type="button"
-                className="wa-outline-command"
-                disabled={!ready || !!testing}
-                aria-label={(zh ? "测试 " : "Test ") + names[id]}
-                onClick={() => void test()}
-              >
-                {testing === id ? "…" : zh ? "测试" : "Test"}
-              </button>
-            ) : null}
-          </fieldset>
-        );
-      })}
+                  {summary}
+                  {reason && status?.until && status.until > Date.now()
+                    ? status.until === Number.MAX_SAFE_INTEGER
+                      ? zh
+                        ? " · 已暂停，请复测"
+                        : " · Paused, retest"
+                      : zh
+                        ? " · 冷却中"
+                        : " · Cooling down"
+                    : ""}
+                  {status ? ` · ${status.latencyMs} ms` : ""}
+                  {lastSuccessTime ? ` · ${lastSuccessTime}` : ""}
+                </small>
+              </div>
+              {id !== primary ? (
+                <div className="wa-search-route-actions">
+                  <button
+                    type="button"
+                    className="wa-outline-command"
+                    aria-label={zh ? `设为主服务 ${names[id]}` : `Set ${names[id]} as primary`}
+                    onClick={() => makePrimary(id)}
+                  >
+                    {zh ? "设为主" : "Set primary"}
+                  </button>
+                  {index >= 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        className="wa-outline-command wa-search-route-icon-btn"
+                        aria-label={(zh ? "上移 " : "Move up ") + names[id]}
+                        disabled={!index}
+                        onClick={() => reorder(id, index - 1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="wa-outline-command wa-search-route-icon-btn"
+                        aria-label={(zh ? "下移 " : "Move down ") + names[id]}
+                        disabled={index === order.length - 1}
+                        onClick={() => reorder(id, index + 1)}
+                      >
+                        ↓
+                      </button>
+                    </>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="wa-outline-command"
+                    disabled={!ready || !!testing}
+                    aria-label={(zh ? "测试 " : "Test ") + names[id]}
+                    onClick={() => void test()}
+                  >
+                    {testing === id ? "…" : zh ? "测试" : "Test"}
+                  </button>
+                </div>
+              ) : null}
+            </fieldset>
+          );
+        })}
+      </div>
     </div>
   );
 }

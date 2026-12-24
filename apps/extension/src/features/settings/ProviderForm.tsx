@@ -1604,8 +1604,11 @@ export function ProviderForm({
                     checked={searchDraft.provider === value}
                     onChange={() => {
                       const next = switchSearchProvider(searchDraft, value);
+                      const fallbackProviders = (next.fallbackProviders ?? []).filter(
+                        (item) => item !== value,
+                      );
                       setSearchStatus(undefined);
-                      commitSearch(next);
+                      commitSearch({ ...next, fallbackProviders });
                     }}
                   />
                   <span>{label}</span>
@@ -1695,7 +1698,19 @@ export function ProviderForm({
                 ) : null}
               </div>
             </div>
-            <SearchRouting search={searchDraft} save={commitSearch} zh={isZhLocale} />
+            <SearchRouting
+              search={searchDraft}
+              save={commitSearch}
+              onSelectPrimary={(id) => {
+                const next = switchSearchProvider(searchDraft, id);
+                const fallbackProviders = (next.fallbackProviders ?? []).filter(
+                  (item) => item !== id,
+                );
+                setSearchStatus(undefined);
+                commitSearch({ ...next, fallbackProviders });
+              }}
+              zh={isZhLocale}
+            />
           </div>
         </fieldset>
         {advancedFields}
