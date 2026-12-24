@@ -1331,3 +1331,81 @@ export function projectLatestPayloadForDisplay(doc, options = {}) {
     },
   };
 }
+
+function getMessageTextTrimmed(m) {
+  if (!m || typeof m !== "object") return "";
+  if (typeof m.content === "string") return m.content.trim();
+  if (m.content !== null && m.content !== undefined) {
+    try {
+      return JSON.stringify(m.content).trim();
+    } catch {
+      return String(m.content).trim();
+    }
+  }
+  return "";
+}
+
+function isRuntimeControlMessage(m, text) {
+  if (m?.role !== "user") return false;
+  if (m.userInput) return false;
+  return /^<(?:wa_control|agent_status)\b/i.test(text);
+}
+
+/**
+ * Filter a raw conversation message log down to pure human <-> agent dialogue:
+ * - Keeps real user prompts (excludes runtime control envelopes).
+ * - Excludes `tool` and `system` messages.
+ * - For each turn, keeps final `assistant` replies (no `toolCalls`).
+ *   If a turn was interrupted before a final reply, falls back to the last
+ *   non-empty/error `assistant` message in that turn so the turn is not lost.
+ */
+export function extractDialogueMessages(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return [];
+  const turns = [];
+  let currentTurn = null;
+
+  for (let i = 0; i < messages.length; i += 1) {
+    const m = messages[i];
+    if (!m || typeof m !== "object") continue;
+    const text = getMessageTextTrimmed(m);
+    if (m.role === "user") {
+      if (isRuntimeControlMessage(m, text)) continue;
+      currentTurn = { userItems: [{ m, i }], assistantItems: [] };
+      turns.push(currentTurn);
+      continue;
+    }
+    if (m.role === "assistant") {
+      if (!currentTurn) {
+        currentTurn = { userItems: [], assistantItems: [] };
+        turns.push(currentTurn);
+      }
+      currentTurn.assistantItems.push({ m, i, text });
+    }
+  }
+
+  const result = [];
+  for (const turn of turns) {
+    for (const item of turn.userItems) {
+      result.push({ m: item.m, i: item.i, displayIndex: result.length + 1 });
+    }
+    const finalReplies = turn.assistantItems.filter(({ m, text }) => {
+      const hasTools = Array.isArray(m.toolCalls) && m.toolCalls.length > 0;
+      if (hasTools) return false;
+      return Boolean(text || m.traceError || m.incompleteReason);
+    });
+    if (finalReplies.length > 0) {
+      for (const item of finalReplies) {
+        result.push({ m: item.m, i: item.i, displayIndex: result.length + 1 });
+      }
+    } else {
+      for (let j = turn.assistantItems.length - 1; j >= 0; j -= 1) {
+        const item = turn.assistantItems[j];
+        if (item.text || item.m.traceError || item.m.incompleteReason) {
+          result.push({ m: item.m, i: item.i, displayIndex: result.length + 1 });
+          break;
+        }
+      }
+    }
+  }
+  return result;
+}

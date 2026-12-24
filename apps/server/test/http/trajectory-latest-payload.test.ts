@@ -9,6 +9,9 @@ async function loadDiagnostics() {
     buildToolLookup: (doc: unknown) => Map<string, unknown>;
     buildWaterfallData: (doc: unknown) => unknown[];
     buildContextTrendData: (doc: unknown) => { steps: unknown[]; maxInput: number };
+    extractDialogueMessages: (
+      messages: unknown[],
+    ) => Array<{ m: Record<string, unknown>; i: number; displayIndex: number }>;
     projectLatestPayloadForDisplay: (
       doc: unknown,
       options?: { hideSystem?: boolean; hideTools?: boolean },
@@ -297,4 +300,52 @@ test("diagnostics builders memoize per trajectory document object", async () => 
   const trend2 = buildContextTrendData(doc);
   assert.strictEqual(trend1, trend2);
   assert.equal(trend1.steps.length, 1);
+});
+
+test("extractDialogueMessages keeps only user prompts and final agent replies with interrupted-turn fallback", async () => {
+  const { extractDialogueMessages } = await loadDiagnostics();
+  const messages = [
+    { role: "user", content: "帮我查一下打回原因" },
+    { role: "assistant", content: "", toolCalls: [{ id: "tc1", name: "page_snapshot" }] },
+    { role: "tool", content: '{"ok":true}' },
+    {
+      role: "assistant",
+      content: "先看下通知，再核实一下链接",
+      toolCalls: [{ id: "tc2", name: "fetch_url" }],
+    },
+    { role: "tool", content: '{"status":200}' },
+    { role: "assistant", content: "查清楚了，原因是标题重复。" },
+    { role: "system", content: "Context compaction summary", contextSummary: "summary" },
+    { role: "user", content: '<wa_control source="page-transition">nav</wa_control>' },
+    // Interrupted turn: no final tools=0 reply, should fall back to last non-empty assistant turn
+    { role: "user", content: "继续搜索一下同类文章" },
+    {
+      role: "assistant",
+      content: "先搜第一批",
+      toolCalls: [{ id: "tc3", name: "web_search" }],
+    },
+    { role: "tool", content: '{"error":"rate limit"}' },
+    {
+      role: "assistant",
+      content: "主引擎限流，换用备用检索源。",
+      toolCalls: [{ id: "tc4", name: "fetch_url" }],
+    },
+    { role: "tool", content: '{"items":[]}' },
+  ];
+
+  const dialogue = extractDialogueMessages(messages);
+  assert.deepEqual(
+    dialogue.map((item) => ({
+      role: item.m.role,
+      content: item.m.content,
+      i: item.i,
+      displayIndex: item.displayIndex,
+    })),
+    [
+      { role: "user", content: "帮我查一下打回原因", i: 0, displayIndex: 1 },
+      { role: "assistant", content: "查清楚了，原因是标题重复。", i: 5, displayIndex: 2 },
+      { role: "user", content: "继续搜索一下同类文章", i: 8, displayIndex: 3 },
+      { role: "assistant", content: "主引擎限流，换用备用检索源。", i: 11, displayIndex: 4 },
+    ],
+  );
 });

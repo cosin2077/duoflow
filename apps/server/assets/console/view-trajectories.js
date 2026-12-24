@@ -13,6 +13,7 @@ import {
   buildTrajectoryInsights,
   buildWaterfallData,
   computeLineDiff,
+  extractDialogueMessages,
   extractSystemPromptEntry,
   extractToolSetEntry,
   getToolCallErrorValue,
@@ -3069,7 +3070,9 @@ function renderSubAgentCard(sub, key) {
   `;
 }
 
-function renderMessageCard(m, i, docKey, toolLookup) {
+function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
+  const dialogueOnly = Boolean(options.dialogueOnly);
+  const displayNumber = options.displayNumber ?? i + 1;
   const role = m.role || "message";
   const pillCls =
     role === "user" ? "df-pill-accent" : role === "assistant" ? "df-pill-green" : "df-pill-blue";
@@ -3078,7 +3081,7 @@ function renderMessageCard(m, i, docKey, toolLookup) {
   ).trim();
   const reasonKey = `${docKey}:msg:${i}:reason`;
   const msgToolCalls =
-    role === "assistant" && Array.isArray(m.toolCalls)
+    !dialogueOnly && role === "assistant" && Array.isArray(m.toolCalls)
       ? m.toolCalls.filter((tc) => tc && typeof tc === "object")
       : [];
   const toolCallId =
@@ -3096,7 +3099,7 @@ function renderMessageCard(m, i, docKey, toolLookup) {
   const msgCopyKey = contentText ? registerCopyText(contentText) : "";
   const msgTime = m.createdAt ?? m.timestamp;
   const usage = normalizeUsage(m.usage);
-  const unexec = Array.isArray(m.unexecutedToolCalls) ? m.unexecutedToolCalls : [];
+  const unexec = !dialogueOnly && Array.isArray(m.unexecutedToolCalls) ? m.unexecutedToolCalls : [];
   const looksLikeJson =
     role === "tool" &&
     contentText.length > 0 &&
@@ -3116,7 +3119,7 @@ function renderMessageCard(m, i, docKey, toolLookup) {
     <div class="df-msg-card">
       <div class="df-msg-head">
         <span class="df-pill ${pillCls}">${esc(role)}</span>
-        <span class="muted mono">#${i + 1}</span>
+        <span class="muted mono">#${displayNumber}</span>
         ${
           role === "tool" && resolvedToolName
             ? `<span class="df-pill ${isToolErr ? "df-pill-red" : "df-pill-green"}">${isToolErr ? "ERR" : "OK"}</span>
@@ -3135,7 +3138,7 @@ function renderMessageCard(m, i, docKey, toolLookup) {
       </div>
       <div class="df-msg-body">
         ${
-          m.contextSummary
+          !dialogueOnly && m.contextSummary
             ? `<div class="df-compaction-banner">
                 <strong>${esc(t("traj.compactionEvent"))}</strong>
                 ${renderTruncatablePre(typeof m.contextSummary === "string" ? m.contextSummary : prettyJson(m.contextSummary), `${docKey}:msg:${i}:compact`, 1600)}
@@ -3237,7 +3240,7 @@ function renderMessageCard(m, i, docKey, toolLookup) {
             : ""
         }
         ${
-          m.reasoning
+          !dialogueOnly && m.reasoning
             ? renderLazyDetails({
                 key: reasonKey,
                 summaryHtml: `${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(String(m.reasoning).length)} ${esc(t("traj.charsUnit"))})</span>`,
@@ -3296,12 +3299,16 @@ function renderTimelineTab(doc, renderedId) {
   const timelineItems = [];
 
   if (state.timelineFilter === "conv") {
-    for (let i = 0; i < messages.length; i += 1) {
-      const m = messages[i];
+    const dialogueMessages = extractDialogueMessages(messages);
+    for (const { m, i, displayIndex } of dialogueMessages) {
       timelineItems.push({
         kind: "msg",
         msgIndex: i,
-        render: () => renderMessageCard(m, i, docKey, toolLookup),
+        render: () =>
+          renderMessageCard(m, i, docKey, toolLookup, {
+            dialogueOnly: true,
+            displayNumber: displayIndex,
+          }),
       });
     }
   } else {
