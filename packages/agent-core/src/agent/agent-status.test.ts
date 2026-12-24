@@ -84,8 +84,8 @@ describe("agent status model projection", () => {
     expect(message.content.length).toBeLessThanOrEqual(3_200);
     expect(snapshot.todo).toHaveLength(8);
     expect(snapshot.recent).toBeUndefined();
-    expect(snapshot.counters).toBeUndefined();
-    expect(snapshot.tools).toBeUndefined();
+    expect(message.content).not.toContain("当前阶段");
+    expect(message.content).not.toContain("工具调用数");
   });
 
   it("projects task details only into the matching user task and marks them untrusted", () => {
@@ -333,8 +333,8 @@ describe("agent status model projection", () => {
     });
     expect(message.content).toContain("<system-reminder>");
     expect(message.content).toContain('<agent_status source="runtime" ephemeral="true">');
-    expect(message.content).toContain("当前阶段：tool");
-    expect(message.content).toContain("阶段详情：page_snapshot");
+    expect(message.content).not.toContain("当前阶段：tool");
+    expect(message.content).not.toContain("阶段详情：page_snapshot");
     expect(message.content).toContain('<page_context source="page" trust="untrusted">');
     expect(message.content).toContain("- 标题：Sentinel7/h3 at main · Hugging Face");
     expect(message.content).toContain(
@@ -386,5 +386,47 @@ describe("agent status model projection", () => {
     );
     expect(formatted).toContain("- 用户当前浏览页：当前浏览页 B (https://b.example.test/feed)");
     expect(formatted).toContain("- 上一轮任务页：上一轮页 C (https://c.example.test/doc)");
+  });
+
+  it("omits noisy runtime telemetry and returns empty when page_context and todo are suppressed", () => {
+    const snapshot = buildAgentStatusSnapshot({
+      phase: "tool",
+      detail: "page_snapshot",
+      iteration: 7,
+      maxIterations: 300,
+      queue: 2,
+      toolCalls: 14,
+      lastTool: "page_snapshot",
+      lastToolStatus: "completed",
+      pageContext: {
+        title: "Docs",
+        url: "https://example.test/docs",
+      },
+      notebook: {
+        revision: 3,
+        taskCycleId: "cycle-1",
+        todo: [{ id: "t1", text: "检查接口", status: "in_progress" }],
+        updatedAt: 100,
+      },
+      currentTaskCycleId: "cycle-1",
+    });
+
+    const full = formatAgentStatusForModel(snapshot);
+    expect(full).not.toContain("当前阶段");
+    expect(full).not.toContain("阶段详情");
+    expect(full).not.toContain("当前轮次");
+    expect(full).not.toContain("工具调用数");
+    expect(full).not.toContain("最近工具");
+    expect(full).not.toContain("待处理插话");
+    expect(full).not.toContain("记事本版本");
+    expect(full).toContain("<page_context");
+    expect(full).toContain("检查接口");
+
+    // When both page_context and todo are gated out (unchanged), formatted output is empty
+    const suppressed = formatAgentStatusForModel(snapshot, 3_200, {
+      includePageContext: false,
+      includeTodo: false,
+    });
+    expect(suppressed).toBe("");
   });
 });

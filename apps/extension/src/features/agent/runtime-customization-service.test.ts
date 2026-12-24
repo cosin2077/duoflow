@@ -50,7 +50,7 @@ describe("RuntimeCustomizationService", () => {
     const contextMessages = Reflect.get(customization, "contextMessages");
     const parsedContext = parsePromptEnvelopeXml(String(contextMessages?.[0]));
     expect(parsedContext).toMatchObject({
-      tag: "wa_context",
+      tag: "duoflow_context",
       kind: "context",
       attrs: { source: "memory", trust: "persistent" },
     });

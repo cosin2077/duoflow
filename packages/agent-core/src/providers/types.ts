@@ -25,6 +25,8 @@ export type ModelMessage = Pick<
   sourceMessageId?: CanonicalMessage["id"];
 };
 
+export type PromptCacheControlMode = "default" | "read_only" | "none";
+
 export interface ModelRequest {
   sessionId?: string;
   messages: ModelMessage[];
@@ -33,6 +35,13 @@ export interface ModelRequest {
   temperature?: number;
   thinking?: false;
   reasoningEffort?: ReasoningEffort;
+  /**
+   * Controls provider-side prompt-cache markers / routing keys:
+   * - `"default"` (default): normal main-loop cache breakpoints / `prompt_cache_key`.
+   * - `"read_only"`: preserve shared-prefix read breakpoints / routing key without caching the volatile tail.
+   * - `"none"`: disable prompt-cache markers and `prompt_cache_key` (for isolated one-shot calls).
+   */
+  cacheControlMode?: PromptCacheControlMode;
   responseFormat?: {
     type: "json_schema";
     json_schema: {

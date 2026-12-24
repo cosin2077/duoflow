@@ -268,9 +268,10 @@ describe("agent provider selection", () => {
       signal: new AbortController().signal,
       currentMessageId: newRequest.id,
     });
-    expect(historical).toHaveLength(2);
-    expect(JSON.stringify(historical)).not.toContain("aW1hZ2U=");
-    expect(JSON.stringify(historical)).toContain("历史截图图片已省略");
+    // Historical tool screenshots stay intact below the hysteresis high-watermark
+    // so sending a new user message never mutates the cached prefix.
+    expect(historical).toHaveLength(3);
+    expect(JSON.stringify(historical)).toContain("aW1hZ2U=");
 
     // 单轮长任务中保持 append-only：不回溯改写同轮内的历史截图，确保 KV Prompt Cache 前缀稳定。
     const baseLongRunMessages = [newRequest, toolMessage];
@@ -296,7 +297,6 @@ describe("agent provider selection", () => {
       currentMessageId: newRequest.id,
     });
     expect(JSON.stringify(afterAppend)).toContain("aW1hZ2U=");
-    expect(JSON.stringify(afterAppend)).not.toContain("历史截图图片已省略");
     expect(afterAppend.slice(0, beforeAppend.length)).toEqual(beforeAppend);
   });
 
@@ -484,8 +484,10 @@ describe("agent provider selection", () => {
     const [prepared] = await prepare([message]);
     const parts = prepared?.content as Array<{ type: string; text?: string }>;
 
-    expect(parts.filter(({ type }) => type === "image")).toHaveLength(4);
-    expect(parts[0]?.text).toContain("已省略 2 个超出模型附件预算的图片");
+    // Hysteresis bytes: 4x3MiB = 12MiB OK; 5th crosses 12MiB -> drops oldest down to <= 6MiB ({3, 4});
+    // 6th keeps {3, 4, 5} (9MiB <= 12MiB) -> 3 retained, 3 omitted.
+    expect(parts.filter(({ type }) => type === "image")).toHaveLength(3);
+    expect(parts[0]?.text).toContain("较早的 3 张图片已因请求图像预算省略");
   });
 
   it("retains the newest screenshots when count or byte budget is exceeded and writes omission notes into toolResult.result", async () => {
@@ -545,16 +547,47 @@ describe("agent provider selection", () => {
       currentMessageId: userMsg.id,
     });
     const serialized13 = JSON.stringify(prepared13);
-    // Epoch #1 (#1..#6) omitted in one chunk; #7..#13 retained for KV cache prefix stability
+    // Hysteresis count: crossing highWater=12 drops #1..#7 in one batch down to lowWater=6 (#8..#13)
     expect(serialized13).not.toContain(btoa("SHOT_01"));
-    expect(serialized13).not.toContain(btoa("SHOT_06"));
-    expect(serialized13).toContain(btoa("SHOT_07"));
+    expect(serialized13).not.toContain(btoa("SHOT_07"));
+    expect(serialized13).toContain(btoa("SHOT_08"));
     expect(serialized13).toContain(btoa("SHOT_13"));
     // Omission notice must be propagated into toolResult.result for OpenAI-compatible wire payloads
     const firstToolPrepared = prepared13.find((m) => m.role === "tool");
-    expect(firstToolPrepared?.toolResult?.result).toContain("已省略 1 个超出模型附件预算的图片");
+    expect(firstToolPrepared?.toolResult?.result).toContain("较早的 1 张图片已因请求图像预算省略");
 
-    // Case 2: 4 + 4 + 4 + 1 MiB exceeds 12 MiB byte budget -> must keep latest 1 MiB + two 4 MiB shots
+    // Signed-thinking prefix binding (Anthropic + thinking enabled) disables mid-window image pruning
+    const anthropicThinkingProfile = ProviderProfileSchema.parse({
+      id: "anthropic-thinking",
+      name: "Claude Thinking",
+      kind: "anthropic",
+      baseUrl: "https://api.anthropic.com/v1",
+      apiKey: "test-key",
+      model: "claude-sonnet-4-6",
+      visionModel: "",
+      contextWindow: 200_000,
+    });
+    const prepared13Thinking = await (
+      prepare13 as unknown as (
+        messages: Array<typeof userMsg>,
+        context: {
+          signal: AbortSignal;
+          profile: typeof anthropicThinkingProfile;
+          reasoningEffort: "high";
+          currentMessageId: string;
+        },
+      ) => Promise<unknown>
+    )([userMsg, ...toolMsgs13], {
+      signal: new AbortController().signal,
+      profile: anthropicThinkingProfile,
+      reasoningEffort: "high",
+      currentMessageId: userMsg.id,
+    });
+    const serialized13Thinking = JSON.stringify(prepared13Thinking);
+    expect(serialized13Thinking).toContain(btoa("SHOT_01"));
+    expect(serialized13Thinking).toContain(btoa("SHOT_13"));
+
+    // Case 2: 4 + 4 + 4 + 1 MiB exceeds 12 MiB byte budget -> hysteresis prunes down to <= 6 MiB (keeps 4M + 1M = 5 MiB)
     const MB = 1024 * 1024;
     const byteSpecs = [
       { label: "OLD_4M", size: 4 * MB },
@@ -601,11 +634,11 @@ describe("agent provider selection", () => {
     });
     const serializedBytes = JSON.stringify(preparedBytes);
     expect(serializedBytes).not.toContain(btoa("OLD_4M"));
-    expect(serializedBytes).toContain(btoa("MID1_4M"));
+    expect(serializedBytes).not.toContain(btoa("MID1_4M"));
     expect(serializedBytes).toContain(btoa("MID2_4M"));
     expect(serializedBytes).toContain(btoa("NEW_1M"));
     const oldestByteTool = preparedBytes.find((m) => m.role === "tool");
-    expect(oldestByteTool?.toolResult?.result).toContain("已省略 1 个超出模型附件预算的图片");
+    expect(oldestByteTool?.toolResult?.result).toContain("较早的 1 张图片已因请求图像预算省略");
   });
 
   it("stops attachment hydration promptly when the run is aborted", async () => {

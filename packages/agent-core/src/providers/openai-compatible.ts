@@ -263,7 +263,9 @@ export function buildOpenAiRequestBody(
     model: profile.model,
     stream: true,
     stream_options: { include_usage: true },
-    ...(options.includePromptCacheKey !== false && request.sessionId?.trim()
+    ...(options.includePromptCacheKey !== false &&
+    request.cacheControlMode !== "none" &&
+    request.sessionId?.trim()
       ? { prompt_cache_key: request.sessionId.trim() }
       : {}),
     ...(disableThinking

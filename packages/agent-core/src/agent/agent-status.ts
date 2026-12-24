@@ -12,6 +12,41 @@ export const AGENT_STATUS_MAX_CHARS = 3_200;
 const AGENT_STATUS_SHARED_STORE_MAX_CHARS = 700;
 const AGENT_STATUS_WORKING_SET_MAX_FILES = 8;
 const AGENT_STATUS_WORKING_SET_MAX_TOKENS = 512;
+export const AGENT_STATUS_TODO_REMINDER_INTERVAL = 10;
+export const AGENT_STATUS_TODO_STALE_USER_TURNS = 3;
+
+export interface AgentStatusModelRenderOptions {
+  /** Whether to include `<page_context>` (set false when unchanged from the previous turn). */
+  includePageContext?: boolean;
+  /** Whether to include active `todo` items (cadence-gated across turns). */
+  includeTodo?: boolean;
+}
+
+export function computePageContextSignature(
+  pageContext: AgentStatusPageContext | undefined,
+): string | undefined {
+  if (!pageContext) return undefined;
+  return JSON.stringify({
+    url: pageContext.url ?? "",
+    host: pageContext.host ?? "",
+    path: pageContext.path ?? "",
+    title: pageContext.title ?? "",
+    tabState: pageContext.tabState ?? "",
+    activeTab: pageContext.activeTab
+      ? { url: pageContext.activeTab.url ?? "", title: pageContext.activeTab.title ?? "" }
+      : undefined,
+    previousPage: pageContext.previousPage
+      ? { url: pageContext.previousPage.url ?? "", title: pageContext.previousPage.title ?? "" }
+      : undefined,
+  });
+}
+
+export function computeTodoSignature(
+  todo: readonly AgentStatusTodo[] | undefined,
+): string | undefined {
+  if (!todo || todo.length === 0) return undefined;
+  return JSON.stringify(todo.map((item) => [item.status, item.text]));
+}
 
 export interface AgentStatusPageRef {
   url?: string;
@@ -453,6 +488,7 @@ export function escapeAgentStatusXml(value: unknown): string {
 export function formatAgentStatusForModel(
   snapshot: AgentStatusSnapshot,
   maxChars = AGENT_STATUS_MAX_CHARS,
+  options: AgentStatusModelRenderOptions = {},
 ): string {
   const lines: string[] = [];
   const wrap = (body: string) =>
@@ -488,10 +524,7 @@ export function formatAgentStatusForModel(
     }
   };
 
-  addField("当前阶段", snapshot.phase);
-  addField("阶段详情", snapshot.detail);
-  addField("当前轮次", snapshot.iteration);
-  if (snapshot.pageContext) {
+  if (options.includePageContext !== false && snapshot.pageContext) {
     const pageLines: string[] = [];
     if (snapshot.pageContext.title) {
       pageLines.push(`- 标题：${escapeAgentStatusXml(snapshot.pageContext.title)}`);
@@ -541,11 +574,6 @@ export function formatAgentStatusForModel(
       }
     }
   }
-  addField("排队消息数", snapshot.queue);
-  addField("工具调用数", snapshot.toolCalls);
-  addField("最近工具", snapshot.lastTool);
-  addField("最近工具状态", snapshot.lastToolStatus);
-  addField("状态版本", snapshot.revision);
   addField("当前关注点", snapshot.focus);
   addField("任务目标", snapshot.goal);
   addField("完成条件", snapshot.completionCriteria);
@@ -554,16 +582,13 @@ export function formatAgentStatusForModel(
   addField("验证状态", snapshot.verification);
   addField("停止原因", snapshot.stopReason);
   addSection("共享资料目录变化", snapshot.sharedUpdates, (item) => escapeAgentStatusXml(item));
-  addSection(
-    "工具统计",
-    Object.entries(snapshot.tools ?? {}),
-    ([name, count]) => `${escapeAgentStatusXml(name)}：${escapeAgentStatusXml(count)}`,
-  );
-  addSection(
-    "待办",
-    snapshot.todo,
-    (item) => `[${escapeAgentStatusXml(item.status)}] ${escapeAgentStatusXml(item.text)}`,
-  );
+  if (options.includeTodo !== false) {
+    addSection(
+      "待办",
+      snapshot.todo,
+      (item) => `[${escapeAgentStatusXml(item.status)}] ${escapeAgentStatusXml(item.text)}`,
+    );
+  }
   addSection("工作文件", snapshot.workingSet, (item) => escapeAgentStatusXml(workingSetLine(item)));
   addSection("近期事项", snapshot.recent, (item) => escapeAgentStatusXml(item));
   addSection("证据引用", snapshot.evidenceRefs, (item) => escapeAgentStatusXml(item));
@@ -572,13 +597,41 @@ export function formatAgentStatusForModel(
     Object.entries(snapshot.counters ?? {}),
     ([name, count]) => `${escapeAgentStatusXml(name)}：${escapeAgentStatusXml(count)}`,
   );
+  if (lines.length === 0) return "";
   return wrap(lines.join("\n"));
+}
+
+export function createModelAgentStatusMessage(
+  conversationId: ConversationId,
+  snapshot: AgentStatusSnapshot,
+  now = Date.now(),
+  options: AgentStatusModelRenderOptions = {},
+): CanonicalMessage | undefined {
+  const content = formatAgentStatusForModel(snapshot, AGENT_STATUS_MAX_CHARS, options);
+  if (!content) return undefined;
+  const promptEnvelope = {
+    kind: "data" as const,
+    source: "agent-status",
+    trust: "untrusted" as const,
+    payload: snapshot,
+    meta: { ephemeral: true },
+  };
+  return CanonicalMessageSchema.parse({
+    id: createId("message"),
+    conversationId,
+    role: "user",
+    content,
+    promptEnvelope,
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 
 export function createAgentStatusMessage(
   conversationId: ConversationId,
   snapshot: AgentStatusSnapshot,
   now = Date.now(),
+  options: AgentStatusModelRenderOptions = {},
 ) {
   const promptEnvelope = {
     kind: "data" as const,
@@ -591,7 +644,7 @@ export function createAgentStatusMessage(
     id: createId("message"),
     conversationId,
     role: "user",
-    content: formatAgentStatusForModel(snapshot),
+    content: formatAgentStatusForModel(snapshot, AGENT_STATUS_MAX_CHARS, options),
     promptEnvelope,
     createdAt: now,
     updatedAt: now,

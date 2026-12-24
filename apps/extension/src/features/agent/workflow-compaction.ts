@@ -18,6 +18,7 @@ import {
   type AgentRun,
   AgentRunSchema,
   type AgentSessionSnapshot,
+  type CanonicalMessage,
   CanonicalMessageSchema,
   ContextCalibrationMapSchema,
   type Conversation,
@@ -29,8 +30,10 @@ import {
   MessageIdSchema,
   type ProviderProfile,
   ProviderProfileSchema,
+  type ReasoningEffort,
   recordContextCalibration,
   recordContextOverflowCalibration,
+  type ToolDefinition,
 } from "@duoflow/contracts";
 import type { StoredArtifact } from "../../platform/storage/database";
 import type { ConversationRepository } from "../../platform/storage/repositories";
@@ -44,6 +47,7 @@ import {
   contextSummaryOutputLimit,
   findContextSummaryChunkEnd,
   prepareContextSummaryUserHistory,
+  sharedPrefixContextSummaryInstruction,
   validateContextSummary,
 } from "./context-summary";
 import { conversationFileSystemWorkspaceId, type FileSystemService } from "./file-system";
@@ -76,6 +80,19 @@ export interface WorkflowCompactionHost {
   getSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
   requireSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   loadRunProviderProfile(run: AgentRun): Promise<ProviderProfile>;
+  prepareSharedPrefixCompactionContext?(input: {
+    snapshot: AgentSessionSnapshot;
+    projectionMessages: CanonicalMessage[];
+    profile: ProviderProfile;
+    signal: AbortSignal;
+  }): Promise<
+    | {
+        messages: ModelMessage[];
+        tools: ToolDefinition[];
+        reasoningEffort?: ReasoningEffort;
+      }
+    | undefined
+  >;
   recordTrajectory(runId: AgentRun["id"], type: string, data: unknown): void;
   verifyOrRecoverConversationLease(conversationId: Conversation["id"]): Promise<boolean>;
 }
@@ -501,10 +518,205 @@ export class WorkflowCompactionManager {
       let totalEstimatedPromptTokens = 0;
       const totalSummaryUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
       let hasSummaryUsage = false;
+      let initialFallbackRetryInstruction = false;
+
+      // Fast path: reuse the main loop's exact prompt prefix (system + tools + reasoningEffort
+      // + verbatim prefix messages) with `cacheControlMode: "read_only"` so compaction hits the
+      // warm KV prompt cache instead of cold-prefilling a separate JSON-serialized transcript.
+      // Any tool call attempt, context overflow, provider failure, or invalid summary falls back
+      // cleanly to the isolated chunked JSON summarizer below.
+      const sharedPrefix = this.host.prepareSharedPrefixCompactionContext
+        ? await this.host
+            .prepareSharedPrefixCompactionContext({
+              snapshot,
+              projectionMessages: projectionInputMessages,
+              profile,
+              signal,
+            })
+            .catch(() => undefined)
+        : undefined;
+      if (sharedPrefix && sharedPrefix.messages.length > 0) {
+        let sharedRetryInstruction = false;
+        for (let sharedAttempt = 0; sharedAttempt < 2; sharedAttempt += 1) {
+          signal.throwIfAborted();
+          const sharedInstruction = sharedPrefixContextSummaryInstruction(
+            mode,
+            sharedRetryInstruction,
+            userHistory.overflow,
+            {
+              ...(agentStatusAnchor === undefined ? {} : { agentStatusAnchor }),
+              ...(workspaceFilesAnchor.length > 0 ? { workspaceFilesAnchor } : {}),
+            },
+          );
+          const sharedMessages: ModelMessage[] = [
+            ...sharedPrefix.messages,
+            { role: "user", content: sharedInstruction },
+          ];
+          const sharedEstimatedTokens = estimateModelRequestTokens({
+            messages: sharedMessages,
+            tools: sharedPrefix.tools,
+          });
+          const sharedBudget = Math.max(1, Math.floor(summaryRequestBudget / calibrationFactor));
+          if (sharedEstimatedTokens > sharedBudget) {
+            break;
+          }
+          let sharedSummary = "";
+          let sharedUsage: UsageCounters | undefined;
+          let sharedCacheReadTokens: number | null = null;
+          let sharedFinished = false;
+          let attemptedToolCall = false;
+          let sharedFailure: unknown;
+          const sharedStream = provider
+            .stream(
+              {
+                sessionId: snapshot.conversation.id,
+                messages: sharedMessages,
+                tools: sharedPrefix.tools,
+                maxOutputTokens,
+                cacheControlMode: "read_only",
+                ...(sharedPrefix.reasoningEffort === undefined
+                  ? {}
+                  : { reasoningEffort: sharedPrefix.reasoningEffort }),
+              },
+              signal,
+            )
+            [Symbol.asyncIterator]();
+          try {
+            while (true) {
+              const next = await nextWithAbort(sharedStream, signal);
+              if (next.done) break;
+              const event = next.value;
+              if (event.type === "tool-call" || event.type === "tool-call-progress") {
+                attemptedToolCall = true;
+                break;
+              }
+              if (event.type === "text") sharedSummary += event.delta;
+              if (event.type === "usage") {
+                sharedUsage = usageCounters(event);
+                sharedCacheReadTokens = event.cacheReadTokens ?? null;
+              }
+              if (event.type === "finish") sharedFinished = isNormalModelCompletion(event.reason);
+            }
+          } catch (error) {
+            sharedFailure = error;
+          } finally {
+            if (
+              (signal.aborted || attemptedToolCall) &&
+              typeof sharedStream.return === "function"
+            ) {
+              void Promise.resolve(sharedStream.return()).catch(() => undefined);
+            }
+          }
+          signal.throwIfAborted();
+
+          if (attemptedToolCall) {
+            this.host.recordTrajectory(
+              snapshot.run.id,
+              "context.compaction_shared_prefix_fallback",
+              {
+                reason: "tool_call",
+                attempt: sharedAttempt,
+              },
+            );
+            break;
+          }
+          if (sharedFailure !== undefined) {
+            if (isContextWindowExceededError(sharedFailure) && calibrationFactor < 32) {
+              overflowCalibration = recordContextOverflowCalibration(
+                contextCalibration,
+                profile,
+                sharedEstimatedTokens,
+                contextWindow,
+                0,
+                this.host.now(),
+              );
+              const calibratedFactor =
+                overflowCalibration[contextCalibrationModelKey(profile)]?.factor ?? 1;
+              calibrationFactor = Math.min(32, Math.max(calibratedFactor, calibrationFactor * 2));
+              initialFallbackRetryInstruction = true;
+            }
+            this.host.recordTrajectory(
+              snapshot.run.id,
+              "context.compaction_shared_prefix_fallback",
+              {
+                reason: isContextWindowExceededError(sharedFailure)
+                  ? "context_overflow"
+                  : "provider_error",
+                attempt: sharedAttempt,
+              },
+            );
+            break;
+          }
+          if (!sharedFinished) {
+            this.host.recordTrajectory(
+              snapshot.run.id,
+              "context.compaction_shared_prefix_fallback",
+              {
+                reason: "incomplete",
+                attempt: sharedAttempt,
+              },
+            );
+            initialFallbackRetryInstruction = true;
+            break;
+          }
+          sharedSummary = sharedSummary.trim();
+          const validation = validateContextSummary(sharedSummary, {
+            enforceBudget: true,
+            estimateTokens: estimateSummaryTextTokens,
+          });
+          if (validation.ok && validation.missing.length > 0) {
+            console.info("[duoflow] 上下文摘要章节提示", {
+              conversationId: snapshot.conversation.id,
+              missingSections: validation.missing,
+            });
+            const criticalMissing = validation.missing.some((name) =>
+              CONTEXT_SUMMARY_CRITICAL_SECTIONS.has(name),
+            );
+            if (criticalMissing && (validation.sections?.length ?? 0) > 0 && sharedAttempt === 0) {
+              sharedRetryInstruction = true;
+              continue;
+            }
+          }
+          if (!validation.ok) {
+            if (sharedAttempt === 0) {
+              sharedRetryInstruction = true;
+              continue;
+            }
+            this.host.recordTrajectory(
+              snapshot.run.id,
+              "context.compaction_shared_prefix_fallback",
+              {
+                reason: "invalid_summary",
+                attempt: sharedAttempt,
+              },
+            );
+            initialFallbackRetryInstruction = true;
+            break;
+          }
+          summary = sharedSummary;
+          finalEstimatedPromptTokens = sharedEstimatedTokens;
+          totalEstimatedPromptTokens = sharedEstimatedTokens;
+          if (sharedUsage) {
+            totalSummaryUsage.inputTokens = sharedUsage.inputTokens ?? 0;
+            totalSummaryUsage.outputTokens = sharedUsage.outputTokens ?? 0;
+            totalSummaryUsage.totalTokens = sharedUsage.totalTokens ?? 0;
+            hasSummaryUsage = true;
+          }
+          sourceOffset = summarySource.length;
+          this.host.recordTrajectory(snapshot.run.id, "context.compaction_shared_prefix_hit", {
+            attempt: sharedAttempt,
+            estimatedPromptTokens: sharedEstimatedTokens,
+            cacheReadTokens: sharedCacheReadTokens,
+          });
+          break;
+        }
+      }
+
       while (sourceOffset < summarySource.length) {
         signal.throwIfAborted();
         let accepted = false;
-        let retryInstruction = false;
+        let retryInstruction = initialFallbackRetryInstruction;
+        initialFallbackRetryInstruction = false;
         let contentRetries = 0;
         let calibrationRetries = 0;
         let attemptsRemaining = 8;
@@ -573,6 +785,7 @@ export class WorkflowCompactionManager {
                 messages: requestMessages,
                 tools: [],
                 maxOutputTokens,
+                cacheControlMode: "none",
               },
               signal,
             )

@@ -528,7 +528,8 @@ describe("runAgent", () => {
     });
     expect(
       result.messages.some(
-        (m) => m.role === "user" && m.content.includes('<wa_control source="stagnation-guard">'),
+        (m) =>
+          m.role === "user" && m.content.includes('<duoflow_control source="stagnation-guard">'),
       ),
     ).toBe(true);
   });
@@ -662,7 +663,8 @@ describe("runAgent", () => {
     });
     expect(
       result.messages.some(
-        (m) => m.role === "user" && m.content.includes('<wa_control source="stagnation-guard">'),
+        (m) =>
+          m.role === "user" && m.content.includes('<duoflow_control source="stagnation-guard">'),
       ),
     ).toBe(true);
   });
@@ -711,7 +713,8 @@ describe("runAgent", () => {
     });
     expect(
       remoteResult.messages.some(
-        (m) => m.role === "user" && m.content.includes('<wa_control source="stagnation-guard">'),
+        (m) =>
+          m.role === "user" && m.content.includes('<duoflow_control source="stagnation-guard">'),
       ),
     ).toBe(true);
     expect(remoteNotices.some((text) => text.includes("重复加载同一页面"))).toBe(true);
@@ -809,7 +812,7 @@ describe("runAgent", () => {
     });
     expect(result.status).toBe("completed");
     const warnings = result.messages.filter(
-      (m) => m.role === "user" && m.content.includes('<wa_control source="stagnation-guard">'),
+      (m) => m.role === "user" && m.content.includes('<duoflow_control source="stagnation-guard">'),
     );
     expect(warnings).toHaveLength(2);
   });
@@ -2217,6 +2220,10 @@ describe("runAgent", () => {
     const getAgentStatus = vi.fn(async ({ iteration }: { iteration: number }) => ({
       phase: "requesting",
       detail: `round ${iteration}`,
+      pageContext: {
+        title: `Page ${iteration}`,
+        url: `https://example.test/round-${iteration}`,
+      },
     }));
 
     await runAgent({
@@ -2246,8 +2253,117 @@ describe("runAgent", () => {
         }),
       ).toHaveLength(1);
     }
-    expect(provider.requests[0]?.messages.at(-1)?.content).toContain("round 1");
-    expect(provider.requests[1]?.messages.at(-1)?.content).toContain("round 2");
+    expect(provider.requests[0]?.messages.at(-1)?.content).toContain("round-1");
+    expect(provider.requests[1]?.messages.at(-1)?.content).toContain("round-2");
+    expect(provider.requests[1]?.messages.at(-1)?.content).not.toContain("当前阶段");
+  });
+
+  it("diffs page_context across turns and omits agent_status completely when unchanged", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "call_1", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "tool-call", id: "call_2", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const getAgentStatus = vi.fn(async ({ iteration }: { iteration: number }) => ({
+      phase: "requesting",
+      detail: `round ${iteration}`,
+      pageContext: {
+        title: iteration <= 2 ? "Same Page" : "New Page",
+        url: iteration <= 2 ? "https://example.test/same" : "https://example.test/new",
+      },
+    }));
+
+    await runAgent({
+      runId: createId("run"),
+      messages: [userMessage("inspect")],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "ok" };
+        },
+      },
+      getAgentStatus,
+      async checkpoint() {},
+    });
+
+    expect(provider.requests).toHaveLength(3);
+    // Turn 1: emits initial <page_context>
+    expect(String(provider.requests[0]?.messages.at(-1)?.content)).toContain(
+      "https://example.test/same",
+    );
+    // Turn 2: page_context unchanged -> <agent_status> omitted completely
+    expect(
+      provider.requests[1]?.messages.some((m) => String(m.content).includes("<agent_status")),
+    ).toBe(false);
+    // Turn 3: page_context changed -> re-emits new <page_context>
+    expect(String(provider.requests[2]?.messages.at(-1)?.content)).toContain(
+      "https://example.test/new",
+    );
+  });
+
+  it("gates unchanged todo reminders to every 10 assistant turns", async () => {
+    const rounds: ModelEvent[][] = [
+      ...Array.from({ length: 11 }, (_, idx): ModelEvent[] => [
+        { type: "tool-call", id: `call_${idx}`, name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ]),
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+      [
+        { type: "text", delta: "done confirmed" },
+        { type: "finish", reason: "stop" },
+      ],
+    ];
+    const provider = new FixtureProvider(rounds);
+    const stableNotebook = {
+      revision: 1,
+      taskCycleId: "cycle-cadence",
+      todo: [{ id: "t1", text: "核对全部字段", status: "in_progress" as const }],
+      updatedAt: 100,
+    };
+
+    await runAgent({
+      runId: createId("run"),
+      messages: [userMessage("检查")],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "ok" };
+        },
+      },
+      getAgentStatus: async () => ({
+        notebook: stableNotebook,
+        currentTaskCycleId: "cycle-cadence",
+      }),
+      async checkpoint() {},
+    });
+
+    const todoRounds = provider.requests
+      .map((req, idx) =>
+        req.messages.some(
+          (m) =>
+            String(m.content).includes("<agent_status") &&
+            String(m.content).includes("核对全部字段"),
+        )
+          ? idx
+          : -1,
+      )
+      .filter((idx) => idx >= 0);
+    // Emitted on turn 0 (initial), suppressed for 10 silent turns (1..10), then re-emitted on turn 11
+    expect(todoRounds).toEqual([0, 11]);
   });
 
   it("does not commit incomplete assistant output", async () => {
@@ -2331,7 +2447,7 @@ describe("runAgent", () => {
     ]);
     expect(steers.every((entry) => entry?.attrs.trust === "user")).toBe(true);
     expect(steers[0]).toMatchObject({
-      tag: "wa_control",
+      tag: "duoflow_control",
       kind: "control",
       wrappedInSystemReminder: true,
       attrs: { source: "user-steer", trust: "user", ephemeral: "true" },
@@ -2414,7 +2530,7 @@ describe("runAgent", () => {
     expect(requests).toHaveLength(2);
     const parsedLast = parsePromptEnvelopeXml(String(requests[1]?.messages.at(-1)?.content));
     expect(parsedLast).toMatchObject({
-      tag: "wa_control",
+      tag: "duoflow_control",
       kind: "control",
       wrappedInSystemReminder: true,
       attrs: { source: "user-steer", trust: "user" },

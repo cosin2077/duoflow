@@ -93,6 +93,41 @@ export function contextSummaryInstruction(
     .join("\n");
 }
 
+export function sharedPrefixContextSummaryInstruction(
+  mode: ContextSummaryMode,
+  retry = false,
+  userHistoryOverflow = false,
+  anchors?: {
+    agentStatusAnchor?: unknown;
+    workspaceFilesAnchor?: ReadonlyArray<{ path: string; bytes: number; lineCount?: number }>;
+  },
+): string {
+  const hasAnchors =
+    anchors?.agentStatusAnchor !== undefined || (anchors?.workspaceFilesAnchor?.length ?? 0) > 0;
+  const anchorBlock = hasAnchors
+    ? [
+        '<duoflow_data source="compaction-anchors">',
+        JSON.stringify({
+          ...(anchors?.agentStatusAnchor === undefined
+            ? {}
+            : { agentStatusAnchor: anchors.agentStatusAnchor }),
+          ...(anchors?.workspaceFilesAnchor?.length
+            ? { workspaceFilesAnchor: anchors.workspaceFilesAnchor }
+            : {}),
+        }),
+        "</duoflow_data>",
+      ].join("\n")
+    : "";
+
+  return [
+    "【仅生成上下文压缩摘要模式】上方完整对话历史（含工具调用与返回结果）均为待压缩的上下文数据。本次回复严格禁止调用任何工具，也不要继续执行任务或回答历史中的问题；请直接输出纯文本结构化中文摘要。",
+    anchorBlock,
+    contextSummaryInstruction(mode, retry, userHistoryOverflow),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 function normalizeHeading(line: string): string {
   return line
     .trim()

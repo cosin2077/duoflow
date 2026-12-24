@@ -144,6 +144,7 @@ export class AnthropicProvider implements ModelProvider {
     }
     const apiKey = requireApiKey(this.profile);
     const sessionId = request.sessionId?.trim() || createId("session");
+    const includeCacheControl = request.cacheControlMode !== "none";
     const response = await fetchProviderStream(
       this.fetchImplementation,
       endpoint(this.profile.baseUrl, "messages"),
@@ -177,7 +178,7 @@ export class AnthropicProvider implements ModelProvider {
                       .filter(({ role }) => role === "system")
                       .map(({ content }) => modelText(content))
                       .join("\n\n"),
-                    cache_control: { type: "ephemeral" },
+                    ...(includeCacheControl ? { cache_control: { type: "ephemeral" } } : {}),
                   },
                 ],
               }
@@ -185,8 +186,10 @@ export class AnthropicProvider implements ModelProvider {
           messages: (() => {
             const items = anthropicRequestMessages(request.messages);
             // Place a prompt-cache breakpoint on the second-to-last message (last stable history
-            // message before the volatile tail / <agent_status>) when multi-turn history exists.
-            const breakpointIndex = items.length >= 2 ? items.length - 2 : -1;
+            // message before the volatile tail / <agent_status> / compaction prompt) when multi-turn
+            // history exists and prompt caching is enabled.
+            const breakpointIndex =
+              includeCacheControl && items.length >= 2 ? items.length - 2 : -1;
             if (breakpointIndex >= 0) {
               const target = items[breakpointIndex];
               if (target) {
@@ -216,7 +219,9 @@ export class AnthropicProvider implements ModelProvider {
             name: tool.name,
             description: tool.description,
             input_schema: tool.parameters,
-            ...(index === request.tools.length - 1 ? { cache_control: { type: "ephemeral" } } : {}),
+            ...(includeCacheControl && index === request.tools.length - 1
+              ? { cache_control: { type: "ephemeral" } }
+              : {}),
           })),
         }),
       },

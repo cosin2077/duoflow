@@ -266,7 +266,7 @@ export function evaluatePreFinishAudit(
     return {
       reason: "json_format",
       controlMessage:
-        '<wa_control source="pre-finish-audit" trust="runtime">用户指令明确要求返回结构化 JSON，但你刚才的草稿未包含有效 JSON 对象或数组。请立即按要求输出完整、合法的 JSON（如任务尚未完成，请先补齐操作再按 JSON 格式交付）。</wa_control>',
+        '<duoflow_control source="pre-finish-audit" trust="runtime">用户指令明确要求返回结构化 JSON，但你刚才的草稿未包含有效 JSON 对象或数组。请立即按要求输出完整、合法的 JSON（如任务尚未完成，请先补齐操作再按 JSON 格式交付）。</duoflow_control>',
     };
   }
 
@@ -283,7 +283,7 @@ export function evaluatePreFinishAudit(
     ].join("；");
     return {
       reason: "mutation_causal_error",
-      controlMessage: `<wa_control source="pre-finish-audit" trust="runtime">最近一次页面写操作（${input.lastMutationIssue.toolName}）返回了未解决的异常信号（${details}）。请先核实当前页面实际状态：若提交/保存未生效请立即修复并重试确认，确认生效后再回复完成。</wa_control>`,
+      controlMessage: `<duoflow_control source="pre-finish-audit" trust="runtime">最近一次页面写操作（${input.lastMutationIssue.toolName}）返回了未解决的异常信号（${details}）。请先核实当前页面实际状态：若提交/保存未生效请立即修复并重试确认，确认生效后再回复完成。</duoflow_control>`,
     };
   }
 
@@ -299,7 +299,7 @@ export function evaluatePreFinishAudit(
       .join("；");
     return {
       reason: "open_notebook_todo",
-      controlMessage: `<wa_control source="pre-finish-audit" trust="runtime">你的任务记事本仍有未完成的待办约束（${todoList}）。请先核实这些条件是否已在页面上全部落实并生效；若已全部满足可直接确认交付，若有遗漏请立即补齐。</wa_control>`,
+      controlMessage: `<duoflow_control source="pre-finish-audit" trust="runtime">你的任务记事本仍有未完成的待办约束（${todoList}）。请先核实这些条件是否已在页面上全部落实并生效；若已全部满足可直接确认交付，若有遗漏请立即补齐。</duoflow_control>`,
     };
   }
 
@@ -314,7 +314,7 @@ export function evaluatePreFinishAudit(
     return {
       reason: "multi_constraint_audit",
       controlMessage:
-        '<wa_control source="pre-finish-audit" trust="runtime">交卷前快速自检（仅此 1 次）：请逐条对照用户原始指令中的全部约束（筛选维度、隐藏/二级筛选器、排序方式、时间范围、评分/数量阈值、地区/地点、以及写入/提交生效状态），核对当前页面实际可见结果是否 100% 满足。若全部已满足请直接给出最终答复；若漏掉任一条件请立即调用工具补齐后再交付。</wa_control>',
+        '<duoflow_control source="pre-finish-audit" trust="runtime">交卷前快速自检（仅此 1 次）：请逐条对照用户原始指令中的全部约束（筛选维度、隐藏/二级筛选器、排序方式、时间范围、评分/数量阈值、地区/地点、以及写入/提交生效状态），核对当前页面实际可见结果是否 100% 满足。若全部已满足请直接给出最终答复；若漏掉任一条件请立即调用工具补齐后再交付。</duoflow_control>',
     };
   }
 

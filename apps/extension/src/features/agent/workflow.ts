@@ -5,7 +5,7 @@ import {
   buildOpenAiRequestBody,
   buildOpenAiResponsesRequestBody,
   collectAgentWorkingSet,
-  createAgentStatusMessage,
+  createModelAgentStatusMessage,
   estimateModelRequestTokens,
   isNormalModelCompletion,
   type ModelProvider,
@@ -144,6 +144,7 @@ import {
   isContinuationOnlyUserText,
   normalizeConversationTitle,
   normalizeConversationTitleSource,
+  prepareRequestHistoryWithDates,
   removeActiveToolCall,
   runtimeContextMessage,
   sanitizeTaskErrorMessage,
@@ -181,6 +182,7 @@ export {
   deriveConversationTitleFromUserText,
   filterEphemeralSlashCommandHistory,
   filterToolsForContextScope,
+  prepareRequestHistoryWithDates,
   type StartAgentInput,
 };
 
@@ -272,6 +274,74 @@ export class AgentWorkflow {
       getSnapshot: (runId) => this.getSnapshot(runId),
       requireSnapshot: (runId) => this.requireSnapshot(runId),
       loadRunProviderProfile: (run) => this.loadRunProviderProfile(run),
+      prepareSharedPrefixCompactionContext: async ({
+        snapshot,
+        projectionMessages,
+        profile,
+        signal,
+      }) => {
+        if (
+          this.options.prepareModelMessages === undefined &&
+          projectionMessages.some((message) => message.artifactIds.length > 0)
+        ) {
+          return undefined;
+        }
+        const site = snapshot.run.target?.url ?? "about:blank";
+        const runtime = await this.options
+          .loadRuntimeContext?.(site, snapshot.run.target, {
+            estimateOnly: true,
+            conversationId: snapshot.conversation.id,
+          })
+          .catch(() => undefined);
+        const hasPageTarget =
+          snapshot.run.contextScope !== "unbound" &&
+          Boolean(snapshot.run.target?.documentId || snapshot.run.target?.url);
+        const liveHandoffAvailability = await this.resolveLiveHandoffAvailability(
+          snapshot.run.target,
+          profile,
+        ).catch(() => ({ exposed: false }));
+        const preparedContext = buildRuntimeModelContext(
+          snapshot.conversation,
+          projectionMessages,
+          snapshot.run.researchMode === true,
+          this.options.tools,
+          runtime,
+          this.now(),
+          hasPageTarget,
+          snapshot.run.target?.url,
+          liveHandoffAvailability.exposed ? [REQUEST_LIVE_HANDOFF_TOOL_DEFINITION] : [],
+          liveHandoffAvailability.exposed ? [LIVE_HANDOFF_SYSTEM_PROMPT_NOTE] : [],
+        );
+        const projected = projectModelContext(preparedContext.messages, {
+          contextWindow: 1_000_000_000,
+          calibrationFactor: 1,
+          budgetRatio: 1,
+          outputReserveTokens: 0,
+          completeHistory: true,
+        });
+        const canonical = projectToolMessages(projected);
+        const currentMessageId = projectionMessages.findLast(
+          (message) => message.role === "user",
+        )?.id;
+        const preparedMessages = this.options.prepareModelMessages
+          ? await this.options.prepareModelMessages(canonical, {
+              profile,
+              sessionId: snapshot.conversation.id,
+              signal,
+              ...(currentMessageId === undefined ? {} : { currentMessageId }),
+              ...(snapshot.conversation.reasoningEffort === undefined
+                ? {}
+                : { reasoningEffort: snapshot.conversation.reasoningEffort }),
+            })
+          : canonical;
+        return {
+          messages: preparedMessages,
+          tools: preparedContext.tools,
+          ...(snapshot.conversation.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: snapshot.conversation.reasoningEffort }),
+        };
+      },
       recordTrajectory: (runId, type, data) => this.recordTrajectory(runId, type, data),
       verifyOrRecoverConversationLease: (conversationId) =>
         this.verifyOrRecoverConversationLease(conversationId),
@@ -958,7 +1028,7 @@ export class AgentWorkflow {
       pageTransitionMessages.push(
         runtimeContextMessage(
           conversation.id,
-          `<wa_control source="page-transition" trust="runtime" ephemeral="true">${transitionNote}</wa_control>`,
+          `<duoflow_control source="page-transition" trust="runtime" ephemeral="true">${transitionNote}</duoflow_control>`,
           now,
         ),
       );
@@ -1549,9 +1619,10 @@ export class AgentWorkflow {
         const status = buildAgentStatusSnapshot(
           await this.projectAgentStatus(run, aggregate, 0, 0),
         );
+        const statusMessage = createModelAgentStatusMessage(run.conversationId, status);
         const canonical = projectToolMessages([
           ...projected,
-          createAgentStatusMessage(run.conversationId, status),
+          ...(statusMessage ? [statusMessage] : []),
           ...preparedContext.transient,
         ]);
         const currentMessageId = aggregate.messages.findLast(
@@ -1564,6 +1635,9 @@ export class AgentWorkflow {
               signal: AbortSignal.timeout(10000),
               estimateOnly: true,
               ...(currentMessageId ? { currentMessageId } : {}),
+              ...(aggregate.conversation.reasoningEffort === undefined
+                ? {}
+                : { reasoningEffort: aggregate.conversation.reasoningEffort }),
             })
           : canonical;
         usageContext = {
@@ -1687,11 +1761,13 @@ export class AgentWorkflow {
     const status = latestRun
       ? buildAgentStatusSnapshot(await this.projectAgentStatus(latestRun, aggregate, 0, 0))
       : undefined;
+    const statusMessage =
+      status && Object.keys(status).length > 0
+        ? createModelAgentStatusMessage(conversationId, status)
+        : undefined;
     const canonical = projectToolMessages([
       ...projected,
-      ...(status && Object.keys(status).length > 0
-        ? [createAgentStatusMessage(conversationId, status)]
-        : []),
+      ...(statusMessage ? [statusMessage] : []),
       ...preparedContext.transient,
     ]);
     const currentMessageId = aggregate.messages.findLast((message) => message.role === "user")?.id;
@@ -1702,6 +1778,9 @@ export class AgentWorkflow {
           signal: AbortSignal.timeout(10_000),
           estimateOnly: true,
           ...(currentMessageId ? { currentMessageId } : {}),
+          ...(aggregate.conversation.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: aggregate.conversation.reasoningEffort }),
         })
       : canonical;
     const maxOutputTokens = resolveProviderMaxOutputTokens(contextWindow, profile.maxOutputTokens);
@@ -3521,13 +3600,7 @@ export class AgentWorkflow {
           const idx = systemPrompt.indexOf(marker);
           return idx >= 0 ? systemPrompt.slice(idx).trim() : "";
         };
-        let pinnedPrefixMessages = preparedContext.messages.slice(
-          0,
-          Math.max(
-            0,
-            preparedContext.messages.length - filterEphemeralSlashCommandHistory(messages).length,
-          ),
-        );
+        let pinnedPrefixMessages = [...preparedContext.prefixMessages];
         let pinnedSignatures = computeContextPrefixSignature(
           preparedContext,
           hasPageTarget,
@@ -3576,6 +3649,9 @@ export class AgentWorkflow {
                     ...context,
                     profile: provider.profile,
                     sessionId: conversationId,
+                    ...(conversation.reasoningEffort === undefined
+                      ? {}
+                      : { reasoningEffort: conversation.reasoningEffort }),
                   });
                 },
               }),
@@ -3678,17 +3754,18 @@ export class AgentWorkflow {
               nextCanvasWorkspace,
               nextLiveHandoffAvailability.exposed,
             );
-            const nextRequestHistory = filterEphemeralSlashCommandHistory(messages);
+            const nextRequestHistory = prepareRequestHistoryWithDates(
+              conversation.id,
+              messages,
+              this.now(),
+            );
             const structuralPrefixChanged =
               Boolean(compacted) ||
               nextSignatures.mode !== pinnedSignatures.mode ||
               nextSignatures.tools !== pinnedSignatures.tools;
             directToolNames = new Set(nextContext.tools.map((tool) => tool.name));
             if (structuralPrefixChanged) {
-              pinnedPrefixMessages = nextContext.messages.slice(
-                0,
-                Math.max(0, nextContext.messages.length - nextRequestHistory.length),
-              );
+              pinnedPrefixMessages = [...nextContext.prefixMessages];
               pinnedSignatures = nextSignatures;
               pinnedCustomPrompt = extractCustomPromptTail(runtime?.systemPrompt);
               pinnedRuntimeContextSet = new Set(runtime?.contextMessages ?? []);
