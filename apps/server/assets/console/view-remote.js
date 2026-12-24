@@ -2392,7 +2392,9 @@ function renderRecentTasksCard(locale) {
     state.summary.attentionCount ?? state.tasks.filter((task) => isTaskAttention(task)).length;
   const scheduledCount =
     state.summary.scheduledCount ?? state.tasks.filter((task) => isTaskScheduled(task)).length;
-  const activeCount = state.tasks.filter((task) => isTaskActive(task)).length;
+  const activeCount = state.tasks.filter(
+    (task) => isTaskActive(task) && !isTaskScheduled(task),
+  ).length;
   const filtered = filterRemoteTasks(state.tasks);
   const viewName = state.lastContainer?.dataset.view || "";
   const isRemoteCollapsible = viewName === "remote";
