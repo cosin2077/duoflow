@@ -3304,12 +3304,14 @@ summary:focus-visible,
 .wa-server-test-status.is-error {
   color: var(--wa-settings-danger);
 }
-.wa-server-auth-grid {
+.wa-server-auth-grid,
+.wa-server-auth-controls {
   display: grid;
   gap: var(--wa-sm);
   margin-top: var(--wa-sm);
 }
 .wa-server-auth-grid .wa-secret-input input,
+.wa-server-auth-controls .wa-secret-input input,
 .wa-server-basic-fields > input {
   width: 100%;
   min-height: 36px;
@@ -3323,7 +3325,8 @@ summary:focus-visible,
   font-size: var(--wa-font-xs);
   line-height: 1.5;
 }
-.wa-server-auth-grid .wa-secret-input input {
+.wa-server-auth-grid .wa-secret-input input,
+.wa-server-auth-controls .wa-secret-input input {
   padding-inline-end: 38px;
 }
 .wa-server-basic-fields {

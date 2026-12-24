@@ -475,4 +475,40 @@ describe("ServerView probe failure", () => {
     fireEvent.click(checkbox);
     expect(onTrajectoryServerUploadChange).toHaveBeenCalledWith(true);
   });
+
+  it("uses compact embedded header, omits idle test status text, and groups auth and archive controls inline", () => {
+    render(
+      <ServerView
+        embedded
+        settings={{
+          url: "https://server.example",
+          authMode: "token",
+          token: "secret-token",
+          username: "",
+          password: "",
+        }}
+        archive={{ backupProvider: "", autoBackup: false }}
+        onArchiveChange={vi.fn()}
+        onSave={async () => undefined}
+      />,
+    );
+
+    const compactHead = document.querySelector(".wa-server-compact-head");
+    expect(compactHead).not.toBeNull();
+    expect(compactHead?.querySelector(".wa-service-meta")).toBeNull();
+    expect(compactHead?.querySelector(".wa-service-title")).toHaveClass("wa-sr-only");
+    expect(compactHead?.querySelector(".wa-service-status")).toHaveTextContent("未检测");
+
+    expect(document.querySelector(".wa-server-test-status")).toHaveTextContent("");
+
+    const authControls = document.querySelector(".wa-server-auth-controls.is-token");
+    expect(authControls).not.toBeNull();
+    expect(authControls).toContainElement(screen.getByLabelText("鉴权方式"));
+    expect(authControls).toContainElement(screen.getByLabelText("Server Token"));
+
+    const archiveRow = document.querySelector(".wa-service-archive-row");
+    expect(archiveRow).not.toBeNull();
+    expect(archiveRow).toContainElement(screen.getByLabelText("会话全量自动归档"));
+    expect(archiveRow).toContainElement(screen.getByLabelText("会话变更后自动归档到云端"));
+  });
 });

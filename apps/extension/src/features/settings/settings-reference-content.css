@@ -652,6 +652,9 @@
     .wa-custom-select,
     .wa-set-file-picker,
     .wa-server-grid,
+    .wa-server-auth-controls,
+    .wa-server-config-sync-control,
+    .wa-service-archive-control,
     .wa-server-toggle-control,
     .wa-server-client-control
   ),

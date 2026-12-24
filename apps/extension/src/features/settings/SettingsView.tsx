@@ -799,6 +799,7 @@ export function SettingsView({
               </summary>
               <div className="wa-service-body">
                 <ServerView
+                  embedded
                   settings={settings.services.server}
                   archive={settings.services.archive}
                   resetSignal={formResetRevision}

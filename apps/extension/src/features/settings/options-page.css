@@ -1877,6 +1877,171 @@
     justify-self: start;
   }
 }
+.wa-settings-options .wa-service-stack .wa-server-auth-controls {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 480px;
+  min-width: 0;
+  margin-top: 8px;
+}
+.wa-settings-options .wa-service-stack .wa-server-auth-controls.is-token {
+  grid-template-columns: minmax(132px, 148px) minmax(0, 1fr);
+  align-items: center;
+}
+.wa-settings-options .wa-service-stack .wa-server-auth-controls.is-basic {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wa-settings-options .wa-service-stack .wa-server-auth-controls > .wa-custom-select,
+.wa-settings-options .wa-service-stack .wa-server-auth-controls > .wa-secret-input {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin-top: 0;
+}
+.wa-settings-options .wa-service-stack .wa-server-auth-controls .wa-server-basic-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-width: none;
+  min-width: 0;
+}
+.wa-settings-options
+  .wa-service-stack
+  .wa-server-auth-controls
+  .wa-server-basic-fields
+  > .wa-input-f,
+.wa-settings-options
+  .wa-service-stack
+  .wa-server-auth-controls
+  .wa-server-basic-fields
+  > .wa-secret-input {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin-top: 0;
+}
+@media (max-width: 520px) {
+  .wa-settings-options .wa-service-stack .wa-server-auth-controls.is-token,
+  .wa-settings-options .wa-service-stack .wa-server-auth-controls .wa-server-basic-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.wa-settings-options .wa-service-stack .wa-service-archive-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  width: 100%;
+  min-width: 0;
+}
+.wa-settings-options .wa-service-stack .wa-service-archive-row > .wa-custom-select {
+  flex: 0 1 180px;
+  min-width: 148px;
+  max-width: 100%;
+}
+.wa-settings-options .wa-service-stack .wa-service-archive-row > .wa-service-check {
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--wa-font-xs);
+  line-height: 18px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] {
+  padding: 12px 14px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] > .wa-server-compact-head {
+  align-items: center;
+  margin: 0 0 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--wa-line-subtle);
+}
+.wa-settings-options
+  .wa-service-stack
+  [data-server-view]
+  > .wa-server-compact-head
+  .wa-github-sync-head-main {
+  flex: 1 1 auto;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-field {
+  padding: 10px 0;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-field:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-field input:not([type="checkbox"]),
+.wa-settings-options .wa-service-stack [data-server-view] .wa-field .wa-secret-input input,
+.wa-settings-options .wa-service-stack [data-server-view] .wa-custom-select,
+.wa-settings-options .wa-service-stack [data-server-view] .wa-server-grid > .wa-input-f {
+  height: 34px;
+  min-height: 34px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-server-test,
+.wa-settings-options .wa-service-stack [data-server-view] .wa-server-client-randomize {
+  height: 34px;
+  min-height: 34px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-server-grid {
+  gap: 8px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-server-grid > .wa-server-test-status {
+  grid-column: 1 / -1;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-server-config-sync-control {
+  gap: 6px;
+  margin-top: 8px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-sync-status-strip {
+  padding: 7px 10px;
+}
+.wa-settings-options
+  .wa-service-stack
+  [data-server-view]
+  .wa-sync-status-strip
+  .wa-github-status-main {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.45;
+}
+.wa-settings-options
+  .wa-service-stack
+  [data-server-view]
+  .wa-sync-status-strip
+  .wa-github-status-icon {
+  margin-top: 2px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-sync-actions-bar {
+  gap: 8px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-sync-actions-bar .wa-settings-button {
+  min-height: 30px;
+  padding: 0 10px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-service-archive-settings {
+  margin-top: 0;
+  gap: 0;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-service-archive-control {
+  width: 100%;
+  justify-items: stretch;
+  gap: 6px;
+  margin-top: 8px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-server-toggle-control,
+.wa-settings-options .wa-service-stack [data-server-view] .wa-server-client-control {
+  gap: 5px;
+  margin-top: 8px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-server-switch-row {
+  padding: 7px 10px;
+}
+.wa-settings-options .wa-service-stack [data-server-view] .wa-hint {
+  font-size: var(--wa-font-xs);
+  line-height: 1.45;
+}
 .wa-settings-options .wa-service-stack .wa-shared-store-toolbar,
 .wa-settings-options .wa-service-stack .wa-shared-store-search,
 .wa-settings-options .wa-service-stack .wa-shared-store-pagination {
@@ -2473,6 +2638,12 @@
 .wa-settings-options .wa-service-stack .wa-service-disclosure > .wa-service-body {
   padding-top: var(--wa-md);
 }
+.wa-settings-options
+  .wa-service-stack
+  .wa-service-disclosure[data-service-disclosure="server"]
+  > .wa-service-body {
+  padding-top: var(--wa-sm);
+}
 .wa-settings-options .wa-service-disclosure[open] > .wa-service-body {
   animation: wa-sync-reveal 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -2540,6 +2711,7 @@
     > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker),
   .wa-settings-options .wa-service-stack .wa-server-client-control,
   .wa-settings-options .wa-service-stack .wa-server-toggle-control,
+  .wa-settings-options .wa-service-stack .wa-server-auth-controls,
   .wa-settings-options .wa-service-stack .wa-server-config-sync-control,
   .wa-settings-options .wa-service-stack .wa-service-archive-control,
   .wa-settings-options .wa-service-stack .wa-field > .wa-server-grid,
@@ -2603,6 +2775,19 @@
     :is(.wa-drive-code-row, .wa-drive-actions, .wa-service-actions, .wa-drive-auto-row) {
     margin-inline-start: 280px;
   }
+  .wa-settings-options .wa-service-stack [data-server-view] .wa-field > .wa-field-label,
+  .wa-settings-options .wa-service-stack [data-server-view] .wa-field > span:first-child {
+    padding-top: 6px;
+  }
+  .wa-settings-options .wa-service-stack [data-server-view] .wa-server-auth-controls,
+  .wa-settings-options .wa-service-stack .wa-server-auth-controls {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 0;
+    max-width: 480px;
+  }
+  .wa-settings-options .wa-service-stack [data-server-view] .wa-server-client-control,
+  .wa-settings-options .wa-service-stack [data-server-view] .wa-server-toggle-control,
   .wa-settings-options .wa-service-stack .wa-server-client-control,
   .wa-settings-options .wa-service-stack .wa-server-toggle-control {
     grid-column: 2;
@@ -2611,6 +2796,7 @@
     margin-top: 0;
     max-width: 480px;
   }
+  .wa-settings-options .wa-service-stack [data-server-view] .wa-server-config-sync-control,
   .wa-settings-options .wa-service-stack .wa-server-config-sync-control {
     grid-column: 2;
     grid-row: 1;
@@ -2620,9 +2806,11 @@
   .wa-settings-options .wa-service-stack .wa-server-config-sync-control > .wa-drive-actions {
     margin-inline-start: 0;
   }
+  .wa-settings-options .wa-service-stack [data-server-view] .wa-service-archive-control,
   .wa-settings-options .wa-service-stack .wa-service-archive-control {
     grid-column: 2;
     grid-row: 1;
+    margin-top: 0;
     max-width: 480px;
   }
   .wa-settings-options

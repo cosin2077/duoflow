@@ -116,6 +116,7 @@ function toolDiagnosticMessage(diagnostic: ServerToolDiagnostic): string {
 }
 
 export function ServerView({
+  embedded = false,
   settings,
   onSave,
   archive,
@@ -130,6 +131,7 @@ export function ServerView({
   onTrajectoryServerUploadChange,
   onRestore,
 }: {
+  embedded?: boolean;
   settings: ServiceSettings["server"];
   onSave(settings: ServiceSettings["server"]): Promise<unknown>;
   archive?: SettingsSnapshot["services"]["archive"];
@@ -713,10 +715,16 @@ export function ServerView({
   };
   return (
     <div className="wa-service-box wa-sync-service-box" data-server-view="">
-      <div className="wa-service-head wa-github-sync-head">
+      <div
+        className={
+          embedded
+            ? "wa-service-head wa-github-sync-head wa-server-compact-head"
+            : "wa-service-head wa-github-sync-head"
+        }
+      >
         <div className="wa-github-sync-head-main">
           <div className="wa-service-heading">
-            <div className="wa-service-title">
+            <div className={embedded ? "wa-service-title wa-sr-only" : "wa-service-title"}>
               {isZh ? "DuoFlow Server（自部署服务）" : "DuoFlow Server"}
             </div>
             <span
@@ -728,11 +736,13 @@ export function ServerView({
               <span>{serviceStatusText}</span>
             </span>
           </div>
-          <div className="wa-service-meta">
-            {isZh
-              ? "填写自部署 HTTP/VPS 地址以开启服务端抓页、远程操控、沙箱与云端归档；不用可留空（远程部署需 HTTPS）。"
-              : "Self-hosted HTTP/VPS API URL for server fetch, remote control, sandbox, and cloud archive. Leave blank if unused (HTTPS required remotely)."}
-          </div>
+          {embedded ? null : (
+            <div className="wa-service-meta">
+              {isZh
+                ? "填写自部署 HTTP/VPS 地址以开启服务端抓页、远程操控、沙箱与云端归档；不用可留空（远程部署需 HTTPS）。"
+                : "Self-hosted HTTP/VPS API URL for server fetch, remote control, sandbox, and cloud archive. Leave blank if unused (HTTPS required remotely)."}
+            </div>
+          )}
         </div>
         {hasAnyServerConfig ? (
           <div className="wa-github-header-actions">
@@ -802,9 +812,7 @@ export function ServerView({
                 ? isZh
                   ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
                   : `Connected · ${health.version}${toolCount === undefined ? "" : ` · ${toolCount} tools`}`
-                : isZh
-                  ? "尚未测试"
-                  : "Not tested")}
+                : "")}
           </div>
         </div>
       </div>
@@ -817,9 +825,11 @@ export function ServerView({
           ))}
         </div>
       ) : null}
-      <div className="wa-server-auth-grid">
-        <div className="wa-field">
-          <span className="wa-field-label">{isZh ? "鉴权方式" : "Authentication"}</span>
+      <div className="wa-field wa-server-auth-field">
+        <span className="wa-field-label">{isZh ? "鉴权方式" : "Authentication"}</span>
+        <div
+          className={`wa-server-auth-controls ${server.authMode === "token" ? "is-token" : "is-basic"}`}
+        >
           <Select
             className="wa-input-f"
             aria-label={isZh ? "鉴权方式" : "Authentication"}
@@ -829,12 +839,7 @@ export function ServerView({
             <option value="token">Bearer Token</option>
             <option value="basic">{isZh ? "用户名与密码" : "Username & password"}</option>
           </Select>
-        </div>
-        {server.authMode === "token" ? (
-          <div className="wa-field">
-            <label className="wa-field-label" htmlFor="wa-server-token">
-              Server Token
-            </label>
+          {server.authMode === "token" ? (
             <SecretInput
               id="wa-server-token"
               label="Server Token"
@@ -855,7 +860,7 @@ export function ServerView({
               }}
               clearLabel={isZh ? "清除 Server Token" : "Clear Server Token"}
               autoComplete="new-password"
-              placeholder={server.token ? (isZh ? "已配置" : "Configured") : "Token"}
+              placeholder={server.token ? (isZh ? "已配置" : "Configured") : "Server Token"}
               spellCheck={false}
               value={tokenDraft}
               onChange={(event) => {
@@ -868,25 +873,17 @@ export function ServerView({
                 setTokenDraft("");
               }}
             />
-          </div>
-        ) : null}
-        {server.authMode === "basic" ? (
-          <div className="wa-server-basic-fields">
-            <label className="wa-field">
-              <span className="wa-field-label">用户名</span>
+          ) : (
+            <div className="wa-server-basic-fields">
               <input
                 className="wa-input-f"
                 aria-label="用户名"
                 autoComplete="username"
+                placeholder={isZh ? "用户名" : "Username"}
                 value={server.username}
                 onChange={(event) => update({ username: event.currentTarget.value })}
                 onBlur={flush}
               />
-            </label>
-            <div className="wa-field">
-              <label className="wa-field-label" htmlFor="wa-server-password">
-                密码
-              </label>
               <SecretInput
                 id="wa-server-password"
                 label="密码"
@@ -913,8 +910,8 @@ export function ServerView({
                 }}
               />
             </div>
-          </div>
-        ) : null}
+          )}
+        </div>
       </div>
       {showCloudConfigSync ? (
         <div className="wa-field wa-server-config-sync" data-server-config-sync>
@@ -1025,39 +1022,41 @@ export function ServerView({
             {isZh ? "会话全量自动归档" : "Session auto-archive"}
           </label>
           <div className="wa-service-archive-control">
-            <Select
-              id="wa-archive-provider"
-              className="wa-input-f"
-              value={archive.backupProvider}
-              onChange={(value) =>
-                onArchiveChange?.({
-                  ...archive,
-                  backupProvider: value as typeof archive.backupProvider,
-                  ...(value === "" ? { autoBackup: false } : {}),
-                })
-              }
-            >
-              <option value="">{isZh ? "关闭自动归档" : "Off"}</option>
-              {archive.backupProvider === "drive" ? (
-                <option value="drive">Google Drive</option>
-              ) : null}
-              <option value="server">{`${PRODUCT_NAME} Server`}</option>
-            </Select>
-            <label className="wa-check-line wa-service-check">
-              <input
-                type="checkbox"
-                checked={archive.autoBackup}
-                disabled={!archive.backupProvider}
-                onChange={(event) =>
-                  onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
+            <div className="wa-service-archive-row">
+              <Select
+                id="wa-archive-provider"
+                className="wa-input-f"
+                value={archive.backupProvider}
+                onChange={(value) =>
+                  onArchiveChange?.({
+                    ...archive,
+                    backupProvider: value as typeof archive.backupProvider,
+                    ...(value === "" ? { autoBackup: false } : {}),
+                  })
                 }
-              />
-              {isZh ? "会话变更后自动归档到云端" : "Auto-archive sessions after changes"}
-            </label>
+              >
+                <option value="">{isZh ? "关闭自动归档" : "Off"}</option>
+                {archive.backupProvider === "drive" ? (
+                  <option value="drive">Google Drive</option>
+                ) : null}
+                <option value="server">{`${PRODUCT_NAME} Server`}</option>
+              </Select>
+              <label className="wa-check-line wa-service-check">
+                <input
+                  type="checkbox"
+                  checked={archive.autoBackup}
+                  disabled={!archive.backupProvider}
+                  onChange={(event) =>
+                    onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
+                  }
+                />
+                {isZh ? "会话变更后自动归档到云端" : "Auto-archive sessions after changes"}
+              </label>
+            </div>
             <div className="wa-hint">
               {isZh
-                ? "按分块自动归档对话、网页标注与扩展数据（剔除全局密钥，非端到端加密）；会话变更后合并调度一次，目标未连接时保留失败状态并等待下次重试。"
-                : "Archives conversations, annotations, and workspace data in chunks (global secrets excluded; not end-to-end encrypted). Coalesces after session changes and retries on the next update if disconnected."}
+                ? "按分块归档对话、标注与扩展数据（剔除全局密钥，非端到端加密），未连接时下次变更重试。"
+                : "Archives chats, annotations, and workspace data in chunks (secrets excluded; not E2E encrypted), retrying on the next update if offline."}
             </div>
           </div>
         </div>
@@ -1081,8 +1080,8 @@ export function ServerView({
             </div>
             <div className="wa-hint">
               {isZh
-                ? "默认关闭。开启并配置自托管 Server 后，每次任务结束会将凭据脱敏后的 JSON 轨迹同步到你的服务端（/trajectories），便于个人复盘与评估。"
-                : "Off by default. When enabled with your self-hosted Server, each completed run syncs a credential-redacted JSON trajectory to /trajectories for personal review and evaluation."}
+                ? "任务结束自动同步脱敏 JSON 轨迹到服务端 /trajectories，便于复盘与评估。"
+                : "Syncs credential-redacted JSON trajectories to /trajectories after each run for review and evaluation."}
             </div>
           </div>
         </div>
@@ -1166,8 +1165,8 @@ export function ServerView({
           </div>
           <div className="wa-hint">
             {isZh
-              ? "首次安装自动生成并持久化保存，用于在 Remote Control 与运行轨迹中区分多台浏览器（云端配置同步不会覆盖本机名称）。"
-              : "Auto-generated and persisted per browser to distinguish multiple clients in Remote Control and trajectory records (preserved during cloud config sync)."}
+              ? "用于在 Remote Control 与运行轨迹中区分多台浏览器（云端配置同步不覆盖）。"
+              : "Distinguishes this browser in Remote Control and trajectory records (preserved during cloud sync)."}
           </div>
         </div>
       </div>
