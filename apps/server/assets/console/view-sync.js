@@ -1,5 +1,5 @@
 import { api, DOCS_URL } from "./api.js";
-import { getLocale, t } from "./i18n.js";
+import { formatConfigSummaryKey, getLocale, t } from "./i18n.js";
 import {
   captureError,
   esc,
@@ -165,10 +165,14 @@ export function renderSyncView(container, ctx, opts = {}) {
                     cfg.summary
                       ? `<div style="display:flex;flex-wrap:wrap;gap:6px">
                           ${Object.entries(cfg.summary)
-                            .map(
-                              ([k, v]) =>
-                                `<span class="df-pill mono">${esc(k)}: ${esc(String(v))}</span>`,
-                            )
+                            .map(([k, v]) => {
+                              const label = formatConfigSummaryKey(k);
+                              const valStr =
+                                k === "extensionVersion" && v && !String(v).startsWith("v")
+                                  ? `v${v}`
+                                  : String(v);
+                              return `<span class="df-pill" title="${esc(`${k}: ${v}`)}">${esc(label)}: <span class="mono">${esc(valStr)}</span></span>`;
+                            })
                             .join("")}
                         </div>`
                       : ""

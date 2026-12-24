@@ -33,6 +33,7 @@ import {
   setButtonBusy,
   showToast,
   statusPillClass,
+  syncTabsScrollMask,
 } from "./utils.js";
 
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
@@ -80,6 +81,7 @@ const state = {
   tasksError: null,
   taskSourceFilter: "all", // all | a2a | remote
   taskStateFilter: "all", // all | attention | scheduled | active
+  remoteTaskScope: "device", // device | all (used in remote view)
   inspectedTaskId: null,
   // Fast Path state (scoped per selected client)
   openTabUrl: "",
@@ -168,6 +170,7 @@ export function resetRemoteState() {
   state.tasksError = null;
   state.taskSourceFilter = "all";
   state.taskStateFilter = "all";
+  state.remoteTaskScope = "device";
   state.inspectedTaskId = null;
   state.evalExpr = "document.title";
   state.fastPathBusyByClient.clear();
@@ -581,6 +584,9 @@ function patchStreamDom() {
   }
   const connEl = container.querySelector("#rc-stream-conn");
   if (connEl) {
+    const hideConn =
+      TERMINAL_STATUSES.has(state.activeTask.status) && state.streamStatus === "closed";
+    connEl.style.display = hideConn ? "none" : "";
     const label =
       state.streamStatus === "live"
         ? t("remote.streamLive")
@@ -596,6 +602,10 @@ function patchStreamDom() {
     const nextConnCls = `df-pill ${cls}`;
     if (connEl.className !== nextConnCls) connEl.className = nextConnCls;
     if (connEl.textContent !== label) connEl.textContent = label;
+  }
+  const viewTrajBtn = container.querySelector("#rc-view-stream-traj");
+  if (viewTrajBtn) {
+    viewTrajBtn.style.display = state.activeTask.status === "completed" ? "" : "none";
   }
   const elapsedEl = container.querySelector("#rc-stream-elapsed");
   const elapsedMs = getStreamElapsedMs();
@@ -774,6 +784,25 @@ export async function refreshTasks() {
   });
   return state.tasksError;
 }
+function resolveTaskClientDisplay(clientId) {
+  if (!clientId) return "";
+  const allClients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
+  const matched = allClients.find((c) => c.clientId === clientId);
+  if (matched?.clientName) return formatClientLabel(matched, allClients);
+  return shortClientId(clientId);
+}
+
+function getEffectiveTaskClientId() {
+  if (
+    state.lastContainer?.dataset.view === "remote" &&
+    state.selectedClientId &&
+    !state.selectedClientId.startsWith("name:")
+  ) {
+    return state.remoteTaskScope === "device" ? state.selectedClientId : "";
+  }
+  return state.taskClient;
+}
+
 async function loadTasks(onDone) {
   if (state.tasksLoading) {
     state.tasksPendingReload = true;
@@ -787,7 +816,7 @@ async function loadTasks(onDone) {
   try {
     const res = await api.listTasks({
       limit: 30,
-      clientId: state.taskClient,
+      clientId: getEffectiveTaskClientId(),
       taskId: state.taskQuery,
       offset: state.offset,
       source: state.taskSourceFilter,
@@ -898,7 +927,9 @@ function isEditingInside(container) {
 function formatConvShort(convId) {
   if (!convId) return "";
   const s = String(convId);
-  return s.startsWith("conv_") ? s.slice(0, 14) : `conv:${s.slice(0, 14)}`;
+  const bare = s.replace(/^(?:conversation_|conv_)/, "");
+  if (bare.length <= 12) return `conv:${bare}`;
+  return `conv:${bare.slice(0, 6)}…${bare.slice(-4)}`;
 }
 
 function getFreshClient(ctx, clientId = state.selectedClientId) {
@@ -956,10 +987,6 @@ export function renderRemoteView(container, ctx, opts = {}) {
   const clients = ctx.clients || [];
   const locale = getLocale();
 
-  if (!state.tasksLoaded && !state.tasksLoading) {
-    void loadTasks(() => patchActiveRecentTasks());
-  }
-
   const prevClientId = state.selectedClientId;
   let clientFellBack = false;
   if (clients.length > 0 && !clients.some((c) => c.clientId === state.selectedClientId)) {
@@ -986,6 +1013,18 @@ export function renderRemoteView(container, ctx, opts = {}) {
     prevClientId !== state.selectedClientId ||
     state.lastRenderedClientId !== state.selectedClientId;
   state.lastRenderedClientId = state.selectedClientId;
+
+  if (clientChanged && state.remoteTaskScope === "device") {
+    state.offset = 0;
+    state.tasksReqSeq += 1;
+    state.tasksLoading = false;
+    state.tasksLoaded = false;
+    state.tasks = [];
+    state.inspectedTaskId = null;
+  }
+  if (!state.tasksLoaded && !state.tasksLoading) {
+    void loadTasks(() => patchActiveRecentTasks());
+  }
 
   const onlineTransitioned =
     Boolean(selectedClient) &&
@@ -1088,6 +1127,7 @@ export function renderRemoteView(container, ctx, opts = {}) {
     const tabsBar = container.querySelector("#rc-tabs-bar");
     bindTablistKeys(tabsBar);
     positionTabIndicator(tabsBar, false);
+    requestAnimationFrame(() => syncTabsScrollMask(tabsBar));
 
     tabsBar?.querySelectorAll("[data-subtab]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1455,6 +1495,7 @@ function renderAgentSubTab(client, locale) {
           <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-copy-cid" aria-label="${esc(t("common.copyId"))}" title="${esc(client.clientId)}">${icon("copy")}</button>
         </span>
         <div class="df-schedule-wrap">
+          <label class="df-schedule-label" for="rc-schedule-at">${icon("clock")}<span>${esc(t("remote.scheduleHint"))}</span></label>
           <input type="datetime-local" class="df-input df-schedule-input" id="rc-schedule-at" aria-label="${esc(t("remote.scheduleLabel"))}" title="${esc(t("remote.scheduleLabel"))}" value="${esc(state.scheduleAt)}">
           <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-schedule-clear" style="${state.scheduleAt ? "" : "display:none"}">${esc(t("remote.scheduleClear"))}</button>
           <button type="button" class="df-btn df-btn-primary ${isDispatching ? "is-busy" : ""}" id="rc-dispatch" ${isDispatching ? 'disabled aria-busy="true"' : ""}>
@@ -1473,12 +1514,13 @@ function renderAgentSubTab(client, locale) {
               <div class="df-card-title df-stream-title">
                 <span class="df-pill ${statusPillClass(activeTask.status)}" id="rc-stream-status">${esc(formatTaskStatus(activeTask.status))}</span>
                 ${isA2aTask(activeTask) ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
-                <span class="df-pill ${connCls}" id="rc-stream-conn" role="status" aria-live="polite">${esc(connLabel)}</span>
+                <span class="df-pill ${connCls}" id="rc-stream-conn" role="status" aria-live="polite" style="${TERMINAL_STATUSES.has(activeTask.status) && state.streamStatus === "closed" ? "display:none" : ""}">${esc(connLabel)}</span>
                 <span class="mono truncate" title="${esc(activeTask.taskId)}">${esc(activeTask.taskId)}</span>
-                ${activeTask.resolvedClientId ? `<span class="df-pill df-pill-capped mono" title="${esc(activeTask.resolvedClientId)}">${esc(activeTask.resolvedClientId)}</span>` : ""}
+                ${activeTask.resolvedClientId ? `<span class="df-pill df-pill-capped" title="${esc(activeTask.resolvedClientId)}">${esc(resolveTaskClientDisplay(activeTask.resolvedClientId))}</span>` : ""}
                 <span class="muted mono" id="rc-stream-elapsed" style="font-size:11px;flex-shrink:0">${elapsedMs !== null ? esc(formatDuration(elapsedMs)) : ""}</span>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" id="rc-view-stream-traj" style="${activeTask.status === "completed" ? "" : "display:none"}">${icon("trajectories")}<span>${esc(t("remote.viewResultTraj"))}</span></button>
                 <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-copy-stream">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
                 <button type="button" class="df-btn df-btn-danger df-btn-sm" id="rc-cancel-active" style="${activeRunning ? "" : "display:none"}">${esc(t("remote.cancelTask"))}</button>
                 <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-close-stream">${esc(t("common.close"))}</button>
@@ -1517,11 +1559,16 @@ function renderRecentTasksCard(locale) {
   const scheduledCount =
     state.summary.scheduledCount ?? state.tasks.filter((task) => isTaskScheduled(task)).length;
   const filtered = filterRemoteTasks(state.tasks);
+  const showDeviceScope =
+    state.lastContainer?.dataset.view === "remote" &&
+    Boolean(state.selectedClientId) &&
+    !String(state.selectedClientId).startsWith("name:");
   const hasFilter =
     state.taskClient ||
     state.taskQuery ||
     state.taskSourceFilter !== "all" ||
-    state.taskStateFilter !== "all";
+    state.taskStateFilter !== "all" ||
+    (showDeviceScope && state.remoteTaskScope === "device");
   return `
     <div class="df-card df-card-tight">
       <div class="df-card-header">
@@ -1536,8 +1583,16 @@ function renderRecentTasksCard(locale) {
         </button>
       </div>
       ${
-        hasFilter || state.tasks.length > 0
+        hasFilter || state.tasks.length > 0 || showDeviceScope
           ? `<div class="df-task-filters">
+              ${
+                showDeviceScope
+                  ? `<div class="df-filter-chips">
+                      <button type="button" class="df-filter-chip ${state.remoteTaskScope === "device" ? "is-active" : ""}" aria-pressed="${state.remoteTaskScope === "device"}" data-task-device-scope="device">${esc(t("remote.taskScopeCurrent"))}</button>
+                      <button type="button" class="df-filter-chip ${state.remoteTaskScope === "all" ? "is-active" : ""}" aria-pressed="${state.remoteTaskScope === "all"}" data-task-device-scope="all">${esc(t("remote.taskScopeAll"))}</button>
+                    </div>`
+                  : ""
+              }
               <div class="df-filter-chips">
                 ${[
                   ["all", t("remote.sourceAll")],
@@ -1622,7 +1677,11 @@ function renderRecentTasksCard(locale) {
                           </div>
                           <div class="df-row-meta">
                             <span class="mono">${esc(task.taskId)}</span>
-                            ${task.resolvedClientId || task.target?.clientId ? `<span>${esc(task.resolvedClientId || task.target?.clientId)}</span>` : ""}
+                            ${
+                              task.resolvedClientId || task.target?.clientId
+                                ? `<span title="${esc(task.resolvedClientId || task.target?.clientId)}">${esc(resolveTaskClientDisplay(task.resolvedClientId || task.target?.clientId))}</span>`
+                                : ""
+                            }
                             <span>${esc(formatRelativeTime(task.createdAt, locale))}</span>
                           </div>
                         </div>
@@ -1709,6 +1768,15 @@ function bindRecentTasksCard(container, ctx) {
   slot.querySelector("#rc-reload-tasks")?.addEventListener("click", reloadTasks);
   slot.querySelector("#rc-retry-tasks")?.addEventListener("click", reloadTasks);
 
+  slot.querySelectorAll("[data-task-device-scope]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.getAttribute("data-task-device-scope") || "device";
+      if (state.remoteTaskScope === next) return;
+      state.remoteTaskScope = next;
+      changePage(0);
+    });
+  });
+
   slot.querySelectorAll("[data-task-source]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const next = btn.getAttribute("data-task-source") || "all";
@@ -1730,6 +1798,7 @@ function bindRecentTasksCard(container, ctx) {
   slot.querySelector("#rc-reset-task-filters")?.addEventListener("click", () => {
     state.taskSourceFilter = "all";
     state.taskStateFilter = "all";
+    state.remoteTaskScope = "all";
     state.taskClient = "";
     state.taskQuery = "";
     const input = container.querySelector("#df-task-search input");
@@ -2020,6 +2089,24 @@ function bindAgentSubTab(container, client, ctx) {
     }
   });
 
+  container.querySelector("#rc-view-stream-traj")?.addEventListener("click", () => {
+    const liveCtx = state.lastCtx || ctx;
+    const task = state.activeTask;
+    if (!task) return;
+    const convId = task.resolvedConvId || "";
+    const trajs = liveCtx.trajectories || [];
+    const matched = convId
+      ? trajs.find((it) => it.conversationId === convId || it.id === `conv-${convId}`)
+      : null;
+    if (matched) {
+      liveCtx.navigate("trajectories", { trajectoryId: matched.id });
+    } else {
+      liveCtx.navigate("trajectories", {
+        client: task.resolvedClientId || task.target?.clientId || clientId,
+      });
+    }
+  });
+
   container.querySelector("#rc-copy-stream")?.addEventListener("click", async (e) => {
     const text = getStreamCopyText(state.activeTask);
     if (!text) return;
@@ -2102,7 +2189,7 @@ function renderTabsListCardMarkup(client) {
                     </div>
                     <div class="df-row-meta">
                       <span class="mono truncate" style="max-width:440px" title="${esc(tab.url)}">${esc(tab.url)}</span>
-                      ${tab.activeConvId ? `<span class="mono">${esc(formatConvShort(tab.activeConvId))}</span>` : ""}
+                      ${tab.activeConvId ? `<span class="mono" title="${esc(tab.activeConvId)}">${esc(formatConvShort(tab.activeConvId))}</span>` : ""}
                     </div>
                   </div>
                   <div class="df-row-right df-tab-actions">
@@ -2906,7 +2993,7 @@ export function renderTaskCenter(container, ctx, isPoll = false) {
  <form class="df-task-tools" id="df-task-search">
  <input class="df-input" type="search" maxlength="200" value="${esc(state.taskQuery)}" placeholder="${esc(t("tasks.find"))}" aria-label="${esc(t("tasks.find"))}">
  <button class="df-btn" type="submit">${esc(t("tasks.find"))}</button>
- ${state.taskClient ? `<button class="df-btn" type="button" id="df-device-reset">${esc(state.taskClient)} ×</button>` : ""}
+ ${state.taskClient ? `<button class="df-btn" type="button" id="df-device-reset" title="${esc(state.taskClient)}">${esc(resolveTaskClientDisplay(state.taskClient))} ×</button>` : ""}
  </form>
  <div id="rc-tasks-slot">${renderRecentTasksCard(getLocale())}</div></div>`;
   const search = container.querySelector("#df-task-search");
@@ -3142,7 +3229,7 @@ export function renderAgents(container, ctx, isPoll = false) {
    ${warmPct ? `<span class="mono">${esc(t("fleet.warmCache"))} ${esc(warmPct)}</span>` : ""}
    ${c.taskCount > 0 ? `<span>${formatNumber(c.taskCount)} ${esc(t("fleet.taskUnit"))}</span>` : ""}
  </div>
- ${isOnline ? (c.tabs || []).map((tab) => `<div class="df-row-meta">${esc(tab.title || tab.host || tab.tabId)} · ${esc(tab.state || "—")}</div>`).join("") : ""}
+ ${isOnline ? (c.tabs || []).map((tab) => `<div class="df-row-meta">${esc(tab.title || tab.host || tab.tabId)} · ${esc(formatTabState(tab.state))}</div>`).join("") : ""}
  </div><div class="df-row-right">
    ${c.trajectoryCount > 0 ? `<button type="button" class="df-btn df-btn-sm" data-device-traj="${esc(c.clientId)}">${esc(t("fleet.viewTrajectories"))}</button>` : ""}
    ${!c.synthetic && (isOnline || c.taskCount > 0) ? `<button type="button" class="df-btn df-btn-sm" data-device-tasks="${esc(c.clientId)}">${esc(t("fleet.viewTasks"))}</button>` : ""}

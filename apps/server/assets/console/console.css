@@ -1459,10 +1459,19 @@ textarea {
   flex-wrap: wrap;
 }
 
+.df-schedule-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .df-schedule-input {
   width: auto;
-  min-width: 190px;
-  max-width: 230px;
+  min-width: 186px;
+  max-width: 224px;
   height: 30px;
   font-size: 12px;
   padding: 0 8px;
@@ -3077,6 +3086,24 @@ textarea {
     width: 100%;
     justify-content: flex-start;
   }
+  .df-tabs.has-scroll-right:not(.has-scroll-left) {
+    mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+  }
+  .df-tabs.has-scroll-left:not(.has-scroll-right) {
+    mask-image: linear-gradient(to left, #000 84%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to left, #000 84%, transparent 100%);
+  }
+  .df-tabs.has-scroll-left.has-scroll-right {
+    mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 84%, transparent 100%);
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      #000 10%,
+      #000 84%,
+      transparent 100%
+    );
+  }
 }
 
 @media (max-width: 640px) {
@@ -3142,6 +3169,32 @@ textarea {
     width: 100%;
     justify-content: flex-start;
   }
+  #ov-fleet-body .df-row {
+    gap: 8px;
+  }
+  #ov-fleet-body .df-row-main {
+    flex: 1 1 100%;
+  }
+  #ov-fleet-body .df-row-title {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  #ov-fleet-body .df-row-right {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .df-composer-footer {
+    align-items: stretch;
+  }
+  .df-schedule-wrap {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .df-schedule-input {
+    flex: 1 1 150px;
+    min-width: 0;
+    max-width: none;
+  }
   .df-composer-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -3176,15 +3229,6 @@ textarea {
   .df-tab {
     padding: 9px 9px;
     font-size: 12px;
-  }
-  .df-tabs.has-scroll-right:not(.has-scroll-left) {
-    mask-image: linear-gradient(to right, #000 90%, transparent 100%);
-  }
-  .df-tabs.has-scroll-left:not(.has-scroll-right) {
-    mask-image: linear-gradient(to left, #000 90%, transparent 100%);
-  }
-  .df-tabs.has-scroll-left.has-scroll-right {
-    mask-image: linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
   }
 }
 
@@ -4056,6 +4100,9 @@ textarea {
   padding: 4px;
   font-weight: 600;
   max-width: 100%;
+}
+.df-rule.is-archived {
+  opacity: 0.72;
 }
 .df-rule label {
   display: flex;

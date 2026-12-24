@@ -6,6 +6,7 @@ import { formatOutcomeLabel, formatSignalLabel, formatTriageStatus, getLocale, t
 import { buildTrajectoryComparison } from "./traj-diagnostics.js";
 import {
   esc,
+  formatCompactNumber,
   formatDuration,
   formatNumber,
   icon,
@@ -65,6 +66,13 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
     1,
     triageStatuses.reduce((sum, k) => sum + Number(triage[k] || 0), 0),
   );
+  const otherOutcomeCount = Math.max(
+    0,
+    Number(s.filtered ?? s.total ?? 0) -
+      Number(s.completedCount || 0) -
+      Number(s.failedCount || 0) -
+      Number(s.abortedCount || 0),
+  );
 
   return `
     <div class="df-analytics-page">
@@ -96,20 +104,20 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
       </div>
 
       <div class="df-analytics-kpi-grid">
-        <div class="df-mini-stat">
+        <div class="df-mini-stat" title="${esc(`${formatNumber(s.completedCount)} OK · ${formatNumber(s.failedCount)} ERR · ${formatNumber(s.abortedCount)} ABT${otherOutcomeCount > 0 ? ` · ${formatNumber(otherOutcomeCount)} ${zh ? "部分/其他" : "Partial/Other"}` : ""}`)}">
           <div class="df-mini-stat-label">${esc(t("traj.analyticsSuccessRate"))}</div>
           <div class="df-mini-stat-val" style="${s.successRate !== null && s.successRate < 0.7 ? "color:var(--red-text)" : "color:var(--green-text)"}">${esc(fmtPct(s.successRate))}</div>
-          <div class="df-mini-stat-sub">${formatNumber(s.completedCount)} OK · ${formatNumber(s.failedCount)} ERR · ${formatNumber(s.abortedCount)} ABT</div>
+          <div class="df-mini-stat-sub">${formatNumber(s.completedCount)} OK · ${formatNumber(s.failedCount)} ERR · ${formatNumber(s.abortedCount)} ABT${otherOutcomeCount > 0 ? ` · ${formatNumber(otherOutcomeCount)} ${zh ? "其他" : "OTH"}` : ""}</div>
         </div>
         <div class="df-mini-stat">
           <div class="df-mini-stat-label">${esc(t("traj.analyticsP50P90"))}</div>
           <div class="df-mini-stat-val">${esc(formatDuration(s.p50DurationMs))} / ${esc(formatDuration(s.p90DurationMs))}</div>
           <div class="df-mini-stat-sub">${esc(t("traj.modelWorkTime"))}: ${esc(formatDuration(s.avgModelWorkMs))}</div>
         </div>
-        <div class="df-mini-stat">
+        <div class="df-mini-stat" title="${esc(`${s.avgWarmCacheHitRatio !== null && s.avgWarmCacheHitRatio !== undefined ? `${zh ? "热态" : "Warm"} ${fmtPct(s.avgWarmCacheHitRatio)} · ` : ""}In ${formatNumber(s.totalInputTokens)} · Out ${formatNumber(s.totalOutputTokens)}`)}">
           <div class="df-mini-stat-label">${esc(t("traj.analyticsAvgCache"))}</div>
           <div class="df-mini-stat-val">${esc(fmtPct(s.avgCacheHitRatio))}</div>
-          <div class="df-mini-stat-sub">${s.avgWarmCacheHitRatio !== null && s.avgWarmCacheHitRatio !== undefined ? `${zh ? "热态" : "Warm"} ${esc(fmtPct(s.avgWarmCacheHitRatio))} · ` : ""}In ${formatNumber(s.totalInputTokens)} · Out ${formatNumber(s.totalOutputTokens)}</div>
+          <div class="df-mini-stat-sub">${s.avgWarmCacheHitRatio !== null && s.avgWarmCacheHitRatio !== undefined ? `${zh ? "热态" : "Warm"} ${esc(fmtPct(s.avgWarmCacheHitRatio))} · ` : ""}In ${esc(formatCompactNumber(s.totalInputTokens))} · Out ${esc(formatCompactNumber(s.totalOutputTokens))}</div>
         </div>
         <div class="df-mini-stat">
           <div class="df-mini-stat-label">${esc(t("traj.analyticsToolFailRate"))}</div>

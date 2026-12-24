@@ -54,6 +54,23 @@ export function formatNumber(value) {
   return n.toLocaleString();
 }
 
+export function formatCompactNumber(value) {
+  const n = Number(value ?? 0);
+  if (!Number.isFinite(n)) return "—";
+  const abs = Math.abs(n);
+  if (abs < 10_000) return n.toLocaleString();
+  if (abs < 1_000_000) {
+    const k = n / 1_000;
+    return `${Math.abs(k) >= 100 ? Math.round(k) : k.toFixed(1).replace(/\.0$/, "")}K`;
+  }
+  if (abs < 1_000_000_000) {
+    const m = n / 1_000_000;
+    return `${Math.abs(m) >= 100 ? Math.round(m) : m.toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  const b = n / 1_000_000_000;
+  return `${b.toFixed(1).replace(/\.0$/, "")}B`;
+}
+
 export function formatDuration(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return "—";
   const v = Math.max(0, Number(ms));
@@ -130,6 +147,7 @@ export function statusPillClass(status) {
     return "df-pill-blue";
   if (
     s === "aborted" ||
+    s === "partial" ||
     s === "cancelled" ||
     s === "cancel_requested" ||
     s === "uncertain" ||
@@ -876,6 +894,8 @@ const ICONS = {
   archive:
     '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>',
   more: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>',
+  clock:
+    '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
 };
 
 export function icon(name) {

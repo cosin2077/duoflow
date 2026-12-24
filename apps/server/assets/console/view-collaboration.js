@@ -113,16 +113,25 @@ function permissions(access, clients, nodes, clientMap) {
   const titles = [tr("远控派发", "Remote tasks"), "A2A", tr("实时操作", "Live RPC")];
   const row = (id, rule) => {
     const info = id ? clientMap.get(id) : null;
+    const isArchived = Boolean(info?.archived);
+    const isHistorical = Boolean(id && !info);
+    const statusLabel = isArchived
+      ? t("fleet.archived")
+      : isHistorical
+        ? tr("历史设备", "Historical")
+        : info?.online
+          ? t("common.online")
+          : t("common.offline");
     const legendHtml = id
       ? `<span class="df-rule-legend-inner">
           <span class="df-live-dot ${info?.online ? "" : "is-off"}"></span>
           <span>${esc(info?.clientName || shortClientId(id))}</span>
-          <span class="df-pill ${info?.online ? "df-pill-green" : ""}">${esc(info?.online ? t("common.online") : t("common.offline"))}</span>
+          <span class="df-pill ${info?.online ? "df-pill-green" : ""}">${esc(statusLabel)}</span>
           ${info?.clientName ? `<span class="muted mono" style="font-size:11px" title="${esc(id)}">${esc(shortClientId(id))}</span>` : ""}
           ${info?.lastSeenAt ? `<span class="muted" style="font-size:11px">${esc(formatRelativeTime(info.lastSeenAt, locale))}</span>` : ""}
         </span>`
       : esc(tr("租户总开关", "Tenant controls"));
-    return `<fieldset class="df-rule" data-device="${esc(id)}"><legend>${legendHtml}</legend>
+    return `<fieldset class="df-rule ${isArchived || isHistorical ? "is-archived" : ""}" data-device="${esc(id)}"><legend>${legendHtml}</legend>
  ${channels.map((key, i) => `<label><input type="checkbox" name="${key}" ${rule?.[key] === false ? "" : "checked"}> ${titles[i]}</label>`).join("")}</fieldset>`;
   };
   return `<form class="df-card" id="df-access"><div class="df-card-header"><strong>${t("nav.access")}</strong><button class="df-btn df-btn-primary" disabled>${t("common.save")}</button></div>

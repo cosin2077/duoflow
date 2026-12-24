@@ -309,13 +309,18 @@ const DICT = {
       "请前往目标浏览器的 DuoFlow 侧栏核对网页并处理（Server 不支持远程审批）。",
     "remote.uncertainHint": "远端执行确认丢失，请先在目标浏览器核实网页副作用，切勿盲目重派。",
     "remote.scheduleLabel": "预约执行（可选，6 天内）",
+    "remote.scheduleHint": "预约（可选）",
     "remote.scheduleClear": "清除预约",
     "remote.scheduleInvalid": "预约时间必须晚于当前时间且不超过 6 天",
     "remote.scheduledFor": "计划时间",
     "remote.waitingScheduled": "任务已预约，等待到达计划时间自动派发…",
+    "remote.taskScopeCurrent": "当前设备",
+    "remote.taskScopeAll": "全部设备",
+    "remote.viewResultTraj": "查看轨迹",
     "traj.searchPlaceholder": "搜索标题、站点、模型、ID…",
     "traj.all": "全部",
     "traj.completed": "已完成",
+    "traj.partial": "部分完成",
     "traj.failed": "失败",
     "traj.aborted": "已中止",
     "traj.issuesOnly": "仅看异常",
@@ -877,13 +882,18 @@ const DICT = {
     "remote.uncertainHint":
       "Execution outcome is unconfirmed — verify page side effects on the target browser before retrying.",
     "remote.scheduleLabel": "Schedule (optional, within 6 days)",
+    "remote.scheduleHint": "Schedule (opt.)",
     "remote.scheduleClear": "Clear schedule",
     "remote.scheduleInvalid": "Schedule time must be in the future and within 6 days",
     "remote.scheduledFor": "Scheduled for",
     "remote.waitingScheduled": "Task scheduled — waiting until start time…",
+    "remote.taskScopeCurrent": "This device",
+    "remote.taskScopeAll": "All devices",
+    "remote.viewResultTraj": "View trace",
     "traj.searchPlaceholder": "Filter by title, origin, model, ID…",
     "traj.all": "All",
     "traj.completed": "Completed",
+    "traj.partial": "Partial",
     "traj.failed": "Failed",
     "traj.aborted": "Aborted",
     "traj.issuesOnly": "Issues only",
@@ -1180,6 +1190,7 @@ export function formatOutcomeLabel(val) {
   const s = String(val ?? "").toLowerCase();
   if (s === "all") return t("traj.all");
   if (s === "completed") return t("traj.completed");
+  if (s === "partial") return t("traj.partial");
   if (s === "failed") return t("traj.failed");
   if (s === "aborted") return t("traj.aborted");
   if (s === "run") return t("traj.runLabel");
@@ -1205,11 +1216,41 @@ export function formatTabState(stateVal) {
   const s = String(stateVal ?? "ready").toLowerCase();
   if (currentLocale !== "zh-CN") return stateVal || "ready";
   if (s === "ready") return "就绪";
+  if (s === "created") return "已创建";
   if (s === "loading") return "加载中";
   if (s === "busy" || s === "running") return "忙碌";
   if (s === "idle") return "空闲";
   if (s === "error") return "异常";
   return stateVal || "就绪";
+}
+
+export function formatConfigSummaryKey(key) {
+  const k = String(key || "");
+  const zhMap = {
+    providerCount: "模型配置",
+    memoryCount: "记忆条目",
+    skillGuideCount: "技能指南",
+    hookCount: "钩子规则",
+    automationCount: "自动化",
+    siteOverrideCount: "站点覆盖",
+    excludedSiteCount: "排除站点",
+    deviceName: "来源设备",
+    extensionVersion: "扩展版本",
+    schemaVersion: "格式版本",
+  };
+  const enMap = {
+    providerCount: "Providers",
+    memoryCount: "Memories",
+    skillGuideCount: "Skills",
+    hookCount: "Hooks",
+    automationCount: "Automations",
+    siteOverrideCount: "Site Overrides",
+    excludedSiteCount: "Excluded Sites",
+    deviceName: "Device",
+    extensionVersion: "Extension",
+    schemaVersion: "Schema",
+  };
+  return (currentLocale === "zh-CN" ? zhMap : enMap)[k] || k;
 }
 
 export function formatTabCount(count) {

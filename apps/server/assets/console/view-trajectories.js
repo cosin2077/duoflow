@@ -31,6 +31,7 @@ import {
   esc,
   formatBytes,
   formatCapturedError,
+  formatCompactNumber,
   formatDuration,
   formatNumber,
   formatRelativeTime,
@@ -864,7 +865,16 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
           </div>
 
           <div class="df-filter-chips" id="tr-filter-chips">
-            ${["all", "completed", "failed", "aborted"]
+            ${[
+              "all",
+              "completed",
+              ...(allItems.some((it) => String(it?.outcome || "").toLowerCase() === "partial") ||
+              state.outcome === "partial"
+                ? ["partial"]
+                : []),
+              "failed",
+              "aborted",
+            ]
               .map(
                 (val) => `
               <button type="button" class="df-filter-chip ${state.outcome === val ? "is-active" : ""}" aria-pressed="${state.outcome === val}" data-outcome="${val}">
@@ -1850,21 +1860,23 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
       <div class="df-mini-stat" title="${esc(`Input: ${formatNumber(inputTokens)} / Output: ${formatNumber(outputTokens)}`)}">
         <div class="df-mini-stat-label">${esc(t("traj.totalTokens"))}</div>
         <div class="df-mini-stat-val">${formatNumber(totalTokens)}</div>
-        ${inputTokens > 0 ? `<div class="df-mini-stat-sub">In ${formatNumber(inputTokens)} · Out ${formatNumber(outputTokens)}</div>` : ""}
+        ${inputTokens > 0 ? `<div class="df-mini-stat-sub">In ${esc(formatCompactNumber(inputTokens))} · Out ${esc(formatCompactNumber(outputTokens))}</div>` : ""}
       </div>
-      <div class="df-mini-stat">
+      <div class="df-mini-stat" title="${esc(peakPct !== null ? `${peakPct}% / ${formatNumber(ctxWindow)}` : formatNumber(peakInput))}">
         <div class="df-mini-stat-label">${esc(t("traj.peakInput"))}</div>
         <div class="df-mini-stat-val" style="${peakPct !== null && peakPct >= 85 ? "color:var(--red-text)" : ""}">${formatNumber(peakInput)}</div>
-        ${peakPct !== null ? `<div class="df-mini-stat-sub">${peakPct}% / ${formatNumber(ctxWindow)}</div>` : ""}
+        ${peakPct !== null ? `<div class="df-mini-stat-sub">${peakPct}% / ${esc(formatCompactNumber(ctxWindow))}</div>` : ""}
       </div>
-      <div class="df-mini-stat" title="${esc(warmCacheRate ? (isZh ? `总命中率 ${cacheRate}（含首轮冷启动）；热阶段命中率 ${warmCacheRate}（剔除首轮冷启动）` : `Overall ${cacheRate} (incl. cold start #1); Warm ${warmCacheRate} (excl. #1)`) : cacheRate)}">
+      <div class="df-mini-stat" title="${esc(warmCacheRate ? (isZh ? `总命中率 ${cacheRate}（含首轮冷启动）；热阶段命中率 ${warmCacheRate}（剔除首轮冷启动）· ${formatNumber(diag.totalCacheReadTokens || 0)} read` : `Overall ${cacheRate} (incl. cold start #1); Warm ${warmCacheRate} (excl. #1) · ${formatNumber(diag.totalCacheReadTokens || 0)} read`) : cacheRate)}">
         <div class="df-mini-stat-label">${esc(t("traj.cacheHit"))}</div>
         <div class="df-mini-stat-val">${esc(cacheRate)}</div>
         ${
           warmCacheRate || diag.totalCacheReadTokens
             ? `<div class="df-mini-stat-sub">${[
                 warmCacheRate ? `${isZh ? "热态" : "Warm"} ${warmCacheRate}` : "",
-                diag.totalCacheReadTokens ? `${formatNumber(diag.totalCacheReadTokens)} read` : "",
+                diag.totalCacheReadTokens
+                  ? `${formatCompactNumber(diag.totalCacheReadTokens)} read`
+                  : "",
               ]
                 .filter(Boolean)
                 .join(" · ")}</div>`

@@ -223,7 +223,7 @@ function parseHashRoute() {
   if (first === "trajectories") {
     const decoded = parts[1] ? safeDecode(parts[1]) : null;
     const rawOutcome = params.get("outcome") || "all";
-    const outcome = ["all", "completed", "failed", "aborted"].includes(rawOutcome)
+    const outcome = ["all", "completed", "partial", "failed", "aborted"].includes(rawOutcome)
       ? rawOutcome
       : "all";
     return {
@@ -1396,18 +1396,36 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
 /* ==================== Independent Command Palette ==================== */
 function buildCommandItems() {
   const items = [
-    ...["tasks", "agents", "collaboration", "access"].map((view) => ({
-      group: t("cmd.groupNav"),
-      iconName: "remote",
-      label: t("nav." + view),
-      run: () => navigate(view),
-    })),
     {
       group: t("cmd.groupNav"),
       iconName: "overview",
       label: t("nav.overview"),
       keys: ["G", "O"],
       run: () => navigate("overview"),
+    },
+    {
+      group: t("cmd.groupNav"),
+      iconName: "trajectories",
+      label: t("nav.tasks"),
+      run: () => navigate("tasks"),
+    },
+    {
+      group: t("cmd.groupNav"),
+      iconName: "remote",
+      label: t("nav.agents"),
+      run: () => navigate("agents"),
+    },
+    {
+      group: t("cmd.groupNav"),
+      iconName: "collaboration",
+      label: t("nav.collaboration"),
+      run: () => navigate("collaboration"),
+    },
+    {
+      group: t("cmd.groupNav"),
+      iconName: "access",
+      label: t("nav.access"),
+      run: () => navigate("access"),
     },
     {
       group: t("cmd.groupNav"),
