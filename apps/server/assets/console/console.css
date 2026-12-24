@@ -2962,19 +2962,14 @@ textarea {
     grid-template-columns: 1fr;
   }
   .df-inspector-stats {
-    display: flex;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
     gap: 8px;
     padding: 10px 16px;
-    scrollbar-width: none;
     flex-shrink: 0;
   }
-  .df-inspector-stats::-webkit-scrollbar {
-    display: none;
-  }
   .df-inspector-stats .df-mini-stat {
-    flex: 0 0 auto;
-    min-width: 104px;
+    min-width: 0;
   }
   .df-setup-steps {
     grid-template-columns: 1fr;
@@ -4009,7 +4004,13 @@ textarea {
   .df-remote-body {
     padding: 14px;
   }
-  .df-task-filters .df-filter-chip,
+  .df-task-filters-right {
+    margin-left: 0;
+  }
+  .df-task-filters .df-filter-chip {
+    min-height: 34px;
+    padding: 5px 12px;
+  }
   .df-pager .df-btn,
   .df-task-tools .df-btn,
   .df-task-tools .df-input,

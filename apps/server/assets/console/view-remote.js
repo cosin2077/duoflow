@@ -2778,7 +2778,7 @@ function renderConvsSubTab(_client, locale) {
                       <div class="df-row-main">
                         <div class="df-row-title"><span class="truncate" title="${esc(cv.title || cv.id)}">${esc(cv.title || cv.id)}</span></div>
                         <div class="df-row-meta">
-                          <span class="mono">${esc(String(cv.id).slice(0, 14))}</span>
+                          <span class="mono" title="${esc(cv.id)}">${esc(formatConvShort(cv.id))}</span>
                           ${cv.updatedAt ? `<span>${esc(formatRelativeTime(cv.updatedAt, locale))}</span>` : ""}
                         </div>
                       </div>

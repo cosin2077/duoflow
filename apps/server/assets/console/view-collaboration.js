@@ -60,7 +60,9 @@ function graph(nodes, clientMap) {
 function trace(nodes, id, clientMap) {
   const index = new Map(nodes.map((n) => [n.taskId, n]));
   let root = index.get(id);
-  if (!root) return `<p>${tr("任务不存在或已过期", "Task unavailable or expired")}</p>`;
+  if (!root) {
+    return `<section class="df-card"><div class="df-card-header"><strong>${tr("执行链", "Execution chain")}</strong><a class="df-btn df-btn-ghost df-btn-sm" href="#/collaboration">${tr("返回协作关系", "Back to Collaboration")}</a></div><div class="df-empty df-empty-compact"><div class="df-empty-title">${tr("任务不存在或已过期", "Task unavailable or expired")}</div><div class="df-empty-hint">${tr("链接中的任务 ID 可能已被清理或超出保留窗口。", "This task ID may have been pruned or is outside the retention window.")}</div><div class="df-empty-actions"><a class="df-btn df-btn-sm" href="#/collaboration">${tr("返回协作关系", "Back to Collaboration")}</a><a class="df-btn df-btn-sm df-btn-ghost" href="#/tasks">${esc(t("nav.tasks"))}</a></div></div></section>`;
+  }
   const visited = new Set();
   const children = new Map();
   for (const n of nodes) {
