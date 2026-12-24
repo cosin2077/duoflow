@@ -615,12 +615,7 @@ function patchStreamDom() {
   const eventsEl = container.querySelector("#rc-stream-events");
   if (eventsEl) {
     eventsEl.style.display = state.streamEvents.length > 0 ? "flex" : "none";
-    eventsEl.innerHTML = state.streamEvents
-      .map(
-        (e) =>
-          `<span class="df-pill df-stream-ev-pill ${e.kind === "tool" ? "df-pill-accent" : ""}" title="${esc(`${e.kind}: ${e.text}`)}"><span class="truncate">${esc(e.kind)}: ${esc(String(e.text))}</span></span>`,
-      )
-      .join("");
+    eventsEl.innerHTML = renderStreamEventPills(state.streamEvents);
   }
   const cancelBtn = container.querySelector("#rc-cancel-active");
   if (cancelBtn) {
@@ -630,6 +625,96 @@ function patchStreamDom() {
     if (!stillActive && wasFocused) {
       container.querySelector("#rc-close-stream")?.focus();
     }
+  }
+}
+
+function applyStreamDeltaEvent(d) {
+  if (!d || typeof d !== "object") return;
+  const detail = d.detail && typeof d.detail === "object" ? d.detail : {};
+  const kind = d.kind === "tool_call" ? "tool" : d.kind;
+  if (kind === "status") {
+    if (detail.event === "run.state" && !d.text && !d.status) return;
+    const label = String(d.text || d.status || detail.detail || detail.phase || "").trim();
+    if (!label) return;
+    const prev = state.streamEvents[state.streamEvents.length - 1];
+    if (prev && prev.kind === "status" && prev.text === label) return;
+    state.streamEvents.push({ kind: "status", text: label, at: Date.now() });
+    if (state.streamEvents.length > 30) state.streamEvents.shift();
+    return;
+  }
+  if (kind === "tool") {
+    const toolName = String(
+      d.text || d.toolName || detail.toolName || detail.name || detail.detail || "",
+    ).trim();
+    if (detail.event === "tool_committed") {
+      const outcome = detail.ok === false ? "error" : "ok";
+      for (let i = state.streamEvents.length - 1; i >= 0; i -= 1) {
+        const ev = state.streamEvents[i];
+        if (ev.kind === "tool" && !ev.outcome) {
+          ev.outcome = outcome;
+          return;
+        }
+      }
+      if (!toolName) return;
+      state.streamEvents.push({ kind: "tool", text: toolName, outcome, at: Date.now() });
+      if (state.streamEvents.length > 30) state.streamEvents.shift();
+      return;
+    }
+    if (detail.event === "tool_dispatched") {
+      if (!toolName) return;
+      const prev = state.streamEvents[state.streamEvents.length - 1];
+      if (prev && prev.kind === "tool" && prev.text === toolName && !prev.outcome) return;
+    }
+    if (!toolName) return;
+    const prev = state.streamEvents[state.streamEvents.length - 1];
+    if (prev && prev.kind === "tool" && prev.text === toolName && !prev.outcome) return;
+    state.streamEvents.push({ kind: "tool", text: toolName, at: Date.now() });
+    if (state.streamEvents.length > 30) state.streamEvents.shift();
+  }
+}
+
+function renderStreamEventPills(events) {
+  return events
+    .map((e) => {
+      const suffix = e.outcome === "ok" ? " ✓" : e.outcome === "error" ? " ✗" : "";
+      const pillCls =
+        e.kind === "tool" ? (e.outcome === "error" ? "df-pill-red" : "df-pill-accent") : "";
+      const label = `${e.kind}: ${String(e.text)}${suffix}`;
+      return `<span class="df-pill df-stream-ev-pill ${pillCls}" title="${esc(label)}"><span class="truncate">${esc(label)}</span></span>`;
+    })
+    .join("");
+}
+
+async function navigateToTaskTrajectory(task, fallbackClientId, btn, ctx) {
+  const liveCtx = state.lastCtx || ctx;
+  if (!task || !liveCtx) return;
+  const convId = task.resolvedConvId || "";
+  const findMatch = () => {
+    const trajs = (state.lastCtx || liveCtx).trajectories || [];
+    if (!convId) return null;
+    return trajs.find((it) => it.conversationId === convId || it.id === `conv-${convId}`) || null;
+  };
+  let matched = findMatch();
+  if (!matched && convId && typeof liveCtx.reloadTrajectories === "function") {
+    if (btn) setButtonBusy(btn, true);
+    try {
+      await liveCtx.reloadTrajectories();
+      matched = findMatch();
+      if (!matched) {
+        await new Promise((r) => setTimeout(r, 900));
+        await liveCtx.reloadTrajectories();
+        matched = findMatch();
+      }
+    } finally {
+      if (btn?.isConnected) setButtonBusy(btn, false);
+    }
+  }
+  if (matched) {
+    liveCtx.navigate("trajectories", { trajectoryId: matched.id });
+  } else {
+    liveCtx.navigate("trajectories", {
+      client: task.resolvedClientId || task.target?.clientId || fallbackClientId || "",
+    });
   }
 }
 
@@ -730,12 +815,7 @@ function attachTaskStream(taskId, onTerminal) {
       if (d.kind === "text" && typeof d.text === "string") {
         state.streamText += d.text;
       } else if (d.kind === "tool" || d.kind === "tool_call" || d.kind === "status") {
-        state.streamEvents.push({
-          kind: d.kind,
-          text: d.text || d.toolName || d.status || JSON.stringify(d),
-          at: Date.now(),
-        });
-        if (state.streamEvents.length > 30) state.streamEvents.shift();
+        applyStreamDeltaEvent(d);
       }
       scheduleStreamPatch();
     } catch {
@@ -898,7 +978,19 @@ async function loadConversationDetail(clientId, convId, onDone) {
     ) {
       return;
     }
-    state.convDetail = res.conversation || res;
+    const conv = res?.conversation && typeof res.conversation === "object" ? res.conversation : {};
+    const messages = Array.isArray(res?.messages)
+      ? res.messages
+      : Array.isArray(conv.messages)
+        ? conv.messages
+        : [];
+    state.convDetail = {
+      ...conv,
+      messages,
+      totalMessages: typeof res?.totalMessages === "number" ? res.totalMessages : messages.length,
+      hasMore: Boolean(res?.hasMore),
+      truncated: Boolean(res?.truncated),
+    };
   } catch (err) {
     if (
       reqId !== state.convReqSeq ||
@@ -1516,7 +1608,7 @@ function renderAgentSubTab(client, locale) {
                 ${isA2aTask(activeTask) ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
                 <span class="df-pill ${connCls}" id="rc-stream-conn" role="status" aria-live="polite" style="${TERMINAL_STATUSES.has(activeTask.status) && state.streamStatus === "closed" ? "display:none" : ""}">${esc(connLabel)}</span>
                 <span class="mono truncate" title="${esc(activeTask.taskId)}">${esc(activeTask.taskId)}</span>
-                ${activeTask.resolvedClientId ? `<span class="df-pill df-pill-capped" title="${esc(activeTask.resolvedClientId)}">${esc(resolveTaskClientDisplay(activeTask.resolvedClientId))}</span>` : ""}
+                ${activeTask.resolvedClientId || activeTask.target?.clientId ? `<span class="df-pill df-pill-capped" title="${esc(activeTask.resolvedClientId || activeTask.target?.clientId)}">${esc(resolveTaskClientDisplay(activeTask.resolvedClientId || activeTask.target?.clientId))}</span>` : ""}
                 <span class="muted mono" id="rc-stream-elapsed" style="font-size:11px;flex-shrink:0">${elapsedMs !== null ? esc(formatDuration(elapsedMs)) : ""}</span>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -1536,12 +1628,7 @@ function renderAgentSubTab(client, locale) {
             </div>
             <div class="df-stream-output ${streamOut.muted ? "muted" : ""}" id="rc-stream-output" tabindex="0" role="log" aria-label="${esc(t("remote.streamOutputLabel"))}">${esc(streamOut.text)}</div>
             <div class="df-stream-events" id="rc-stream-events" style="${state.streamEvents.length > 0 ? "" : "display:none"}">
-              ${state.streamEvents
-                .map(
-                  (e) =>
-                    `<span class="df-pill df-stream-ev-pill ${e.kind === "tool" ? "df-pill-accent" : ""}" title="${esc(`${e.kind}: ${e.text}`)}"><span class="truncate">${esc(e.kind)}: ${esc(String(e.text))}</span></span>`,
-                )
-                .join("")}
+              ${renderStreamEventPills(state.streamEvents)}
             </div>
           </div>`
         : ""
@@ -1585,27 +1672,30 @@ function renderRecentTasksCard(locale) {
       ${
         hasFilter || state.tasks.length > 0 || showDeviceScope
           ? `<div class="df-task-filters">
-              ${
-                showDeviceScope
-                  ? `<div class="df-filter-chips">
-                      <button type="button" class="df-filter-chip ${state.remoteTaskScope === "device" ? "is-active" : ""}" aria-pressed="${state.remoteTaskScope === "device"}" data-task-device-scope="device">${esc(t("remote.taskScopeCurrent"))}</button>
-                      <button type="button" class="df-filter-chip ${state.remoteTaskScope === "all" ? "is-active" : ""}" aria-pressed="${state.remoteTaskScope === "all"}" data-task-device-scope="all">${esc(t("remote.taskScopeAll"))}</button>
-                    </div>`
-                  : ""
-              }
-              <div class="df-filter-chips">
-                ${[
-                  ["all", t("remote.sourceAll")],
-                  ["a2a", `${t("remote.sourceA2a")}${a2aCount > 0 ? ` (${a2aCount})` : ""}`],
-                  ["remote", t("remote.sourceRemote")],
-                ]
-                  .map(
-                    ([val, label]) =>
-                      `<button type="button" class="df-filter-chip ${state.taskSourceFilter === val ? "is-active" : ""}" aria-pressed="${state.taskSourceFilter === val}" data-task-source="${val}">${esc(label)}</button>`,
-                  )
-                  .join("")}
+              <div class="df-task-filters-left">
+                ${
+                  showDeviceScope
+                    ? `<div class="df-filter-chips">
+                        <button type="button" class="df-filter-chip ${state.remoteTaskScope === "device" ? "is-active" : ""}" aria-pressed="${state.remoteTaskScope === "device"}" data-task-device-scope="device">${esc(t("remote.taskScopeCurrent"))}</button>
+                        <button type="button" class="df-filter-chip ${state.remoteTaskScope === "all" ? "is-active" : ""}" aria-pressed="${state.remoteTaskScope === "all"}" data-task-device-scope="all">${esc(t("remote.taskScopeAll"))}</button>
+                      </div>
+                      <span class="df-filter-sep" aria-hidden="true"></span>`
+                    : ""
+                }
+                <div class="df-filter-chips">
+                  ${[
+                    ["all", t("remote.sourceAll")],
+                    ["a2a", `${t("remote.sourceA2a")}${a2aCount > 0 ? ` (${a2aCount})` : ""}`],
+                    ["remote", t("remote.sourceRemote")],
+                  ]
+                    .map(
+                      ([val, label]) =>
+                        `<button type="button" class="df-filter-chip ${state.taskSourceFilter === val ? "is-active" : ""}" aria-pressed="${state.taskSourceFilter === val}" data-task-source="${val}">${esc(label)}</button>`,
+                    )
+                    .join("")}
+                </div>
               </div>
-              <div class="df-filter-chips">
+              <div class="df-filter-chips df-task-filters-right">
                 ${[
                   ["all", t("remote.taskFilterAll")],
                   [
@@ -1706,7 +1796,7 @@ function renderRecentTasksCard(locale) {
                                 ? `<div class="df-task-notice ${blockInfo.isDanger ? "is-danger" : ""}">${icon("alert")}<span>${esc(blockInfo.banner)}</span></div>`
                                 : ""
                             }
-                            <div class="df-task-tools"><a class="df-btn df-btn-sm" href="#/collaboration?task=${encodeURIComponent(task.taskId)}">${esc(t("tasks.trace"))}</a><button type="button" class="df-btn df-btn-sm" data-follow="${esc(task.taskId)}">${esc(t("tasks.follow"))}</button></div>
+                            <div class="df-task-tools"><a class="df-btn df-btn-sm" href="#/collaboration?task=${encodeURIComponent(task.taskId)}">${esc(t("tasks.trace"))}</a>${task.status === "completed" && task.resolvedConvId ? `<button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" data-view-task-traj="${esc(task.taskId)}">${icon("trajectories")}<span>${esc(t("remote.viewResultTraj"))}</span></button>` : ""}<button type="button" class="df-btn df-btn-sm" data-follow="${esc(task.taskId)}">${esc(t("tasks.follow"))}</button></div>
                             ${task.result ? `<div style="margin-bottom:8px"><strong style="font-size:11.5px;color:var(--green-text)">${esc(t("remote.resultLabel"))}</strong><pre class="df-pre">${esc(task.result)}</pre></div>` : ""}
                             ${task.error ? `<div style="margin-bottom:8px"><strong style="font-size:11.5px;color:var(--red-text)">${esc(t("remote.errorLabel"))}</strong><pre class="df-pre">${esc(task.error)}</pre></div>` : ""}
                             <details class="df-details">
@@ -1807,6 +1897,11 @@ function bindRecentTasksCard(container, ctx) {
     changePage(0);
   });
 
+  for (const button of slot.querySelectorAll("[data-view-task-traj]"))
+    button.onclick = () => {
+      const task = state.tasks.find((item) => item.taskId === button.dataset.viewTaskTraj);
+      if (task) void navigateToTaskTrajectory(task, state.selectedClientId, button, ctx);
+    };
   for (const button of slot.querySelectorAll("[data-follow]"))
     button.onclick = () => {
       const task = state.tasks.find((item) => item.taskId === button.dataset.follow);
@@ -2089,22 +2184,9 @@ function bindAgentSubTab(container, client, ctx) {
     }
   });
 
-  container.querySelector("#rc-view-stream-traj")?.addEventListener("click", () => {
-    const liveCtx = state.lastCtx || ctx;
-    const task = state.activeTask;
-    if (!task) return;
-    const convId = task.resolvedConvId || "";
-    const trajs = liveCtx.trajectories || [];
-    const matched = convId
-      ? trajs.find((it) => it.conversationId === convId || it.id === `conv-${convId}`)
-      : null;
-    if (matched) {
-      liveCtx.navigate("trajectories", { trajectoryId: matched.id });
-    } else {
-      liveCtx.navigate("trajectories", {
-        client: task.resolvedClientId || task.target?.clientId || clientId,
-      });
-    }
+  container.querySelector("#rc-view-stream-traj")?.addEventListener("click", (e) => {
+    if (!state.activeTask) return;
+    void navigateToTaskTrajectory(state.activeTask, clientId, e.currentTarget, ctx);
   });
 
   container.querySelector("#rc-copy-stream")?.addEventListener("click", async (e) => {
@@ -2655,6 +2737,14 @@ function renderConvsSubTab(_client, locale) {
   const messages = Array.isArray(detail?.messages)
     ? detail.messages.filter((m) => m && typeof m === "object")
     : [];
+  const totalMessages =
+    typeof detail?.totalMessages === "number" && detail.totalMessages > messages.length
+      ? detail.totalMessages
+      : messages.length;
+  const msgCountLabel =
+    totalMessages > messages.length
+      ? `${messages.length} / ${totalMessages}`
+      : `${messages.length}`;
 
   return `
     <div class="df-convs-grid">
@@ -2705,7 +2795,7 @@ function renderConvsSubTab(_client, locale) {
             ? renderEmptyState({ title: t("remote.convSelectPrompt"), compact: true })
             : `
                 <div class="df-card-header">
-                  <div class="df-card-title" style="flex:1 1 180px;min-width:0"><span class="truncate" title="${esc(detailTitle)}">${esc(detailTitle)}</span></div>
+                  <div class="df-card-title" style="flex:1 1 180px;min-width:0"><span class="truncate" title="${esc(detailTitle)}">${esc(detailTitle)}</span>${!state.convDetailLoading && !state.convDetailError && messages.length > 0 ? `<span class="df-nav-badge" title="${esc(msgCountLabel)}">${esc(msgCountLabel)}</span>` : ""}</div>
                   <div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">
                     <button type="button" class="df-btn df-btn-sm" id="cv-focus">${esc(t("remote.convSelect"))}</button>
                     <button type="button" class="df-btn df-btn-sm" id="cv-rename">${esc(t("remote.convRename"))}</button>
@@ -2736,20 +2826,28 @@ function renderConvsSubTab(_client, locale) {
                                         ? "df-pill-green"
                                         : "df-pill-blue";
                                   const isStringContent = typeof m.content === "string";
-                                  const contentText = isStringContent
+                                  const rawContent = isStringContent
                                     ? m.content.trim()
-                                    : prettyJson(m.content);
+                                    : m.content !== undefined && m.content !== null
+                                      ? prettyJson(m.content)
+                                      : "";
+                                  const contentText =
+                                    rawContent ||
+                                    (m.toolResult !== undefined && m.toolResult !== null
+                                      ? prettyJson(m.toolResult)
+                                      : "");
+                                  const msgTs = m.timestamp || m.createdAt || m.updatedAt;
                                   const toolCalls = Array.isArray(m.toolCalls) ? m.toolCalls : [];
                                   return `
                                 <div class="df-conv-msg">
                                   <div class="df-conv-msg-head">
                                     <span class="df-pill ${pillCls}">${esc(role)}</span>
-                                    ${m.timestamp ? `<span class="muted" style="font-size:11px">${esc(formatTime(m.timestamp))}</span>` : ""}
+                                    ${msgTs ? `<span class="muted" style="font-size:11px">${esc(formatTime(msgTs))}</span>` : ""}
                                     ${contentText ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" style="margin-left:auto" data-cv-copy="${esc(contentText)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
                                   </div>
                                   ${
                                     contentText
-                                      ? isStringContent && role !== "tool"
+                                      ? isStringContent && rawContent && role !== "tool"
                                         ? `<div class="df-msg-text">${esc(contentText)}</div>`
                                         : `<pre class="df-pre" style="width:100%">${esc(contentText)}</pre>`
                                       : ""

@@ -1483,9 +1483,27 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 8px 12px;
   flex-wrap: wrap;
   background: var(--bg-panel);
+}
+
+.df-task-filters-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.df-task-filters-right {
+  margin-left: auto;
+}
+
+.df-filter-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
+  flex-shrink: 0;
 }
 
 .df-task-notice {
@@ -3262,11 +3280,11 @@ textarea {
 
 .df-mini-stat-sub {
   font-size: 10.5px;
+  line-height: 1.35;
   color: var(--text-muted);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin-top: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
