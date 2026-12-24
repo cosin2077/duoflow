@@ -185,6 +185,11 @@ export function renderSyncView(container, ctx, opts = {}) {
                   </div>
                 </div>
                 ${
+                  history.length > 0
+                    ? `<p class="df-flow-note" style="margin:0;padding:8px 16px;border-bottom:1px solid var(--border);font-size:12px">${esc(t("sync.historyRestoreHint"))}</p>`
+                    : ""
+                }
+                ${
                   history.length === 0
                     ? renderEmptyState({ title: t("common.noData"), compact: true })
                     : `<div class="df-list">

@@ -237,7 +237,7 @@ test("view-remote clears per-client conversation/parent state on switch and pres
   );
   assert.match(
     source,
-    /function clearPerClientState\(\) \{[\s\S]*?state\.convMode = "last";[\s\S]*?state\.convIdInput = "";[\s\S]*?state\.parentTaskId = "";/,
+    /function clearPerClientState\(\) \{[\s\S]*?state\.convMode = "new";[\s\S]*?state\.convIdInput = "";[\s\S]*?state\.parentTaskId = "";/,
   );
   // Resetting task filters inside remote view must not silently flip remoteTaskScope from device to all
   const resetMatch = source.match(/#rc-reset-task-filters[\s\S]*?changePage\(0\);/);

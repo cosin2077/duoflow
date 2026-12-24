@@ -53,6 +53,17 @@ function computeOverviewData(ctx) {
     0,
   );
   const runningTasks = Number(remote.activeCount ?? 0);
+  const finishedTasks =
+    Number(remote.statusCounts?.completed || 0) +
+    Number(remote.statusCounts?.failed || 0) +
+    Number(remote.statusCounts?.cancelled || 0);
+  const queuedTasks =
+    Number(remote.statusCounts?.queued || 0) +
+    Number(remote.statusCounts?.dispatched || 0) +
+    Number(remote.statusCounts?.claimed || 0);
+  const archivedClientsCount = Number(
+    remote.archivedClients ?? Math.max(0, (ctx.allClients || []).length - clientsList.length),
+  );
   const scheduledCount = Number(remote.scheduledCount ?? a2a.scheduledCount ?? 0);
   const attentionCount = Number(remote.attentionCount ?? a2a.attentionCount ?? 0);
   const quotaPct =
@@ -64,6 +75,7 @@ function computeOverviewData(ctx) {
     onlineClientsCount,
     offlineClientsCount,
     totalClientsCount,
+    archivedClientsCount,
     a2a,
     traj,
     storage,
@@ -72,10 +84,23 @@ function computeOverviewData(ctx) {
     archives,
     totalTasks,
     runningTasks,
+    finishedTasks,
+    queuedTasks,
     scheduledCount,
     attentionCount,
     quotaPct,
   };
+}
+
+function formatTasksSubText(d) {
+  const parts = [];
+  if (d.queuedTasks > 0) parts.push(`${formatNumber(d.queuedTasks)} ${t("overview.tasksQueued")}`);
+  if (d.scheduledCount > 0)
+    parts.push(`${formatNumber(d.scheduledCount)} ${t("overview.a2aScheduledPill")}`);
+  if (d.finishedTasks > 0 || parts.length === 0) {
+    parts.push(`${formatNumber(d.finishedTasks)} ${t("overview.tasksFinished")}`);
+  }
+  return parts.join(" · ");
 }
 
 function renderA2aStripMarkup(a2a) {
@@ -152,10 +177,7 @@ function patchOverviewInPlace(container, ctx) {
   }
 
   setText("#ov-val-tasks", formatNumber(d.totalTasks));
-  setText(
-    "#ov-sub-tasks",
-    `${formatNumber(d.remote.activePulls)} ${t("overview.activePulls")}${d.scheduledCount > 0 ? ` · ${formatNumber(d.scheduledCount)} ${t("overview.a2aScheduledPill")}` : ""}`,
-  );
+  setText("#ov-sub-tasks", formatTasksSubText(d));
   const runPill = container.querySelector("#ov-pill-running");
   if (runPill) {
     runPill.style.display = d.runningTasks > 0 ? "" : "none";
@@ -199,7 +221,7 @@ function patchOverviewInPlace(container, ctx) {
   }
   setText(
     "#ov-server-uptime",
-    `${t("overview.uptime")} ${formatUptime(d.server.uptime)} · ${d.server.basePath || "/api"}`,
+    `${t("overview.uptime")} ${formatUptime(d.server.uptime)} · ${d.server.basePath || "/api"} · ${formatNumber(d.remote.activePulls)} ${t("overview.activePulls")}`,
   );
   setText(
     "#ov-btn-config-sync",
@@ -224,7 +246,7 @@ function patchOverviewInPlace(container, ctx) {
   // Only refresh dynamic list containers if no descendant inside them holds focus
   const fleetBody = container.querySelector("#ov-fleet-body");
   if (fleetBody && !fleetBody.contains(document.activeElement)) {
-    fleetBody.innerHTML = renderFleetCardBody(ctx.clients || [], locale);
+    fleetBody.innerHTML = renderFleetCardBody(ctx.clients || [], locale, d.archivedClientsCount);
     bindFleetRows(fleetBody, ctx.navigate);
   }
   const trajBody = container.querySelector("#ov-traj-body");
@@ -234,7 +256,7 @@ function patchOverviewInPlace(container, ctx) {
   }
 }
 
-function renderFleetCardBody(clients, locale) {
+function renderFleetCardBody(clients, locale, archivedCount = 0) {
   if (clients.length === 0) {
     return renderEmptyState({
       iconName: "remote",
@@ -269,7 +291,7 @@ function renderFleetCardBody(clients, locale) {
         <div class="df-row-right">
           ${
             !isOnline && trajCnt > 0
-              ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-open-client-traj="${esc(c.clientId)}">${esc(t("fleet.viewTrajectories"))}</button>`
+              ? `<button type="button" class="df-btn df-btn-sm" data-open-client-traj="${esc(c.clientId)}">${icon("trajectories")}<span>${esc(t("fleet.viewTrajectories"))}</span></button>`
               : ""
           }
           <span class="df-btn df-btn-sm">${esc(isOnline ? t("overview.openConsole") : t("fleet.viewDetails"))}</span>
@@ -277,7 +299,12 @@ function renderFleetCardBody(clients, locale) {
       </div>`;
       })
       .join("")}
-  </div>`;
+  </div>
+  ${
+    archivedCount > 0
+      ? `<div class="df-fleet-archived-foot"><button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto-agents="1">${esc(t("overview.archivedDevicesNote").replace("{count}", formatNumber(archivedCount)))} →</button></div>`
+      : ""
+  }`;
 }
 
 function renderTrajCardBody(recentTraj, locale) {
@@ -333,6 +360,12 @@ function bindFleetRows(root, navigate) {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       navigate("trajectories", { client: btn.getAttribute("data-open-client-traj") });
+    });
+  });
+  root.querySelectorAll("[data-goto-agents]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      navigate("agents");
     });
   });
   root.querySelectorAll("[data-open-client]").forEach((el) => {
@@ -400,7 +433,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
             </div>
             <div class="df-kpi-value" id="ov-val-tasks">${formatNumber(d.totalTasks)}</div>
           </div>
-          <div class="df-kpi-sub" id="ov-sub-tasks">${formatNumber(d.remote.activePulls)} ${esc(t("overview.activePulls"))}${d.scheduledCount > 0 ? ` · ${formatNumber(d.scheduledCount)} ${esc(t("overview.a2aScheduledPill"))}` : ""}</div>
+          <div class="df-kpi-sub" id="ov-sub-tasks">${esc(formatTasksSubText(d))}</div>
         </button>
 
         <button type="button" class="df-card df-kpi-card" data-kpi-nav="sync">
@@ -429,7 +462,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
             </button>
           </div>
           <div id="ov-fleet-body" style="flex:1;display:flex;flex-direction:column">
-            ${renderFleetCardBody(clients, locale)}
+            ${renderFleetCardBody(clients, locale, d.archivedClientsCount)}
           </div>
         </div>
 
@@ -455,7 +488,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
             <span>${esc(t("overview.serverInfo"))}</span>
             <span class="df-pill mono" id="ov-server-ver" style="${d.server.version ? "" : "display:none"}">${d.server.version ? `v${esc(d.server.version)}` : ""}</span>
             <span class="muted" id="ov-server-uptime" style="font-weight:400;font-size:12px">
-              ${esc(t("overview.uptime"))} ${esc(formatUptime(d.server.uptime))} · ${esc(d.server.basePath || "/api")}
+              ${esc(t("overview.uptime"))} ${esc(formatUptime(d.server.uptime))} · ${esc(d.server.basePath || "/api")} · ${formatNumber(d.remote.activePulls)} ${esc(t("overview.activePulls"))}
             </span>
           </div>
           <div class="df-server-links">

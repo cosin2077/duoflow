@@ -732,6 +732,7 @@ export function computeTrajectoryAnalytics(
   let abortedCount = 0;
   let issueCount = 0;
   let untriagedIssues = 0;
+  let triageEligibleCount = 0;
   let totalTokens = 0;
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
@@ -845,7 +846,10 @@ export function computeTrajectoryAnalytics(
     if (isIssue) issueCount += 1;
 
     const triage = item.triageStatus ?? "untriaged";
-    triageBreakdown[triage] += 1;
+    if (isIssue || triage !== "untriaged") {
+      triageEligibleCount += 1;
+      triageBreakdown[triage] += 1;
+    }
     if (isIssue && triage === "untriaged") untriagedIssues += 1;
 
     const tok = item.totalTokens ?? 0;
@@ -1049,6 +1053,7 @@ export function computeTrajectoryAnalytics(
       abortedCount,
       issueCount,
       untriagedIssues,
+      triageEligibleCount,
       successRate: filtered.length > 0 ? completedCount / filtered.length : null,
       avgDurationMs,
       p50DurationMs: percentile(durations, 50),

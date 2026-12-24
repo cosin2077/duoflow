@@ -853,3 +853,65 @@ test("GET /console/clients merges online, persistent offline, and legacy traject
   assert.equal(restoreRes.statusCode, 200);
   assert.equal(restoreRes.json().client.archived, undefined);
 });
+
+test("online devices keep stable name order across alternating heartbeats", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "duoflow-console-stable-sort-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = loadConfig(
+    [],
+    { WA_ROOT: root, WA_AUTH_TOKEN: "stable-token" },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  const bearer = { authorization: "Bearer stable-token" };
+  let seq = 1;
+  const register = (clientId: string, clientName: string) =>
+    app.inject({
+      method: "POST",
+      url: `${API}/remote-control/pull`,
+      headers: bearer,
+      payload: {
+        registerOnly: true,
+        endpoint: {
+          clientId,
+          clientName,
+          documentId: `doc-${clientId}`,
+          documentSequence: seq++,
+          tab: {
+            tabId: `tab-${clientId}`,
+            host: "example.com",
+            url: "https://example.com/",
+            title: "Example",
+            state: "ready",
+          },
+        },
+      },
+    });
+
+  // Register Zebra first, then Alpha later (so Alpha has newer lastSeenAt)
+  assert.equal((await register("ext:zebra", "DuoFlow Browser · Zebra")).statusCode, 200);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal((await register("ext:alpha", "DuoFlow Browser · Alpha")).statusCode, 200);
+
+  const list1 = (
+    await app.inject({ method: "GET", url: `${API}/console/clients`, headers: bearer })
+  ).json();
+  assert.deepEqual(
+    list1.clients.map((c: { clientId: string }) => c.clientId),
+    ["ext:alpha", "ext:zebra"],
+  );
+
+  // Now Zebra heartbeats AFTER Alpha — order must stay stably Alpha then Zebra
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal((await register("ext:zebra", "DuoFlow Browser · Zebra")).statusCode, 200);
+
+  const list2 = (
+    await app.inject({ method: "GET", url: `${API}/console/clients`, headers: bearer })
+  ).json();
+  assert.deepEqual(
+    list2.clients.map((c: { clientId: string }) => c.clientId),
+    ["ext:alpha", "ext:zebra"],
+  );
+});

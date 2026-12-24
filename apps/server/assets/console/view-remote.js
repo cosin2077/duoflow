@@ -14,6 +14,7 @@ import {
   captureError,
   dismissAllDialogs,
   esc,
+  formatBytes,
   formatCapturedError,
   formatDuration,
   formatNumber,
@@ -53,7 +54,7 @@ const state = {
   action: "agent.run",
   tabId: "",
   tabAutoBound: false,
-  convMode: "last",
+  convMode: "new",
   convIdInput: "",
   convLabel: "",
   openUrl: "",
@@ -116,7 +117,7 @@ const state = {
 function clearPerClientState() {
   state.tabId = "";
   state.tabAutoBound = false;
-  state.convMode = "last";
+  state.convMode = "new";
   state.convIdInput = "";
   state.convLabel = "";
   state.parentTaskId = "";
@@ -154,7 +155,7 @@ export function resetRemoteState() {
   state.a2aGuidePrompt = "";
   state.subTab = "agent";
   state.action = "agent.run";
-  state.convMode = "last";
+  state.convMode = "new";
   state.convIdInput = "";
   state.convLabel = "";
   state.tabAutoBound = false;
@@ -1528,7 +1529,7 @@ function renderFleetItemMarkup(c, allClients, locale) {
       <div class="df-row-meta">
         ${
           isOnline
-            ? `<span class="mono truncate" style="max-width:128px" title="${esc(c.clientId)}">${esc(shortClientId(c.clientId))}</span>
+            ? `<span class="mono truncate" style="max-width:116px" title="${esc(c.clientId)}">${esc(shortClientId(c.clientId))}</span>
                <span>${esc(formatTabCount((c.tabs || []).length))}</span>`
             : `${c.extensionVersion ? `<span class="mono">v${esc(c.extensionVersion)}</span>` : ""}
                ${trajCnt > 0 ? `<span>${formatNumber(trajCnt)} ${esc(t("fleet.trajUnit"))}</span>` : ""}
@@ -1759,6 +1760,21 @@ function renderComposerConvContext(client, ctx) {
   `;
 }
 
+function renderContinueConvHint(client) {
+  const known = collectClientConversations(client, state.convs);
+  const latestFromState = Array.isArray(state.convs) && state.convs.length > 0 ? state.convs[0] : null;
+  const latest = latestFromState || (known.length > 0 ? known[0] : null);
+  if (!latest && state.convsLoading) {
+    return `${esc(t("remote.continuePreview"))}: <span class="muted">${esc(t("common.loading"))}</span>`;
+  }
+  if (!latest) {
+    return `${esc(t("remote.continuePreview"))}: <strong>${esc(t("remote.continueUnknown"))}</strong>`;
+  }
+  const title = latest.title || latest.id || t("remote.continueUnknown");
+  const msgCount = Number(latest.messageCount ?? latest.messagesCount ?? 0);
+  return `${esc(t("remote.continuePreview"))}: <strong class="truncate" title="${esc(title)}">${esc(title)}</strong>${msgCount > 0 ? ` <span class="mono">(${formatNumber(msgCount)} ${esc(t("remote.msgsUnit"))})</span>` : ""}`;
+}
+
 function renderAgentSubTab(client, locale, ctx) {
   const activeTask = doesTaskBelongToClient(state.activeTask, client.clientId)
     ? state.activeTask
@@ -1798,16 +1814,16 @@ function renderAgentSubTab(client, locale, ctx) {
         : `<div class="df-composer-box">
       <div class="df-composer-row">
         <select class="df-select" id="rc-action" aria-label="${esc(t("remote.action"))}">
-          <option value="agent.run" ${state.action === "agent.run" ? "selected" : ""}>agent.run</option>
-          <option value="agent.steer" ${state.action === "agent.steer" ? "selected" : ""}>agent.steer</option>
-          <option value="tab.open_run" ${state.action === "tab.open_run" ? "selected" : ""}>tab.open_run</option>
+          <option value="agent.run" ${state.action === "agent.run" ? "selected" : ""}>${esc(t("remote.actionRunOpt"))}</option>
+          <option value="agent.steer" ${state.action === "agent.steer" ? "selected" : ""}>${esc(t("remote.actionSteerOpt"))}</option>
+          <option value="tab.open_run" ${state.action === "tab.open_run" ? "selected" : ""}>${esc(t("remote.actionOpenRunOpt"))}</option>
         </select>
         <div id="rc-target-slot" class="df-composer-target-slot">
           ${renderComposerTargetSlot(client)}
         </div>
         <select class="df-select" id="rc-conv-mode" aria-label="${esc(t("remote.convMode"))}">
-          <option value="last" ${state.convMode === "last" ? "selected" : ""}>${esc(t("remote.convLast"))}</option>
           <option value="new" ${state.convMode === "new" ? "selected" : ""}>${esc(t("remote.convNew"))}</option>
+          <option value="last" ${state.convMode === "last" ? "selected" : ""}>${esc(t("remote.convLast"))}</option>
           <option value="id" ${state.convMode === "id" ? "selected" : ""}>${esc(t("remote.convId"))}</option>
         </select>
         <input class="df-input mono df-conv-id-input" id="rc-conv-id" style="${state.convMode === "id" ? "" : "display:none"}" aria-label="${esc(t("remote.convId"))}" placeholder="conversation_..." value="${esc(state.convIdInput)}">
@@ -1821,6 +1837,7 @@ function renderAgentSubTab(client, locale, ctx) {
           <span class="truncate">${esc(t("remote.targetLabel"))}: <strong style="color:var(--text-secondary);font-weight:500">${esc(client.clientName || client.clientId)}</strong></span>
           ${client.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
           <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-copy-cid" aria-label="${esc(t("common.copyId"))}" title="${esc(client.clientId)}">${icon("copy")}</button>
+          <span id="rc-continue-hint" class="df-continue-hint" style="${state.convMode === "last" ? "" : "display:none"}">${renderContinueConvHint(client)}</span>
         </span>
         <div class="df-schedule-wrap">
           <label class="df-schedule-label" for="rc-schedule-at">${icon("clock")}<span>${esc(t("remote.scheduleHint"))}</span></label>
@@ -2000,7 +2017,7 @@ function renderRecentTasksCard(locale) {
                       !state.eventSource ||
                       state.streamStatus === "closed");
                   return `
-                    <div class="df-task-group">
+                    <div class="df-task-group ${isOpen ? "is-open" : ""}">
                       <div class="df-row is-clickable ${isOpen ? "is-selected" : ""}" role="button" tabindex="0" aria-expanded="${isOpen}" data-inspect-task="${esc(task.taskId)}">
                         <div class="df-row-main">
                           <div class="df-row-title">
@@ -2036,7 +2053,7 @@ function renderRecentTasksCard(locale) {
                       </div>
                       <div class="df-collapse ${isOpen ? "is-open" : ""}" data-task-detail="${esc(task.taskId)}" ${isOpen ? "" : "inert"}>
                         <div class="df-collapse-inner">
-                          <div style="padding:10px 14px;background:var(--bg-panel);border-bottom:1px solid var(--border)">
+                          <div class="df-task-drawer-body">
                             ${
                               blockInfo?.banner
                                 ? `<div class="df-task-notice ${blockInfo.isDanger ? "is-danger" : ""}">${icon("alert")}<span>${esc(blockInfo.banner)}</span></div>`
@@ -2201,6 +2218,8 @@ function bindRecentTasksCard(container, ctx) {
         const open = rid === state.inspectedTaskId;
         row.classList.toggle("is-selected", open);
         row.setAttribute("aria-expanded", String(open));
+        row.closest(".df-task-group")?.classList.toggle("is-open", open);
+        row.querySelector(".df-task-chevron")?.classList.toggle("is-open", open);
       });
       slot.querySelectorAll("[data-task-detail]").forEach((panel) => {
         const rid = panel.getAttribute("data-task-detail");
@@ -2342,6 +2361,24 @@ function bindAgentSubTab(container, client, ctx) {
       if (state.convMode === "id") idInput.focus();
     }
     refreshConvContextBar();
+    const hintEl = container.querySelector("#rc-continue-hint");
+    if (hintEl) {
+      hintEl.style.display = state.convMode === "last" ? "" : "none";
+      hintEl.innerHTML = renderContinueConvHint(client);
+    }
+    if (
+      state.convMode === "last" &&
+      client.online &&
+      state.convs.length === 0 &&
+      !state.convsLoading
+    ) {
+      void loadConversations(clientId, () => {
+        const el = container.querySelector("#rc-continue-hint");
+        if (el && state.selectedClientId === clientId && state.convMode === "last") {
+          el.innerHTML = renderContinueConvHint(client);
+        }
+      });
+    }
   });
 
   container.querySelector("#rc-conv-id")?.addEventListener("input", (e) => {
@@ -3192,7 +3229,12 @@ function renderConvsSubTab(_client, locale) {
                                     contentText
                                       ? isStringContent && rawContent && role !== "tool"
                                         ? `<div class="df-msg-text">${esc(contentText)}</div>`
-                                        : `<pre class="df-pre" style="width:100%">${esc(contentText)}</pre>`
+                                        : role === "tool"
+                                          ? `<details class="df-details" style="width:100%">
+                                              <summary>${icon("chevron")}<span>${esc(t("remote.toolResultLabel"))} · ${esc(formatBytes(new TextEncoder().encode(contentText).length))}</span></summary>
+                                              <div class="df-details-body"><pre class="df-pre" style="width:100%">${esc(contentText)}</pre></div>
+                                            </details>`
+                                          : `<pre class="df-pre" style="width:100%">${esc(contentText)}</pre>`
                                       : ""
                                   }
                                   ${
@@ -3514,7 +3556,9 @@ export function renderAgents(container, ctx, isPoll = false) {
   const effectivePrompt = state.a2aGuidePrompt || t("a2a.defaultPrompt");
   const a2aEnabled = Boolean(a2a?.enabled && a2a?.endpointUrl);
   const a2aGuideOpen =
-    state.a2aGuideOpen !== null ? state.a2aGuideOpen : (a2a?.taskCount ?? 0) === 0;
+    state.a2aGuideOpen !== null
+      ? state.a2aGuideOpen
+      : realClients.length === 0 && (a2a?.taskCount ?? 0) === 0;
   const sendCurl = a2aEnabled
     ? buildA2aCurlSend(a2a.endpointUrl, state.a2aGuideClientId, state.a2aGuideUrl, effectivePrompt)
     : "";
@@ -3549,7 +3593,7 @@ export function renderAgents(container, ctx, isPoll = false) {
      </div>
      <div style="display:flex;gap:6px;flex-wrap:wrap">
        <button type="button" class="df-btn df-btn-sm" id="df-a2a-access">${esc(t("a2a.accessBtn"))}</button>
-       <button type="button" class="df-btn df-btn-sm" id="df-a2a-tasks">${esc(t("nav.tasks"))} · ${a2a?.taskCount ?? 0}</button>
+       <button type="button" class="df-btn df-btn-sm" id="df-a2a-tasks">${esc(t("a2a.tasksBtn"))} · ${a2a?.taskCount ?? 0}</button>
      </div>
    </div>
    ${

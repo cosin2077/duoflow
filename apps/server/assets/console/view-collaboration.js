@@ -53,7 +53,7 @@ function graph(nodes, clientMap) {
    .join("")}</details>`;
      })
      .join("") ||
-   `<div class="df-flow-note" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>${tr("暂无 A2A 任务", "No A2A tasks yet")}</span><a class="df-btn df-btn-sm" href="#/agents">${tr("前往「设备」查看 A2A 接入与调用指南 →", "Open Devices for A2A setup & curl guide →")}</a></div>`
+   `<div class="df-flow-note" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>${tr("暂无 A2A 任务", "No A2A tasks yet")}</span><a class="df-btn df-btn-sm" href="#/agents">${tr("前往「Agent 与设备」查看 A2A 接入与调用指南 →", "Open Agents & Devices for A2A setup & curl guide →")}</a></div>`
 }</section>`;
 }
 
@@ -61,7 +61,7 @@ function trace(nodes, id, clientMap) {
   const index = new Map(nodes.map((n) => [n.taskId, n]));
   let root = index.get(id);
   if (!root) {
-    return `<section class="df-card"><div class="df-card-header"><strong>${tr("执行链", "Execution chain")}</strong><a class="df-btn df-btn-ghost df-btn-sm" href="#/collaboration">${tr("返回协作关系", "Back to Collaboration")}</a></div><div class="df-empty df-empty-compact"><div class="df-empty-title">${tr("任务不存在或已过期", "Task unavailable or expired")}</div><div class="df-empty-hint">${tr("链接中的任务 ID 可能已被清理或超出保留窗口。", "This task ID may have been pruned or is outside the retention window.")}</div><div class="df-empty-actions"><a class="df-btn df-btn-sm" href="#/collaboration">${tr("返回协作关系", "Back to Collaboration")}</a><a class="df-btn df-btn-sm df-btn-ghost" href="#/tasks">${esc(t("nav.tasks"))}</a></div></div></section>`;
+    return `<section class="df-card"><div class="df-card-header"><strong>${tr("执行链", "Execution chain")}</strong></div><div class="df-empty df-empty-compact"><div class="df-empty-title">${tr("任务不存在或已过期", "Task unavailable or expired")}</div><div class="df-empty-hint">${tr("任务 ID", "Task ID")}: <code class="mono">${esc(id)}</code> · ${tr("该记录可能已被清理或超出保留窗口。", "This record may have been pruned or is outside the retention window.")}</div><div class="df-empty-actions"><a class="df-btn df-btn-primary df-btn-sm" href="#/collaboration">${tr("返回协作关系", "Back to Collaboration")}</a><a class="df-btn df-btn-sm" href="#/tasks">${esc(t("nav.tasks"))}</a></div></div></section>`;
   }
   const visited = new Set();
   const children = new Map();
@@ -105,15 +105,26 @@ function permissions(access, clients, nodes, clientMap) {
   const sortedDevices = [...devices].sort((a, b) => {
     const ca = clientMap.get(a);
     const cb = clientMap.get(b);
+    const aOnline = Boolean(ca?.online);
+    const bOnline = Boolean(cb?.online);
     return (
-      Number(Boolean(cb?.online)) - Number(Boolean(ca?.online)) ||
-      Number(cb?.lastSeenAt || 0) - Number(ca?.lastSeenAt || 0) ||
+      Number(Boolean(ca?.archived)) - Number(Boolean(cb?.archived)) ||
+      Number(bOnline) - Number(aOnline) ||
+      (aOnline && bOnline ? 0 : Number(cb?.lastSeenAt || 0) - Number(ca?.lastSeenAt || 0)) ||
+      (ca?.clientName || a).localeCompare(cb?.clientName || b) ||
       a.localeCompare(b)
     );
   });
+  const activeDevices = [];
+  const archivedDevices = [];
+  for (const devId of sortedDevices) {
+    const info = clientMap.get(devId);
+    if (info?.archived || !info) archivedDevices.push(devId);
+    else activeDevices.push(devId);
+  }
   const locale = getLocale();
   const titles = [tr("远控派发", "Remote tasks"), "A2A", tr("实时操作", "Live RPC")];
-  const row = (id, rule) => {
+  const row = (id, rule, readOnly = false) => {
     const info = id ? clientMap.get(id) : null;
     const isArchived = Boolean(info?.archived);
     const isHistorical = Boolean(id && !info);
@@ -133,19 +144,32 @@ function permissions(access, clients, nodes, clientMap) {
           ${info?.lastSeenAt ? `<span class="muted" style="font-size:11px">${esc(formatRelativeTime(info.lastSeenAt, locale))}</span>` : ""}
         </span>`
       : esc(tr("租户总开关", "Tenant controls"));
-    return `<fieldset class="df-rule ${isArchived || isHistorical ? "is-archived" : ""}" data-device="${esc(id)}"><legend>${legendHtml}</legend>
- ${channels.map((key, i) => `<label><input type="checkbox" name="${key}" ${rule?.[key] === false ? "" : "checked"}> ${titles[i]}</label>`).join("")}</fieldset>`;
+    return `<fieldset class="df-rule ${isArchived || isHistorical ? "is-archived" : ""}" data-device="${esc(id)}" ${readOnly ? "disabled" : ""}><legend>${legendHtml}</legend>
+ ${channels.map((key, i) => `<label><input type="checkbox" name="${key}" ${rule?.[key] === false ? "" : "checked"} ${readOnly ? "disabled" : ""}> ${titles[i]}</label>`).join("")}</fieldset>`;
   };
   return `<form class="df-card" id="df-access"><div class="df-card-header"><strong>${t("nav.access")}</strong><button class="df-btn df-btn-primary" disabled>${t("common.save")}</button></div>
- <p class="df-flow-note">${tr("总开关关闭后，设备无法单独开启。实时操作包括读取页面、脚本和会话。限制某设备派发后，须明确指定获准的目标。已创建任务不受影响。", "Tenant restrictions override devices. Live RPC includes page reads, scripts and conversations. With restricted devices, specify an allowed target. Existing tasks are unaffected.")}</p>
- ${row("", access)}${sortedDevices
+ <p class="df-flow-note">${tr("总开关关闭后，设备无法单独开启。实时操作包括读取页面、脚本和会话。禁用某台设备的远控派发后，调用方须显式指定其他获准设备，不可自动路由。已创建任务不受影响。", "Tenant restrictions override devices. Live RPC includes page reads, scripts and conversations. After disabling dispatch on a device, callers must explicitly target an allowed device instead of auto-routing. Existing tasks are unaffected.")}</p>
+ ${row("", access)}${activeDevices
    .map((id) =>
      row(
        id,
        access.devices.find((d) => d.clientId === id),
+       false,
      ),
    )
-   .join("")}</form>`;
+   .join("")}${
+   archivedDevices.length > 0
+     ? `<details class="df-details df-archived-rules"><summary><span>${tr(`已归档 / 历史设备（${archivedDevices.length} · 只读）`, `Archived / historical devices (${archivedDevices.length} · read-only)`)}</span></summary><div class="df-details-body">${archivedDevices
+         .map((id) =>
+           row(
+             id,
+             access.devices.find((d) => d.clientId === id),
+             true,
+           ),
+         )
+         .join("")}</div></details>`
+     : ""
+}</form>`;
 }
 
 export async function renderCollaboration(container, ctx, view, id, isPoll) {

@@ -62,10 +62,10 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
   const maxDayTotal = Math.max(1, ...trend.map((d) => d.total));
   const maxSignalCount = Math.max(1, ...signals.map((item) => item.count));
   const triageStatuses = ["untriaged", "investigating", "identified", "resolved", "ignored"];
-  const totalTriage = Math.max(
-    1,
-    triageStatuses.reduce((sum, k) => sum + Number(triage[k] || 0), 0),
-  );
+  const triageSum = triageStatuses.reduce((sum, k) => sum + Number(triage[k] || 0), 0);
+  const triageEligible = Number(s.triageEligibleCount ?? triageSum);
+  const totalTriage = Math.max(1, triageEligible);
+  const showBarCounts = trend.length > 0 && trend.length <= 10;
   const otherOutcomeCount = Math.max(
     0,
     Number(s.filtered ?? s.total ?? 0) -
@@ -117,7 +117,7 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
         <div class="df-mini-stat" title="${esc(`${s.avgWarmCacheHitRatio !== null && s.avgWarmCacheHitRatio !== undefined ? `${zh ? "热态" : "Warm"} ${fmtPct(s.avgWarmCacheHitRatio)} · ` : ""}In ${formatNumber(s.totalInputTokens)} · Out ${formatNumber(s.totalOutputTokens)}`)}">
           <div class="df-mini-stat-label">${esc(t("traj.analyticsAvgCache"))}</div>
           <div class="df-mini-stat-val">${esc(fmtPct(s.avgCacheHitRatio))}</div>
-          <div class="df-mini-stat-sub">${s.avgWarmCacheHitRatio !== null && s.avgWarmCacheHitRatio !== undefined ? `${zh ? "热态" : "Warm"} ${esc(fmtPct(s.avgWarmCacheHitRatio))} · ` : ""}In ${esc(formatCompactNumber(s.totalInputTokens))} · Out ${esc(formatCompactNumber(s.totalOutputTokens))}</div>
+          <div class="df-mini-stat-sub">${s.avgWarmCacheHitRatio !== null && s.avgWarmCacheHitRatio !== undefined ? `<span class="df-nowrap">${zh ? "热态" : "Warm"} ${esc(fmtPct(s.avgWarmCacheHitRatio))}</span> · ` : ""}<span class="df-nowrap">In ${esc(formatCompactNumber(s.totalInputTokens))}</span> · <span class="df-nowrap">Out ${esc(formatCompactNumber(s.totalOutputTokens))}</span></div>
         </div>
         <div class="df-mini-stat">
           <div class="df-mini-stat-label">${esc(t("traj.analyticsToolFailRate"))}</div>
@@ -135,7 +135,11 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
         <div class="df-card df-card-tight">
           <div class="df-card-header">
             <div class="df-card-title">${esc(t("traj.analyticsTrendTitle"))}</div>
-            <span class="muted" style="font-size:11px">${trend.length}d</span>
+            <div class="df-trend-legend">
+              <span class="df-trend-legend-item"><i class="df-trend-swatch is-total"></i>${esc(t("traj.analyticsTrendTotal"))}</span>
+              <span class="df-trend-legend-item"><i class="df-trend-swatch is-issue"></i>${esc(t("traj.analyticsTrendIssues"))}</span>
+              <span class="muted mono" style="font-size:11px">${trend.length}d</span>
+            </div>
           </div>
           <div style="padding:14px 16px">
             ${
@@ -149,6 +153,7 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
                         const shortDate = d.date.slice(5);
                         return `
                           <div class="df-trend-col" title="${esc(`${d.date}: ${d.total} total, ${d.issues} issues, ${formatNumber(d.totalTokens)} tok`)}">
+                            ${showBarCounts ? `<span class="df-trend-val mono">${formatNumber(d.total)}${d.issues > 0 ? `<em class="df-trend-val-issue">/${formatNumber(d.issues)}</em>` : ""}</span>` : ""}
                             <div class="df-trend-bar-track">
                               <div class="df-trend-bar" style="height:${totalH}%">
                                 ${issuePct > 0 ? `<div class="df-trend-bar-issue" style="height:${issuePct}%"></div>` : ""}
@@ -194,12 +199,13 @@ export function renderAnalyticsDashboard(analytics, opts = {}) {
       <div class="df-card df-card-tight">
         <div class="df-card-header">
           <div class="df-card-title">${esc(t("traj.analyticsTriageTitle"))}</div>
+          <span class="muted mono" style="font-size:11.5px">${esc(t("traj.analyticsTriageScope"))} · ${formatNumber(triageEligible)} / ${formatNumber(s.filtered)}</span>
         </div>
         <div class="df-triage-strip">
           ${triageStatuses
             .map((st) => {
               const cnt = Number(triage[st] || 0);
-              const pct = Math.round((cnt / totalTriage) * 100);
+              const pct = triageEligible > 0 ? Math.round((cnt / totalTriage) * 100) : 0;
               return `
                 <button type="button" class="df-triage-chip-stat" data-an-drill-triage="${esc(st)}">
                   <span class="df-pill df-triage-pill-${esc(st)}">${esc(formatTriageStatus(st))}</span>

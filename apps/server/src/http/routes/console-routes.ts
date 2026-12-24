@@ -311,8 +311,9 @@ async function buildMergedConsoleClients(
     (a, b) =>
       Number(a.archived) - Number(b.archived) ||
       Number(b.online) - Number(a.online) ||
-      b.lastSeenAt - a.lastSeenAt ||
-      (a.clientName || a.clientId).localeCompare(b.clientName || b.clientId),
+      (a.online && b.online ? 0 : b.lastSeenAt - a.lastSeenAt) ||
+      (a.clientName || a.clientId).localeCompare(b.clientName || b.clientId) ||
+      a.clientId.localeCompare(b.clientId),
   );
 
   const activeClients = clients.filter((c) => !c.archived);

@@ -513,7 +513,8 @@ test("trajectory annotations, enriched v2 index, analytics aggregation, and new 
       }),
     });
     assert.equal(upA.statusCode, 200);
-    assert.ok(upA.json().id);
+    const idA = upA.json().id;
+    assert.ok(idA);
 
     // Upload trajectory B (failed tool, claude-3-7, v0.99.56)
     const upB = await app.inject({
@@ -633,16 +634,35 @@ test("trajectory annotations, enriched v2 index, analytics aggregation, and new 
     assert.equal(an.summary.completedCount, 1);
     assert.equal(an.summary.failedCount, 1);
     assert.equal(an.summary.untriagedIssues, 0);
+    assert.equal(an.summary.triageEligibleCount, 1);
     assert.equal(an.summary.totalRepeatedToolCalls, 2);
     assert.equal(an.summary.totalCompactions, 1);
     assert.equal(an.triageBreakdown.identified, 1);
-    assert.equal(an.triageBreakdown.untriaged, 1);
+    assert.equal(an.triageBreakdown.untriaged, 0);
     assert.equal(an.toolBreakdown[0].name, "click_element");
     assert.equal(an.toolBreakdown[0].failures, 1);
     assert.equal(an.modelBreakdown.length, 2);
     assert.equal(an.versionBreakdown.length, 2);
     assert.equal(an.originBreakdown.length, 2);
     assert.ok(an.trend.length >= 1);
+
+    // Manually triaging a healthy trajectory brings it into the triage queue (silent-failure QA fallback)
+    const annHealthy = await app.inject({
+      method: "PUT",
+      url: `/duoflow/api/trajectories/${idA}/annotation`,
+      headers: aliceHeaders,
+      payload: { triageStatus: "resolved", note: "Checked manually" },
+    });
+    assert.equal(annHealthy.statusCode, 200);
+    const anWithHealthyTriaged = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/console/trajectories/analytics",
+      headers: aliceHeaders,
+    });
+    assert.equal(anWithHealthyTriaged.json().summary.triageEligibleCount, 2);
+    assert.equal(anWithHealthyTriaged.json().triageBreakdown.resolved, 1);
+    assert.equal(anWithHealthyTriaged.json().triageBreakdown.identified, 1);
+    assert.equal(anWithHealthyTriaged.json().triageBreakdown.untriaged, 0);
 
     // Deleting trajectory B also removes its annotation cleanly
     const delB = await app.inject({
@@ -658,6 +678,7 @@ test("trajectory annotations, enriched v2 index, analytics aggregation, and new 
     });
     assert.equal(anAfterDel.json().summary.total, 1);
     assert.equal(anAfterDel.json().triageBreakdown.identified, 0);
+    assert.equal(anAfterDel.json().triageBreakdown.resolved, 1);
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

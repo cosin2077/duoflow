@@ -1073,7 +1073,7 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
             ${icon("overview")}
             <span>${esc(t("nav.overview"))}</span>
           </button>
-          ${["tasks", "agents", "collaboration", "access"].map((view) => `<button type="button" class="df-nav-item ${store.view === view ? "is-active" : ""}" ${store.view === view ? 'aria-current="page"' : ""} data-nav="${view}">${icon(view === "tasks" ? "trajectories" : view === "agents" ? "remote" : view)}<span>${esc(t("nav." + view))}</span></button>`).join("")}
+          ${["tasks", "agents", "collaboration", "access"].map((view) => `<button type="button" class="df-nav-item ${store.view === view ? "is-active" : ""}" ${store.view === view ? 'aria-current="page"' : ""} data-nav="${view}">${icon(view)}<span>${esc(t("nav." + view))}</span></button>`).join("")}
           <button type="button" class="df-nav-item ${store.view === "remote" ? "is-active" : ""}" ${store.view === "remote" ? 'aria-current="page"' : ""} data-nav="remote">
             ${icon("remote")}
             <span>${esc(t("nav.remote"))}</span>
@@ -1405,13 +1405,13 @@ function buildCommandItems() {
     },
     {
       group: t("cmd.groupNav"),
-      iconName: "trajectories",
+      iconName: "tasks",
       label: t("nav.tasks"),
       run: () => navigate("tasks"),
     },
     {
       group: t("cmd.groupNav"),
-      iconName: "remote",
+      iconName: "agents",
       label: t("nav.agents"),
       run: () => navigate("agents"),
     },

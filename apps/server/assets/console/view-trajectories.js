@@ -130,6 +130,7 @@ const state = {
   loadingId: null,
   skeletonTimer: null,
   mobilePane: "list", // list | detail
+  mobileKpiExpanded: false,
   detailCache: new Map(),
   errorCache: new Map(),
   inFlight: new Map(),
@@ -218,6 +219,7 @@ export function resetTrajectoriesState() {
   state.payloadHideTools = true;
   state.loadingId = null;
   state.mobilePane = "list";
+  state.mobileKpiExpanded = false;
   state.detailCache.clear();
   state.errorCache.clear();
   state.inFlight.clear();
@@ -689,6 +691,14 @@ function filterItems(items) {
     if (state.triageStatus) {
       const currentTriage = item.triageStatus || "untriaged";
       if (currentTriage !== state.triageStatus) return false;
+      if (
+        state.triageStatus === "untriaged" &&
+        !item.hasIssues &&
+        outcome !== "failed" &&
+        outcome !== "aborted"
+      ) {
+        return false;
+      }
     }
     if (!q) return true;
     const haystack = [
@@ -1826,6 +1836,12 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
         : [];
   const titleText = meta.title || indexItem?.title || renderedId;
   const triageStatus = indexItem?.triageStatus || "untriaged";
+  const isIssueTrajectory =
+    Boolean(indexItem?.hasIssues) ||
+    signals.length > 0 ||
+    outcome === "failed" ||
+    outcome === "aborted";
+  const showTriageBadge = isIssueTrajectory || triageStatus !== "untriaged";
   const extVer = meta.extensionVersion || indexItem?.extensionVersion || "";
   const clientId = meta.clientId || indexItem?.clientId || "";
   const clientName = meta.clientName || indexItem?.clientName || "";
@@ -1841,7 +1857,7 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
         <h2 class="df-inspector-title" title="${esc(titleText)}">${esc(titleText)}</h2>
         <div class="df-row-meta">
           <span class="df-pill ${statusPillClass(outcome)}">${esc(formatOutcomeLabel(outcome))}</span>
-          <button type="button" class="df-pill df-pill-action df-triage-pill-${esc(triageStatus)}" id="tr-jump-triage">${esc(formatTriageStatus(triageStatus))}</button>
+          ${showTriageBadge ? `<button type="button" class="df-pill df-pill-action df-triage-pill-${esc(triageStatus)}" id="tr-jump-triage">${esc(formatTriageStatus(triageStatus))}</button>` : ""}
           <span class="mono">${esc(renderedId)}</span>
           ${meta.origin ? `<span>${esc(meta.origin)}</span>` : ""}
           ${meta.provider?.model ? `<span class="mono">${esc(meta.provider.model)}</span>` : ""}
@@ -1903,16 +1919,28 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
         : ""
     }
 
-    <div class="df-inspector-stats">
+    <div class="df-mobile-kpi-bar">
+      <div class="df-mobile-kpi-summary">
+        <span class="df-nowrap"><strong>${formatCompactNumber(totalTokens)}</strong> ${esc(t("overview.tokUnit"))}</span>
+        <span>·</span>
+        <span class="df-nowrap"><strong>${esc(formatDuration(durationMs))}</strong></span>
+        ${toolFailures > 0 ? `<span>·</span><span class="df-nowrap" style="color:var(--red-text)"><strong>${formatNumber(toolFailures)}</strong> ${esc(t("traj.toolFailures"))}</span>` : `<span>·</span><span class="df-nowrap">${esc(cacheRate)} ${esc(t("traj.cacheHit"))}</span>`}
+      </div>
+      <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-mobile-kpi-toggle" aria-expanded="${state.mobileKpiExpanded}">
+        ${esc(state.mobileKpiExpanded ? t("traj.mobileKpiCollapse") : t("traj.mobileKpiExpand"))}
+      </button>
+    </div>
+
+    <div class="df-inspector-stats ${state.mobileKpiExpanded ? "is-mobile-open" : ""}">
       <div class="df-mini-stat" title="${esc(`Input: ${formatNumber(inputTokens)} / Output: ${formatNumber(outputTokens)}`)}">
         <div class="df-mini-stat-label">${esc(t("traj.totalTokens"))}</div>
         <div class="df-mini-stat-val">${formatNumber(totalTokens)}</div>
-        ${inputTokens > 0 ? `<div class="df-mini-stat-sub">In ${esc(formatCompactNumber(inputTokens))} · Out ${esc(formatCompactNumber(outputTokens))}</div>` : ""}
+        ${inputTokens > 0 ? `<div class="df-mini-stat-sub"><span class="df-nowrap">In ${esc(formatCompactNumber(inputTokens))}</span> · <span class="df-nowrap">Out ${esc(formatCompactNumber(outputTokens))}</span></div>` : ""}
       </div>
       <div class="df-mini-stat" title="${esc(peakPct !== null ? `${peakPct}% / ${formatNumber(ctxWindow)}` : formatNumber(peakInput))}">
         <div class="df-mini-stat-label">${esc(t("traj.peakInput"))}</div>
         <div class="df-mini-stat-val" style="${peakPct !== null && peakPct >= 85 ? "color:var(--red-text)" : ""}">${formatNumber(peakInput)}</div>
-        ${peakPct !== null ? `<div class="df-mini-stat-sub">${peakPct}% / ${esc(formatCompactNumber(ctxWindow))}</div>` : ""}
+        ${peakPct !== null ? `<div class="df-mini-stat-sub"><span class="df-nowrap">${peakPct}%</span> / <span class="df-nowrap">${esc(formatCompactNumber(ctxWindow))}</span></div>` : ""}
       </div>
       <div class="df-mini-stat" title="${esc(warmCacheRate ? (isZh ? `总命中率 ${cacheRate}（含首轮冷启动）；热阶段命中率 ${warmCacheRate}（剔除首轮冷启动）· ${formatNumber(diag.totalCacheReadTokens || 0)} read` : `Overall ${cacheRate} (incl. cold start #1); Warm ${warmCacheRate} (excl. #1) · ${formatNumber(diag.totalCacheReadTokens || 0)} read`) : cacheRate)}">
         <div class="df-mini-stat-label">${esc(t("traj.cacheHit"))}</div>
@@ -1920,9 +1948,11 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
         ${
           warmCacheRate || diag.totalCacheReadTokens
             ? `<div class="df-mini-stat-sub">${[
-                warmCacheRate ? `${isZh ? "热态" : "Warm"} ${warmCacheRate}` : "",
+                warmCacheRate
+                  ? `<span class="df-nowrap">${isZh ? "热态" : "Warm"} ${esc(warmCacheRate)}</span>`
+                  : "",
                 diag.totalCacheReadTokens
-                  ? `${formatCompactNumber(diag.totalCacheReadTokens)} read`
+                  ? `<span class="df-nowrap">${esc(formatCompactNumber(diag.totalCacheReadTokens))} read</span>`
                   : "",
               ]
                 .filter(Boolean)
@@ -1933,22 +1963,22 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.modelCalls"))}</div>
         <div class="df-mini-stat-val">${formatNumber(modelCalls)}</div>
-        ${modelErrors > 0 ? `<div class="df-mini-stat-sub" style="color:var(--red-text)">${modelErrors} err</div>` : ""}
+        ${modelErrors > 0 ? `<div class="df-mini-stat-sub" style="color:var(--red-text)"><span class="df-nowrap">${modelErrors} err</span></div>` : ""}
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.toolCalls"))}</div>
         <div class="df-mini-stat-val">${formatNumber(toolCalls)}</div>
-        ${repeats > 0 ? `<div class="df-mini-stat-sub" style="color:var(--amber-text)">${repeats} dup</div>` : ""}
+        ${repeats > 0 ? `<div class="df-mini-stat-sub" style="color:var(--amber-text)"><span class="df-nowrap">${repeats} dup</span></div>` : ""}
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.toolFailures"))}</div>
         <div class="df-mini-stat-val" style="${toolFailures > 0 ? "color:var(--red-text)" : ""}">${formatNumber(toolFailures)}</div>
-        ${compactions > 0 || autoSteer > 0 || subAgents > 0 ? `<div class="df-mini-stat-sub">${[compactions ? `C:${compactions}` : "", autoSteer ? `S:${autoSteer}` : "", subAgents ? `Sub:${subAgents}` : ""].filter(Boolean).join(" · ")}</div>` : ""}
+        ${compactions > 0 || autoSteer > 0 || subAgents > 0 ? `<div class="df-mini-stat-sub">${[compactions ? `<span class="df-nowrap">C:${compactions}</span>` : "", autoSteer ? `<span class="df-nowrap">S:${autoSteer}</span>` : "", subAgents ? `<span class="df-nowrap">Sub:${subAgents}</span>` : ""].filter(Boolean).join(" · ")}</div>` : ""}
       </div>
       <div class="df-mini-stat">
         <div class="df-mini-stat-label">${esc(t("traj.duration"))}</div>
         <div class="df-mini-stat-val">${esc(formatDuration(durationMs))}</div>
-        ${modelWorkMs > 0 ? `<div class="df-mini-stat-sub">LLM ${esc(formatDuration(modelWorkMs))}</div>` : ""}
+        ${modelWorkMs > 0 ? `<div class="df-mini-stat-sub"><span class="df-nowrap">LLM ${esc(formatDuration(modelWorkMs))}</span></div>` : ""}
       </div>
     </div>
 
@@ -2022,6 +2052,17 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
 
   pane.querySelector("#tr-jump-triage")?.addEventListener("click", () => {
     switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "triage");
+  });
+
+  pane.querySelector("#tr-mobile-kpi-toggle")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    state.mobileKpiExpanded = !state.mobileKpiExpanded;
+    const grid = pane.querySelector(".df-inspector-stats");
+    grid?.classList.toggle("is-mobile-open", state.mobileKpiExpanded);
+    btn.setAttribute("aria-expanded", String(state.mobileKpiExpanded));
+    btn.textContent = state.mobileKpiExpanded
+      ? t("traj.mobileKpiCollapse")
+      : t("traj.mobileKpiExpand");
   });
 
   pane.querySelector("#tr-start-compare")?.addEventListener("click", () => {
@@ -3457,6 +3498,10 @@ function renderTimelineTab(doc, renderedId) {
             </div>`;
         },
         renderDrawer(defaultOpen, hasTurnPrompt) {
+          const timeSpan =
+            typeof run.startedAt === "number" && typeof run.endedAt === "number"
+              ? `${formatTime(run.startedAt).split(" ").pop()} → ${formatTime(run.endedAt).split(" ").pop()}`
+              : "";
           return renderLazyDetails({
             key: drawerKey,
             cls: "df-details df-run-trace-drawer",
@@ -3472,7 +3517,7 @@ function renderTimelineTab(doc, renderedId) {
               ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
               ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
               <span class="muted mono" style="margin-left:auto;flex-shrink:0">
-                ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+                ${timeSpan ? `${esc(timeSpan)} · ` : ""}${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
               </span>
             `,
             renderBody: () => renderRunInnerBody(!hasTurnPrompt),
@@ -3545,20 +3590,47 @@ function renderTimelineTab(doc, renderedId) {
       const autoOpenDrawer = turns.length <= 2 && runCards.length <= 2;
       for (const tr of turns) {
         const hasTurnPrompt = Boolean(tr.userPrompt);
-        for (const { m, i } of tr.items) {
+        const isSimpleUserAssistantTurn =
+          tr.items.length === 2 &&
+          tr.items[0].m.role === "user" &&
+          tr.items[1].m.role === "assistant" &&
+          tr.runs.length > 0;
+        if (isSimpleUserAssistantTurn) {
+          const [userItem, assistantItem] = tr.items;
           timelineItems.push({
             kind: "msg",
-            msgIndex: i,
-            render: () => renderMessageCard(m, i, docKey, toolLookup),
+            msgIndex: userItem.i,
+            render: () => renderMessageCard(userItem.m, userItem.i, docKey, toolLookup),
           });
-        }
-        for (const rc of tr.runs) {
+          for (const rc of tr.runs) {
+            timelineItems.push({
+              kind: "run",
+              runId: rc.runId,
+              runIdx: rc.runIdx,
+              render: () => rc.renderDrawer(autoOpenDrawer, hasTurnPrompt),
+            });
+          }
           timelineItems.push({
-            kind: "run",
-            runId: rc.runId,
-            runIdx: rc.runIdx,
-            render: () => rc.renderDrawer(autoOpenDrawer, hasTurnPrompt),
+            kind: "msg",
+            msgIndex: assistantItem.i,
+            render: () => renderMessageCard(assistantItem.m, assistantItem.i, docKey, toolLookup),
           });
+        } else {
+          for (const { m, i } of tr.items) {
+            timelineItems.push({
+              kind: "msg",
+              msgIndex: i,
+              render: () => renderMessageCard(m, i, docKey, toolLookup),
+            });
+          }
+          for (const rc of tr.runs) {
+            timelineItems.push({
+              kind: "run",
+              runId: rc.runId,
+              runIdx: rc.runIdx,
+              render: () => rc.renderDrawer(autoOpenDrawer, hasTurnPrompt),
+            });
+          }
         }
       }
     } else {
@@ -4189,8 +4261,8 @@ function renderLatestPayloadTab(doc, renderedId) {
         }
       </div>
 
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <div class="df-search-wrap" style="flex:1 1 220px">
+      <div class="df-payload-toolbar">
+        <div class="df-search-wrap df-payload-search-wrap">
           <span class="df-search-icon">${icon("search")}</span>
           <input class="df-input" id="tr-payload-search" value="${esc(state.payloadSearch)}" placeholder="${esc(t("traj.payloadSearchPlaceholder"))}" aria-label="${esc(t("traj.payloadSearchPlaceholder"))}">
         </div>
@@ -4203,8 +4275,8 @@ function renderLatestPayloadTab(doc, renderedId) {
           </button>
         </div>
         <span class="muted mono" id="tr-payload-match-info" style="font-size:11.5px;${matchInfo ? "" : "display:none"}">${esc(matchInfo)}</span>
-        <button type="button" class="df-btn df-btn-sm" id="tr-copy-payload">${icon("copy")}<span>${esc(t("common.copy"))} JSON</span></button>
-        <button type="button" class="df-btn df-btn-sm" id="tr-download-payload">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
+        <button type="button" class="df-btn df-btn-sm" id="tr-copy-payload" title="${esc(view.hideSystem || view.hideTools ? t("traj.payloadCopyView") : `${t("common.copy")} JSON`)}">${icon("copy")}<span>${esc(view.hideSystem || view.hideTools ? t("traj.payloadCopyView") : `${t("common.copy")} JSON`)}</span></button>
+        <button type="button" class="df-btn df-btn-sm" id="tr-download-payload" title="${esc(view.hideSystem || view.hideTools ? t("traj.payloadExportView") : t("common.exportJson"))}">${icon("download")}<span>${esc(view.hideSystem || view.hideTools ? t("traj.payloadExportView") : t("common.exportJson"))}</span></button>
       </div>
 
       ${hiddenSystemDrawer}

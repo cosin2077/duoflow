@@ -2813,10 +2813,13 @@ textarea {
 }
 
 .df-cmd-list {
-  max-height: 356px;
+  max-height: 368px;
   overflow-y: auto;
-  padding: 6px 6px 12px;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  padding: 6px 6px 20px;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
 }
 
 .df-cmd-group {
@@ -4563,4 +4566,152 @@ textarea {
   gap: 8px;
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+/* ==================== Reflect Round 1 Polish ==================== */
+.df-nowrap {
+  white-space: nowrap;
+}
+
+.df-trend-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.df-trend-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.df-trend-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.df-trend-swatch.is-total {
+  background: var(--accent);
+}
+
+.df-trend-swatch.is-issue {
+  background: var(--amber);
+}
+
+.df-trend-val {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.df-trend-val-issue {
+  font-style: normal;
+  color: var(--amber-text);
+}
+
+.df-task-group.is-open {
+  border-left: 2px solid var(--accent);
+  background: var(--bg-panel);
+}
+
+.df-task-drawer-body {
+  padding: 10px 14px 12px 16px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.df-continue-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.df-continue-hint strong {
+  font-weight: 600;
+  max-width: 240px;
+}
+
+.df-fleet-archived-foot {
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.df-archived-rules {
+  margin-top: 10px;
+}
+
+.df-rule.is-archived label {
+  cursor: not-allowed;
+}
+
+.df-a2a-guide-body {
+  grid-template-columns: minmax(220px, 0.85fr) minmax(300px, 1.35fr);
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .df-a2a-guide-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.df-payload-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.df-payload-search-wrap {
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+
+.df-mobile-kpi-bar {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .df-mobile-kpi-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-panel);
+    font-size: 12px;
+  }
+  .df-mobile-kpi-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .df-mobile-kpi-summary strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .df-inspector-stats:not(.is-mobile-open) {
+    display: none;
+  }
 }
