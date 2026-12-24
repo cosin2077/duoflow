@@ -20,6 +20,7 @@ apps/extension/output/
 .deploy-info.md
 .bip.md
 .bip-drafts/
+.bip/
 *-LLM-key.md
 *.pem
 *.key
