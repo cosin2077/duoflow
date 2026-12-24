@@ -1222,24 +1222,22 @@ export async function registerTrajectoryRoutes(
         async () => {
           const existingItems = await loadIndexItems(tenant.paths.base);
           const conversationId = body.meta?.conversationId;
-          const supersededLegacyItems = isConversationOverwrite
-            ? existingItems.filter(
-                (item) =>
-                  item.id !== id &&
-                  conversationId !== undefined &&
-                  item.conversationId === conversationId,
-              )
-            : [];
+          const traceId = body.meta?.traceId;
+          const isCanonicalParentTrace =
+            isConversationOverwrite &&
+            conversationId !== undefined &&
+            traceId === `trace_${conversationId}`;
+          const isSupersededItem = (item: TrajectoryIndexItem): boolean =>
+            item.id !== id &&
+            ((isConversationOverwrite &&
+              conversationId !== undefined &&
+              item.conversationId === conversationId) ||
+              (isCanonicalParentTrace && item.traceId === traceId));
+          const supersededLegacyItems = existingItems.filter(isSupersededItem);
           overwritten =
             existingItems.some((item) => item.id === id) || supersededLegacyItems.length > 0;
           const remaining = existingItems.filter(
-            (item) =>
-              item.id !== id &&
-              !(
-                isConversationOverwrite &&
-                conversationId !== undefined &&
-                item.conversationId === conversationId
-              ),
+            (item) => item.id !== id && !isSupersededItem(item),
           );
           const nextItems = [summary, ...remaining];
           const keptItems = nextItems.slice(0, MAX_TRAJECTORY_FILES);

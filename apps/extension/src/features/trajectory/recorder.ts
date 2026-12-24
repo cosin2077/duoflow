@@ -98,6 +98,7 @@ type TrajectoryRunEnd = {
 
 export interface TrajectoryRunFinalizedEvent {
   runId: string;
+  parentRunId?: string;
   traceId: string;
   traceRecordId: string;
   conversationId: string;
@@ -1263,6 +1264,7 @@ export class TrajectoryRecorder {
     });
     const finalizedEvent: TrajectoryRunFinalizedEvent = {
       runId,
+      ...(context.parentRunId ? { parentRunId: context.parentRunId } : {}),
       traceId: context.traceId,
       traceRecordId: context.traceRecordId,
       conversationId: context.conversationId,

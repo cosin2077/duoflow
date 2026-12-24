@@ -15,6 +15,7 @@ import {
 } from "./recorder";
 import {
   buildServerTrajectoryPayload,
+  type ServerTrajectoryUploadPayload,
   sanitizeTrajectoryForServerUpload,
   uploadFinalizedTrajectoryToServer,
 } from "./server-upload";
@@ -989,5 +990,127 @@ describe("trajectory server auto-upload", () => {
       clientName: "Test Chrome",
       extensionVersion: "0.101.3",
     });
+  });
+
+  it("skips server upload for sub-agent child runs and uploads full conversation once when parent finishes", async () => {
+    const database = createDatabase();
+    const configured = makeSettings({
+      serverUrl: "https://server.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const finalizedEvents: TrajectoryRunFinalizedEvent[] = [];
+    const recorder = new TrajectoryRecorder(
+      database,
+      configured,
+      () => 1_764_000_000_000,
+      undefined,
+      (event) => {
+        finalizedEvents.push(event);
+      },
+    );
+
+    const parentRun = makeRun();
+    const [parentMsg] = makeMessages(parentRun.conversationId, "Run 6 review rounds");
+    if (!parentMsg) throw new Error("expected parent message");
+    await database.conversations.put({
+      id: parentRun.conversationId,
+      currentRunId: parentRun.id,
+      title: "Parent review task",
+      titleSource: "auto",
+      siteOrigin: "https://app.example",
+      messageIds: [parentMsg.id],
+      createdAt: 1_764_000_000_000,
+      updatedAt: 1_764_000_000_100,
+      revision: 1,
+    });
+    await database.messages.put(parentMsg);
+
+    const parentContext = recorder.startRun({
+      run: parentRun,
+      messages: [parentMsg],
+    });
+    if (!parentContext) throw new Error("expected parent context");
+
+    recorder.record(parentContext, "model.response", {
+      requestId: "req-parent-1",
+      status: "completed",
+      response: {
+        choices: [{ message: { role: "assistant", content: "Spawning sub-agent." } }],
+        capture: { complete: true },
+      },
+    });
+
+    // Sub-agent spawns with its own ephemeral conversationId and parentRunId pointing to parentRun.id
+    const childRun = AgentRunSchema.parse({ ...makeRun(), mode: "read_only", source: "runtime" });
+    const childContext = recorder.startRun({
+      run: childRun,
+      parentRunId: parentRun.id,
+      messages: makeMessages(childRun.conversationId, "Independent reviewer task"),
+    });
+    if (!childContext) throw new Error("expected child context");
+    expect(childContext.traceId).toBe(parentContext.traceId);
+    expect(childContext.traceRecordId).toBe(parentContext.traceRecordId);
+
+    recorder.record(childContext, "model.response", {
+      requestId: "req-child-1",
+      status: "completed",
+      response: {
+        choices: [{ message: { role: "assistant", content: "Review passed." } }],
+        capture: { complete: true },
+      },
+    });
+
+    // 1. Sub-agent completes first while parent is still running
+    recorder.endRun(childRun.id, { status: "completed" });
+    await recorder.flush();
+    await Promise.resolve();
+
+    expect(finalizedEvents).toHaveLength(1);
+    const childFinalized = finalizedEvents[0];
+    expect(childFinalized?.runId).toBe(childRun.id);
+    expect(childFinalized?.parentRunId).toBe(parentRun.id);
+    if (!childFinalized) throw new Error("expected child finalized event");
+
+    const jsonSpy = vi.fn().mockResolvedValue({ ok: true, id: `conv-${parentRun.conversationId}` });
+    const childUpload = await uploadFinalizedTrajectoryToServer({
+      event: childFinalized,
+      recorder,
+      database,
+      getSettings: async () => configured,
+      serverClient: { json: jsonSpy },
+      extensionVersion: "0.101.8",
+    });
+    expect(childUpload).toEqual({ uploaded: false, reason: "subagent" });
+    expect(jsonSpy).not.toHaveBeenCalled();
+
+    // 2. Parent completes and uploads the complete trace containing both parent and child runs
+    recorder.endRun(parentRun.id, { status: "completed" });
+    await recorder.flush();
+    await Promise.resolve();
+
+    expect(finalizedEvents).toHaveLength(2);
+    const parentFinalized = finalizedEvents[1];
+    expect(parentFinalized?.runId).toBe(parentRun.id);
+    expect(parentFinalized?.parentRunId).toBeUndefined();
+    if (!parentFinalized) throw new Error("expected parent finalized event");
+
+    const parentUpload = await uploadFinalizedTrajectoryToServer({
+      event: parentFinalized,
+      recorder,
+      database,
+      getSettings: async () => configured,
+      serverClient: { json: jsonSpy },
+      extensionVersion: "0.101.8",
+    });
+    expect(parentUpload.uploaded).toBe(true);
+    expect(jsonSpy).toHaveBeenCalledTimes(1);
+
+    const [, , payload] = jsonSpy.mock.calls[0] as [unknown, string, ServerTrajectoryUploadPayload];
+    expect(payload.meta.conversationId).toBe(parentRun.conversationId);
+    expect(payload.meta.title).toBe("Parent review task");
+    expect(payload.runs).toHaveLength(2);
+    expect(payload.runs.map((run) => run.runId)).toEqual([parentRun.id, childRun.id]);
+    expect(payload.messages).toHaveLength(1);
   });
 });

@@ -128,7 +128,7 @@ export interface ServerTrajectoryUploadPayload extends TrajectoryReport {
 
 export type ServerTrajectoryUploadResult =
   | { uploaded: true; response: unknown }
-  | { uploaded: false; reason: "disabled" | "empty" | "error"; error?: unknown };
+  | { uploaded: false; reason: "disabled" | "subagent" | "empty" | "error"; error?: unknown };
 
 function collectSettingsSecrets(settings: SettingsSnapshot): string[] {
   const candidates: string[] = [];
@@ -861,7 +861,7 @@ export function buildServerTrajectoryPayload(input: {
       schemaVersion: 2,
       runId: input.event.runId,
       traceId: input.event.traceId,
-      conversationId: input.event.conversationId,
+      conversationId: input.snapshot.manifest.conversationId || input.event.conversationId,
       title,
       ...(convData?.conversation?.titleSource
         ? { titleSource: convData.conversation.titleSource }
@@ -902,6 +902,12 @@ export async function uploadFinalizedTrajectoryToServer(input: {
   logger?: Pick<Console, "warn">;
 }): Promise<ServerTrajectoryUploadResult> {
   try {
+    // Sub-agent runs share the parent traceId/traceRecordId with an ephemeral conversationId.
+    // Skip uploading intermediate child runs so they do not create duplicate server records;
+    // the parent run will upload the complete conversation (including all child runs) on completion.
+    if (input.event.parentRunId?.trim()) {
+      return { uploaded: false, reason: "subagent" };
+    }
     const currentSettings = await input.getSettings();
     if (!isServerTrajectoryUploadActive(currentSettings)) {
       return { uploaded: false, reason: "disabled" };

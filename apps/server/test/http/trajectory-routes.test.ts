@@ -886,3 +886,108 @@ test("GET /trajectories/:id supports ETag/304 conditional cache, br/gzip compres
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("canonical parent conversation-overwrite supersedes duplicate sub-agent snapshots sharing traceId", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-traj-subagent-dedup-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+
+  const config = loadConfig(["--root", root, "--auth-file", authFile]);
+  const app = await buildApp({ config, logger: false });
+  const aliceHeaders = { authorization: "Bearer token-alice-1234567890" };
+
+  try {
+    const parentConvId = "conversation_parent_001";
+    const parentTraceId = `trace_${parentConvId}`;
+
+    // Legacy extension uploads two ephemeral sub-agent snapshots that inherited parentTraceId
+    for (const [idx, childConvId] of [
+      "conversation_subagent_a",
+      "conversation_subagent_b",
+    ].entries()) {
+      const childRes = await app.inject({
+        method: "POST",
+        url: "/duoflow/api/trajectories",
+        headers: aliceHeaders,
+        payload: sampleTrajectory({
+          meta: {
+            uploadMode: "conversation-overwrite",
+            runId: `run_sub_${idx + 1}`,
+            traceId: parentTraceId,
+            conversationId: childConvId,
+            title: "Original prompt",
+            origin: "https://example.com",
+            extensionVersion: "0.101.3",
+          },
+        }),
+      });
+      assert.equal(childRes.statusCode, 200);
+    }
+
+    // Unrelated conversation must remain untouched
+    const otherRes = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: aliceHeaders,
+      payload: sampleTrajectory({
+        meta: {
+          uploadMode: "conversation-overwrite",
+          runId: "run_other_1",
+          traceId: "trace_conversation_other_999",
+          conversationId: "conversation_other_999",
+          title: "Unrelated task",
+          origin: "https://other.example",
+          extensionVersion: "0.101.3",
+        },
+      }),
+    });
+    assert.equal(otherRes.statusCode, 200);
+
+    // Parent run finishes and uploads with canonical conversationId matching traceId
+    const parentRes = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: aliceHeaders,
+      payload: sampleTrajectory({
+        meta: {
+          uploadMode: "conversation-overwrite",
+          runId: "run_parent_final",
+          traceId: parentTraceId,
+          conversationId: parentConvId,
+          title: "Final parent title",
+          origin: "https://example.com",
+          extensionVersion: "0.101.8",
+        },
+      }),
+    });
+    assert.equal(parentRes.statusCode, 200);
+    assert.equal(parentRes.json().overwritten, true);
+    assert.equal(parentRes.json().id, `conv-${parentConvId}`);
+
+    // Only the canonical parent trajectory and the unrelated conversation remain
+    const listRes = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers: aliceHeaders,
+    });
+    assert.equal(listRes.statusCode, 200);
+    const items = listRes.json().items as Array<{ id: string }>;
+    assert.deepEqual(
+      items.map((item) => item.id),
+      [`conv-${parentConvId}`, "conv-conversation_other_999"],
+    );
+
+    // Evicted sub-agent files are removed from disk
+    const usersDir = path.join(root, "duoflow-data", "users");
+    const aliceDir = fs.readdirSync(usersDir).find((name) => name.startsWith("alice--"));
+    assert.ok(aliceDir);
+    const trajFiles = fs
+      .readdirSync(path.join(usersDir, aliceDir, "trajectories"))
+      .filter((name) => name.endsWith(".json") && !name.startsWith("."))
+      .sort();
+    assert.deepEqual(trajFiles, ["conv-conversation_other_999.json", `conv-${parentConvId}.json`]);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
