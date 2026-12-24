@@ -93,3 +93,41 @@ test("buildA2aCurlSend omits url when blank and includes contextId for multi-tur
   // Combining url + contextId is rejected by A2A server, so url is omitted when contextId is set
   assert.doesNotMatch(continueCurl, /"url":/);
 });
+
+test("resolveComposerMode and describeAgentChatEmptyState stay consistent across direct, tab, url, legacy, and offline states", async (t) => {
+  const { remote } = await loadConsoleModules(t);
+  const modernOnline = {
+    clientId: "c1",
+    online: true,
+    capabilities: ["direct-chat", "a2a-context"],
+  };
+  const legacyOnline = {
+    clientId: "c2",
+    online: true,
+    capabilities: [],
+  };
+  const offlineClient = {
+    clientId: "c3",
+    online: false,
+    capabilities: ["direct-chat"],
+  };
+
+  assert.equal(remote.resolveComposerMode(modernOnline, "agent.run", "__agent__"), "direct");
+  assert.equal(remote.resolveComposerMode(modernOnline, "agent.run", ""), "tab");
+  assert.equal(remote.resolveComposerMode(modernOnline, "tab.open_run", "__agent__"), "open_url");
+  assert.equal(remote.resolveComposerMode(legacyOnline, "agent.run", "__agent__"), "tab");
+  assert.equal(remote.resolveComposerMode(offlineClient, "agent.run", "__agent__"), "tab");
+
+  const directEmpty = remote.describeAgentChatEmptyState(modernOnline, "direct");
+  assert.equal(directEmpty.isLegacy, false);
+  assert.match(directEmpty.hint, /无需预先打开网页/);
+
+  const legacyEmpty = remote.describeAgentChatEmptyState(legacyOnline, "tab");
+  assert.equal(legacyEmpty.isLegacy, true);
+  assert.match(legacyEmpty.hint, /v0\.101\.10\+/);
+  assert.doesNotMatch(legacyEmpty.hint, /无需预先打开网页/);
+
+  const offlineEmpty = remote.describeAgentChatEmptyState(offlineClient, "tab");
+  assert.equal(offlineEmpty.isLegacy, false);
+  assert.match(offlineEmpty.title, /离线/);
+});
