@@ -52,12 +52,15 @@ const state = {
   subTab: "agent", // agent | tabs | convs | trajectories
   action: "agent.run",
   tabId: "",
+  tabAutoBound: false,
   convMode: "last",
   convIdInput: "",
+  convLabel: "",
   openUrl: "",
   scheduleAt: "",
   prompt: "",
   parentTaskId: "",
+  parentTaskSummary: "",
   dispatchingByClient: new Set(),
   activeTask: null,
   streamText: "",
@@ -112,6 +115,12 @@ const state = {
 
 function clearPerClientState() {
   state.tabId = "";
+  state.tabAutoBound = false;
+  state.convMode = "last";
+  state.convIdInput = "";
+  state.convLabel = "";
+  state.parentTaskId = "";
+  state.parentTaskSummary = "";
   state.openTabUrl = "";
   state.screenshotDataUrl = null;
   state.screenshotMeta = "";
@@ -147,10 +156,13 @@ export function resetRemoteState() {
   state.action = "agent.run";
   state.convMode = "last";
   state.convIdInput = "";
+  state.convLabel = "";
+  state.tabAutoBound = false;
   state.openUrl = "";
   state.scheduleAt = "";
   state.prompt = "";
   state.parentTaskId = "";
+  state.parentTaskSummary = "";
   state.dispatchingByClient.clear();
   state.activeTask = null;
   state.streamText = "";
@@ -185,6 +197,161 @@ export function selectRemoteClient(clientId) {
     state.prevSelectedOnline = null;
     clearPerClientState();
   }
+}
+
+export function doesTaskBelongToClient(task, clientId) {
+  if (!task || !clientId) return false;
+  const ownerId = task.resolvedClientId || task.target?.clientId || "";
+  return ownerId === clientId;
+}
+
+function truncateLabel(text, maxLen = 40) {
+  const s = String(text || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (s.length <= maxLen) return s;
+  return `${s.slice(0, Math.max(1, maxLen - 1))}…`;
+}
+
+export function collectClientConversations(client, loadedConvs = []) {
+  const byId = new Map();
+  const upsert = (id, title, updatedAt) => {
+    const cleanId = String(id || "").trim();
+    if (!cleanId) return;
+    const cleanTitle = String(title || "").trim();
+    const ts = Number(updatedAt || 0);
+    const existing = byId.get(cleanId);
+    if (!existing) {
+      byId.set(cleanId, {
+        id: cleanId,
+        title: cleanTitle && cleanTitle !== cleanId ? cleanTitle : "",
+        updatedAt: Number.isFinite(ts) ? ts : 0,
+      });
+      return;
+    }
+    if (!existing.title && cleanTitle && cleanTitle !== cleanId) {
+      existing.title = cleanTitle;
+    }
+    if (Number.isFinite(ts) && ts > existing.updatedAt) {
+      existing.updatedAt = ts;
+    }
+  };
+
+  for (const cv of Array.isArray(loadedConvs) ? loadedConvs : []) {
+    if (cv && typeof cv === "object") {
+      upsert(cv.id, cv.title, cv.updatedAt);
+    }
+  }
+  for (const tab of Array.isArray(client?.tabs) ? client.tabs : []) {
+    if (!tab || typeof tab !== "object") continue;
+    if (Array.isArray(tab.recentConversations)) {
+      for (const rc of tab.recentConversations) {
+        if (rc && typeof rc === "object") {
+          upsert(rc.id, rc.title, rc.updatedAt);
+        }
+      }
+    }
+    if (tab.activeConvId) {
+      upsert(tab.activeConvId, "", 0);
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export function resolveConversationTitle(
+  convId,
+  client,
+  loadedConvs = [],
+  trajectories = [],
+  explicitLabel = "",
+) {
+  const cleanId = String(convId || "").trim();
+  if (!cleanId) return "";
+  const direct = String(explicitLabel || "").trim();
+  if (direct && direct !== cleanId) return direct;
+  const known = collectClientConversations(client, loadedConvs);
+  const matched = known.find((cv) => cv.id === cleanId);
+  if (matched?.title) return matched.title;
+  const traj = (Array.isArray(trajectories) ? trajectories : []).find(
+    (item) => item && item.conversationId === cleanId && item.title,
+  );
+  return traj?.title ? String(traj.title).trim() : "";
+}
+
+export function resolveUniqueTabForConversation(client, convId) {
+  const cleanId = String(convId || "").trim();
+  if (!cleanId) return { tabId: "", autoBound: false };
+  const tabs = Array.isArray(client?.tabs) ? client.tabs : [];
+  const matches = tabs.filter((tab) => tab && tab.activeConvId === cleanId);
+  if (matches.length === 1 && matches[0].tabId != null) {
+    return { tabId: String(matches[0].tabId), autoBound: true };
+  }
+  return { tabId: "", autoBound: false };
+}
+
+export function buildFollowUpContext(task, targetClient, loadedConvs = [], trajectories = []) {
+  const parentTaskId = String(task?.taskId || "");
+  const parentTaskSummary = String(task?.input?.text || "").trim();
+  const resolvedConvId = String(task?.resolvedConvId || "").trim();
+  const convMode = resolvedConvId ? "id" : "last";
+  const convIdInput = resolvedConvId;
+  const convLabel = resolvedConvId
+    ? resolveConversationTitle(resolvedConvId, targetClient, loadedConvs, trajectories)
+    : "";
+
+  const tabs = Array.isArray(targetClient?.tabs) ? targetClient.tabs : [];
+  let tabId = "";
+  let tabAutoBound = false;
+  if (
+    task?.resolvedTabId != null &&
+    tabs.some((tb) => String(tb.tabId) === String(task.resolvedTabId))
+  ) {
+    tabId = String(task.resolvedTabId);
+    tabAutoBound = true;
+  } else if (resolvedConvId) {
+    const matched = resolveUniqueTabForConversation(targetClient, resolvedConvId);
+    tabId = matched.tabId;
+    tabAutoBound = matched.autoBound;
+  }
+
+  return {
+    parentTaskId,
+    parentTaskSummary,
+    convMode,
+    convIdInput,
+    convLabel,
+    tabId,
+    tabAutoBound,
+  };
+}
+
+export function computeTaskListFilterState({
+  view,
+  selectedClientId,
+  taskClient,
+  taskQuery,
+  taskSourceFilter,
+  taskStateFilter,
+}) {
+  const showDeviceScope =
+    view === "remote" && Boolean(selectedClientId) && !String(selectedClientId).startsWith("name:");
+  const hasUserFilter = Boolean(
+    taskClient ||
+      taskQuery ||
+      (taskSourceFilter && taskSourceFilter !== "all") ||
+      (taskStateFilter && taskStateFilter !== "all"),
+  );
+  return { showDeviceScope, hasUserFilter };
+}
+
+export function formatConversationRole(role) {
+  const r = String(role || "").toLowerCase();
+  if (r === "user") return t("remote.roleUser");
+  if (r === "assistant") return t("remote.roleAssistant");
+  if (r === "tool") return t("remote.roleTool");
+  if (r === "system") return t("remote.roleSystem");
+  return role || "msg";
 }
 
 function shortClientId(id) {
@@ -505,7 +672,7 @@ function filterRemoteTasks(tasks) {
   });
 }
 
-function getStreamDisplayOutput(activeTask) {
+export function getStreamDisplayOutput(activeTask) {
   const activeRunning = isTaskActive(activeTask);
   const taskResult = activeTask?.result ? String(activeTask.result) : "";
   if (
@@ -521,6 +688,9 @@ function getStreamDisplayOutput(activeTask) {
   if (getActiveTaskErrorText(activeTask)) {
     return { text: t("remote.noStreamOutputOnFailure"), muted: true };
   }
+  if (activeTask?.status === "cancelled") {
+    return { text: t("remote.noStreamOutputOnCancel"), muted: true };
+  }
   if (isTaskScheduled(activeTask)) {
     return { text: t("remote.waitingScheduled"), muted: true };
   }
@@ -535,7 +705,13 @@ function getStreamDisplayOutput(activeTask) {
 
 function patchStreamDom() {
   const container = state.lastContainer;
-  if (!container?.isConnected || !state.activeTask) return;
+  if (
+    !container?.isConnected ||
+    !state.activeTask ||
+    !doesTaskBelongToClient(state.activeTask, state.selectedClientId)
+  ) {
+    return;
+  }
   const cardEl = container.querySelector(".df-stream-card");
   const isFailed = state.activeTask.status === "failed";
   cardEl?.classList.toggle("is-failed", isFailed);
@@ -673,13 +849,13 @@ function applyStreamDeltaEvent(d) {
   }
 }
 
-function renderStreamEventPills(events) {
-  return events
+export function renderStreamEventPills(events) {
+  return (events || [])
     .map((e) => {
       const suffix = e.outcome === "ok" ? " ✓" : e.outcome === "error" ? " ✗" : "";
       const pillCls =
         e.kind === "tool" ? (e.outcome === "error" ? "df-pill-red" : "df-pill-accent") : "";
-      const label = `${e.kind}: ${String(e.text)}${suffix}`;
+      const label = `${String(e.text)}${suffix}`;
       return `<span class="df-pill df-stream-ev-pill ${pillCls}" title="${esc(label)}"><span class="truncate">${esc(label)}</span></span>`;
     })
     .join("");
@@ -790,7 +966,7 @@ function attachTaskStream(taskId, onTerminal) {
           if (task.status === "failed") {
             showToast(task.error || t("remote.toastTaskFailed"), "error");
           } else if (task.status === "cancelled") {
-            showToast(t("remote.toastTaskCancelled"), "info");
+            showToast(t("remote.toastTaskCancelled"), "warning");
           } else if (task.status === "completed") {
             showToast(t("remote.toastTaskCompleted"), "success");
           } else {
@@ -1067,6 +1243,7 @@ function reconcileClientTabs(client) {
   const tabs = Array.isArray(client?.tabs) ? client.tabs : [];
   if (state.tabId && !tabs.some((tb) => String(tb.tabId) === String(state.tabId))) {
     state.tabId = "";
+    state.tabAutoBound = false;
   }
   if (state.evalTabId && !tabs.some((tb) => String(tb.tabId) === String(state.evalTabId))) {
     state.evalTabId = null;
@@ -1172,6 +1349,9 @@ export function renderRemoteView(container, ctx, opts = {}) {
           targetSlot.innerHTML = renderComposerTargetSlot(selectedClient);
           container.querySelector("#rc-tab")?.addEventListener("change", (e) => {
             state.tabId = e.target.value;
+            state.tabAutoBound = false;
+            const hint = container.querySelector("#rc-tab-autobound-hint");
+            if (hint) hint.remove();
           });
         }
       }
@@ -1284,7 +1464,7 @@ function renderSubTabBody(container, client, ctx, animate = false) {
   const prevFpScroll = prevFpPre ? prevFpPre.scrollTop : 0;
 
   if (state.subTab === "agent") {
-    bodyEl.innerHTML = renderAgentSubTab(client, locale);
+    bodyEl.innerHTML = renderAgentSubTab(client, locale, ctx);
   } else if (state.subTab === "tabs") {
     state.lastTabsSig = computeTabsSig(client);
     bodyEl.innerHTML = client.online
@@ -1344,8 +1524,6 @@ function renderFleetItemMarkup(c, allClients, locale) {
       <div class="df-row-title">
         <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
         <span class="truncate" title="${esc(c.clientName || c.clientId)}">${esc(label)}</span>
-        ${c.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
-        ${c.synthetic ? `<span class="df-pill">${esc(t("fleet.syntheticBadge"))}</span>` : ""}
       </div>
       <div class="df-row-meta">
         ${
@@ -1359,6 +1537,8 @@ function renderFleetItemMarkup(c, allClients, locale) {
       </div>
       <div class="df-row-meta">
         <span>${lastTs ? esc(formatRelativeTime(lastTs, locale)) : "—"}</span>
+        ${c.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
+        ${c.synthetic ? `<span class="df-pill">${esc(t("fleet.syntheticBadge"))}</span>` : ""}
       </div>
     </div>`;
 }
@@ -1528,8 +1708,61 @@ function renderComposerTargetSlot(client) {
       </select>`;
 }
 
-function renderAgentSubTab(client, locale) {
-  const activeTask = state.activeTask;
+function renderComposerConvContext(client, ctx) {
+  const showIdMode = state.convMode === "id";
+  const showTabHint = Boolean(state.tabAutoBound && state.tabId);
+  if (!showIdMode && !showTabHint) return "";
+
+  const knownConvs = showIdMode ? collectClientConversations(client, state.convs) : [];
+  const currentConvId = state.convIdInput.trim();
+  const resolvedTitle = showIdMode
+    ? resolveConversationTitle(
+        currentConvId,
+        client,
+        state.convs,
+        ctx?.trajectories || [],
+        state.convLabel,
+      )
+    : "";
+
+  return `
+    <div class="df-conv-context-bar" id="rc-conv-context-bar">
+      ${
+        showIdMode && knownConvs.length > 0
+          ? `<select class="df-select df-conv-picker" id="rc-conv-picker" aria-label="${esc(t("remote.convPickerPlaceholder"))}">
+              <option value="">${esc(t("remote.convPickerPlaceholder"))}</option>
+              ${knownConvs
+                .map((cv) => {
+                  const text = cv.title
+                    ? `${truncateLabel(cv.title, 34)} · ${formatConvShort(cv.id)}`
+                    : formatConvShort(cv.id);
+                  return `<option value="${esc(cv.id)}" ${cv.id === currentConvId ? "selected" : ""}>${esc(text)}</option>`;
+                })
+                .join("")}
+            </select>`
+          : ""
+      }
+      ${
+        showIdMode
+          ? `<span class="df-conv-title-hint" id="rc-conv-title-hint" ${resolvedTitle ? "" : "hidden"}>
+              <span>${esc(t("remote.convTitlePrefix"))}:</span>
+              <strong class="truncate" title="${esc(resolvedTitle)}">${esc(resolvedTitle)}</strong>
+            </span>`
+          : ""
+      }
+      ${
+        showTabHint
+          ? `<span class="df-pill df-pill-accent" id="rc-tab-autobound-hint">${esc(t("remote.tabAutoBoundHint"))} · #${esc(state.tabId)}</span>`
+          : ""
+      }
+    </div>
+  `;
+}
+
+function renderAgentSubTab(client, locale, ctx) {
+  const activeTask = doesTaskBelongToClient(state.activeTask, client.clientId)
+    ? state.activeTask
+    : null;
   const activeRunning = isTaskActive(activeTask);
   const isDispatching = state.dispatchingByClient.has(client.clientId);
   const isOnline = Boolean(client.online);
@@ -1554,6 +1787,8 @@ function renderAgentSubTab(client, locale) {
   const elapsedMs = getStreamElapsedMs();
   const streamOut = activeTask ? getStreamDisplayOutput(activeTask) : { text: "", muted: true };
   const activeBlock = describeTaskBlock(activeTask);
+  const parentChipLabel = truncateLabel(state.parentTaskSummary || state.parentTaskId, 44);
+  const activePromptText = String(activeTask?.input?.text || "").trim();
 
   return `
     ${!isOnline ? renderOfflineBanner(client, locale) : ""}
@@ -1577,7 +1812,8 @@ function renderAgentSubTab(client, locale) {
         </select>
         <input class="df-input mono df-conv-id-input" id="rc-conv-id" style="${state.convMode === "id" ? "" : "display:none"}" aria-label="${esc(t("remote.convId"))}" placeholder="conversation_..." value="${esc(state.convIdInput)}">
       </div>
-      ${state.parentTaskId ? `<button class="df-btn df-btn-sm" id="rc-clear-parent">${esc(t("tasks.parent"))} · ${esc(state.parentTaskId)} ×</button>` : ""}
+      <div id="rc-conv-context-slot">${renderComposerConvContext(client, ctx)}</div>
+      ${state.parentTaskId ? `<button type="button" class="df-btn df-btn-sm" id="rc-clear-parent" title="${esc(state.parentTaskId)}">${esc(t("tasks.parent"))} · ${esc(parentChipLabel)} ×</button>` : ""}
       <textarea class="df-textarea" id="rc-prompt" aria-label="${esc(t("remote.promptPlaceholder"))}" placeholder="${esc(t("remote.promptPlaceholder"))}">${esc(state.prompt)}</textarea>
       <div class="df-composer-footer">
         <span class="muted" style="font-size:12px;display:inline-flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap">
@@ -1607,7 +1843,12 @@ function renderAgentSubTab(client, locale) {
                 <span class="df-pill ${statusPillClass(activeTask.status)}" id="rc-stream-status">${esc(formatTaskStatus(activeTask.status))}</span>
                 ${isA2aTask(activeTask) ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
                 <span class="df-pill ${connCls}" id="rc-stream-conn" role="status" aria-live="polite" style="${TERMINAL_STATUSES.has(activeTask.status) && state.streamStatus === "closed" ? "display:none" : ""}">${esc(connLabel)}</span>
-                <span class="mono truncate" title="${esc(activeTask.taskId)}">${esc(activeTask.taskId)}</span>
+                ${
+                  activePromptText
+                    ? `<span class="truncate df-stream-prompt" title="${esc(activePromptText)}">${esc(truncateLabel(activePromptText, 48))}</span>
+                       <span class="mono muted df-stream-task-id" title="${esc(activeTask.taskId)}">${esc(activeTask.taskId)}</span>`
+                    : `<span class="mono truncate" title="${esc(activeTask.taskId)}">${esc(activeTask.taskId)}</span>`
+                }
                 ${activeTask.resolvedClientId || activeTask.target?.clientId ? `<span class="df-pill df-pill-capped" title="${esc(activeTask.resolvedClientId || activeTask.target?.clientId)}">${esc(resolveTaskClientDisplay(activeTask.resolvedClientId || activeTask.target?.clientId))}</span>` : ""}
                 <span class="muted mono" id="rc-stream-elapsed" style="font-size:11px;flex-shrink:0">${elapsedMs !== null ? esc(formatDuration(elapsedMs)) : ""}</span>
               </div>
@@ -1646,16 +1887,14 @@ function renderRecentTasksCard(locale) {
   const scheduledCount =
     state.summary.scheduledCount ?? state.tasks.filter((task) => isTaskScheduled(task)).length;
   const filtered = filterRemoteTasks(state.tasks);
-  const showDeviceScope =
-    state.lastContainer?.dataset.view === "remote" &&
-    Boolean(state.selectedClientId) &&
-    !String(state.selectedClientId).startsWith("name:");
-  const hasFilter =
-    state.taskClient ||
-    state.taskQuery ||
-    state.taskSourceFilter !== "all" ||
-    state.taskStateFilter !== "all" ||
-    (showDeviceScope && state.remoteTaskScope === "device");
+  const { showDeviceScope, hasUserFilter } = computeTaskListFilterState({
+    view: state.lastContainer?.dataset.view || "",
+    selectedClientId: state.selectedClientId,
+    taskClient: state.taskClient,
+    taskQuery: state.taskQuery,
+    taskSourceFilter: state.taskSourceFilter,
+    taskStateFilter: state.taskStateFilter,
+  });
   return `
     <div class="df-card df-card-tight">
       <div class="df-card-header">
@@ -1670,7 +1909,7 @@ function renderRecentTasksCard(locale) {
         </button>
       </div>
       ${
-        hasFilter || state.tasks.length > 0 || showDeviceScope
+        hasUserFilter || state.tasks.length > 0 || showDeviceScope
           ? `<div class="df-task-filters">
               <div class="df-task-filters-left">
                 ${
@@ -1731,10 +1970,16 @@ function renderRecentTasksCard(locale) {
       ${
         state.tasksLoading && !state.tasksLoaded
           ? renderSkeletonRows(3)
-          : !hasFilter && state.tasks.length === 0
+          : !hasUserFilter && state.tasks.length === 0
             ? state.tasksError
               ? ""
-              : renderEmptyState({ title: t("remote.noTasks"), compact: true })
+              : renderEmptyState({
+                  title:
+                    showDeviceScope && state.remoteTaskScope === "device"
+                      ? t("remote.noDeviceTasks")
+                      : t("remote.noTasks"),
+                  compact: true,
+                })
             : filtered.length === 0
               ? renderEmptyState({
                   title: t("remote.noFilteredTasks"),
@@ -1786,6 +2031,7 @@ function renderRecentTasksCard(locale) {
                               ? `<button type="button" class="df-btn df-btn-danger df-btn-sm" data-cancel-task="${esc(task.taskId)}">${esc(t("remote.cancelTask"))}</button>`
                               : ""
                           }
+                          <span class="df-task-chevron" aria-hidden="true">${icon("chevron")}</span>
                         </div>
                       </div>
                       <div class="df-collapse ${isOpen ? "is-open" : ""}" data-task-detail="${esc(task.taskId)}" ${isOpen ? "" : "inert"}>
@@ -1888,7 +2134,6 @@ function bindRecentTasksCard(container, ctx) {
   slot.querySelector("#rc-reset-task-filters")?.addEventListener("click", () => {
     state.taskSourceFilter = "all";
     state.taskStateFilter = "all";
-    state.remoteTaskScope = "all";
     state.taskClient = "";
     state.taskQuery = "";
     const input = container.querySelector("#df-task-search input");
@@ -1906,8 +2151,24 @@ function bindRecentTasksCard(container, ctx) {
     button.onclick = () => {
       const task = state.tasks.find((item) => item.taskId === button.dataset.follow);
       const target = task?.resolvedClientId || task?.target?.clientId;
-      const clientId = ctx.clients.find((client) => client.clientId === target)?.clientId;
-      state.parentTaskId = button.dataset.follow;
+      const targetClient = (ctx.clients || []).find((client) => client.clientId === target) || null;
+      const clientId = targetClient?.clientId;
+      if (clientId) {
+        selectRemoteClient(clientId);
+      }
+      const followCtx = buildFollowUpContext(
+        task || { taskId: button.dataset.follow },
+        targetClient,
+        clientId && clientId === state.selectedClientId ? state.convs : [],
+        ctx.trajectories || [],
+      );
+      state.parentTaskId = followCtx.parentTaskId;
+      state.parentTaskSummary = followCtx.parentTaskSummary;
+      state.convMode = followCtx.convMode;
+      state.convIdInput = followCtx.convIdInput;
+      state.convLabel = followCtx.convLabel;
+      state.tabId = followCtx.tabId;
+      state.tabAutoBound = followCtx.tabAutoBound;
       state.subTab = "agent";
       ctx.navigate("remote", { clientId });
       container.querySelector("#rc-prompt")?.focus();
@@ -1966,6 +2227,7 @@ function bindRecentTasksCard(container, ctx) {
       setButtonBusy(btn, true);
       try {
         const res = await api.cancelTask(id);
+        const alreadyTerminal = res?.task && !isTaskActive(res.task);
         if (res?.task) {
           upsertTask(res.task);
           if (state.activeTask?.taskId === id && isTaskActive(state.activeTask)) {
@@ -1974,7 +2236,10 @@ function bindRecentTasksCard(container, ctx) {
             patchStreamDom();
           }
         }
-        showToast(t("remote.toastCancelRequested"), "info");
+        showToast(
+          alreadyTerminal ? t("remote.toastTaskCancelled") : t("remote.toastCancelRequested"),
+          "warning",
+        );
         void loadTasks(() => patchActiveRecentTasks());
       } catch (err) {
         if (btn.isConnected) setButtonBusy(btn, false);
@@ -1988,9 +2253,70 @@ function bindRecentTasksCard(container, ctx) {
 function bindAgentSubTab(container, client, ctx) {
   const clientId = client.clientId;
 
+  const refreshConvContextBar = () => {
+    const slot = container.querySelector("#rc-conv-context-slot");
+    const fresh = getFreshClient(ctx, clientId) || client;
+    if (!slot) return;
+    slot.innerHTML = renderComposerConvContext(fresh, state.lastCtx || ctx);
+    bindConvPicker();
+  };
+
+  const syncConvTitleHint = () => {
+    const fresh = getFreshClient(ctx, clientId) || client;
+    const curId = state.convIdInput.trim();
+    const title = resolveConversationTitle(
+      curId,
+      fresh,
+      state.convs,
+      (state.lastCtx || ctx)?.trajectories || [],
+      state.convLabel,
+    );
+    const hintEl = container.querySelector("#rc-conv-title-hint");
+    if (hintEl) {
+      hintEl.hidden = !title;
+      const strong = hintEl.querySelector("strong");
+      if (strong) {
+        strong.textContent = title;
+        strong.title = title;
+      }
+    }
+    const picker = container.querySelector("#rc-conv-picker");
+    if (picker) {
+      const hasOpt = Array.from(picker.options).some((opt) => opt.value === curId);
+      picker.value = hasOpt ? curId : "";
+    }
+  };
+
+  const bindConvPicker = () => {
+    container.querySelector("#rc-conv-picker")?.addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (!val) return;
+      const fresh = getFreshClient(ctx, clientId) || client;
+      const known = collectClientConversations(fresh, state.convs);
+      const matched = known.find((cv) => cv.id === val);
+      state.convIdInput = val;
+      state.convLabel = matched?.title || "";
+      const idInput = container.querySelector("#rc-conv-id");
+      if (idInput) idInput.value = val;
+      if (!state.tabId || state.tabAutoBound) {
+        const tabMatch = resolveUniqueTabForConversation(fresh, val);
+        state.tabId = tabMatch.tabId;
+        state.tabAutoBound = tabMatch.autoBound;
+        const tabSelect = container.querySelector("#rc-tab");
+        if (tabSelect) tabSelect.value = state.tabId;
+        refreshConvContextBar();
+        return;
+      }
+      syncConvTitleHint();
+    });
+  };
+  bindConvPicker();
+
   const bindTargetInput = () => {
     container.querySelector("#rc-tab")?.addEventListener("change", (e) => {
       state.tabId = e.target.value;
+      state.tabAutoBound = false;
+      refreshConvContextBar();
     });
     container.querySelector("#rc-open-url")?.addEventListener("input", (e) => {
       state.openUrl = e.target.value;
@@ -2015,10 +2341,13 @@ function bindAgentSubTab(container, client, ctx) {
       idInput.style.display = state.convMode === "id" ? "" : "none";
       if (state.convMode === "id") idInput.focus();
     }
+    refreshConvContextBar();
   });
 
   container.querySelector("#rc-conv-id")?.addEventListener("input", (e) => {
     state.convIdInput = e.target.value;
+    state.convLabel = "";
+    syncConvTitleHint();
   });
 
   container.querySelector("#rc-copy-cid")?.addEventListener("click", async (e) => {
@@ -2051,6 +2380,7 @@ function bindAgentSubTab(container, client, ctx) {
 
   container.querySelector("#rc-clear-parent")?.addEventListener("click", (e) => {
     state.parentTaskId = "";
+    state.parentTaskSummary = "";
     e.currentTarget.remove();
   });
   const promptEl = container.querySelector("#rc-prompt");
@@ -2124,7 +2454,10 @@ function bindAgentSubTab(container, client, ctx) {
         ...(notBefore !== undefined ? { notBefore } : {}),
       };
       const res = await api.createTask(payload);
-      if (state.parentTaskId === payload.parentTaskId) state.parentTaskId = "";
+      if (state.parentTaskId === payload.parentTaskId) {
+        state.parentTaskId = "";
+        state.parentTaskSummary = "";
+      }
       if (state.prompt.trim() === text) {
         state.prompt = "";
       }
@@ -2134,7 +2467,7 @@ function bindAgentSubTab(container, client, ctx) {
       upsertTask(res.task);
       const liveContainer = state.lastContainer;
       const canShowStream =
-        Boolean(state.selectedClientId) &&
+        state.selectedClientId === clientId &&
         Boolean(liveContainer?.isConnected) &&
         liveContainer.dataset.view === "remote";
       if (canShowStream) {
@@ -2203,6 +2536,7 @@ function bindAgentSubTab(container, client, ctx) {
     setButtonBusy(btn, true);
     try {
       const res = await api.cancelTask(taskId);
+      const alreadyTerminal = res?.task && !isTaskActive(res.task);
       if (res?.task) {
         upsertTask(res.task);
         if (state.activeTask?.taskId === taskId && isTaskActive(state.activeTask)) {
@@ -2211,7 +2545,10 @@ function bindAgentSubTab(container, client, ctx) {
           patchStreamDom();
         }
       }
-      showToast(t("remote.toastCancelRequested"), "info");
+      showToast(
+        alreadyTerminal ? t("remote.toastTaskCancelled") : t("remote.toastCancelRequested"),
+        "warning",
+      );
     } catch (err) {
       if (err?.status !== 401) {
         showToast(err.message || t("remote.cancelFailed"), "error");
@@ -2668,6 +3005,7 @@ function bindTabsListEvents(container, client, ctx) {
   slot.querySelectorAll("[data-fp-agent]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.tabId = btn.getAttribute("data-fp-agent");
+      state.tabAutoBound = false;
       state.action = "agent.run";
       state.subTab = "agent";
       const tabsBar = container.querySelector("#rc-tabs-bar");
@@ -2795,7 +3133,12 @@ function renderConvsSubTab(_client, locale) {
             ? renderEmptyState({ title: t("remote.convSelectPrompt"), compact: true })
             : `
                 <div class="df-card-header">
-                  <div class="df-card-title" style="flex:1 1 180px;min-width:0"><span class="truncate" title="${esc(detailTitle)}">${esc(detailTitle)}</span>${!state.convDetailLoading && !state.convDetailError && messages.length > 0 ? `<span class="df-nav-badge" title="${esc(msgCountLabel)}">${esc(msgCountLabel)}</span>` : ""}</div>
+                  <div class="df-card-title" style="flex:1 1 180px;min-width:0">
+                    <span class="truncate" title="${esc(detailTitle)}">${esc(detailTitle)}</span>
+                    ${!state.convDetailLoading && !state.convDetailError && messages.length > 0 ? `<span class="df-nav-badge" title="${esc(msgCountLabel)}">${esc(msgCountLabel)}</span>` : ""}
+                    <span class="df-pill mono" title="${esc(state.selectedConvId)}">${esc(formatConvShort(state.selectedConvId))}</span>
+                    <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="cv-copy-id" aria-label="${esc(t("common.copyId"))}" title="${esc(state.selectedConvId)}">${icon("copy")}</button>
+                  </div>
                   <div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">
                     <button type="button" class="df-btn df-btn-sm" id="cv-focus">${esc(t("remote.convSelect"))}</button>
                     <button type="button" class="df-btn df-btn-sm" id="cv-rename">${esc(t("remote.convRename"))}</button>
@@ -2841,7 +3184,7 @@ function renderConvsSubTab(_client, locale) {
                                   return `
                                 <div class="df-conv-msg">
                                   <div class="df-conv-msg-head">
-                                    <span class="df-pill ${pillCls}">${esc(role)}</span>
+                                    <span class="df-pill ${pillCls}">${esc(formatConversationRole(role))}</span>
                                     ${msgTs ? `<span class="muted" style="font-size:11px">${esc(formatTime(msgTs))}</span>` : ""}
                                     ${contentText ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" style="margin-left:auto" data-cv-copy="${esc(contentText)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
                                   </div>
@@ -2892,6 +3235,11 @@ function bindConvsSubTab(container, client, ctx) {
       () => void loadConversationDetail(clientId, state.selectedConvId, rerenderBody),
     );
 
+  container.querySelector("#cv-copy-id")?.addEventListener("click", async (e) => {
+    if (!state.selectedConvId) return;
+    await safeCopy(state.selectedConvId, e.currentTarget);
+  });
+
   container.querySelectorAll("[data-cv-copy]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       await safeCopy(btn.getAttribute("data-cv-copy") || "", btn);
@@ -2928,7 +3276,7 @@ function bindConvsSubTab(container, client, ctx) {
       if (!id) return;
       void loadConversationDetail(clientId, id, () => {
         rerenderBody();
-        if (window.innerWidth <= 1280) {
+        if (window.innerWidth <= 1024) {
           state.lastContainer?.querySelector("#cv-detail-card")?.scrollIntoView({
             block: "nearest",
             behavior: prefersReducedMotion() ? "auto" : "smooth",
@@ -2992,8 +3340,16 @@ function bindConvsSubTab(container, client, ctx) {
 
   container.querySelector("#cv-dispatch")?.addEventListener("click", () => {
     if (!state.selectedConvId) return;
+    const convId = state.selectedConvId;
+    const liveCtx = state.lastCtx || ctx;
+    const fresh = getFreshClient(liveCtx, clientId) || client;
+    const selectedMeta = (state.convs || []).find((cv) => cv.id === convId) || null;
     state.convMode = "id";
-    state.convIdInput = state.selectedConvId;
+    state.convIdInput = convId;
+    state.convLabel = state.convDetail?.title || selectedMeta?.title || "";
+    const tabMatch = resolveUniqueTabForConversation(fresh, convId);
+    state.tabId = tabMatch.tabId;
+    state.tabAutoBound = tabMatch.autoBound;
     state.subTab = "agent";
     const tabsBar = container.querySelector("#rc-tabs-bar");
     tabsBar?.querySelectorAll("[data-subtab]").forEach((el) => {
@@ -3005,8 +3361,6 @@ function bindConvsSubTab(container, client, ctx) {
     const bodyEl = container.querySelector("#rc-remote-body");
     if (bodyEl) bodyEl.setAttribute("aria-labelledby", "rc-tab-agent");
     positionTabIndicator(tabsBar, true);
-    const liveCtx = state.lastCtx || ctx;
-    const fresh = getFreshClient(liveCtx, clientId) || client;
     renderSubTabBody(container, fresh, liveCtx, true);
     container.querySelector("#rc-prompt")?.focus();
   });

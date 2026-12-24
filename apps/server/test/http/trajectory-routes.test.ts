@@ -991,3 +991,38 @@ test("canonical parent conversation-overwrite supersedes duplicate sub-agent sna
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("trajectory summary falls back to body.taskOutcome when latestRun.outcome is omitted", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-trajectories-outcome-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+  const config = loadConfig(["--root", root, "--auth-file", authFile]);
+  const app = await buildApp({ config, logger: false });
+
+  try {
+    const baseRun = { ...sampleTrajectory().runs[0] } as Record<string, unknown>;
+    delete baseRun.outcome;
+    delete baseRun.taskOutcome;
+    const upload = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload: sampleTrajectory({
+        taskOutcome: "completed",
+        runs: [baseRun],
+      }),
+    });
+    assert.equal(upload.statusCode, 200);
+
+    const listRes = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(listRes.statusCode, 200);
+    assert.equal(listRes.json().items[0].outcome, "completed");
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

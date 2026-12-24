@@ -333,13 +333,30 @@ async function loadAnalytics(force = false) {
   }
 }
 
+export function isSelectedTrajectoryHiddenByFilter({
+  rightMode,
+  selectedId,
+  activeFilter,
+  allItems,
+  filtered,
+}) {
+  return Boolean(
+    rightMode === "inspector" &&
+      selectedId &&
+      activeFilter &&
+      allItems.some((it) => it.id === selectedId) &&
+      !filtered.some((it) => it.id === selectedId),
+  );
+}
+
 export function stepTrajectorySelection(delta) {
   const container = state.lastContainer;
   const ctx = state.lastCtx;
   if (!container?.isConnected || !ctx) return false;
   const filtered = sortItems(filterItems(ctx.trajectories || []));
   if (filtered.length === 0) return false;
-  const idx = filtered.findIndex((it) => it.id === state.selectedId);
+  const activeSelectedId = state.rightMode === "inspector" ? state.selectedId : null;
+  const idx = activeSelectedId ? filtered.findIndex((it) => it.id === activeSelectedId) : -1;
   const nextIdx =
     idx < 0
       ? delta > 0
@@ -347,7 +364,7 @@ export function stepTrajectorySelection(delta) {
         : filtered.length - 1
       : Math.max(0, Math.min(filtered.length - 1, idx + delta));
   const target = filtered[nextIdx];
-  if (!target || target.id === state.selectedId) return false;
+  if (!target || target.id === activeSelectedId) return false;
 
   const listEl = container.querySelector("#tr-list-scroll");
   const focusInList = Boolean(listEl?.contains(document.activeElement));
@@ -362,9 +379,11 @@ export function stepTrajectorySelection(delta) {
   state.expandedLargeBlocks.clear();
   state.mobilePane = "detail";
   syncMobilePaneClass(container);
+  updateModeButtons(container);
   ctx.onSelectTrajectory?.(target.id);
 
   if (listEl) {
+    listEl.querySelector(".df-list-notice")?.remove();
     listEl.querySelectorAll("[data-traj-id]").forEach((el) => {
       const active = el.getAttribute("data-traj-id") === target.id;
       el.classList.toggle("is-selected", active);
@@ -990,6 +1009,7 @@ function bindFilterChrome(container, ctx) {
     state.mobilePane = "detail";
     syncMobilePaneClass(container);
     updateModeButtons(container);
+    renderListOnly(container, activeCtx);
     renderRightPane(container, activeCtx);
     void loadAnalytics(true);
   });
@@ -1111,6 +1131,22 @@ function bindFilterChrome(container, ctx) {
   bindSelectFilter("#tr-origin-select", "origin");
 }
 
+function clearTrajectorySelection(container, ctx) {
+  const activeCtx = state.lastCtx || ctx;
+  state.selectedId = null;
+  state.lastRenderedDocId = null;
+  state.rightMode = "analytics";
+  state.mobilePane = "list";
+  syncMobilePaneClass(container);
+  updateModeButtons(container);
+  activeCtx.onSelectTrajectory?.(null);
+  renderListOnly(container, activeCtx);
+  renderRightPane(container, activeCtx);
+  if ((activeCtx.trajectories || []).length > 0 && !state.analyticsData) {
+    void loadAnalytics(true);
+  }
+}
+
 function resetFilters(container, ctx) {
   const activeCtx = state.lastCtx || ctx;
   state.search = "";
@@ -1199,20 +1235,24 @@ function renderListOnly(container, ctx) {
   const totalServer = ctx.overview?.trajectories?.total ?? allItems.length;
   const filtered = sortItems(filterItems(allItems));
   const activeFilter = hasAnyActiveFilter();
-  const selectedHiddenByFilter = Boolean(
-    state.selectedId &&
-      activeFilter &&
-      allItems.some((it) => it.id === state.selectedId) &&
-      !filtered.some((it) => it.id === state.selectedId),
-  );
+  const selectedHiddenByFilter = isSelectedTrajectoryHiddenByFilter({
+    rightMode: state.rightMode,
+    selectedId: state.selectedId,
+    activeFilter,
+    allItems,
+    filtered,
+  });
 
   if (statusEl) {
+    const showInlineReset = activeFilter && filtered.length > 0;
     statusEl.innerHTML = `
       <span>${filtered.length} / ${totalServer}</span>
       ${
-        activeFilter
+        showInlineReset
           ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-reset-inline" style="padding:1px 6px;font-size:11px">${esc(t("common.resetFilters"))}</button>`
-          : `<span class="mono df-desktop-hint" style="font-size:10.5px">j / k</span>`
+          : activeFilter
+            ? ""
+            : `<span class="mono df-desktop-hint" style="font-size:10.5px">j / k</span>`
       }
     `;
     statusEl
@@ -1230,20 +1270,31 @@ function renderListOnly(container, ctx) {
   if (filtered.length === 0) {
     listEl.innerHTML = renderEmptyState({
       iconName: "search",
-      title: selectedHiddenByFilter ? t("traj.hiddenByFilters") : t("traj.filteredEmptyTitle"),
-      actionHtml: `<button type="button" class="df-btn df-btn-sm" id="tr-reset-empty">${esc(t("common.resetFilters"))}</button>`,
+      title: t("traj.filteredEmptyTitle"),
+      hint: selectedHiddenByFilter ? t("traj.hiddenByFilters") : "",
+      actionHtml: `
+        <button type="button" class="df-btn df-btn-sm" id="tr-reset-empty">${esc(t("common.resetFilters"))}</button>
+        ${
+          selectedHiddenByFilter
+            ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-clear-hidden-selection">${esc(t("common.clearSelection"))}</button>`
+            : ""
+        }
+      `,
       compact: true,
     });
     listEl
       .querySelector("#tr-reset-empty")
       ?.addEventListener("click", () => resetFilters(container, ctx));
+    listEl
+      .querySelector("#tr-clear-hidden-selection")
+      ?.addEventListener("click", () => clearTrajectorySelection(container, ctx));
     return;
   }
 
   const bannerHtml = selectedHiddenByFilter
     ? `<div class="df-list-notice">
         <span>${esc(t("traj.hiddenByFilters"))}</span>
-        <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-reset-notice" style="padding:1px 6px;font-size:11px">${esc(t("common.resetFilters"))}</button>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm df-list-notice-action" id="tr-clear-hidden-selection">${esc(t("common.clearSelection"))}</button>
       </div>`
     : "";
 
@@ -1258,7 +1309,9 @@ function renderListOnly(container, ctx) {
         const visibleSignals = signals.slice(0, 2);
         const overflowCount = Math.max(0, signals.length - visibleSignals.length);
         const cmpIdx = state.compareIds.indexOf(item.id);
-        const isSelected = inCompare ? cmpIdx >= 0 : item.id === state.selectedId;
+        const isSelected = inCompare
+          ? cmpIdx >= 0
+          : state.rightMode === "inspector" && item.id === state.selectedId;
         const triage =
           item.triageStatus && item.triageStatus !== "untriaged" ? item.triageStatus : "";
         const matchedClient = resolveClientForTrajectory(item, knownClients);
@@ -1305,8 +1358,8 @@ function renderListOnly(container, ctx) {
 
   listEl.scrollTop = prevScroll;
   listEl
-    .querySelector("#tr-reset-notice")
-    ?.addEventListener("click", () => resetFilters(container, ctx));
+    .querySelector("#tr-clear-hidden-selection")
+    ?.addEventListener("click", () => clearTrajectorySelection(container, ctx));
 
   bindRovingListbox(listEl, "[data-traj-id]");
 
@@ -1353,6 +1406,7 @@ function renderListOnly(container, ctx) {
       syncMobilePaneClass(container);
       updateModeButtons(container);
       activeCtx.onSelectTrajectory?.(id);
+      listEl.querySelector(".df-list-notice")?.remove();
       listEl.querySelectorAll("[data-traj-id]").forEach((el) => {
         const active = el === row;
         el.classList.toggle("is-selected", active);
@@ -1570,15 +1624,7 @@ function renderRightPane(container, ctx, previous) {
       });
     bindBackBtn();
     pane.querySelector("#tr-err-clear")?.addEventListener("click", () => {
-      const activeCtx = state.lastCtx || ctx;
-      state.selectedId = null;
-      state.rightMode = "analytics";
-      state.mobilePane = "list";
-      syncMobilePaneClass(container);
-      updateModeButtons(container);
-      activeCtx.onSelectTrajectory?.(null);
-      renderListOnly(container, activeCtx);
-      renderRightPane(container, activeCtx);
+      clearTrajectorySelection(container, ctx);
     });
     pane.querySelector("#tr-err-retry")?.addEventListener("click", () => {
       void loadDetail(selectedId, true);

@@ -444,7 +444,7 @@ function summarizeTrajectory(
   const totalModelWorkMs =
     body.diagnostics?.totalModelWorkMs ??
     body.runs.reduce((sum, run) => sum + (run.metrics?.modelWorkMs ?? 0), 0);
-  const outcome = latestRun?.outcome ?? "unknown";
+  const outcome = latestRun?.outcome || latestRun?.taskOutcome || body.taskOutcome || "unknown";
   const recordingComplete = body.runs.every((run) => run.recordingComplete !== false);
   const totalInputTokens =
     body.diagnostics?.totalInputTokens ??

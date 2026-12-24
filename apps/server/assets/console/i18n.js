@@ -170,7 +170,7 @@ const DICT = {
     "remote.noClients": "0 台已知设备",
     "remote.onlineGroup": "在线",
     "remote.offlineGroup": "离线设备",
-    "remote.tabTraj": "执行轨迹",
+    "remote.tabTraj": "运行轨迹",
     "remote.offlineBannerTitle": "设备当前离线",
     "remote.offlineBannerHint":
       "实时标签页与会话操作不可用。仍可查看历史任务与执行轨迹，或排队/预约任务待该设备重新上线后自动执行。",
@@ -241,6 +241,14 @@ const DICT = {
     "remote.cancelTask": "取消任务",
     "remote.recentTasks": "最近远程任务",
     "remote.noTasks": "暂无远程任务记录",
+    "remote.noDeviceTasks": "该设备暂无远程任务",
+    "remote.convPickerPlaceholder": "从最近会话中选择…",
+    "remote.convTitlePrefix": "目标会话",
+    "remote.tabAutoBoundHint": "已按会话关联标签页预选",
+    "remote.roleUser": "用户",
+    "remote.roleAssistant": "助手",
+    "remote.roleTool": "工具",
+    "remote.roleSystem": "系统",
     "remote.openTabPlaceholder": "输入网址在新标签页打开，如 https://example.com（Enter 提交）",
     "remote.openTab": "打开新标签页",
     "remote.screenshot": "截屏",
@@ -257,7 +265,7 @@ const DICT = {
     "remote.convCreateTitle": "新建客户端会话",
     "remote.convTitleLabel": "会话标题（可选）",
     "remote.convRenameTitle": "重命名会话",
-    "remote.convSelect": "聚焦",
+    "remote.convSelect": "在扩展中打开",
     "remote.convRename": "重命名",
     "remote.convEmpty": "该客户端暂无会话",
     "remote.convSelectPrompt": "选择一个会话以查看消息记录",
@@ -273,6 +281,7 @@ const DICT = {
     "remote.openUrlRequired": "tab.open_run 需要填写目标网页 URL",
     "remote.convIdRequired": "请输入目标会话 ID",
     "remote.noStreamOutputOnFailure": "失败前未产生流式输出",
+    "remote.noStreamOutputOnCancel": "任务在产生输出前已取消",
     "remote.attachLiveStream": "查看实时流",
     "remote.moreActions": "更多操作",
     "remote.emptyContent": "（页面内容为空）",
@@ -813,6 +822,14 @@ const DICT = {
     "remote.cancelTask": "Cancel Task",
     "remote.recentTasks": "Recent Remote Tasks",
     "remote.noTasks": "No remote tasks yet",
+    "remote.noDeviceTasks": "No remote tasks on this device yet",
+    "remote.convPickerPlaceholder": "Pick a recent conversation…",
+    "remote.convTitlePrefix": "Conversation",
+    "remote.tabAutoBoundHint": "Preselected tab linked to this conversation",
+    "remote.roleUser": "User",
+    "remote.roleAssistant": "Assistant",
+    "remote.roleTool": "Tool",
+    "remote.roleSystem": "System",
     "remote.openTabPlaceholder": "Open URL in new tab, e.g. https://example.com (Enter)",
     "remote.openTab": "Open Tab",
     "remote.screenshot": "Screenshot",
@@ -829,7 +846,7 @@ const DICT = {
     "remote.convCreateTitle": "New Client Conversation",
     "remote.convTitleLabel": "Title (optional)",
     "remote.convRenameTitle": "Rename Conversation",
-    "remote.convSelect": "Focus",
+    "remote.convSelect": "Open in extension",
     "remote.convRename": "Rename",
     "remote.convEmpty": "No conversations found on this client",
     "remote.convSelectPrompt": "Select a conversation to view messages",
@@ -845,6 +862,7 @@ const DICT = {
     "remote.openUrlRequired": "tab.open_run requires a target URL",
     "remote.convIdRequired": "Please enter a conversation ID",
     "remote.noStreamOutputOnFailure": "No output streamed before failure",
+    "remote.noStreamOutputOnCancel": "Task was cancelled before producing output",
     "remote.attachLiveStream": "Live Stream",
     "remote.moreActions": "More actions",
     "remote.emptyContent": "(empty page content)",
@@ -1187,14 +1205,17 @@ export function t(key) {
 }
 
 export function formatOutcomeLabel(val) {
-  const s = String(val ?? "").toLowerCase();
+  const s = String(val ?? "")
+    .trim()
+    .toLowerCase();
+  if (!s || s === "unknown") return currentLocale === "zh-CN" ? "未知" : "unknown";
   if (s === "all") return t("traj.all");
   if (s === "completed") return t("traj.completed");
   if (s === "partial") return t("traj.partial");
   if (s === "failed") return t("traj.failed");
   if (s === "aborted") return t("traj.aborted");
   if (s === "run") return t("traj.runLabel");
-  return val || (currentLocale === "zh-CN" ? "未知" : "unknown");
+  return val;
 }
 
 export function formatTaskStatus(status) {
