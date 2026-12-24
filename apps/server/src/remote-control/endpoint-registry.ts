@@ -1,5 +1,5 @@
 import { AppError } from "../shared/errors.js";
-import type { RemoteClient, RemoteEndpoint } from "./model.js";
+import { isRemoteAgentTabId, type RemoteClient, type RemoteEndpoint } from "./model.js";
 
 const ENDPOINT_TTL = 90_000;
 const ENDPOINT_MAX = 100;
@@ -180,6 +180,7 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
     clients(): RemoteClient[] {
       sweep();
       const clients = new Map<string, RemoteClient>();
+      const capSets = new Map<string, Set<string>>();
       for (const endpoint of endpoints.values()) {
         const client = clients.get(endpoint.clientId) ?? {
           clientId: endpoint.clientId,
@@ -188,9 +189,25 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
           updatedAt: 0,
         };
         if (endpoint.a2aVersion) client.a2aVersion = endpoint.a2aVersion;
-        client.tabs.push(structuredClone(endpoint.tab));
+        let caps = capSets.get(endpoint.clientId);
+        if (!caps) {
+          caps = new Set<string>();
+          capSets.set(endpoint.clientId, caps);
+        }
+        if (endpoint.capabilities) {
+          for (const cap of endpoint.capabilities) caps.add(cap);
+        }
+        if (isRemoteAgentTabId(endpoint.tab.tabId)) {
+          caps.add("direct-chat");
+        } else {
+          client.tabs.push(structuredClone(endpoint.tab));
+        }
         client.updatedAt = Math.max(client.updatedAt, endpoint.updatedAt);
         clients.set(client.clientId, client);
+      }
+      for (const [clientId, client] of clients) {
+        const caps = capSets.get(clientId);
+        if (caps && caps.size > 0) client.capabilities = [...caps].sort();
       }
       return [...clients.values()].sort((a, b) => a.clientId.localeCompare(b.clientId));
     },

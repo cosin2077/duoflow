@@ -8,16 +8,17 @@ import {
 } from "./client-directory.js";
 import { createEndpointRegistry } from "./endpoint-registry.js";
 import { JsonRemoteTaskRepository } from "./json-task-repository.js";
-import type {
-  ConversationMode,
-  PublicRemoteTask,
-  RemoteAction,
-  RemoteClient,
-  RemoteEndpoint,
-  RemoteExecution,
-  RemoteTarget,
-  RemoteTask,
-  RemoteTaskStatus,
+import {
+  type ConversationMode,
+  isRemoteAgentTabId,
+  type PublicRemoteTask,
+  type RemoteAction,
+  type RemoteClient,
+  type RemoteEndpoint,
+  type RemoteExecution,
+  type RemoteTarget,
+  type RemoteTask,
+  type RemoteTaskStatus,
 } from "./model.js";
 import type { RemoteTaskRepository } from "./task-repository.js";
 
@@ -91,6 +92,8 @@ interface TraceNode {
   createdAt: number;
   finishedAt: number | null;
   action: RemoteAction;
+  contextId?: string | null;
+  directChat?: boolean;
 }
 export interface RemoteTaskStore {
   collaboration(): Promise<TraceNode[]>;
@@ -293,8 +296,18 @@ function normalizeEndpoint(value: unknown, timestamp: number): RemoteEndpoint {
     throw new AppError(400, "REMOTE_INVALID_INPUT", "documentSequence 必须为正整数");
   const tab = record(raw.tab);
   const recent = Array.isArray(tab.recentConversations) ? tab.recentConversations : [];
+  const rawCaps = Array.isArray(raw.capabilities) ? raw.capabilities : [];
+  const capabilities = [
+    ...new Set(
+      rawCaps
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0 && item.length <= 64),
+    ),
+  ].slice(0, 32);
   return {
     ...(raw.a2aVersion === "1.0" ? { a2aVersion: "1.0" as const } : {}),
+    ...(capabilities.length > 0 ? { capabilities } : {}),
     clientId: remoteString(raw.clientId, "clientId", 200, true),
     clientName: remoteString(raw.clientName, "clientName", 200),
     documentId: remoteString(raw.documentId, "documentId", 200, true),
@@ -435,6 +448,12 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     if (task.taskId.startsWith("a2a_") && endpoint.a2aVersion !== "1.0") return false;
     if (task.target.clientId && task.target.clientId !== endpoint.clientId) return false;
     if (task.target.tabId && task.target.tabId !== endpoint.tab.tabId) return false;
+    if (isRemoteAgentTabId(endpoint.tab.tabId)) {
+      if (task.action === "tab.open_run") return true;
+      if (!isRemoteAgentTabId(task.target.tabId)) return false;
+      if (task.action === "agent.steer" && endpoint.tab.state !== "running") return false;
+      return true;
+    }
     if (task.action === "tab.open_run") return true;
     if (task.target.host && task.target.host !== endpoint.tab.host) return false;
     if (task.action === "agent.steer" && endpoint.tab.state !== "running") return false;
@@ -703,6 +722,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           createdAt: t.createdAt,
           finishedAt: t.finishedAt,
           action: t.action,
+          contextId: t.resolvedConvId || t.target.conversation.id || null,
+          directChat: isRemoteAgentTabId(t.resolvedTabId || t.target.tabId),
         }));
     },
     async access() {

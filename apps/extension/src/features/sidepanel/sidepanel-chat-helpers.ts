@@ -87,15 +87,30 @@ export function isTargetUnavailableError(cause: unknown): boolean {
   return cause instanceof Error && cause.message.includes("The followed tab is not available");
 }
 
-export function historySourceLabel(rawUrl: string | undefined, t?: TranslateFn): string {
+export function historySourceLabel(
+  rawUrl: string | undefined,
+  t?: TranslateFn,
+  origin?: "user" | "remote" | "a2a",
+): string {
   const pureChat = t ? t("chat.pureChat") : "纯对话";
   const localFile = t ? t("chat.localFile") : "本地文件";
+  const prefix =
+    origin === "a2a"
+      ? "A2A"
+      : origin === "remote"
+        ? t
+          ? t("chat.background.remote").replace(/\s*·\s*$/, "")
+          : "远程"
+        : "";
   const trimmed = rawUrl?.trim();
-  if (!trimmed) return pureChat;
+  if (!trimmed) return prefix || pureChat;
   const resolved = isPdfViewerUrl(trimmed) ? (resolvePdfFetchUrl(trimmed) ?? trimmed) : trimmed;
   const url = URL.parse(resolved);
-  if (!url || url.protocol === "chrome-extension:" || url.protocol === "about:") return pureChat;
-  return url.hostname || (url.protocol === "file:" ? localFile : pureChat);
+  if (!url || url.protocol === "chrome-extension:" || url.protocol === "about:") {
+    return prefix || pureChat;
+  }
+  const host = url.hostname || (url.protocol === "file:" ? localFile : pureChat);
+  return prefix ? `${prefix} · ${host}` : host;
 }
 
 /**

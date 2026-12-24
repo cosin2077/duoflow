@@ -522,7 +522,7 @@ export class AgentWorkflow {
   async createDraft(
     targetInput: PageTarget | undefined,
     draftConversationId?: Conversation["id"],
-    options: { reuseEmpty?: boolean } = {},
+    options: { reuseEmpty?: boolean; origin?: Conversation["origin"] } = {},
   ): Promise<AgentSessionSnapshot> {
     const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
     if (target !== undefined && !target.documentId)
@@ -552,6 +552,7 @@ export class AgentWorkflow {
       executionMode: initialMode,
       title: "新对话",
       titleSource: "default",
+      ...(options.origin === undefined ? {} : { origin: options.origin }),
       ...(siteOrigin === undefined ? {} : { siteOrigin }),
       messageIds: [],
       createdAt: now,
@@ -581,6 +582,7 @@ export class AgentWorkflow {
       run.researchMode === true ||
       messages.length > 0 ||
       conversation.ephemeralTask === true ||
+      conversation.origin !== undefined ||
       conversation.title !== "新对话" ||
       (conversation.titleSource !== undefined && conversation.titleSource !== "default") ||
       conversation.messageIds.length > 0 ||
@@ -628,10 +630,10 @@ export class AgentWorkflow {
 
   async createConversationDraft(
     conversationId: Conversation["id"],
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
   ): Promise<AgentSessionSnapshot> {
-    const target = PageTargetSchema.parse(targetInput);
-    if (!target.documentId) {
+    const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
+    if (target !== undefined && !target.documentId) {
       throw domainError("STALE_TARGET", "The page document is not registered");
     }
     const aggregate = await this.conversations.get(conversationId);
@@ -706,7 +708,7 @@ export class AgentWorkflow {
   async continueDraftFromRemote(
     runId: AgentRun["id"],
     prompt: string,
-    targetInput: PageTarget,
+    targetInput: PageTarget | undefined,
     channel?: "a2a",
   ): Promise<AgentSessionSnapshot> {
     return this.continueDraft(

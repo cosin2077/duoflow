@@ -3,11 +3,15 @@ import type { AgentRun, PageTarget, RunId } from "@duoflow/contracts";
 interface RemoteAgentRunDependencies {
   subscribe?(listener: (run: AgentRun) => void): () => void;
   getRun(runId: RunId): Promise<AgentRun | undefined>;
-  continueDraft(runId: RunId, instruction: string, target: PageTarget): Promise<{ run: AgentRun }>;
+  continueDraft(
+    runId: RunId,
+    instruction: string,
+    target: PageTarget | undefined,
+  ): Promise<{ run: AgentRun }>;
   continueDraftFromRemote?(
     runId: RunId,
     instruction: string,
-    target: PageTarget,
+    target: PageTarget | undefined,
   ): Promise<{ run: AgentRun }>;
   waitForIdle(runId: RunId): Promise<void>;
   stop(runId: RunId): Promise<void>;
@@ -35,7 +39,7 @@ export async function executeRemoteAgentRun(
   dependencies: RemoteAgentRunDependencies,
 ): Promise<void> {
   const source = await dependencies.getRun(runId);
-  if (!source?.target) throw new Error("Remote run target is unavailable");
+  if (!source) throw new Error("Remote run target is unavailable");
   if (source.status !== "created") {
     throw new Error("Remote agent.run requires the persisted source Run to be a draft");
   }

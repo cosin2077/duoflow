@@ -6,6 +6,7 @@ import {
   listTasks,
   sendSchema,
 } from "../../remote-control/a2a.js";
+import { REMOTE_AGENT_TAB_ID } from "../../remote-control/model.js";
 import { AppError } from "../../shared/errors.js";
 import { SERVER_VERSION } from "../../version.js";
 import type { RouteContext } from "../route-context.js";
@@ -49,7 +50,8 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
   const base = `${context.apiMount}/a2a`;
   app.get("/.well-known/agent-card.json", async () => ({
     name: "DuoFlow",
-    description: "Run a browser task in a new background tab on a named DuoFlow client.",
+    description:
+      "Chat directly with a named DuoFlow browser agent (with multi-turn contextId) or run a browser task in a new background tab.",
     version: SERVER_VERSION,
     supportedInterfaces: [
       { url: origin + base, protocolBinding: "HTTP+JSON", protocolVersion: "1.0" },
@@ -60,6 +62,13 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
     defaultInputModes: ["text/plain"],
     defaultOutputModes: ["text/plain"],
     skills: [
+      {
+        id: "direct-chat",
+        name: "Direct agent chat",
+        tags: ["agent", "chat", "multi-turn"],
+        description:
+          "Send a text message with metadata.duoflow.clientId (omit url) to chat directly with the DuoFlow agent. Reuse the returned task.contextId in message.contextId for multi-turn continuation.",
+      },
       {
         id: "background-tab",
         name: "Background browser task",
@@ -87,19 +96,35 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
       typeof controller === "string" && controller.length <= 200
         ? await store.listHosted(controller)
         : [];
-    const tasks = hosted.map(({ task, notBefore }) => ({
-      id: task.taskId,
-      clientId: task.target.clientId,
-      createdAt: task.createdAt,
-      host: new URL(task.input.url).host,
-      state: asTask(task, false).status.state.slice("TASK_STATE_".length),
-      ...(notBefore ? { notBefore } : {}),
-    }));
+    const tasks = hosted.map(({ task, notBefore }) => {
+      let host = "";
+      if (task.input.url) {
+        try {
+          host = new URL(task.input.url).host;
+        } catch {
+          host = "";
+        }
+      }
+      const projected = asTask(task, false);
+      return {
+        id: task.taskId,
+        contextId: projected.contextId,
+        clientId: task.target.clientId,
+        createdAt: task.createdAt,
+        host,
+        state: projected.status.state.slice("TASK_STATE_".length),
+        ...(notBefore ? { notBefore } : {}),
+      };
+    });
     return {
       tasks,
       nodes: (await store.clients())
         .filter((node) => node.a2aVersion === "1.0")
-        .map(({ clientId, clientName }) => ({ clientId, clientName })),
+        .map(({ clientId, clientName, capabilities }) => ({
+          clientId,
+          clientName,
+          ...(capabilities?.length ? { capabilities } : {}),
+        })),
     };
   });
   app.post(`${base}/message::send`, options, async (request, reply) => {
@@ -108,18 +133,26 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
       return problem(
         reply,
         "INVALID_ARGUMENT",
-        "Expected ROLE_USER text parts, messageId and metadata.duoflow with clientId and HTTP(S) url",
+        "Expected ROLE_USER text parts, messageId and metadata.duoflow with clientId and optional HTTP(S) url",
       );
     const {
       message,
       configuration,
       metadata: { duoflow },
     } = parsed.data;
-    if (message.taskId !== undefined || message.contextId !== undefined)
+    if (message.taskId !== undefined)
       return problem(
         reply,
         "UNSUPPORTED_OPERATION",
-        "Only new tasks are supported. Resolve interruptions in DuoFlow.",
+        "Task-level replies are not supported. Use contextId for multi-turn chat or resolve interruptions in DuoFlow.",
+      );
+    const targetUrl = duoflow.url?.trim() ?? "";
+    const contextId = message.contextId?.trim() ?? "";
+    if (targetUrl && contextId)
+      return problem(
+        reply,
+        "INVALID_ARGUMENT",
+        "Cannot combine message.contextId continuation with metadata.duoflow.url.",
       );
     if (configuration?.taskPushNotificationConfig !== undefined)
       return problem(reply, "PUSH_NOTIFICATION_NOT_SUPPORTED", "Use GetTask");
@@ -136,13 +169,27 @@ export function registerA2ARoutes(app: FastifyInstance, context: RouteContext, o
       return problem(reply, "INVALID_ARGUMENT", "Expected 1 to 32000 characters");
     const store = context.getTenant(request).remote;
     try {
+      const taskInput = targetUrl
+        ? {
+            idempotencyKey: message.messageId,
+            action: "tab.open_run" as const,
+            target: { clientId: duoflow.clientId, conversation: { mode: "new" as const } },
+            input: { url: targetUrl, text },
+          }
+        : {
+            idempotencyKey: message.messageId,
+            action: "agent.run" as const,
+            target: {
+              clientId: duoflow.clientId,
+              tabId: REMOTE_AGENT_TAB_ID,
+              conversation: contextId
+                ? { mode: "id" as const, id: contextId }
+                : { mode: "new" as const },
+            },
+            input: { url: "", text },
+          };
       const { task } = await store.create(
-        {
-          idempotencyKey: message.messageId,
-          action: "tab.open_run",
-          target: { clientId: duoflow.clientId, conversation: { mode: "new" } },
-          input: { url: duoflow.url, text },
-        },
+        taskInput,
         "a2a",
         duoflow.notBefore,
         duoflow.controllerId,

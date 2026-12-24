@@ -77,6 +77,7 @@ interface MergedConsoleClient {
     recentConversations: Array<{ id: string; title: string; updatedAt: number }>;
   }>;
   a2aVersion?: "1.0";
+  capabilities: string[];
   extensionVersion: string | null;
   platform: string | null;
   firstSeenAt: number;
@@ -136,6 +137,7 @@ async function buildMergedConsoleClients(
         archived: false,
         staleEmpty: false,
         tabs: [],
+        capabilities: [],
         extensionVersion: null,
         platform: null,
         firstSeenAt: 0,
@@ -201,6 +203,7 @@ async function buildMergedConsoleClients(
     entry.archived = false;
     if (live.clientName) entry.clientName = live.clientName;
     if (live.a2aVersion) entry.a2aVersion = live.a2aVersion;
+    if (live.capabilities?.length) entry.capabilities = [...live.capabilities];
     entry.tabs = live.tabs;
     entry.updatedAt = live.updatedAt;
     bumpSeen(entry, live.updatedAt);

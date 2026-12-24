@@ -246,3 +246,182 @@ test("console login does not authorize A2A access without an explicit bearer", a
   assert.equal((await app.inject("/.well-known/agent-card.json")).statusCode, 200);
   assert.equal((await app.inject("/")).statusCode, 200);
 });
+
+test("A2A direct agent chat omits url, routes via __agent__ virtual endpoint, and continues by contextId", async (t) => {
+  const root = await setup(t);
+  const config = loadConfig(
+    [],
+    { WA_A2A_ORIGIN: "https://server.test", WA_AUTH_USERS: "alice|a|alice-test" },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  const card = (await app.inject({ url: "/.well-known/agent-card.json" })).json();
+  assert.ok(card.skills.some((skill: { id: string }) => skill.id === "direct-chat"));
+
+  // Register client with ONLY the virtual __agent__ endpoint (0 open web tabs)
+  const agentEndpoint = {
+    a2aVersion: "1.0",
+    capabilities: ["direct-chat", "a2a-context"],
+    clientId: "browser-direct",
+    clientName: "Direct Browser",
+    documentId: "agent:browser-direct",
+    documentSequence: 1,
+    tab: {
+      tabId: "__agent__",
+      host: "",
+      url: "",
+      title: "Agent",
+      state: "idle",
+      activeConvId: "",
+      recentConversations: [],
+    },
+  };
+  const registerRes = await app.inject({
+    method: "POST",
+    url: "/duoflow/api/remote-control/pull",
+    headers: { authorization: "Bearer alice-test" },
+    payload: { endpoint: agentEndpoint, registerOnly: true },
+  });
+  assert.equal(registerRes.statusCode, 200, registerRes.body);
+
+  // Client is online, virtual __agent__ tab is filtered from client.tabs, capabilities exposed
+  const clientsRes = await app.inject({
+    url: "/duoflow/api/remote-control/clients",
+    headers: { authorization: "Bearer alice-test" },
+  });
+  assert.equal(clientsRes.statusCode, 200);
+  const clients = clientsRes.json().clients;
+  assert.equal(clients.length, 1);
+  assert.equal(clients[0].clientId, "browser-direct");
+  assert.deepEqual(clients[0].tabs, []);
+  assert.deepEqual(clients[0].capabilities, ["a2a-context", "direct-chat"]);
+
+  // Reject combining contextId with url
+  const conflictRes = await app.inject({
+    method: "POST",
+    url: `${base}/message:send`,
+    headers,
+    payload: {
+      message: {
+        messageId: "conflict-1",
+        role: "ROLE_USER",
+        contextId: "conversation_abc",
+        parts: [{ text: "hello" }],
+      },
+      metadata: { duoflow: { clientId: "browser-direct", url: "https://example.test/" } },
+      configuration: { returnImmediately: true },
+    },
+  });
+  assert.equal(conflictRes.statusCode, 400);
+
+  // Turn 1: send direct chat without url
+  const turn1Res = await app.inject({
+    method: "POST",
+    url: `${base}/message:send`,
+    headers,
+    payload: {
+      message: {
+        messageId: "direct-turn-1",
+        role: "ROLE_USER",
+        parts: [{ text: "你好，请介绍一下你自己" }],
+      },
+      metadata: {
+        duoflow: { clientId: "browser-direct", controllerId: "caller-1" },
+      },
+      configuration: { returnImmediately: true },
+    },
+  });
+  assert.equal(turn1Res.statusCode, 200, turn1Res.body);
+  const task1 = turn1Res.json().task;
+  assert.equal(task1.status.state, "TASK_STATE_SUBMITTED");
+
+  // /a2a/duoflow/nodes safely lists direct-chat tasks with empty host and node capabilities
+  const nodesRes = await app.inject({
+    url: `${base}/duoflow/nodes`,
+    headers: { ...headers, "duoflow-controller": "caller-1" },
+  });
+  assert.equal(nodesRes.statusCode, 200, nodesRes.body);
+  const nodesBody = nodesRes.json();
+  assert.equal(nodesBody.tasks.length, 1);
+  assert.equal(nodesBody.tasks[0].host, "");
+  assert.deepEqual(nodesBody.nodes[0].capabilities, ["a2a-context", "direct-chat"]);
+
+  // Virtual __agent__ endpoint claims and accepts the task with a real conversation ID
+  const pullRes = await app.inject({
+    method: "POST",
+    url: "/duoflow/api/remote-control/pull",
+    headers: { authorization: "Bearer alice-test" },
+    payload: { endpoint: agentEndpoint },
+  });
+  assert.equal(pullRes.statusCode, 200);
+  const pulled = pullRes.json();
+  assert.equal(pulled.task?.taskId, task1.id);
+  assert.equal(pulled.task?.action, "agent.run");
+  assert.equal(pulled.task?.target.tabId, "__agent__");
+
+  const acceptRes = await app.inject({
+    method: "POST",
+    url: `/duoflow/api/remote-control/tasks/${task1.id}/accept`,
+    headers: { authorization: "Bearer alice-test" },
+    payload: {
+      claimToken: pulled.claimToken,
+      clientId: "browser-direct",
+      tabId: "__agent__",
+      documentId: "agent:browser-direct",
+      convId: "conversation_a2a_01",
+    },
+  });
+  assert.equal(acceptRes.statusCode, 200, acceptRes.body);
+  const { executionToken } = acceptRes.json();
+
+  await app.inject({
+    method: "POST",
+    url: `/duoflow/api/remote-control/tasks/${task1.id}/event`,
+    headers: { authorization: "Bearer alice-test" },
+    payload: { executionToken, sequence: 1, type: "completed", result: "我是 DuoFlow Agent。" },
+  });
+
+  // GetTask now exposes the real conversation ID as contextId
+  const task1Done = (await app.inject({ url: `${base}/tasks/${task1.id}`, headers })).json();
+  assert.equal(task1Done.contextId, "conversation_a2a_01");
+  assert.equal(task1Done.artifacts[0].parts[0].text, "我是 DuoFlow Agent。");
+
+  // Turn 2: continue the same conversation via message.contextId
+  const turn2Res = await app.inject({
+    method: "POST",
+    url: `${base}/message:send`,
+    headers,
+    payload: {
+      message: {
+        messageId: "direct-turn-2",
+        role: "ROLE_USER",
+        contextId: "conversation_a2a_01",
+        parts: [{ text: "继续刚才的话题" }],
+      },
+      metadata: { duoflow: { clientId: "browser-direct" } },
+      configuration: { returnImmediately: true },
+    },
+  });
+  assert.equal(turn2Res.statusCode, 200, turn2Res.body);
+  const task2 = turn2Res.json().task;
+  assert.equal(task2.contextId, "conversation_a2a_01");
+
+  const pull2 = (
+    await app.inject({
+      method: "POST",
+      url: "/duoflow/api/remote-control/pull",
+      headers: { authorization: "Bearer alice-test" },
+      payload: { endpoint: agentEndpoint },
+    })
+  ).json();
+  assert.equal(pull2.task?.taskId, task2.id);
+  assert.deepEqual(pull2.task?.target.conversation, { mode: "id", id: "conversation_a2a_01" });
+
+  // Filtering /a2a/tasks by contextId returns both turns
+  const byContext = (
+    await app.inject({ url: `${base}/tasks?contextId=conversation_a2a_01`, headers })
+  ).json();
+  assert.equal(byContext.totalSize, 2);
+});

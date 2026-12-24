@@ -1486,7 +1486,11 @@ export function ChatShell({
                     {task.host || t("chat.background.unbound")}
                   </span>
                 </span>
-                {(task.channel === "tab" || task.channel === "window") && onSelectConversation ? (
+                {(task.channel === "tab" ||
+                  task.channel === "window" ||
+                  ((task.channel === "a2a" || task.channel === "remote") &&
+                    task.tabId === undefined)) &&
+                onSelectConversation ? (
                   <button
                     type="button"
                     className="wa-bg-tab-task-btn"

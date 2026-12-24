@@ -61,6 +61,39 @@ it("labels background approval and stops the selected task by id", async () => {
   expect(stop).toHaveBeenCalledWith("remote:a2a_1");
 });
 
+it("lets users open tabless A2A direct-chat background tasks directly in conversation view", async () => {
+  const { conversationId, controller } = createDraftTestHarness();
+  const selectConversation = vi.fn();
+  const runId = createId("run");
+  render(
+    <ChatShell
+      conversationId={conversationId}
+      draftController={controller}
+      messages={[]}
+      status="created"
+      onSend={vi.fn()}
+      backgroundTabTasks={[
+        {
+          id: "remote:a2a_direct_1",
+          sourceRunId: runId,
+          status: "active",
+          channel: "a2a",
+          host: "",
+          url: "",
+          phase: "monitoring",
+          state: "approval",
+          createdAt: 1,
+        },
+      ]}
+      onSelectConversation={selectConversation}
+    />,
+  );
+  expect(await screen.findByText("A2A · 待审批")).toBeVisible();
+  expect(screen.getByText("纯对话")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "回到会话" }));
+  expect(selectConversation).toHaveBeenCalledWith(runId);
+});
+
 it("shows a recoverable composer when the persisted draft cannot be loaded", async () => {
   const harness = createDraftTestHarness();
   vi.spyOn(harness.controller, "load").mockRejectedValueOnce(new Error("storage unavailable"));

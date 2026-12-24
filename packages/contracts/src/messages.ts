@@ -374,6 +374,7 @@ export const ConversationSchema = z
     // Keeps automatic naming from overwriting an explicit user/system title.
     // Older archives omit this field and are normalized from the title value.
     titleSource: z.enum(["default", "auto", "manual", "system"]).optional(),
+    origin: z.enum(["user", "remote", "a2a"]).optional(),
     siteOrigin: z.string().url().optional(),
     sharedTaskId: z
       .string()

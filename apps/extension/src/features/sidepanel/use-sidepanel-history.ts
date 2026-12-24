@@ -77,7 +77,11 @@ export function useSidePanelHistory({
         runId: r.id,
         conversationId: conversation.id,
         title: conversation.title,
-        sourceLabel: historySourceLabel(conversation.siteOrigin ?? r.target?.url, t),
+        sourceLabel: historySourceLabel(
+          conversation.siteOrigin ?? r.target?.url,
+          t,
+          conversation.origin,
+        ),
         status: r.status,
         createdAt: conversation.createdAt,
         updatedAt: conversation.updatedAt,

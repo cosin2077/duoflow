@@ -4,7 +4,7 @@ import type { ResolvedRemoteTarget } from "./client";
 
 export interface PreparedRemoteTarget {
   runId: RunId;
-  tabId: number;
+  tabId: number | undefined;
   createdTab: boolean;
 }
 
@@ -47,7 +47,9 @@ export class PreparedRemoteTargetStore {
         } else if (runOwnership === "draft") {
           operations.push(this.dependencies.discardDraft(prepared.runId));
         }
-        if (prepared.createdTab) operations.push(this.dependencies.closeTab(prepared.tabId));
+        if (prepared.createdTab && prepared.tabId !== undefined) {
+          operations.push(this.dependencies.closeTab(prepared.tabId));
+        }
         const results = await Promise.allSettled(operations);
         const failures = results.flatMap((result) =>
           result.status === "rejected" ? [result.reason] : [],

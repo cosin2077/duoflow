@@ -3,6 +3,23 @@ import type { PublicRemoteTask } from "./model.js";
 import type { RemoteTaskStore } from "./task-coordinator.js";
 
 const historyLength = z.coerce.number().int().nonnegative().optional();
+const a2aUrlSchema = z
+  .string()
+  .trim()
+  .max(4096)
+  .refine((value) => {
+    if (!value) return true;
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password;
+  });
+
+const a2aContextIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/)
+  .optional();
+
 export const sendSchema = z.object({
   message: z.object({
     messageId: z.string().trim().min(1).max(200),
@@ -20,7 +37,7 @@ export const sendSchema = z.object({
       .min(1)
       .max(64),
     taskId: z.string().optional(),
-    contextId: z.string().optional(),
+    contextId: a2aContextIdSchema,
   }),
   configuration: z
     .object({
@@ -40,15 +57,7 @@ export const sendSchema = z.object({
           .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/)
           .optional(),
         notBefore: z.number().int().positive().optional(),
-        url: z
-          .string()
-          .max(4096)
-          .url()
-          .refine((value) => {
-            if (!URL.canParse(value)) return false;
-            const url = new URL(value);
-            return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password;
-          }),
+        url: a2aUrlSchema.optional(),
       })
       .strict(),
   }),
@@ -91,10 +100,11 @@ export function asTask(task: PublicRemoteTask, includeArtifacts = true) {
   const state = stateOf(task);
   const attention = state === "TASK_STATE_INPUT_REQUIRED";
   const reason = attention ? task.blockedReason.slice(4) : task.status;
+  const contextId = task.resolvedConvId || task.target.conversation.id || task.taskId;
   // Only project output. Never forward task input, raw tool errors, URLs or ownership tokens.
   return {
     id: task.taskId,
-    contextId: task.taskId,
+    contextId,
     status: {
       state,
       timestamp: new Date(task.updatedAt).toISOString(),
@@ -158,7 +168,10 @@ export function listTasks(tasks: PublicRemoteTask[], query: z.infer<typeof listS
       (task) =>
         task.updatedAt >= after &&
         (!query.status || query.status === stateOf(task)) &&
-        (!query.contextId || query.contextId === task.taskId),
+        (!query.contextId ||
+          query.contextId === task.taskId ||
+          query.contextId === task.resolvedConvId ||
+          query.contextId === task.target.conversation.id),
     )
     .sort(
       (a, b) =>

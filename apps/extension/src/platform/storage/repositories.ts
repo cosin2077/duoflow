@@ -12,6 +12,7 @@ import {
   type ConversationId,
   ConversationSchema,
   domainError,
+  isRemoteAgentTabId,
   type RemoteTask,
   RemoteTaskSchema,
   type RunId,
@@ -1010,8 +1011,9 @@ export class RemoteControlTaskRepository {
   ): Promise<void> {
     const task = RemoteTaskSchema.parse(input);
     if (!task.claimToken) throw new Error("Prepared Remote task has no claim token");
-    const tabId = Number(task.resolvedTabId);
-    if (!Number.isInteger(tabId) || tabId < 0) {
+    const tabless = isRemoteAgentTabId(task.resolvedTabId);
+    const tabId = tabless ? undefined : Number(task.resolvedTabId);
+    if (!tabless && (!Number.isInteger(tabId) || (tabId ?? -1) < 0)) {
       throw new Error("Prepared Remote task has no resolved Tab");
     }
     await this.database.transaction("rw", this.database.remoteTasks, async () => {
@@ -1019,7 +1021,7 @@ export class RemoteControlTaskRepository {
       await this.database.remoteTasks.put({
         id: task.taskId,
         task,
-        tabId,
+        ...(tabId === undefined ? {} : { tabId }),
         runId,
         runOwnership,
         createdTab,
@@ -1032,16 +1034,20 @@ export class RemoteControlTaskRepository {
 
   async receive(input: unknown): Promise<RemoteTask> {
     const task = RemoteTaskSchema.parse(input);
+    const tabless = isRemoteAgentTabId(task.resolvedTabId) || isRemoteAgentTabId(task.target.tabId);
     await this.database.transaction("rw", this.database.remoteTasks, async () => {
       const current = await this.database.remoteTasks.get(task.taskId);
+      const tabId =
+        current?.tabId ??
+        (tabless
+          ? undefined
+          : (() => {
+              throw new Error("Remote task Tab binding is missing");
+            })());
       await this.database.remoteTasks.put({
         id: task.taskId,
         task,
-        tabId:
-          current?.tabId ??
-          (() => {
-            throw new Error("Remote task Tab binding is missing");
-          })(),
+        ...(tabId === undefined ? {} : { tabId }),
         runId:
           current?.runId ??
           (() => {

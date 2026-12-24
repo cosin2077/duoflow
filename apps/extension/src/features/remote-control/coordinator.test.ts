@@ -1399,4 +1399,239 @@ describe("RemoteControlCoordinator", () => {
       database.close();
     }
   });
+
+  it("emits virtual __agent__ endpoint with 0 tabs, supports direct chat + A2A contextId isolation", async () => {
+    const database = new DuoFlowDatabase(`remote-direct-chat-${crypto.randomUUID()}`);
+    const documents = new DocumentRegistry();
+    const now = Date.now();
+    const userConvId = createId("conversation");
+    const a2aConvId = createId("conversation");
+    const a2aRunId = createId("run");
+    await database.conversations.bulkPut([
+      {
+        id: userConvId,
+        title: "Private user chat",
+        messageIds: [],
+        createdAt: now - 2000,
+        updatedAt: now - 2000,
+        revision: 1,
+      },
+      {
+        id: a2aConvId,
+        currentRunId: a2aRunId,
+        title: "A2A direct chat",
+        origin: "a2a",
+        messageIds: [],
+        createdAt: now - 1000,
+        updatedAt: now - 1000,
+        revision: 1,
+      },
+    ]);
+    await database.runs.put(
+      AgentRunSchema.parse({
+        id: a2aRunId,
+        sessionId: createId("session"),
+        conversationId: a2aConvId,
+        status: "completed",
+        mode: "guarded",
+        source: "server-remote",
+        createdAt: now - 1000,
+        updatedAt: now - 1000,
+        revision: 1,
+        eventSequence: 1,
+      }),
+    );
+
+    const createdOrigins: Array<{ target: unknown; origin: unknown }> = [];
+    const continuedConversations: Array<{ id: string; target: unknown }> = [];
+    const workflowMock = {
+      createDraft: async (
+        target: unknown,
+        _draftId?: unknown,
+        options?: { origin?: "user" | "remote" | "a2a" },
+      ) => {
+        createdOrigins.push({ target, origin: options?.origin });
+        const id = createId("conversation");
+        const runId = createId("run");
+        const conv = {
+          id,
+          currentRunId: runId,
+          title: "新对话",
+          ...(options?.origin ? { origin: options.origin } : {}),
+          messageIds: [],
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+        };
+        const run = AgentRunSchema.parse({
+          id: runId,
+          sessionId: createId("session"),
+          conversationId: id,
+          status: "created",
+          mode: "guarded",
+          source: "server-remote",
+          createdAt: now,
+          updatedAt: now,
+          revision: 0,
+          eventSequence: 0,
+        });
+        await database.conversations.put(conv);
+        await database.runs.put(run);
+        return { run, conversation: conv, messages: [] };
+      },
+      createConversationDraft: async (conversationId: string, target: unknown) => {
+        continuedConversations.push({ id: conversationId, target });
+        const conv = (await database.conversations.get(conversationId as never))!;
+        const runId = createId("run");
+        const run = AgentRunSchema.parse({
+          id: runId,
+          sessionId: createId("session"),
+          conversationId: conv.id,
+          status: "created",
+          mode: "guarded",
+          source: "server-remote",
+          createdAt: now,
+          updatedAt: now,
+          revision: 0,
+          eventSequence: 0,
+        });
+        await database.runs.put(run);
+        return { run, conversation: conv, messages: [] };
+      },
+    };
+
+    const coordinator = new RemoteControlCoordinator({
+      extensionId: "ext-direct",
+      database,
+      documents,
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+      remoteTasks: new RemoteControlTaskRepository(database),
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async (id) => database.runs.get(id),
+        transition: async () => ({}) as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => workflowMock as never,
+      tabs: {
+        create: async () => ({ id: 99 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: () => ({ get: async () => undefined }) as never,
+    });
+
+    const internal = coordinator as unknown as {
+      buildEndpoints(
+        clientId: string,
+      ): Promise<
+        Array<{
+          tab: { tabId: string };
+          capabilities?: string[];
+          documentId: string;
+          clientId: string;
+          documentSequence: number;
+        }>
+      >;
+      resolveTarget(
+        task: unknown,
+        clientId: string,
+        claimToken: string,
+        endpoint: unknown,
+      ): Promise<{ tabId: string; convId: string }>;
+      handleClientRpc(
+        method: string,
+        params: Record<string, unknown>,
+      ): Promise<Record<string, unknown>>;
+    };
+
+    try {
+      // 1. Even with 0 open tabs, virtual __agent__ endpoint is emitted with direct-chat capability
+      const endpoints = await internal.buildEndpoints("ext-direct:c1");
+      expect(endpoints).toHaveLength(1);
+      expect(endpoints[0]?.tab.tabId).toBe("__agent__");
+      expect(endpoints[0]?.capabilities).toEqual(["direct-chat", "a2a-context"]);
+
+      const agentEndpoint = endpoints[0]!;
+      const baseTask = {
+        idempotencyKey: "k1",
+        action: "agent.run",
+        target: {
+          clientId: "ext-direct:c1",
+          tabId: "__agent__",
+          host: "",
+          conversation: { mode: "new", id: "" },
+        },
+        input: { text: "hello agent", url: "" },
+        resolvedClientId: "ext-direct:c1",
+        resolvedTabId: "__agent__",
+        resolvedConvId: "",
+        status: "claimed",
+        blockedReason: "",
+        claim: {
+          clientId: "ext-direct:c1",
+          tabId: "__agent__",
+          documentId: agentEndpoint.documentId,
+          claimedAt: now,
+          expiresAt: now + 30_000,
+        },
+        execution: null,
+        result: "",
+        error: "",
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: now + 60_000,
+        finishedAt: null,
+      };
+
+      // 2. New A2A direct chat creates a tabless conversation tagged origin: "a2a"
+      const resolvedNew = await internal.resolveTarget(
+        { ...baseTask, taskId: "a2a_new_1" },
+        "ext-direct:c1",
+        "claim_1",
+        agentEndpoint,
+      );
+      expect(resolvedNew.tabId).toBe("__agent__");
+      expect(createdOrigins[0]).toEqual({ target: undefined, origin: "a2a" });
+
+      // 3. Continuing an A2A-owned conversation succeeds without a page target
+      const resolvedContinue = await internal.resolveTarget(
+        {
+          ...baseTask,
+          taskId: "a2a_cont_1",
+          target: { ...baseTask.target, conversation: { mode: "id", id: a2aConvId } },
+        },
+        "ext-direct:c1",
+        "claim_2",
+        agentEndpoint,
+      );
+      expect(resolvedContinue).toMatchObject({ tabId: "__agent__", convId: a2aConvId });
+      expect(continuedConversations[0]).toEqual({ id: a2aConvId, target: undefined });
+
+      // 4. Attempting to continue a private user conversation via A2A is deterministically rejected
+      await expect(
+        internal.resolveTarget(
+          {
+            ...baseTask,
+            taskId: "a2a_forbidden_1",
+            target: { ...baseTask.target, conversation: { mode: "id", id: userConvId } },
+          },
+          "ext-direct:c1",
+          "claim_3",
+          agentEndpoint,
+        ),
+      ).rejects.toThrow("A2A can only continue conversations created via A2A");
+
+      // 5. conversations.create with __agent__ works with 0 open tabs and exposes origin
+      const rpcCreated = await internal.handleClientRpc("conversations.create", {
+        tabId: "__agent__",
+      });
+      expect(rpcCreated.tabId).toBe("__agent__");
+      expect((rpcCreated.conversation as { origin: string }).origin).toBe("remote");
+    } finally {
+      database.close();
+    }
+  });
 });

@@ -4715,3 +4715,161 @@ textarea {
     display: none;
   }
 }
+
+/* ==================== Direct Agent Chat Workspace ==================== */
+.df-chat-workspace {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.df-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  flex-wrap: wrap;
+}
+
+.df-chat-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.df-chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.df-chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  max-height: 460px;
+  min-height: 132px;
+  overflow-y: auto;
+  background: var(--bg-app);
+}
+
+.df-chat-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-panel);
+}
+
+.df-chat-welcome-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.df-chat-welcome-hint {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.df-chat-quick-convs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.df-chat-quick-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.df-chat-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: min(88%, 760px);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.df-chat-bubble-user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.df-chat-bubble-assistant {
+  align-self: flex-start;
+  width: 100%;
+  max-width: min(94%, 820px);
+}
+
+.df-chat-bubble-streaming {
+  border-color: var(--accent-border);
+}
+
+.df-chat-bubble-streaming.is-failed {
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.df-chat-bubble-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+
+.df-chat-bubble-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.df-chat-bubble-streaming .df-stream-output {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  max-height: 300px;
+}
+
+.df-chat-bubble-streaming .df-stream-events {
+  padding: 6px 0 0;
+  border-top: 0;
+}
+
+.df-chat-earlier-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.df-chat-workspace .df-composer-box {
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}

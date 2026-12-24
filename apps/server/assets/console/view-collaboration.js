@@ -85,8 +85,8 @@ function trace(nodes, id, clientMap) {
         ? ""
         : ` · ${((node.finishedAt - node.createdAt) / 1000).toFixed(1)}s`;
     rows.push(`<article class="df-trace ${id === node.taskId ? "is-current" : ""}" style="margin-inline-start:${Math.min(depth, 5) * 12}px">
- <div class="df-row-title">${depth ? "↳" : ""} ${status(node)} <b>${esc(node.action)}</b> · ${formatClientRef(node.clientId, clientMap)}</div>
- <div class="df-row-meta">${esc(formatTime(node.createdAt))}${elapsed} · ${esc(node.taskId)}</div>
+ <div class="df-row-title">${depth ? "↳" : ""} ${status(node)} <b>${esc(node.action)}</b>${node.directChat ? ` <span class="df-pill df-pill-accent">${esc(tr("直接对话", "Direct chat"))}</span>` : ""} · ${formatClientRef(node.clientId, clientMap)}</div>
+ <div class="df-row-meta">${esc(formatTime(node.createdAt))}${elapsed} · ${esc(node.taskId)}${node.contextId ? ` · <span class="mono" title="${esc(node.contextId)}">ctx:${esc(shortClientId(node.contextId))}</span>` : ""}</div>
  ${node.parentTaskId ? `<div class="df-row-meta">${tr("父任务", "Parent")} · ${index.has(node.parentTaskId) ? `<a href="${traceLink(node.parentTaskId)}">${esc(node.parentTaskId)}</a>` : tr("已不在保留范围", "No longer retained")}</div>` : ""}
  <a class="df-btn df-btn-sm" href="${taskLink(node.taskId)}">${tr("查看任务", "View task")}</a></article>`);
     for (const child of [...(children.get(node.taskId) || [])].reverse())

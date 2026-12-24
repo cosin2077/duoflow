@@ -61,8 +61,10 @@ const RemoteTabSchema = z.looseObject({
   activeConvId: OptionalStringSchema,
   recentConversations: z.array(RecentConversationSchema).max(20).optional(),
 });
+const RemoteCapabilitySchema = z.string().trim().min(1).max(64);
 const RemoteClientSchema = z.object({
   a2aVersion: z.literal("1.0").optional(),
+  capabilities: z.array(RemoteCapabilitySchema).max(32).optional(),
   clientId: NonEmptyStringSchema,
   clientName: OptionalStringSchema,
   tabs: z.array(RemoteTabSchema).max(100),
@@ -70,6 +72,7 @@ const RemoteClientSchema = z.object({
 });
 export const RemoteEndpointSchema = z.object({
   a2aVersion: z.literal("1.0").optional(),
+  capabilities: z.array(RemoteCapabilitySchema).max(32).optional(),
   clientId: NonEmptyStringSchema.max(200),
   clientName: z.string().max(200).optional(),
   documentId: NonEmptyStringSchema.max(200),

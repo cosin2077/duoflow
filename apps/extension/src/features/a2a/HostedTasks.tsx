@@ -14,6 +14,7 @@ export function HostedTasks() {
   const [data, setData] = useState<Directory>();
   const [clientId, setClientId] = useState("");
   const [url, setUrl] = useState("");
+  const [contextId, setContextId] = useState("");
   const [text, setText] = useState("");
   const [time, setTime] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,6 +31,7 @@ export function HostedTasks() {
       if (data?.connection && data.connection !== next.connection) {
         setResult(undefined);
         setClientId("");
+        setContextId("");
         key.current = undefined;
       }
       setResult((current) => {
@@ -80,9 +82,12 @@ export function HostedTasks() {
     if (!data || busy) return;
     setBusy(true);
     setActionError(false);
+    const trimmedUrl = url.trim();
+    const trimmedContextId = !trimmedUrl ? contextId.trim() : "";
     const payload = {
       clientId,
-      url: url.trim(),
+      ...(trimmedUrl ? { url: trimmedUrl } : {}),
+      ...(trimmedContextId ? { contextId: trimmedContextId } : {}),
       text: text.trim(),
       ...(when ? { notBefore: when } : {}),
     };
@@ -99,6 +104,9 @@ export function HostedTasks() {
         key.current = undefined;
         setText("");
         setTime("");
+        if (!trimmedUrl && next.contextId) {
+          setContextId(next.contextId);
+        }
       }
     } catch {
       setActionError(true);
@@ -112,8 +120,8 @@ export function HostedTasks() {
       <div className="wa-delegation-body">
         <small>
           {L(
-            "只发送网址、指令和预约时间。任务使用目标浏览器的登录态，需在该设备审批。提交后本机可以离线。",
-            "Only the URL, instructions and schedule are sent. The other browser owns login and approval. You can go offline after submission.",
+            "支持直接与对端浏览器 Agent 多轮对话（网址留空），或指定网址新开后台页执行。目标设备拥有登录态与审批权，提交后本机可以离线。",
+            "Chat directly with the other browser agent (leave URL blank) or open a background URL. The target browser owns login and approval.",
           )}
         </small>
         {data ? (
@@ -139,10 +147,26 @@ export function HostedTasks() {
               type="url"
               disabled={busy}
               value={url}
-              placeholder="https://example.org/"
-              aria-label={L("托管网址", "Task URL")}
-              onChange={(event) => setUrl(event.target.value)}
+              placeholder={L(
+                "网址（可选，留空即直接与对端 Agent 对话）",
+                "URL (optional; blank to chat directly with agent)",
+              )}
+              aria-label={L("托管网址（可选）", "Task URL (optional)")}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                if (event.target.value.trim()) setContextId("");
+              }}
             />
+            {!url.trim() && contextId ? (
+              <div className="wa-run-actions">
+                <small>
+                  {L("续聊会话", "Continuing context")}: <code>{contextId.slice(0, 24)}</code>
+                </small>
+                <button type="button" disabled={busy} onClick={() => setContextId("")}>
+                  {L("新建对话", "New chat")}
+                </button>
+              </div>
+            ) : null}
             <textarea
               rows={3}
               disabled={busy}
@@ -174,18 +198,22 @@ export function HostedTasks() {
                 busy ||
                 !data.nodes.some((n) => n.clientId === clientId) ||
                 !text.trim() ||
-                !/^https?:\/\//i.test(url.trim()) ||
+                (Boolean(url.trim()) && !/^https?:\/\//i.test(url.trim())) ||
                 !validTime
               }
               onClick={() => void invoke("send")}
             >
-              {L("确认托管", "Submit to browser")}
+              {url.trim()
+                ? L("确认托管", "Submit to browser")
+                : contextId
+                  ? L("继续对话", "Continue chat")
+                  : L("发起对话", "Start agent chat")}
             </button>
             {result ? <TaskResult receipt={result} /> : null}
             {data.tasks.map((item) => (
               <div key={item.id} className="wa-delegation-result">
                 <strong>
-                  {item.host} · {item.clientId.slice(-8)}
+                  {item.host || L("直接对话", "Direct chat")} · {item.clientId.slice(-8)}
                 </strong>
                 <small>
                   {new Date(item.notBefore ?? item.createdAt).toLocaleString(zh ? "zh-CN" : "en")} ·{" "}
@@ -197,6 +225,19 @@ export function HostedTasks() {
                   <button type="button" disabled={busy} onClick={() => void invoke("get", item.id)}>
                     {L("查看回执", "View receipt")}
                   </button>
+                  {!item.host && item.contextId && item.contextId !== item.id ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setClientId(item.clientId);
+                        setUrl("");
+                        setContextId(item.contextId ?? "");
+                      }}
+                    >
+                      {L("继续对话", "Continue")}
+                    </button>
+                  ) : null}
                   {!ended(item.state) ? (
                     <button
                       type="button"

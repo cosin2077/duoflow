@@ -2,6 +2,14 @@ import { z } from "zod";
 
 const TimestampSchema = z.number().int().nonnegative();
 const RemoteIdSchema = z.string().trim().min(1).max(200);
+const RemoteCapabilitySchema = z.string().trim().min(1).max(64);
+
+/** Reserved virtual tabId for client-level direct agent chat without a bound webpage tab. */
+export const REMOTE_AGENT_TAB_ID = "__agent__";
+
+export function isRemoteAgentTabId(tabId: string | undefined): boolean {
+  return tabId === REMOTE_AGENT_TAB_ID;
+}
 
 export const RemoteTaskActionSchema = z.enum(["agent.run", "agent.steer", "tab.open_run"]);
 export type RemoteTaskAction = z.infer<typeof RemoteTaskActionSchema>;
@@ -183,6 +191,7 @@ export const RemoteClientSchema = z
   .object({
     clientId: RemoteIdSchema,
     clientName: z.string().max(200),
+    capabilities: z.array(RemoteCapabilitySchema).max(32).optional(),
     tabs: z.array(RemoteClientTabSchema).max(100),
     updatedAt: TimestampSchema,
   })
@@ -192,6 +201,7 @@ export type RemoteClient = z.infer<typeof RemoteClientSchema>;
 export const RemoteEndpointSchema = z
   .object({
     a2aVersion: z.literal("1.0").optional(),
+    capabilities: z.array(RemoteCapabilitySchema).max(32).optional(),
     clientId: RemoteIdSchema,
     clientName: z.string().max(200).default(""),
     documentId: RemoteIdSchema,

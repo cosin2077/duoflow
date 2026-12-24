@@ -48,7 +48,8 @@ function isDeterministicPrepareFailure(error: unknown): boolean {
     message.includes("Remote navigation rejects") ||
     message.includes("Remote steer requires an active conversation Run") ||
     message.includes("Remote conversation is unavailable") ||
-    message.includes("Conversation not found")
+    message.includes("Conversation not found") ||
+    message.includes("A2A can only continue conversations created via A2A")
   );
 }
 

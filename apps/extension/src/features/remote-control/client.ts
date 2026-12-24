@@ -26,6 +26,7 @@ const DETERMINISTIC_PREPARE_FAILURES = [
   /origin does not match tab\.open_run target/,
   /only supports HTTP\(S\) URLs/,
   /rejects URLs with embedded credentials/,
+  /A2A can only continue conversations created via A2A/,
 ];
 
 function isDeterministicPrepareFailure(error: unknown): boolean {

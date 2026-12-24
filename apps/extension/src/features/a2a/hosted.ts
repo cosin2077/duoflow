@@ -5,9 +5,14 @@ import { getOrCreateRemoteClientId } from "../remote-control/client";
 import { serverApiUrl } from "../server/types";
 import { client, endpointSchema, readJson } from "./client";
 
-const node = z.object({ clientId: z.string().min(1).max(200), clientName: z.string().max(200) });
+const node = z.object({
+  clientId: z.string().min(1).max(200),
+  clientName: z.string().max(200),
+  capabilities: z.array(z.string().max(64)).optional(),
+});
 const summary = z.object({
   id: z.string(),
+  contextId: z.string().optional(),
   state: z.string(),
   clientId: z.string(),
   host: z.string(),
@@ -29,12 +34,20 @@ export const hostingSchema = z.discriminatedUnion("action", [
       clientId: node.shape.clientId,
       url: z
         .string()
+        .trim()
         .max(4096)
         .refine((raw) => {
+          if (!raw) return true;
           if (!URL.canParse(raw)) return false;
           const url = new URL(raw);
           return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password;
-        }),
+        })
+        .optional(),
+      contextId: z
+        .string()
+        .trim()
+        .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/)
+        .optional(),
       notBefore: z.number().int().positive().optional(),
     })
     .strict(),
@@ -96,14 +109,22 @@ export function hostedTasks(
       (await remoteControlConnectionFingerprint(fresh.services.server)) !== fingerprint
     )
       throw domainError("PERMISSION_DENIED", "Connection changed");
+    const trimmedUrl = input.url?.trim() ?? "";
+    const trimmedContextId = input.contextId?.trim() ?? "";
     return api.execute(
-      { action: "send", messageId: input.messageId, text: input.text, endpoint },
+      {
+        action: "send",
+        messageId: input.messageId,
+        text: input.text,
+        endpoint,
+        ...(!trimmedUrl && trimmedContextId ? { contextId: trimmedContextId } : {}),
+      },
       undefined,
       {
         authorization,
         metadata: {
           duoflow: {
-            url: input.url,
+            ...(trimmedUrl ? { url: trimmedUrl } : {}),
             clientId: input.clientId,
             controllerId: localId,
             ...(input.notBefore ? { notBefore: input.notBefore } : {}),

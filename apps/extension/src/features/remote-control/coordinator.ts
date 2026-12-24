@@ -1,7 +1,9 @@
 import {
   type AgentRun,
   ConversationIdSchema,
+  isRemoteAgentTabId,
   MessageIdSchema,
+  REMOTE_AGENT_TAB_ID,
   type RemoteEndpoint,
   type RemotePublicTask,
   type RemoteTask,
@@ -658,6 +660,51 @@ export class RemoteControlCoordinator {
     );
   }
 
+  private async buildAgentEndpoint(
+    clientId: string,
+    clientName: string,
+    allRuns: AgentRun[],
+  ): Promise<RemoteEndpoint> {
+    const tablessRuns = allRuns
+      .filter((run) => run.target?.tabId === undefined)
+      .sort((left, right) => right.updatedAt - left.updatedAt);
+    const conversationIds = [
+      ...new Set(tablessRuns.map(({ conversationId }) => conversationId)),
+    ].slice(0, 20);
+    const conversations = await this.options.database.conversations.bulkGet(conversationIds);
+    const activeRun = tablessRuns.find(
+      (run) => !["created", "completed", "failed", "aborted"].includes(run.status),
+    );
+    const latest = activeRun ?? tablessRuns[0];
+    return {
+      clientId,
+      clientName,
+      documentId: `agent:${clientId}`,
+      a2aVersion: "1.0",
+      capabilities: ["direct-chat", "a2a-context"],
+      documentSequence: 1,
+      tab: {
+        tabId: REMOTE_AGENT_TAB_ID,
+        host: "",
+        url: "",
+        title: "Agent",
+        state: activeRun ? activeRun.status : "idle",
+        activeConvId: latest?.conversationId ?? "",
+        recentConversations: conversations.flatMap((conversation) =>
+          conversation === undefined
+            ? []
+            : [
+                {
+                  id: conversation.id,
+                  title: conversation.title,
+                  updatedAt: conversation.updatedAt,
+                },
+              ],
+        ),
+      },
+    };
+  }
+
   private async buildEndpoints(clientId: string) {
     const bindings = this.options.documents.list().filter(({ frameId }) => frameId === 0);
     const unique = [...new Map(bindings.map((binding) => [binding.tabId, binding])).values()];
@@ -676,16 +723,19 @@ export class RemoteControlCoordinator {
       }
       list.push(run);
     }
-    return Promise.all(
-      unique.map((binding) =>
+    const clientName = snapshot.permissions.remoteControl.clientName;
+    const [agentEndpoint, ...tabEndpoints] = await Promise.all([
+      this.buildAgentEndpoint(clientId, clientName, allRuns),
+      ...unique.map((binding) =>
         this.buildEndpointFromBinding(
           clientId,
-          snapshot.permissions.remoteControl.clientName,
+          clientName,
           binding,
           runsByTab.get(binding.tabId) ?? [],
         ),
       ),
-    );
+    ]);
+    return [...tabEndpoints, agentEndpoint];
   }
 
   private async resolveTarget(
@@ -696,6 +746,107 @@ export class RemoteControlCoordinator {
   ): Promise<{ tabId: string; convId: string; rollback?: () => Promise<void> }> {
     const workflow = await this.options.loadWorkflow();
     const stored = await this.options.database.remoteTasks.get(task.taskId);
+    if (isRemoteAgentTabId(endpoint.tab.tabId)) {
+      if (
+        endpoint.clientId !== clientId ||
+        endpoint.documentId !== `agent:${clientId}` ||
+        (task.claim?.tabId !== undefined && task.claim.tabId !== REMOTE_AGENT_TAB_ID) ||
+        (task.claim?.documentId !== undefined && task.claim.documentId !== endpoint.documentId)
+      ) {
+        throw new Error("Remote claim does not belong to the current registered Tab document");
+      }
+      if (stored?.runId !== undefined) {
+        const run = await this.options.supervisor.then((supervisor) =>
+          supervisor.getRun(stored.runId as NonNullable<StoredRemoteTask["runId"]>),
+        );
+        if (!run) throw new Error("Recovered Remote Run is unavailable");
+        return this.persistResolvedTarget(
+          task,
+          clientId,
+          claimToken,
+          { runId: run.id, tabId: undefined, createdTab: false },
+          { tabId: REMOTE_AGENT_TAB_ID, convId: run.conversationId },
+          stored.runOwnership ?? "none",
+        );
+      }
+      if (task.target.tabId && !isRemoteAgentTabId(task.target.tabId)) {
+        throw new Error("Remote target Tab does not match the endpoint that claimed it");
+      }
+      const isA2a = task.taskId.startsWith("a2a_");
+      const origin = isA2a ? ("a2a" as const) : ("remote" as const);
+      if (task.action === "agent.steer") {
+        const latestTabless = (await this.options.database.runs.toArray())
+          .filter(
+            (run) =>
+              run.target?.tabId === undefined &&
+              !["created", "completed", "failed", "aborted"].includes(run.status),
+          )
+          .sort((left, right) => right.updatedAt - left.updatedAt)[0];
+        const requestedConversation = ConversationIdSchema.parse(
+          task.target.conversation.mode === "id"
+            ? task.target.conversation.id
+            : latestTabless?.conversationId,
+        );
+        const activeRun = await this.latestRunForConversation(requestedConversation);
+        if (
+          !activeRun ||
+          ["created", "completed", "failed", "aborted"].includes(activeRun.status)
+        ) {
+          throw new Error("Remote steer requires an active conversation Run");
+        }
+        return this.persistResolvedTarget(
+          task,
+          clientId,
+          claimToken,
+          { runId: activeRun.id, tabId: undefined, createdTab: false },
+          { tabId: REMOTE_AGENT_TAB_ID, convId: requestedConversation },
+          "none",
+        );
+      }
+      let draft: Awaited<ReturnType<AgentWorkflow["createDraft"]>>;
+      let runOwnership: PreparedRunOwnership;
+      if (task.target.conversation.mode === "new") {
+        draft = await workflow.createDraft(undefined, undefined, { origin });
+        runOwnership = "conversation";
+      } else {
+        const latestTabless = (await this.options.database.runs.toArray())
+          .filter((run) => run.target?.tabId === undefined)
+          .sort((left, right) => right.updatedAt - left.updatedAt)[0];
+        const requested =
+          task.target.conversation.mode === "id"
+            ? ConversationIdSchema.parse(task.target.conversation.id)
+            : latestTabless?.conversationId;
+        if (requested === undefined) {
+          draft = await workflow.createDraft(undefined, undefined, { origin });
+          runOwnership = "conversation";
+        } else {
+          const existingConv = await this.options.database.conversations.get(requested);
+          if (!existingConv) throw new Error("Conversation not found");
+          if (isA2a && existingConv.origin !== "a2a") {
+            throw new Error("A2A can only continue conversations created via A2A");
+          }
+          const existing = await this.latestRunForConversation(requested);
+          if (existing?.status === "created" && existing.target === undefined) {
+            const repository = this.options.createConversationRepository(this.options.database);
+            const aggregate = await repository.get(requested);
+            if (!aggregate) throw new Error("Remote conversation is unavailable");
+            draft = { run: existing, ...aggregate };
+            runOwnership = "none";
+          } else {
+            draft = await workflow.createConversationDraft(requested, undefined);
+            runOwnership = "draft";
+          }
+        }
+      }
+      return this.persistResolvedTarget(
+        task,
+        clientId,
+        claimToken,
+        { runId: draft.run.id, tabId: undefined, createdTab: false },
+        { tabId: REMOTE_AGENT_TAB_ID, convId: draft.conversation.id },
+        runOwnership,
+      );
+    }
     const bindingTabId = Number(endpoint.tab.tabId);
     const binding = this.options.documents.get(bindingTabId, 0);
     if (
@@ -741,7 +892,9 @@ export class RemoteControlCoordinator {
       const tabId = bindingTabId;
       await this.options.remoteTasks.savePreparedTab(task.taskId, tabId, true);
       try {
-        const draft = await workflow.createDraft(pageTargetFromDocument(binding));
+        const draft = await workflow.createDraft(pageTargetFromDocument(binding), undefined, {
+          origin: task.taskId.startsWith("a2a_") ? "a2a" : "remote",
+        });
         return this.persistResolvedTarget(
           task,
           clientId,
@@ -787,8 +940,9 @@ export class RemoteControlCoordinator {
 
     let draft: Awaited<ReturnType<AgentWorkflow["createDraft"]>>;
     let runOwnership: PreparedRunOwnership;
+    const remoteOrigin = task.taskId.startsWith("a2a_") ? ("a2a" as const) : ("remote" as const);
     if (task.target.conversation.mode === "new") {
-      draft = await workflow.createDraft(pageTarget);
+      draft = await workflow.createDraft(pageTarget, undefined, { origin: remoteOrigin });
       runOwnership = "conversation";
     } else {
       const requested =
@@ -796,7 +950,7 @@ export class RemoteControlCoordinator {
           ? ConversationIdSchema.parse(task.target.conversation.id)
           : (await this.latestRunForTab(binding.tabId))?.conversationId;
       if (requested === undefined) {
-        draft = await workflow.createDraft(pageTarget);
+        draft = await workflow.createDraft(pageTarget, undefined, { origin: remoteOrigin });
         runOwnership = "conversation";
       } else {
         const existing = await this.latestRunForConversation(requested, binding.tabId);
@@ -856,7 +1010,7 @@ export class RemoteControlCoordinator {
     const workflow = await this.options.loadWorkflow();
     const prepared = await this.preparedTarget(task.taskId);
     if (!prepared?.runId) throw new Error("Remote Agent draft Run is unavailable");
-    if (!this.options.documents.get(prepared.tabId, 0)) {
+    if (prepared.tabId !== undefined && !this.options.documents.get(prepared.tabId, 0)) {
       throw new Error("Remote Agent document is unavailable");
     }
     if (task.executionToken) {
@@ -957,7 +1111,7 @@ export class RemoteControlCoordinator {
       };
     } finally {
       this.activeRemoteRuns.delete(prepared.runId);
-      if (input.closeOnDone && prepared.createdTab) {
+      if (input.closeOnDone && prepared.createdTab && prepared.tabId !== undefined) {
         await this.options.tabs.remove(prepared.tabId).catch(() => undefined);
       }
     }
@@ -1094,6 +1248,7 @@ export class RemoteControlCoordinator {
         .map((conv) => ({
           id: conv.id,
           title: conv.title,
+          origin: conv.origin ?? "user",
           siteOrigin: conv.siteOrigin ?? "",
           messageCount: conv.messageIds?.length ?? 0,
           createdAt: conv.createdAt,
@@ -1102,9 +1257,27 @@ export class RemoteControlCoordinator {
       return { conversations };
     }
     if (method === "conversations.create") {
-      const binding = await this.resolveRpcTabBinding(params.tabId);
       const workflow = await this.options.loadWorkflow();
-      const draft = await workflow.createDraft(pageTargetFromDocument(binding));
+      const wantAgentDirect = isRemoteAgentTabId(
+        typeof params.tabId === "string" ? params.tabId.trim() : undefined,
+      );
+      let binding: DocumentBinding | undefined;
+      if (!wantAgentDirect) {
+        try {
+          binding = await this.resolveRpcTabBinding(params.tabId);
+        } catch (error) {
+          if (params.tabId !== undefined && params.tabId !== null && params.tabId !== "") {
+            throw error;
+          }
+          // Fall back to a tabless direct-chat conversation when no webpage tab is registered.
+          binding = undefined;
+        }
+      }
+      const draft = await workflow.createDraft(
+        binding ? pageTargetFromDocument(binding) : undefined,
+        undefined,
+        { origin: "remote" },
+      );
       let conversation = draft.conversation;
       const rawTitle = typeof params.title === "string" ? params.title.trim().slice(0, 200) : "";
       if (rawTitle) {
@@ -1114,16 +1287,20 @@ export class RemoteControlCoordinator {
           conversation.revision,
         );
       }
-      if (this.transport) void this.syncTab(binding.tabId).catch(() => undefined);
+      if (this.transport) {
+        if (binding) void this.syncTab(binding.tabId).catch(() => undefined);
+        else void this.transport.pull().catch(() => undefined);
+      }
       return {
         conversation: {
           id: conversation.id,
           title: conversation.title,
+          origin: conversation.origin ?? "remote",
           siteOrigin: conversation.siteOrigin ?? "",
           createdAt: conversation.createdAt,
           updatedAt: conversation.updatedAt,
         },
-        tabId: String(binding.tabId),
+        tabId: binding ? String(binding.tabId) : REMOTE_AGENT_TAB_ID,
         runId: draft.run.id,
       };
     }
@@ -1350,6 +1527,7 @@ export class RemoteControlCoordinator {
       conversation: {
         id: string;
         title: string;
+        origin?: string;
         siteOrigin?: string;
         createdAt: number;
         updatedAt: number;
@@ -1439,6 +1617,7 @@ export class RemoteControlCoordinator {
       conversation: {
         id: typed.conversation.id,
         title: typed.conversation.title,
+        origin: typed.conversation.origin ?? "user",
         siteOrigin: typed.conversation.siteOrigin ?? "",
         createdAt: typed.conversation.createdAt,
         updatedAt: typed.conversation.updatedAt,
@@ -1629,30 +1808,52 @@ export class RemoteControlCoordinator {
     const items = [];
     for (const [runId, owner] of [...this.activeRemoteRuns]) {
       const stored = await this.options.database.remoteTasks.get(owner.taskId);
-      if (
-        !stored?.createdTab ||
-        stored.task.action !== "tab.open_run" ||
-        stored.runId !== runId ||
-        stored.executionStatus !== "executing" ||
-        stored.tabId === undefined
-      )
-        continue;
+      if (!stored || stored.runId !== runId || stored.executionStatus !== "executing") continue;
+      const isOpenedTabTask =
+        stored.createdTab && stored.task.action === "tab.open_run" && stored.tabId !== undefined;
+      const isDirectChatTask =
+        stored.task.action === "agent.run" &&
+        stored.tabId === undefined &&
+        (isRemoteAgentTabId(stored.task.resolvedTabId) ||
+          isRemoteAgentTabId(stored.task.target.tabId));
+      if (!isOpenedTabTask && !isDirectChatTask) continue;
       const run = await supervisor.getRun(runId);
       const state = run && backgroundState(run);
       if (!state || this.activeRemoteRuns.get(runId) !== owner) continue;
-      const url = new URL(stored.task.input.url);
+      let urlOrigin = "";
+      let host = "";
+      if (isOpenedTabTask && stored.task.input.url) {
+        try {
+          const parsedUrl = new URL(stored.task.input.url);
+          urlOrigin = parsedUrl.origin;
+          host = parsedUrl.host;
+        } catch {
+          urlOrigin = "";
+          host = "";
+        }
+      } else if (run?.target?.url) {
+        try {
+          const parsedUrl = new URL(run.target.url);
+          urlOrigin = parsedUrl.origin;
+          host = parsedUrl.host;
+        } catch {
+          urlOrigin = "";
+          host = "";
+        }
+      }
+      const effectiveTabId = isOpenedTabTask ? stored.tabId : run?.target?.tabId;
       items.push({
         id: `remote:${owner.taskId}`,
         sourceRunId: runId,
         childRunId: runId,
-        tabId: stored.tabId,
-        url: url.origin,
-        host: url.host,
+        ...(effectiveTabId === undefined ? {} : { tabId: effectiveTabId }),
+        url: urlOrigin,
+        host,
         status: "active" as const,
         phase: "monitoring",
         state,
         createdAt: stored.receivedAt,
-        channel: owner.taskId.startsWith("a2a_") ? "a2a" : "remote",
+        channel: owner.taskId.startsWith("a2a_") ? ("a2a" as const) : ("remote" as const),
       });
     }
     return items;
@@ -1720,6 +1921,13 @@ export class RemoteControlCoordinator {
     if (inMemory) return inMemory;
     const stored = await this.options.database.remoteTasks.get(taskId);
     if (!stored?.runId) return undefined;
+    if (
+      stored.tabId === undefined &&
+      (isRemoteAgentTabId(stored.task.resolvedTabId) ||
+        isRemoteAgentTabId(stored.task.target.tabId))
+    ) {
+      return { runId: stored.runId, tabId: undefined, createdTab: false };
+    }
     const tabId = stored.tabId ?? Number(stored.task.resolvedTabId);
     if (!Number.isInteger(tabId) || tabId < 0) return undefined;
     return { runId: stored.runId, tabId, createdTab: stored.createdTab };

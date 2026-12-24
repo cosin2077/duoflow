@@ -1,5 +1,12 @@
 export type RemoteAction = "agent.run" | "agent.steer" | "tab.open_run";
 export type ConversationMode = "last" | "new" | "id";
+
+/** Reserved virtual tabId for client-level direct agent chat without a bound webpage tab. */
+export const REMOTE_AGENT_TAB_ID = "__agent__";
+
+export function isRemoteAgentTabId(tabId: string | undefined): boolean {
+  return tabId === REMOTE_AGENT_TAB_ID;
+}
 export type RemoteTaskStatus =
   | "queued"
   | "claimed"
@@ -115,6 +122,7 @@ export interface RemoteTab {
 
 export interface RemoteClient {
   a2aVersion?: "1.0";
+  capabilities?: string[];
   clientId: string;
   clientName: string;
   tabs: RemoteTab[];
@@ -123,6 +131,7 @@ export interface RemoteClient {
 
 export interface RemoteEndpoint {
   a2aVersion?: "1.0";
+  capabilities?: string[];
   clientId: string;
   clientName: string;
   documentId: string;
