@@ -1,5 +1,5 @@
 import type { SettingsSnapshot } from "@duoflow/contracts";
-import { Box, Cloud, Server } from "lucide-react";
+import { Box, Server } from "lucide-react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { findActiveProvider } from "./model";
 
@@ -17,12 +17,11 @@ export function ConfigurationStatus({
   const provider = findActiveProvider(settings);
   const companion = settings.permissions.companion.enabled;
   const server = Boolean(settings.services.server.url);
-  const drive = Boolean(settings.services.drive.clientId);
   const card = (options: {
     key: string;
     title: string;
     value: string;
-    icon: "cube" | "server" | "cloud";
+    icon: "cube" | "server";
     ready: boolean;
     category: string;
   }) => {
@@ -31,10 +30,8 @@ export function ConfigurationStatus({
         <span className="wa-status-icon" aria-hidden="true">
           {options.icon === "cube" ? (
             <Box size={16} strokeWidth={1.75} aria-hidden="true" />
-          ) : options.icon === "server" ? (
-            <Server size={16} strokeWidth={1.75} aria-hidden="true" />
           ) : (
-            <Cloud size={16} strokeWidth={1.75} aria-hidden="true" />
+            <Server size={16} strokeWidth={1.75} aria-hidden="true" />
           )}
         </span>
         <span className="wa-status-copy">
@@ -91,14 +88,6 @@ export function ConfigurationStatus({
                 : t("settings.status.optionalDisabled"),
           icon: "server",
           ready: server || companion,
-          category: "integrations",
-        })}
-        {card({
-          key: "drive",
-          title: "Google Drive",
-          value: drive ? t("settings.status.configured") : t("settings.status.driveNeedServer"),
-          icon: "cloud",
-          ready: drive,
           category: "integrations",
         })}
       </div>

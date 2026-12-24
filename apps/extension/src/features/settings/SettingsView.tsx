@@ -34,7 +34,6 @@ import { ConfigurationStatus } from "./ConfigurationStatus";
 import { ConversationExportView } from "./ConversationExportView";
 import type { SettingsContext } from "./contracts";
 import { DataSettingsView } from "./DataSettingsView";
-import { DriveView } from "./DriveView";
 import { ExtensionsView } from "./ExtensionsView";
 import {
   GeneralPreferenceSwitches,
@@ -198,9 +197,7 @@ export function SettingsView({
 
   const [companionOpen, setCompanionOpen] = useState(false);
   const [serverOpen, setServerOpen] = useState(false);
-  const [driveOpen, setDriveOpen] = useState(false);
   const autoOpenedServerRef = useRef(false);
-  const autoOpenedDriveRef = useRef(false);
   const [activeAdvancedCount, setActiveAdvancedCount] = useState(() =>
     countStaticAdvancedSections(activeCategory),
   );
@@ -243,11 +240,7 @@ export function SettingsView({
       autoOpenedServerRef.current = true;
       setServerOpen(true);
     }
-    if (!autoOpenedDriveRef.current && settings.services.drive.clientId.trim()) {
-      autoOpenedDriveRef.current = true;
-      setDriveOpen(true);
-    }
-  }, [settingsLoaded, settings.services.server.url, settings.services.drive.clientId]);
+  }, [settingsLoaded, settings.services.server.url]);
 
   const optionsHydrated = settingsLoaded && permissionAvailabilityLoaded;
 
@@ -449,7 +442,6 @@ export function SettingsView({
     while (ancestor) {
       if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
         if (ancestor.dataset.serviceDisclosure === "server") setServerOpen(true);
-        else if (ancestor.dataset.serviceDisclosure === "drive") setDriveOpen(true);
         ancestor.open = true;
       }
       ancestor = ancestor.parentElement;
@@ -764,8 +756,8 @@ export function SettingsView({
               </header>
               <p className="wa-section-description">
                 {isZh
-                  ? "日常多设备同步推荐直接用 GitHub 加密同步；自部署服务与 Google Drive 按需展开配置。"
-                  : "Use GitHub Encrypted Sync for zero-server sync across devices; expand self-hosted Server or Google Drive only when needed."}
+                  ? "日常多设备同步推荐直接用 GitHub 加密同步；自部署服务按需展开配置。"
+                  : "Use GitHub Encrypted Sync for zero-server sync across devices; expand self-hosted Server only when needed."}
               </p>
             </>
           }
@@ -832,43 +824,6 @@ export function SettingsView({
                   onSave={(server) => saveServices({ server })}
                   onArchiveChange={(archive) => saveServices({ archive })}
                   onRestore={applyRestoredSettings}
-                />
-              </div>
-            </details>
-            <details
-              className="wa-service-block wa-service-disclosure"
-              data-service-disclosure="drive"
-              open={driveOpen}
-              onToggle={(event) => setDriveOpen(event.currentTarget.open)}
-            >
-              <summary>
-                <span>
-                  <strong>{isZh ? "Google Drive 网盘备份" : "Google Drive Backup"}</strong>
-                  <small>
-                    {isZh
-                      ? "可选：将配置与完整会话加密备份到个人 Google Drive（需自备 Google OAuth Client ID）。"
-                      : "Optional: back up settings and full conversations to Google Drive (requires your own OAuth Client ID)."}
-                  </small>
-                </span>
-                <span className="wa-status-pill">
-                  {settings.services.drive.clientId.trim()
-                    ? isZh
-                      ? "已配置"
-                      : "Configured"
-                    : isZh
-                      ? "未配置"
-                      : "Not configured"}
-                </span>
-              </summary>
-              <div className="wa-service-body">
-                <DriveView
-                  variant="shared"
-                  settings={settings.services.drive}
-                  resetSignal={formResetRevision}
-                  onSave={(drive) => saveServices({ drive })}
-                  onRestore={async () => {
-                    applyRestoredSettings(await settingsSource.load());
-                  }}
                 />
               </div>
             </details>
@@ -1085,7 +1040,6 @@ export function SettingsView({
                     while (ancestor) {
                       if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
                         if (ancestor.dataset.serviceDisclosure === "server") setServerOpen(true);
-                        else if (ancestor.dataset.serviceDisclosure === "drive") setDriveOpen(true);
                         ancestor.open = true;
                       }
                       ancestor = ancestor.parentElement;
@@ -1102,7 +1056,6 @@ export function SettingsView({
                     jumpToSection: jumpToSettingsSection,
                     openCompanion: () => setCompanionOpen(true),
                     openServer: () => setServerOpen(true),
-                    openDrive: () => setDriveOpen(true),
                   })}
                   summary={
                     optionsHydrated

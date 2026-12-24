@@ -328,8 +328,8 @@ export function TrajectoryView({
             </p>
             <p>
               {isZh
-                ? "保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。"
-                : "Retention and storage limits apply to the selected scope. Recordings are stored locally and excluded from Google Drive backups."}
+                ? "保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在云端备份中。"
+                : "Retention and storage limits apply to the selected scope. Recordings are stored locally and excluded from cloud backups."}
             </p>
           </SettingsHelp>
         </span>

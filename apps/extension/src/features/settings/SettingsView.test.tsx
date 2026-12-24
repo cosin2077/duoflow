@@ -2679,13 +2679,8 @@ describe("SettingsView", () => {
     expect(within(services).getByText("GitHub 加密同步")).toBeVisible();
     expect(within(services).getByRole("button", { name: "一键连接 GitHub" })).toBeVisible();
     expect(within(services).getByText("DuoFlow Server（自部署云端服务）")).toBeVisible();
-    expect(within(services).getByText("Google Drive 网盘备份")).toBeVisible();
+    expect(within(services).queryByText("Google Drive 网盘备份")).toBeNull();
     expect(within(services).queryByText("Native Companion")).toBeNull();
-
-    // Expanding Google Drive disclosure reveals its OAuth inputs on demand
-    await user.click(within(services).getByText("Google Drive 网盘备份"));
-    expect(within(services).getByLabelText("Google Drive OAuth 授权码")).toBeVisible();
-    expect(within(services).getByLabelText("Google Drive OAuth Client ID")).toBeVisible();
 
     const nativeServices = screen.getByRole("region", { name: "Native Companion" });
     expect(within(nativeServices).getByText("本机桌面助手（Native Companion）")).toBeVisible();
@@ -3012,7 +3007,7 @@ describe("Options overview shortcuts", () => {
     const modelCard = await screen.findByRole("button", { name: /^模型：/u });
     expect(modelCard).toHaveAccessibleName(/前往设置/u);
     expect(screen.getByRole("button", { name: /^服务：/u })).toBeVisible();
-    expect(screen.getByRole("button", { name: /^Google Drive：/u })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Google Drive：/u })).toBeNull();
 
     await user.click(modelCard);
     expect(await screen.findByLabelText("主模型")).toBeInTheDocument();
@@ -3022,14 +3017,14 @@ describe("Options overview shortcuts", () => {
     );
   });
 
-  it("navigates the Drive card to the integrations category", async () => {
+  it("navigates the Services status card to the integrations category", async () => {
     const initial = snapshot();
     initial.agent.showAdvancedSettings = true;
     const user = userEvent.setup();
     render(<OptionsApp settingsSource={sourceFor(initial)} />);
     await user.click(screen.getByRole("button", { name: "通用与数据管理" }));
 
-    await user.click(await screen.findByRole("button", { name: /^Google Drive：/u }));
+    await user.click(await screen.findByRole("button", { name: /^服务：/u }));
     expect(screen.getByRole("button", { name: "服务与集成" })).toHaveAttribute(
       "aria-current",
       "true",

@@ -1038,7 +1038,9 @@ export function ServerView({
               }
             >
               <option value="">{isZh ? "关闭自动归档" : "Off"}</option>
-              <option value="drive">Google Drive</option>
+              {archive.backupProvider === "drive" ? (
+                <option value="drive">Google Drive</option>
+              ) : null}
               <option value="server">{`${PRODUCT_NAME} Server`}</option>
             </Select>
             <label className="wa-check-line wa-service-check">

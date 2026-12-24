@@ -186,7 +186,6 @@ export function buildOptionsSearchItems({
   jumpToSection,
   openCompanion,
   openServer,
-  openDrive,
 }: {
   t: Translator;
   isZh: boolean;
@@ -197,7 +196,6 @@ export function buildOptionsSearchItems({
   ): void;
   openCompanion(): void;
   openServer?(): void;
-  openDrive?(): void;
 }): OptionsSearchItem[] {
   const integrationsLabel = isZh ? "服务与集成" : "Integrations";
   return [
@@ -767,16 +765,6 @@ export function buildOptionsSearchItems({
       keywords: ["remote", "remote control", "client", "device", "远程", "远程控制", "设备名称"],
       onSelect: () => {
         openServer?.();
-        jumpToSection("integrations", "services");
-      },
-    },
-    {
-      id: "google-drive",
-      label: isZh ? "Google Drive 网盘备份" : "Google Drive Backup",
-      categoryLabel: integrationsLabel,
-      keywords: ["drive", "google drive", "oauth", "client id", "谷歌", "云盘", "网盘"],
-      onSelect: () => {
-        openDrive?.();
         jumpToSection("integrations", "services");
       },
     },
