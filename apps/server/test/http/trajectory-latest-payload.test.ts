@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 async function loadDiagnostics() {
@@ -11,6 +12,7 @@ async function loadDiagnostics() {
     buildContextTrendData: (doc: unknown) => { steps: unknown[]; maxInput: number };
     extractDialogueMessages: (
       messages: unknown[],
+      runs?: unknown[],
     ) => Array<{ m: Record<string, unknown>; i: number; displayIndex: number }>;
     projectLatestPayloadForDisplay: (
       doc: unknown,
@@ -302,7 +304,7 @@ test("diagnostics builders memoize per trajectory document object", async () => 
   assert.equal(trend1.steps.length, 1);
 });
 
-test("extractDialogueMessages keeps only user prompts and final agent replies with interrupted-turn fallback", async () => {
+test("extractDialogueMessages keeps user prompts, agent replies, and agent reasoning while excluding tool/system/empty shells", async () => {
   const { extractDialogueMessages } = await loadDiagnostics();
   const messages = [
     { role: "user", content: "帮我查一下打回原因" },
@@ -310,14 +312,27 @@ test("extractDialogueMessages keeps only user prompts and final agent replies wi
     { role: "tool", content: '{"ok":true}' },
     {
       role: "assistant",
+      content: "",
+      reasoning: "先看一下页面里的退回通知区域",
+      toolCalls: [{ id: "tc1b", name: "read_page" }],
+    },
+    { role: "tool", content: '{"text":"通知"}' },
+    {
+      role: "assistant",
       content: "先看下通知，再核实一下链接",
+      reasoning: "通知里附带了审核链接，需要核实",
       toolCalls: [{ id: "tc2", name: "fetch_url" }],
     },
     { role: "tool", content: '{"status":200}' },
-    { role: "assistant", content: "查清楚了，原因是标题重复。" },
+    {
+      role: "assistant",
+      content: "查清楚了，原因是标题重复。",
+      reasoning: "两条记录标题完全一致",
+    },
     { role: "system", content: "Context compaction summary", contextSummary: "summary" },
     { role: "user", content: '<wa_control source="page-transition">nav</wa_control>' },
-    // Interrupted turn: no final tools=0 reply, should fall back to last non-empty assistant turn
+    { role: "user", content: '<duoflow_control source="nav">sync</duoflow_control>' },
+    // Interrupted turn: reasoning + progress replies even without a final tool-less message
     { role: "user", content: "继续搜索一下同类文章" },
     {
       role: "assistant",
@@ -338,14 +353,138 @@ test("extractDialogueMessages keeps only user prompts and final agent replies wi
     dialogue.map((item) => ({
       role: item.m.role,
       content: item.m.content,
+      reasoning: item.m.reasoning ?? "",
       i: item.i,
       displayIndex: item.displayIndex,
     })),
     [
-      { role: "user", content: "帮我查一下打回原因", i: 0, displayIndex: 1 },
-      { role: "assistant", content: "查清楚了，原因是标题重复。", i: 5, displayIndex: 2 },
-      { role: "user", content: "继续搜索一下同类文章", i: 8, displayIndex: 3 },
-      { role: "assistant", content: "主引擎限流，换用备用检索源。", i: 11, displayIndex: 4 },
+      { role: "user", content: "帮我查一下打回原因", reasoning: "", i: 0, displayIndex: 1 },
+      {
+        role: "assistant",
+        content: "",
+        reasoning: "先看一下页面里的退回通知区域",
+        i: 3,
+        displayIndex: 2,
+      },
+      {
+        role: "assistant",
+        content: "先看下通知，再核实一下链接",
+        reasoning: "通知里附带了审核链接，需要核实",
+        i: 5,
+        displayIndex: 3,
+      },
+      {
+        role: "assistant",
+        content: "查清楚了，原因是标题重复。",
+        reasoning: "两条记录标题完全一致",
+        i: 7,
+        displayIndex: 4,
+      },
+      { role: "user", content: "继续搜索一下同类文章", reasoning: "", i: 11, displayIndex: 5 },
+      { role: "assistant", content: "先搜第一批", reasoning: "", i: 12, displayIndex: 6 },
+      {
+        role: "assistant",
+        content: "主引擎限流，换用备用检索源。",
+        reasoning: "",
+        i: 14,
+        displayIndex: 7,
+      },
     ],
   );
+});
+
+test("extractDialogueMessages falls back to runs calls response text and reasoning when assistant messages are missing", async () => {
+  const { extractDialogueMessages } = await loadDiagnostics();
+  const messages = [
+    { role: "user", content: "继续", createdAt: 1000 },
+    { role: "user", content: "继续", createdAt: 5000 },
+  ];
+  const runs = [
+    {
+      runId: "run_1",
+      input: { prompt: "继续" },
+      startedAt: 1050,
+      outcome: "cancelled",
+      calls: [
+        {
+          ordinal: 1,
+          startedAt: 1100,
+          endedAt: 1800,
+          response: {
+            reasoning: "第一轮正在检查页面结构",
+            text: "",
+          },
+        },
+      ],
+    },
+    {
+      runId: "run_2",
+      input: { prompt: "继续" },
+      startedAt: 5050,
+      outcome: "completed",
+      calls: [
+        {
+          ordinal: 1,
+          startedAt: 5100,
+          endedAt: 5900,
+          response: {
+            reasoning: "第二轮已经拿到所需数据",
+            text: "处理完成，共找到 3 条记录。",
+          },
+        },
+      ],
+    },
+  ];
+
+  const dialogue = extractDialogueMessages(messages, runs);
+  assert.deepEqual(
+    dialogue.map((item) => ({
+      role: item.m.role,
+      content: item.m.content,
+      reasoning: item.m.reasoning ?? "",
+      runOutcome: item.m.runOutcome ?? "",
+      displayIndex: item.displayIndex,
+    })),
+    [
+      { role: "user", content: "继续", reasoning: "", runOutcome: "", displayIndex: 1 },
+      {
+        role: "assistant",
+        content: "",
+        reasoning: "第一轮正在检查页面结构",
+        runOutcome: "cancelled",
+        displayIndex: 2,
+      },
+      { role: "user", content: "继续", reasoning: "", runOutcome: "", displayIndex: 3 },
+      {
+        role: "assistant",
+        content: "处理完成，共找到 3 条记录。",
+        reasoning: "第二轮已经拿到所需数据",
+        runOutcome: "",
+        displayIndex: 4,
+      },
+    ],
+  );
+
+  // Also works when messages is completely empty (e.g. legacy v1 trajectory with runs only)
+  const runsOnly = extractDialogueMessages([], runs);
+  assert.deepEqual(
+    runsOnly.map((item) => [item.m.role, item.m.content, item.m.reasoning ?? ""]),
+    [
+      ["user", "继续", ""],
+      ["assistant", "", "第一轮正在检查页面结构"],
+      ["user", "继续", ""],
+      ["assistant", "处理完成，共找到 3 条记录。", "第二轮已经拿到所需数据"],
+    ],
+  );
+});
+
+test("view-trajectories renders reasoning in dialogue-only mode and passes runs to extractDialogueMessages", () => {
+  const source = readFileSync(
+    new URL("../../assets/console/view-trajectories.js", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /extractDialogueMessages\(messages,\s*runs\)/);
+  assert.match(source, /defaultOpen:\s*dialogueOnly/);
+  assert.match(source, /\$\{dialogueOnly \? reasoningHtml : ""\}/);
+  assert.doesNotMatch(source, /!dialogueOnly && m\.reasoning/);
 });

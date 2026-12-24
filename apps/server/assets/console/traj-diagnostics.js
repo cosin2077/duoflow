@@ -1345,64 +1345,220 @@ function getMessageTextTrimmed(m) {
   return "";
 }
 
+function getMessageReasoningTrimmed(m) {
+  if (!m || typeof m !== "object") return "";
+  if (typeof m.reasoning === "string") return m.reasoning.trim();
+  return "";
+}
+
 function isRuntimeControlMessage(m, text) {
   if (m?.role !== "user") return false;
   if (m.userInput) return false;
-  return /^<(?:wa_control|agent_status)\b/i.test(text);
+  return /^<(?:wa_control|duoflow_control|agent_status)\b/i.test(text);
+}
+
+function extractRunAssistantDialogue(run) {
+  const calls = Array.isArray(run?.calls)
+    ? run.calls.filter((c) => c && typeof c === "object" && !isGhostModelCall(c))
+    : [];
+  const items = [];
+  for (const call of calls) {
+    const text = typeof call.response?.text === "string" ? call.response.text.trim() : "";
+    const reasoning =
+      typeof call.response?.reasoning === "string" ? call.response.reasoning.trim() : "";
+    if (!text && !reasoning) continue;
+    const ts = call.endedAt ?? call.startedAt ?? run.endedAt ?? run.startedAt;
+    const usage = call.response?.usage || call.usage;
+    items.push({
+      role: "assistant",
+      content: text,
+      ...(reasoning ? { reasoning } : {}),
+      ...(typeof ts === "number" && Number.isFinite(ts) ? { createdAt: ts } : {}),
+      ...(usage && typeof usage === "object" ? { usage } : {}),
+    });
+  }
+  const outcome = typeof run?.outcome === "string" ? run.outcome.trim() : "";
+  if (items.length > 0) {
+    if (outcome && outcome !== "completed" && outcome !== "unknown") {
+      items[items.length - 1].runOutcome = outcome;
+    }
+    return items;
+  }
+  const errors = Array.isArray(run?.errors) ? run.errors : [];
+  if (errors.length > 0) {
+    const ts = run.endedAt ?? run.startedAt;
+    items.push({
+      role: "assistant",
+      content: "",
+      traceError: errors[0],
+      ...(outcome && outcome !== "unknown" ? { runOutcome: outcome } : {}),
+      ...(typeof ts === "number" && Number.isFinite(ts) ? { createdAt: ts } : {}),
+    });
+  }
+  return items;
+}
+
+function attachRunsToDialogueTurns(turns, runs) {
+  if (turns.length === 0 || runs.length === 0) return;
+  for (const run of runs) {
+    const runPrompt = typeof run.input?.prompt === "string" ? run.input.prompt.trim() : "";
+    const runStartedAt =
+      typeof run.startedAt === "number" && Number.isFinite(run.startedAt) ? run.startedAt : null;
+    let targetTurn = null;
+    if (runPrompt) {
+      const promptMatches = turns.filter((tr) => tr.userPrompt && tr.userPrompt === runPrompt);
+      if (promptMatches.length === 1) {
+        targetTurn = promptMatches[0];
+      } else if (promptMatches.length > 1) {
+        if (runStartedAt !== null) {
+          let bestDiff = Number.POSITIVE_INFINITY;
+          for (const tr of promptMatches) {
+            if (tr.startedAt === null) continue;
+            const diff = Math.abs(runStartedAt - tr.startedAt);
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              targetTurn = tr;
+            }
+          }
+        }
+        if (!targetTurn) {
+          targetTurn =
+            promptMatches.find((tr) => tr.matchedRuns.length === 0) ||
+            promptMatches[promptMatches.length - 1];
+        }
+      }
+    }
+    if (!targetTurn && runStartedAt !== null) {
+      for (let tIdx = turns.length - 1; tIdx >= 0; tIdx -= 1) {
+        const tr = turns[tIdx];
+        if (tr.startedAt !== null && tr.startedAt <= runStartedAt + 2000) {
+          targetTurn = tr;
+          break;
+        }
+      }
+    }
+    if (!targetTurn) {
+      targetTurn = turns.find((tr) => tr.matchedRuns.length === 0) || turns[turns.length - 1];
+    }
+    if (targetTurn) {
+      targetTurn.matchedRuns.push(run);
+    }
+  }
 }
 
 /**
- * Filter a raw conversation message log down to pure human <-> agent dialogue:
+ * Filter a raw conversation message log down to human <-> agent dialogue:
  * - Keeps real user prompts (excludes runtime control envelopes).
  * - Excludes `tool` and `system` messages.
- * - For each turn, keeps final `assistant` replies (no `toolCalls`).
- *   If a turn was interrupted before a final reply, falls back to the last
- *   non-empty/error `assistant` message in that turn so the turn is not lost.
+ * - Keeps every `assistant` message that contains reply text, reasoning,
+ *   errors, or incomplete status (skipping empty tool-call-only shells).
+ * - Falls back to `runs[].calls[].response` when `messages` is empty or when
+ *   a turn has no persisted assistant dialogue (e.g. cancelled mid-stream).
  */
-export function extractDialogueMessages(messages) {
-  if (!Array.isArray(messages) || messages.length === 0) return [];
+export function extractDialogueMessages(messages, runs = []) {
+  const msgList = Array.isArray(messages) ? messages : [];
+  const runList = Array.isArray(runs) ? runs.filter((r) => r && typeof r === "object") : [];
+
+  if (msgList.length === 0) {
+    if (runList.length === 0) return [];
+    const fallbackResult = [];
+    for (let rIdx = 0; rIdx < runList.length; rIdx += 1) {
+      const run = runList[rIdx];
+      const prompt = typeof run.input?.prompt === "string" ? run.input.prompt.trim() : "";
+      if (prompt) {
+        fallbackResult.push({
+          m: {
+            role: "user",
+            content: prompt,
+            ...(typeof run.startedAt === "number" && Number.isFinite(run.startedAt)
+              ? { createdAt: run.startedAt }
+              : {}),
+          },
+          i: -(rIdx * 1000 + 1),
+          displayIndex: fallbackResult.length + 1,
+        });
+      }
+      const assistantMsgs = extractRunAssistantDialogue(run);
+      for (let aIdx = 0; aIdx < assistantMsgs.length; aIdx += 1) {
+        fallbackResult.push({
+          m: assistantMsgs[aIdx],
+          i: -(rIdx * 1000 + aIdx + 2),
+          displayIndex: fallbackResult.length + 1,
+        });
+      }
+    }
+    return fallbackResult;
+  }
+
   const turns = [];
   let currentTurn = null;
 
-  for (let i = 0; i < messages.length; i += 1) {
-    const m = messages[i];
+  for (let i = 0; i < msgList.length; i += 1) {
+    const m = msgList[i];
     if (!m || typeof m !== "object") continue;
     const text = getMessageTextTrimmed(m);
     if (m.role === "user") {
       if (isRuntimeControlMessage(m, text)) continue;
-      currentTurn = { userItems: [{ m, i }], assistantItems: [] };
+      const rawTs = m.createdAt ?? m.timestamp;
+      currentTurn = {
+        userItems: [{ m, i }],
+        userPrompt: text,
+        startedAt: typeof rawTs === "number" && Number.isFinite(rawTs) ? rawTs : null,
+        assistantItems: [],
+        matchedRuns: [],
+      };
       turns.push(currentTurn);
       continue;
     }
     if (m.role === "assistant") {
       if (!currentTurn) {
-        currentTurn = { userItems: [], assistantItems: [] };
+        currentTurn = {
+          userItems: [],
+          userPrompt: "",
+          startedAt: null,
+          assistantItems: [],
+          matchedRuns: [],
+        };
         turns.push(currentTurn);
       }
-      currentTurn.assistantItems.push({ m, i, text });
+      currentTurn.assistantItems.push({
+        m,
+        i,
+        text,
+        reasoning: getMessageReasoningTrimmed(m),
+      });
     }
   }
 
+  const hasDialogueContent = (item) =>
+    Boolean(item.text || item.reasoning || item.m.traceError || item.m.incompleteReason);
+
+  const needsRunFallback =
+    runList.length > 0 &&
+    turns.some((turn) => !turn.assistantItems.some((item) => hasDialogueContent(item)));
+  if (needsRunFallback) {
+    attachRunsToDialogueTurns(turns, runList);
+  }
+
   const result = [];
+  let syntheticSeq = 1;
   for (const turn of turns) {
     for (const item of turn.userItems) {
       result.push({ m: item.m, i: item.i, displayIndex: result.length + 1 });
     }
-    const finalReplies = turn.assistantItems.filter(({ m, text }) => {
-      const hasTools = Array.isArray(m.toolCalls) && m.toolCalls.length > 0;
-      if (hasTools) return false;
-      return Boolean(text || m.traceError || m.incompleteReason);
-    });
-    if (finalReplies.length > 0) {
-      for (const item of finalReplies) {
+    const visibleAssistants = turn.assistantItems.filter(hasDialogueContent);
+    if (visibleAssistants.length > 0) {
+      for (const item of visibleAssistants) {
         result.push({ m: item.m, i: item.i, displayIndex: result.length + 1 });
       }
-    } else {
-      for (let j = turn.assistantItems.length - 1; j >= 0; j -= 1) {
-        const item = turn.assistantItems[j];
-        if (item.text || item.m.traceError || item.m.incompleteReason) {
-          result.push({ m: item.m, i: item.i, displayIndex: result.length + 1 });
-          break;
+    } else if (turn.matchedRuns.length > 0) {
+      for (const run of turn.matchedRuns) {
+        for (const synthMsg of extractRunAssistantDialogue(run)) {
+          result.push({
+            m: synthMsg,
+            i: -syntheticSeq++,
+            displayIndex: result.length + 1,
+          });
         }
       }
     }

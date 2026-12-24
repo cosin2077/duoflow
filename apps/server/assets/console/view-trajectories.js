@@ -3166,6 +3166,7 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
   const contentText = (
     typeof m.content === "string" ? m.content : m.content ? prettyJson(m.content) : ""
   ).trim();
+  const reasoningText = typeof m.reasoning === "string" ? m.reasoning.trim() : "";
   const reasonKey = `${docKey}:msg:${i}:reason`;
   const msgToolCalls =
     !dialogueOnly && role === "assistant" && Array.isArray(m.toolCalls)
@@ -3183,7 +3184,19 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
     role === "assistant" && !contentText
       ? t("traj.emptyAssistantToolTurn")
       : t("traj.emptyContent");
-  const msgCopyKey = contentText ? registerCopyText(contentText) : "";
+  const msgCopyKey = contentText
+    ? registerCopyText(contentText)
+    : reasoningText
+      ? registerCopyText(reasoningText)
+      : "";
+  const reasoningHtml = reasoningText
+    ? renderLazyDetails({
+        key: reasonKey,
+        defaultOpen: dialogueOnly,
+        summaryHtml: `${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(reasoningText.length)} ${esc(t("traj.charsUnit"))})</span>`,
+        renderBody: () => renderTruncatablePre(reasoningText, `${reasonKey}:pre`),
+      })
+    : "";
   const msgTime = m.createdAt ?? m.timestamp;
   const usage = normalizeUsage(m.usage);
   const unexec = !dialogueOnly && Array.isArray(m.unexecutedToolCalls) ? m.unexecutedToolCalls : [];
@@ -3224,6 +3237,7 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
         </div>
       </div>
       <div class="df-msg-body">
+        ${dialogueOnly ? reasoningHtml : ""}
         ${
           !dialogueOnly && m.contextSummary
             ? `<div class="df-compaction-banner">
@@ -3235,7 +3249,11 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
         ${
           role === "tool" && (looksLikeJson || contentText.length > 280)
             ? renderTruncatablePre(formattedToolContent, `${docKey}:msg:${i}:toolres`, 2400)
-            : contentText || msgToolCalls.length === 0
+            : contentText ||
+                (msgToolCalls.length === 0 &&
+                  !reasoningText &&
+                  !m.traceError &&
+                  !m.incompleteReason)
               ? `<div class="df-msg-text ${!contentText ? "muted" : ""}">${esc(contentText || emptyLabel)}</div>`
               : ""
         }
@@ -3326,16 +3344,7 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
                ${renderTruncatablePre(typeof m.traceError === "string" ? m.traceError : prettyJson(m.traceError), `${docKey}:msg:${i}:err`)}`
             : ""
         }
-        ${
-          !dialogueOnly && m.reasoning
-            ? renderLazyDetails({
-                key: reasonKey,
-                summaryHtml: `${icon("chevron")}<span>${esc(t("traj.reasoning"))} (${formatNumber(String(m.reasoning).length)} ${esc(t("traj.charsUnit"))})</span>`,
-                renderBody: () =>
-                  renderTruncatablePre(String(m.reasoning).trim(), `${reasonKey}:pre`),
-              })
-            : ""
-        }
+        ${!dialogueOnly ? reasoningHtml : ""}
       </div>
     </div>
   `;
@@ -3386,7 +3395,7 @@ function renderTimelineTab(doc, renderedId) {
   const timelineItems = [];
 
   if (state.timelineFilter === "conv") {
-    const dialogueMessages = extractDialogueMessages(messages);
+    const dialogueMessages = extractDialogueMessages(messages, runs);
     for (const { m, i, displayIndex } of dialogueMessages) {
       timelineItems.push({
         kind: "msg",
