@@ -5174,6 +5174,7 @@ textarea {
   height: 28px;
   padding: 0 26px 0 10px;
   font-size: 12px;
+  line-height: 1.2;
   font-weight: 500;
   background-color: var(--bg-surface);
 }
@@ -5205,7 +5206,9 @@ textarea {
   flex: 1;
   min-width: 200px;
   height: 30px;
+  padding: 0 10px;
   font-size: 12px;
+  line-height: 1.2;
 }
 
 .df-chat-messages {
@@ -5421,7 +5424,9 @@ textarea {
   flex: 1;
   min-width: 180px;
   height: 30px;
+  padding: 0 10px;
   font-size: 12.5px;
+  line-height: 1.2;
 }
 
 .df-chat-composer-card .df-chat-textarea {
@@ -5509,7 +5514,9 @@ textarea {
 .df-composer-tab-select {
   width: auto;
   height: 30px;
+  padding: 0 28px 0 10px;
   font-size: 12px;
+  line-height: 1.2;
   max-width: 260px;
   min-width: 148px;
 }
