@@ -915,3 +915,51 @@ test("online devices keep stable name order across alternating heartbeats", asyn
     ["ext:alpha", "ext:zebra"],
   );
 });
+
+test("Console 启动加载态、异步骨架屏与总览看板动效/图标资源完整输出", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-console-polish-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = loadConfig([], { WA_ROOT: root }, { projectDir: root });
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  const htmlRes = await app.inject({ method: "GET", url: "/duoflow/console" });
+  assert.equal(htmlRes.statusCode, 200);
+  assert.match(htmlRes.body, /class="df-boot"[^>]*role="status"/);
+  assert.match(htmlRes.body, /class="df-boot-card"/);
+  assert.match(htmlRes.body, /class="df-boot-orb"/);
+  assert.match(htmlRes.body, /class="df-boot-bar"/);
+
+  const [cssRes, collabRes, overviewRes, utilsRes] = await Promise.all([
+    app.inject({ method: "GET", url: "/duoflow/console/assets/console.css" }),
+    app.inject({ method: "GET", url: "/duoflow/console/assets/view-collaboration.js" }),
+    app.inject({ method: "GET", url: "/duoflow/console/assets/view-overview.js" }),
+    app.inject({ method: "GET", url: "/duoflow/console/assets/utils.js" }),
+  ]);
+
+  assert.equal(cssRes.statusCode, 200);
+  for (const selector of [
+    ".df-boot-card",
+    ".df-loading-card",
+    ".df-loading-inline",
+    ".df-skeleton {",
+    ".df-ov-hero",
+    ".df-kpi-icon",
+    ".df-enter-card",
+  ]) {
+    assert.ok(cssRes.body.includes(selector), `console.css 应包含 ${selector}`);
+  }
+
+  assert.equal(collabRes.statusCode, 200);
+  assert.match(collabRes.body, /renderLoadingState\(/);
+  assert.doesNotMatch(collabRes.body, /slot\.textContent\s*=\s*t\("common\.loading"\)/);
+
+  assert.equal(overviewRes.statusCode, 200);
+  assert.match(overviewRes.body, /id="ov-hero"/);
+  assert.match(overviewRes.body, /animateCountValue\(/);
+  assert.match(overviewRes.body, /df-kpi-icon/);
+
+  assert.equal(utilsRes.statusCode, 200);
+  assert.match(utilsRes.body, /export function renderLoadingState/);
+  assert.match(utilsRes.body, /export function animateCountValue/);
+});

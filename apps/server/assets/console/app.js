@@ -1093,7 +1093,7 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
           <a class="df-nav-item" href="${esc(DOCS_URL)}" target="_blank" rel="noopener">
             ${icon("docs")}
             <span>${esc(t("nav.apiDocs"))}</span>
-            <span class="muted" style="margin-left:auto;font-size:11px">↗</span>
+            <span class="df-nav-ext" aria-hidden="true">${icon("externalLink")}</span>
           </a>
         </nav>
 
@@ -1130,7 +1130,10 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
           <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-menu-btn" id="df-menu-btn" aria-label="${esc(t("nav.openMenu"))}" aria-controls="df-sidebar" aria-expanded="${String(store.navOpen)}" title="${esc(t("nav.openMenu"))}">
             ${icon("menu")}
           </button>
-          <h1 class="df-page-title" id="df-page-title">${esc(viewTitle(store.view))}</h1>
+          <div class="df-page-heading">
+            <span class="df-page-icon" id="df-page-icon" aria-hidden="true">${icon(store.view)}</span>
+            <h1 class="df-page-title" id="df-page-title">${esc(viewTitle(store.view))}</h1>
+          </div>
           <div class="df-topbar-right">
             <button type="button" class="df-sync-meta" id="df-sync-meta" title="${esc(t("common.refresh"))}" hidden></button>
             <button type="button" class="df-live-pill" id="df-live-pill" aria-label="0 ${esc(t("common.online"))}" title="${esc(t("nav.remote"))}">
@@ -1238,6 +1241,15 @@ function patchShellNavState(animate = true) {
   });
   const titleEl = document.getElementById("df-page-title");
   if (titleEl) titleEl.textContent = viewTitle(store.view);
+  const iconEl = document.getElementById("df-page-icon");
+  if (iconEl) {
+    iconEl.innerHTML = icon(store.view);
+    if (animate && !prefersReducedMotion()) {
+      iconEl.classList.remove("is-pop");
+      void iconEl.offsetWidth;
+      iconEl.classList.add("is-pop");
+    }
+  }
   positionNavIndicator(animate);
 }
 

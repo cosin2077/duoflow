@@ -29,6 +29,7 @@ import {
   prettyJson,
   renderEmptyState,
   renderErrorBanner,
+  renderLoadingState,
   renderSkeletonRows,
   safeCopy,
   setButtonBusy,
@@ -2025,7 +2026,7 @@ function renderAgentSubTab(client, locale, ctx) {
 
   const chatMessagesHtml =
     state.chatLoading && !hasChatContent
-      ? `<div class="muted" style="font-size:12px;padding:12px 4px">${esc(t("remote.chatLoading"))}</div>`
+      ? renderLoadingState({ title: t("remote.chatLoading"), variant: "inline" })
       : !hasChatContent
         ? `<div class="df-chat-welcome">
           <div class="df-chat-welcome-title">${esc(t("remote.chatEmptyTitle"))}</div>

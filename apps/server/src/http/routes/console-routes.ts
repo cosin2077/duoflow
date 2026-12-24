@@ -376,8 +376,23 @@ function buildConsoleHtml(assetBase: string): string {
 </head>
 <body>
   <div id="app">
-    <div class="df-boot">
-      <div class="df-boot-spinner"></div>
+    <div class="df-boot" role="status" aria-live="polite" aria-label="Loading DuoFlow Console">
+      <div class="df-boot-card">
+        <div class="df-boot-orb" aria-hidden="true">
+          <span class="df-boot-ring df-boot-ring-outer"></span>
+          <span class="df-boot-ring df-boot-ring-inner"></span>
+          <img class="df-boot-logo" src="${DUOFLOW_LOGO_DATA_URL}" alt="" width="30" height="30">
+        </div>
+        <div class="df-boot-brand">
+          <span class="df-boot-name">DuoFlow Console</span>
+          <span class="df-boot-ver">v${SERVER_VERSION}</span>
+        </div>
+        <div class="df-boot-bar" aria-hidden="true"><span></span></div>
+        <div class="df-boot-label">
+          <span>正在连接控制台</span>
+          <span class="df-loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        </div>
+      </div>
     </div>
   </div>
   <div class="df-toast-stack" id="df-toast-stack" role="status" aria-live="polite" aria-atomic="false"></div>

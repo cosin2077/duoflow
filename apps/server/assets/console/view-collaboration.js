@@ -4,7 +4,11 @@ import {
   esc,
   formatRelativeTime,
   formatTime,
+  icon,
   openConfirmDialog,
+  renderEmptyState,
+  renderErrorBanner,
+  renderLoadingState,
   showToast,
   statusPillClass,
 } from "./utils.js";
@@ -37,23 +41,32 @@ function graph(nodes, clientMap) {
     if (!edges.has(key)) edges.set(key, []);
     edges.get(key).push(node);
   }
-  return `<section class="df-card"><div class="df-card-header"><strong>${tr("A2A 协作关系", "A2A connections")}</strong><span class="df-nav-badge">${edges.size}</span></div>
+  return `<section class="df-card df-card-tight df-enter-card"><div class="df-card-header"><div class="df-card-title"><span class="df-card-icon df-tone-accent">${icon("collaboration")}</span><strong>${tr("A2A 协作关系", "A2A connections")}</strong><span class="df-nav-badge">${edges.size}</span></div></div>
  <p class="df-flow-note">${tr("按保留任务聚合。发起端由调用方声明，未经身份验证。选择连线查看执行链。", "Retained tasks grouped by caller and destination. Caller IDs are self-reported. Expand a connection to trace its tasks.")}</p>
  ${
    [...edges.values()]
      .map((group) => {
        const last = group.at(-1);
-       return `<details class="df-edge" data-edge="${esc(JSON.stringify([last.controllerId, last.clientId]))}"><summary><span>${formatClientRef(last.controllerId, clientMap)}</span><span class="df-edge-line"><b>${group.length}</b> →</span><span>${formatClientRef(last.clientId, clientMap)}</span></summary>
+       return `<details class="df-edge" data-edge="${esc(JSON.stringify([last.controllerId, last.clientId]))}"><summary><span>${formatClientRef(last.controllerId, clientMap)}</span><span class="df-edge-line"><b>${group.length}</b> ${icon("arrowRight")}</span><span>${formatClientRef(last.clientId, clientMap)}</span></summary>
  ${group
    .reverse()
    .map(
      (n) =>
-       `<a class="df-row" href="${traceLink(n.taskId)}">${status(n)}<span class="mono">${esc(n.taskId)}</span><span class="muted">${esc(formatTime(n.createdAt))}</span></a>`,
+       `<a class="df-row is-clickable" href="${traceLink(n.taskId)}">${status(n)}<span class="mono">${esc(n.taskId)}</span><span class="muted df-meta-item">${icon("clock")}<span>${esc(formatTime(n.createdAt))}</span></span></a>`,
    )
    .join("")}</details>`;
      })
      .join("") ||
-   `<div class="df-flow-note" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>${tr("暂无 A2A 任务", "No A2A tasks yet")}</span><a class="df-btn df-btn-sm" href="#/agents">${tr("前往「Agent 与设备」查看 A2A 接入与调用指南 →", "Open Agents & Devices for A2A setup & curl guide →")}</a></div>`
+   renderEmptyState({
+     iconName: "collaboration",
+     title: tr("暂无 A2A 任务", "No A2A tasks yet"),
+     hint: tr(
+       "在扩展或外部 Agent 中发起 A2A 跨机任务后，调用关系与执行链会自动汇聚到这里。",
+       "A2A cross-device calls and execution chains will appear here once dispatched.",
+     ),
+     actionHtml: `<a class="df-btn df-btn-sm df-btn-nav-arrow" href="#/agents">${icon("zap")}<span>${tr("前往「Agent 与设备」查看 A2A 接入指南", "Open Agents & Devices for A2A guide")}</span>${icon("arrowRight")}</a>`,
+     compact: true,
+   })
 }</section>`;
 }
 
@@ -147,7 +160,7 @@ function permissions(access, clients, nodes, clientMap) {
     return `<fieldset class="df-rule ${isArchived || isHistorical ? "is-archived" : ""}" data-device="${esc(id)}" ${readOnly ? "disabled" : ""}><legend>${legendHtml}</legend>
  ${channels.map((key, i) => `<label><input type="checkbox" name="${key}" ${rule?.[key] === false ? "" : "checked"} ${readOnly ? "disabled" : ""}> ${titles[i]}</label>`).join("")}</fieldset>`;
   };
-  return `<form class="df-card" id="df-access"><div class="df-card-header"><strong>${t("nav.access")}</strong><button class="df-btn df-btn-primary" disabled>${t("common.save")}</button></div>
+  return `<form class="df-card df-card-tight df-enter-card" id="df-access"><div class="df-card-header"><div class="df-card-title"><span class="df-card-icon df-tone-green">${icon("shieldCheck")}</span><strong>${t("nav.access")}</strong></div><button class="df-btn df-btn-primary df-btn-sm" disabled>${icon("check")}<span>${t("common.save")}</span></button></div>
  <p class="df-flow-note">${tr("总开关关闭后，设备无法单独开启。实时操作包括读取页面、脚本和会话。禁用某台设备的远控派发后，调用方须显式指定其他获准设备，不可自动路由。已创建任务不受影响。", "Tenant restrictions override devices. Live RPC includes page reads, scripts and conversations. After disabling dispatch on a device, callers must explicitly target an allowed device instead of auto-routing. Existing tasks are unaffected.")}</p>
  ${row("", access)}${activeDevices
    .map((id) =>
@@ -194,7 +207,13 @@ export async function renderCollaboration(container, ctx, view, id, isPoll) {
   const background = isPoll && previous;
   const slot = document.createElement("div");
   slot.className = "df-page df-flow";
-  slot.textContent = t("common.loading");
+  slot.innerHTML = renderLoadingState({
+    title: view === "access" ? t("loading.accessTitle") : t("loading.collabTitle"),
+    hint: t("loading.hint"),
+    iconName: view === "access" ? "access" : "collaboration",
+    variant: "card",
+    rows: 4,
+  });
   if (!background) container.replaceChildren(slot);
   try {
     const { nodes, access } = await apiRequest("/console/collaboration");
@@ -283,7 +302,17 @@ export async function renderCollaboration(container, ctx, view, id, isPoll) {
       }
     };
   } catch (error) {
-    if (slot.isConnected) slot.textContent = error.message;
-    else if (background && previous.isConnected) showToast(error.message, "error");
+    if (slot.isConnected) {
+      slot.innerHTML = renderErrorBanner({
+        message: error.message || t("error.loadFailed"),
+        retryId: "df-collab-retry",
+      });
+      slot
+        .querySelector("#df-collab-retry")
+        ?.addEventListener(
+          "click",
+          () => void renderCollaboration(container, ctx, view, id, false),
+        );
+    } else if (background && previous.isConnected) showToast(error.message, "error");
   }
 }

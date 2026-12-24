@@ -12,7 +12,7 @@ import {
   openConfirmDialog,
   renderEmptyState,
   renderErrorBanner,
-  renderSkeletonRows,
+  renderLoadingState,
   setButtonBusy,
   showToast,
 } from "./utils.js";
@@ -108,7 +108,19 @@ export function renderSyncView(container, ctx, opts = {}) {
   const rerender = () => rerenderActiveSyncView();
 
   if (!state.loaded) {
-    container.innerHTML = `<div class="df-page">${renderSkeletonRows(4)}</div>`;
+    container.innerHTML = `<div class="df-page"><div class="df-grid-2">${renderLoadingState({
+      title: t("loading.syncTitle"),
+      hint: t("loading.hint"),
+      iconName: "sync",
+      variant: "card",
+      rows: 3,
+    })}${renderLoadingState({
+      title: t("sync.archiveTitle"),
+      hint: t("loading.hint"),
+      iconName: "archive",
+      variant: "card",
+      rows: 3,
+    })}</div></div>`;
     if (!state.loading) void loadSyncData();
     return;
   }
@@ -126,10 +138,10 @@ export function renderSyncView(container, ctx, opts = {}) {
   container.innerHTML = `
     <div class="df-page">
       <div class="df-grid-2">
-        <div class="df-card df-card-tight">
+        <div class="df-card df-card-tight df-enter-card">
           <div class="df-card-header">
             <div class="df-card-title">
-              ${icon("sync")}
+              <span class="df-card-icon df-tone-accent">${icon("sync")}</span>
               <span>${esc(t("sync.configTitle"))}</span>
             </div>
             <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon ${state.loading ? "is-refreshing" : ""}" id="sy-reload" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}" ${state.loading ? "disabled" : ""}>
@@ -156,7 +168,7 @@ export function renderSyncView(container, ctx, opts = {}) {
                   })
               : `<div style="padding:14px 16px;border-bottom:1px solid var(--border)">
                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-                    <span class="df-pill df-pill-green">${esc(t("sync.encryptedBadge"))}</span>
+                    <span class="df-pill df-pill-green">${icon("shieldCheck")}<span>${esc(t("sync.encryptedBadge"))}</span></span>
                     <span class="muted" style="font-size:12px">
                       ${esc(t("sync.updatedPrefix"))} ${esc(formatRelativeTime(cfg.updatedAt, locale))} (${esc(formatTime(cfg.updatedAt))})
                     </span>
@@ -219,10 +231,10 @@ export function renderSyncView(container, ctx, opts = {}) {
           }
         </div>
 
-        <div class="df-card df-card-tight">
+        <div class="df-card df-card-tight df-enter-card" style="--stagger:1">
           <div class="df-card-header">
             <div class="df-card-title">
-              ${icon("archive")}
+              <span class="df-card-icon df-tone-blue">${icon("archive")}</span>
               <span>${esc(t("sync.archiveTitle"))}</span>
               <span class="df-nav-badge">${snapshots.length}</span>
               ${state.cursors.length ? '<button class="df-btn df-btn-sm" id="sy-prev">' + esc(t("page.prev")) + "</button>" : ""}

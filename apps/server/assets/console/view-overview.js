@@ -1,11 +1,13 @@
 import { formatOutcomeLabel, formatTabCount, getLocale, t } from "./i18n.js";
 import {
+  animateCountValue,
   esc,
   formatBytes,
   formatNumber,
   formatRelativeTime,
   formatUptime,
   icon,
+  prefersReducedMotion,
   renderEmptyState,
   safeCopy,
   statusPillClass,
@@ -103,22 +105,82 @@ function formatTasksSubText(d) {
   return parts.join(" · ");
 }
 
+function computeHeroState(d) {
+  const summary = t("overview.heroSub")
+    .replace("{online}", formatNumber(d.onlineClientsCount))
+    .replace("{total}", formatNumber(d.totalClientsCount))
+    .replace("{tabs}", formatNumber(d.remote.totalTabs))
+    .replace("{running}", formatNumber(d.runningTasks));
+  if (d.attentionCount > 0) {
+    return {
+      tone: "is-attention",
+      iconName: "alertTriangle",
+      title: t("overview.heroTitleAttention").replace("{count}", formatNumber(d.attentionCount)),
+      summary,
+    };
+  }
+  if (d.onlineClientsCount > 0) {
+    return {
+      tone: "is-healthy",
+      iconName: "radio",
+      title: t("overview.heroTitleAllGood"),
+      summary,
+    };
+  }
+  return {
+    tone: "is-idle",
+    iconName: "sparkles",
+    title: t("overview.heroTitleNoNodes"),
+    summary,
+  };
+}
+
+function storageToneClass(quotaPct) {
+  if (quotaPct >= 95) return "is-danger";
+  if (quotaPct >= 80) return "is-warn";
+  return "";
+}
+
+function outcomeIconName(outcome) {
+  const s = String(outcome || "").toLowerCase();
+  if (s === "completed") return "checkCircle";
+  if (s === "failed" || s === "error") return "xCircle";
+  if (s === "partial" || s === "aborted" || s === "cancelled") return "alertTriangle";
+  return "activity";
+}
+
+function outcomeToneClass(outcome) {
+  const s = String(outcome || "").toLowerCase();
+  if (s === "completed") return "df-tone-green";
+  if (s === "failed" || s === "error") return "df-tone-red";
+  if (s === "partial" || s === "aborted" || s === "cancelled") return "df-tone-amber";
+  return "df-tone-blue";
+}
+
+function flashUpdated(el) {
+  if (!el || prefersReducedMotion()) return;
+  el.classList.remove("is-value-updated");
+  void el.offsetWidth;
+  el.classList.add("is-value-updated");
+}
+
 function renderA2aStripMarkup(a2a) {
   if (!a2a?.enabled) {
     return `
       <div class="df-a2a-strip-main">
-        <span class="df-pill">${esc(t("overview.a2aDisabled"))}</span>
+        <span class="df-pill">${icon("zap")}<span>${esc(t("overview.a2aDisabled"))}</span></span>
         <span class="muted">${esc(t("overview.a2aDisabledHint"))}</span>
       </div>
     `;
   }
   return `
     <div class="df-a2a-strip-main">
-      <span class="df-pill df-pill-green">${esc(t("overview.a2aEnabled"))}</span>
-      <span class="mono truncate" title="${esc(a2a.cardUrl || a2a.origin || "")}">${esc(a2a.cardUrl || a2a.origin || "")}</span>
-      <span class="muted">· ${formatNumber(a2a.nodeCount || 0)} ${esc(t("overview.a2aNodes"))} · ${formatNumber(a2a.taskCount || 0)} ${esc(t("overview.a2aTasks"))}</span>
-      ${a2a.scheduledCount > 0 ? `<span class="df-pill df-pill-accent">${formatNumber(a2a.scheduledCount)} ${esc(t("overview.a2aScheduledPill"))}</span>` : ""}
-      ${a2a.attentionCount > 0 ? `<span class="df-pill df-pill-amber">${formatNumber(a2a.attentionCount)} ${esc(t("overview.a2aAttentionPill"))}</span>` : ""}
+      <span class="df-pill df-pill-green">${icon("zap")}<span>${esc(t("overview.a2aEnabled"))}</span></span>
+      <span class="df-a2a-url mono truncate" title="${esc(a2a.cardUrl || a2a.origin || "")}">${icon("link")}<span>${esc(a2a.cardUrl || a2a.origin || "")}</span></span>
+      <span class="muted df-meta-item">${icon("cpu")}<span>${formatNumber(a2a.nodeCount || 0)} ${esc(t("overview.a2aNodes"))}</span></span>
+      <span class="muted df-meta-item">${icon("terminal")}<span>${formatNumber(a2a.taskCount || 0)} ${esc(t("overview.a2aTasks"))}</span></span>
+      ${a2a.scheduledCount > 0 ? `<span class="df-pill df-pill-accent">${icon("clock")}<span>${formatNumber(a2a.scheduledCount)} ${esc(t("overview.a2aScheduledPill"))}</span></span>` : ""}
+      ${a2a.attentionCount > 0 ? `<span class="df-pill df-pill-amber">${icon("alertTriangle")}<span>${formatNumber(a2a.attentionCount)} ${esc(t("overview.a2aAttentionPill"))}</span></span>` : ""}
     </div>
     ${
       a2a.cardUrl
@@ -128,6 +190,13 @@ function renderA2aStripMarkup(a2a) {
         : ""
     }
   `;
+}
+
+function renderCapabilitiesMarkup(capabilities) {
+  const caps = Array.isArray(capabilities) ? capabilities : [];
+  return caps
+    .map((cap) => `<span class="df-cap-chip">${icon("cpu")}<span>${esc(cap)}</span></span>`)
+    .join("");
 }
 
 function bindA2aStrip(root) {
@@ -141,15 +210,35 @@ function bindA2aStrip(root) {
 function patchOverviewInPlace(container, ctx) {
   const locale = getLocale();
   const d = computeOverviewData(ctx);
-  const setText = (sel, text) => {
+  const hero = computeHeroState(d);
+
+  const setText = (sel, text, pulseOnChange = false) => {
     const el = container.querySelector(sel);
-    if (el && el.textContent !== text) el.textContent = text;
+    if (el && el.textContent !== text) {
+      el.textContent = text;
+      if (pulseOnChange) flashUpdated(el);
+    }
   };
+
+  const heroEl = container.querySelector("#ov-hero");
+  if (heroEl) {
+    heroEl.classList.remove("is-healthy", "is-attention", "is-idle");
+    heroEl.classList.add(hero.tone);
+  }
+  const heroIconEl = container.querySelector("#ov-hero-icon");
+  if (heroIconEl && heroIconEl.dataset.icon !== hero.iconName) {
+    heroIconEl.dataset.icon = hero.iconName;
+    heroIconEl.innerHTML = icon(hero.iconName);
+  }
+  setText("#ov-hero-title", hero.title);
+  setText("#ov-hero-sub", hero.summary);
+
   setText(
     "#ov-val-clients",
     d.totalClientsCount > 0
       ? `${formatNumber(d.onlineClientsCount)} / ${formatNumber(d.totalClientsCount)}`
       : "0",
+    true,
   );
   setText(
     "#ov-sub-clients",
@@ -160,36 +249,38 @@ function patchOverviewInPlace(container, ctx) {
   const clientPill = container.querySelector("#ov-pill-clients");
   if (clientPill) {
     clientPill.className = `df-pill ${d.onlineClientsCount > 0 ? "df-pill-green" : ""}`;
-    clientPill.textContent =
+    clientPill.innerHTML =
       d.onlineClientsCount > 0
-        ? t("common.online")
-        : d.offlineClientsCount > 0
-          ? `${formatNumber(d.offlineClientsCount)} ${t("common.offline")}`
-          : t("common.offline");
+        ? `<span class="df-live-dot"></span><span>${esc(t("common.online"))}</span>`
+        : esc(
+            d.offlineClientsCount > 0
+              ? `${formatNumber(d.offlineClientsCount)} ${t("common.offline")}`
+              : t("common.offline"),
+          );
   }
 
-  setText("#ov-val-traj", formatNumber(d.traj.total));
+  setText("#ov-val-traj", formatNumber(d.traj.total), true);
   setText("#ov-sub-traj", `${formatNumber(d.traj.issueCount)} ${t("overview.issuesCount")}`);
   const issuesPill = container.querySelector("#ov-pill-issues");
   if (issuesPill) {
     issuesPill.style.display = d.traj.issueCount > 0 ? "" : "none";
-    issuesPill.textContent = `${formatNumber(d.traj.issueCount)} ${t("overview.issuesPill")}`;
+    issuesPill.innerHTML = `${icon("alertTriangle")}<span>${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesPill"))}</span>`;
   }
 
-  setText("#ov-val-tasks", formatNumber(d.totalTasks));
+  setText("#ov-val-tasks", formatNumber(d.totalTasks), true);
   setText("#ov-sub-tasks", formatTasksSubText(d));
   const runPill = container.querySelector("#ov-pill-running");
   if (runPill) {
     runPill.style.display = d.runningTasks > 0 ? "" : "none";
-    runPill.textContent = `${d.runningTasks} ${t("overview.activePill")}`;
+    runPill.innerHTML = `${icon("activity")}<span>${d.runningTasks} ${esc(t("overview.activePill"))}</span>`;
   }
   const attnPill = container.querySelector("#ov-pill-attention");
   if (attnPill) {
     attnPill.style.display = d.attentionCount > 0 ? "" : "none";
-    attnPill.textContent = `${d.attentionCount} ${t("overview.a2aAttentionPill")}`;
+    attnPill.innerHTML = `${icon("alertTriangle")}<span>${d.attentionCount} ${esc(t("overview.a2aAttentionPill"))}</span>`;
   }
 
-  setText("#ov-val-storage", formatBytes(d.storage.usageBytes));
+  setText("#ov-val-storage", formatBytes(d.storage.usageBytes), true);
   setText(
     "#ov-sub-storage",
     `${t("overview.available")}: ${formatBytes(d.storage.availableBytes)}${d.storage.quotaBytes > 0 ? ` · ${d.quotaPct}%` : ""}`,
@@ -197,7 +288,10 @@ function patchOverviewInPlace(container, ctx) {
   const progWrap = container.querySelector("#ov-storage-prog");
   if (progWrap) progWrap.style.display = d.storage.quotaBytes > 0 ? "" : "none";
   const prog = container.querySelector("#ov-storage-bar");
-  if (prog) prog.style.width = `${d.quotaPct}%`;
+  if (prog) {
+    prog.style.width = `${d.quotaPct}%`;
+    prog.className = storageToneClass(d.quotaPct);
+  }
 
   const fleetBadge = container.querySelector("#ov-fleet-badge");
   if (fleetBadge) {
@@ -223,14 +317,15 @@ function patchOverviewInPlace(container, ctx) {
     "#ov-server-uptime",
     `${t("overview.uptime")} ${formatUptime(d.server.uptime)} · ${d.server.basePath || "/api"} · ${formatNumber(d.remote.activePulls)} ${t("overview.activePulls")}`,
   );
-  setText(
-    "#ov-btn-config-sync",
-    `${t("overview.configSyncPrefix")}: ${d.configSync.found ? `${formatNumber(Number(d.configSync.historyCount || 0) + 1)} ${t("overview.verSuffix")}` : "—"} →`,
-  );
-  setText(
-    "#ov-btn-archives",
-    `${t("overview.archiveV5Prefix")}: ${formatNumber(d.archives.count || 0)} →`,
-  );
+  const syncBtnLabel = container.querySelector("#ov-btn-config-sync .df-ov-link-label");
+  if (syncBtnLabel) {
+    syncBtnLabel.textContent = `${t("overview.configSyncPrefix")}: ${d.configSync.found ? `${formatNumber(Number(d.configSync.historyCount || 0) + 1)} ${t("overview.verSuffix")}` : "—"}`;
+  }
+  const archBtnLabel = container.querySelector("#ov-btn-archives .df-ov-link-label");
+  if (archBtnLabel) {
+    archBtnLabel.textContent = `${t("overview.archiveV5Prefix")}: ${formatNumber(d.archives.count || 0)}`;
+  }
+
   const a2aEl = container.querySelector("#ov-a2a-strip");
   if (a2aEl && !a2aEl.contains(document.activeElement)) {
     a2aEl.innerHTML = renderA2aStripMarkup(d.a2a);
@@ -240,23 +335,28 @@ function patchOverviewInPlace(container, ctx) {
   if (capsEl) {
     const caps = Array.isArray(d.server.capabilities) ? d.server.capabilities : [];
     capsEl.style.display = caps.length > 0 ? "flex" : "none";
-    capsEl.innerHTML = caps.map((cap) => `<span class="df-cap-chip">${esc(cap)}</span>`).join("");
+    capsEl.innerHTML = renderCapabilitiesMarkup(caps);
   }
 
   // Only refresh dynamic list containers if no descendant inside them holds focus
   const fleetBody = container.querySelector("#ov-fleet-body");
   if (fleetBody && !fleetBody.contains(document.activeElement)) {
-    fleetBody.innerHTML = renderFleetCardBody(ctx.clients || [], locale, d.archivedClientsCount);
+    fleetBody.innerHTML = renderFleetCardBody(
+      ctx.clients || [],
+      locale,
+      d.archivedClientsCount,
+      false,
+    );
     bindFleetRows(fleetBody, ctx.navigate);
   }
   const trajBody = container.querySelector("#ov-traj-body");
   if (trajBody && !trajBody.contains(document.activeElement)) {
-    trajBody.innerHTML = renderTrajCardBody((ctx.trajectories || []).slice(0, 8), locale);
+    trajBody.innerHTML = renderTrajCardBody((ctx.trajectories || []).slice(0, 8), locale, false);
     bindTrajRows(trajBody, ctx.navigate);
   }
 }
 
-function renderFleetCardBody(clients, locale, archivedCount = 0) {
+function renderFleetCardBody(clients, locale, archivedCount = 0, animateRows = false) {
   if (clients.length === 0) {
     return renderEmptyState({
       iconName: "remote",
@@ -267,25 +367,28 @@ function renderFleetCardBody(clients, locale, archivedCount = 0) {
   return `<div class="df-list">
     ${clients
       .slice(0, 8)
-      .map((c) => {
+      .map((c, idx) => {
         const isOnline = Boolean(c.online);
         const trajCnt = Number(c.trajectoryCount || 0);
         const lastTs = isOnline ? c.updatedAt : c.lastSeenAt || c.updatedAt;
         return `
-      <div class="df-row is-clickable ${isOnline ? "" : "is-muted-row"}" role="button" tabindex="0" data-open-client="${esc(c.clientId)}">
+      <div class="df-row df-ov-row is-clickable ${isOnline ? "" : "is-muted-row"} ${animateRows ? "df-enter-row" : ""}" style="${animateRows ? `--row-i:${idx}` : ""}" role="button" tabindex="0" data-open-client="${esc(c.clientId)}">
+        <div class="df-row-icon ${isOnline ? "df-tone-green" : "df-tone-muted"}" aria-hidden="true">
+          ${icon("remote")}
+          <span class="df-row-icon-dot ${isOnline ? "is-on" : ""}"></span>
+        </div>
         <div class="df-row-main">
           <div class="df-row-title">
-            <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
             <span class="truncate">${esc(c.clientName || c.clientId)}</span>
-            ${c.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
+            ${c.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${icon("zap")}<span>${esc(t("remote.a2aBadge"))}</span></span>` : ""}
             ${c.extensionVersion ? `<span class="df-pill mono">v${esc(c.extensionVersion)}</span>` : ""}
             ${!isOnline ? `<span class="df-pill">${esc(t("common.offline"))}</span>` : ""}
           </div>
           <div class="df-row-meta">
-            ${isOnline ? `<span>${esc(formatTabCount((c.tabs || []).length))}</span>` : ""}
-            ${trajCnt > 0 ? `<span>${formatNumber(trajCnt)} ${esc(t("fleet.trajUnit"))}</span>` : ""}
-            ${c.taskCount > 0 ? `<span>${formatNumber(c.taskCount)} ${esc(t("fleet.taskUnit"))}</span>` : ""}
-            ${lastTs ? `<span>${esc(formatRelativeTime(lastTs, locale))}</span>` : ""}
+            ${isOnline ? `<span class="df-meta-item">${icon("layers")}<span>${esc(formatTabCount((c.tabs || []).length))}</span></span>` : ""}
+            ${trajCnt > 0 ? `<span class="df-meta-item">${icon("trajectories")}<span>${formatNumber(trajCnt)} ${esc(t("fleet.trajUnit"))}</span></span>` : ""}
+            ${c.taskCount > 0 ? `<span class="df-meta-item">${icon("tasks")}<span>${formatNumber(c.taskCount)} ${esc(t("fleet.taskUnit"))}</span></span>` : ""}
+            ${lastTs ? `<span class="df-meta-item">${icon("clock")}<span>${esc(formatRelativeTime(lastTs, locale))}</span></span>` : ""}
           </div>
         </div>
         <div class="df-row-right">
@@ -294,7 +397,7 @@ function renderFleetCardBody(clients, locale, archivedCount = 0) {
               ? `<button type="button" class="df-btn df-btn-sm" data-open-client-traj="${esc(c.clientId)}">${icon("trajectories")}<span>${esc(t("fleet.viewTrajectories"))}</span></button>`
               : ""
           }
-          <span class="df-btn df-btn-sm">${esc(isOnline ? t("overview.openConsole") : t("fleet.viewDetails"))}</span>
+          <span class="df-btn df-btn-sm df-btn-nav-arrow"><span>${esc(isOnline ? t("overview.openConsole") : t("fleet.viewDetails"))}</span>${icon("arrowRight")}</span>
         </div>
       </div>`;
       })
@@ -302,12 +405,12 @@ function renderFleetCardBody(clients, locale, archivedCount = 0) {
   </div>
   ${
     archivedCount > 0
-      ? `<div class="df-fleet-archived-foot"><button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto-agents="1">${esc(t("overview.archivedDevicesNote").replace("{count}", formatNumber(archivedCount)))} →</button></div>`
+      ? `<div class="df-fleet-archived-foot"><button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-nav-arrow" data-goto-agents="1">${icon("archive")}<span>${esc(t("overview.archivedDevicesNote").replace("{count}", formatNumber(archivedCount)))}</span>${icon("arrowRight")}</button></div>`
       : ""
   }`;
 }
 
-function renderTrajCardBody(recentTraj, locale) {
+function renderTrajCardBody(recentTraj, locale, animateRows = false) {
   if (recentTraj.length === 0) {
     return renderEmptyState({
       iconName: "trajectories",
@@ -318,26 +421,30 @@ function renderTrajCardBody(recentTraj, locale) {
   return `<div class="df-list">
     ${recentTraj
       .map(
-        (item) => `
-      <div class="df-row is-clickable" role="button" tabindex="0" data-open-traj="${esc(item.id)}">
+        (item, idx) => `
+      <div class="df-row df-ov-row is-clickable ${animateRows ? "df-enter-row" : ""}" style="${animateRows ? `--row-i:${idx}` : ""}" role="button" tabindex="0" data-open-traj="${esc(item.id)}">
+        <div class="df-row-icon ${outcomeToneClass(item.outcome)}" aria-hidden="true">
+          ${icon(outcomeIconName(item.outcome))}
+        </div>
         <div class="df-row-main">
           <div class="df-row-title">
             <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
             <span class="truncate">${esc(item.title || item.id)}</span>
           </div>
           <div class="df-row-meta">
-            <span>${esc(item.origin || "—")}</span>
-            ${item.model ? `<span class="mono">${esc(item.model)}</span>` : ""}
-            ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
-            <span>${esc(formatRelativeTime(item.receivedAt, locale))}</span>
+            <span class="df-meta-item">${icon("globe")}<span class="truncate">${esc(item.origin || "—")}</span></span>
+            ${item.model ? `<span class="df-meta-item mono">${icon("cpu")}<span>${esc(item.model)}</span></span>` : ""}
+            ${item.totalTokens ? `<span class="df-meta-item">${icon("zap")}<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span></span>` : ""}
+            <span class="df-meta-item">${icon("clock")}<span>${esc(formatRelativeTime(item.receivedAt, locale))}</span></span>
           </div>
         </div>
         <div class="df-row-right">
           ${
             item.hasIssues
-              ? `<span class="df-pill df-pill-amber">${(item.signals || []).length || 1} ${esc(t("overview.sigPill"))}</span>`
+              ? `<span class="df-pill df-pill-amber">${icon("alertTriangle")}<span>${(item.signals || []).length || 1} ${esc(t("overview.sigPill"))}</span></span>`
               : ""
           }
+          <span class="df-row-chevron" aria-hidden="true">${icon("arrowRight")}</span>
         </div>
       </div>`,
       )
@@ -392,111 +499,195 @@ export function renderOverviewView(container, ctx, opts = {}) {
   const { clients, trajectories, navigate } = ctx;
   const locale = getLocale();
   const d = computeOverviewData(ctx);
+  const hero = computeHeroState(d);
   const recentTraj = (trajectories || []).slice(0, 8);
+  const clientsValText =
+    d.totalClientsCount > 0
+      ? `${formatNumber(d.onlineClientsCount)} / ${formatNumber(d.totalClientsCount)}`
+      : "0";
+  const trajValText = formatNumber(d.traj.total);
+  const tasksValText = formatNumber(d.totalTasks);
 
   container.innerHTML = `
     <div class="df-page" id="ov-page-root">
+      <section class="df-ov-hero df-enter-card ${hero.tone}" id="ov-hero" style="--stagger:0">
+        <div class="df-ov-hero-bg" aria-hidden="true"></div>
+        <div class="df-ov-hero-main">
+          <div class="df-ov-hero-orb" aria-hidden="true">
+            <span class="df-ov-hero-orb-ring"></span>
+            <span id="ov-hero-icon" data-icon="${esc(hero.iconName)}">${icon(hero.iconName)}</span>
+          </div>
+          <div class="df-ov-hero-copy">
+            <div class="df-ov-hero-eyebrow">
+              <span class="df-pill df-pill-accent">${icon("sparkles")}<span>${esc(t("overview.heroEyebrow"))}</span></span>
+              <span class="df-pill df-pill-green"><span class="df-live-dot"></span><span>${esc(t("overview.healthOnline"))}</span></span>
+            </div>
+            <h2 class="df-ov-hero-title" id="ov-hero-title">${esc(hero.title)}</h2>
+            <p class="df-ov-hero-sub" id="ov-hero-sub">${esc(hero.summary)}</p>
+          </div>
+        </div>
+        <div class="df-ov-hero-actions">
+          <button type="button" class="df-btn df-btn-primary df-btn-sm df-btn-nav-arrow" data-goto="remote">
+            ${icon("remote")}
+            <span>${esc(t("overview.quickRemote"))}</span>
+            ${icon("arrowRight")}
+          </button>
+          <button type="button" class="df-btn df-btn-sm df-btn-nav-arrow" data-goto="tasks">
+            ${icon("tasks")}
+            <span>${esc(t("overview.quickTasks"))}</span>
+            ${icon("arrowRight")}
+          </button>
+          <button type="button" class="df-btn df-btn-sm df-btn-nav-arrow" data-goto="trajectories">
+            ${icon("trajectories")}
+            <span>${esc(t("overview.quickTraj"))}</span>
+            ${icon("arrowRight")}
+          </button>
+        </div>
+      </section>
+
       <div class="df-kpi-grid">
-        <button type="button" class="df-card df-kpi-card" data-kpi-nav="agents">
+        <button type="button" class="df-card df-kpi-card df-kpi-tone-green df-enter-card" style="--stagger:1" data-kpi-nav="agents">
           <div>
             <div class="df-kpi-label">
-              <span>${esc(t("overview.onlineClients"))}</span>
+              <span class="df-kpi-title-wrap">
+                <span class="df-kpi-icon df-tone-green" aria-hidden="true">${icon("remote")}</span>
+                <span>${esc(t("overview.onlineClients"))}</span>
+              </span>
               <span class="df-pill ${d.onlineClientsCount > 0 ? "df-pill-green" : ""}" id="ov-pill-clients">
-                ${esc(d.onlineClientsCount > 0 ? t("common.online") : d.offlineClientsCount > 0 ? `${formatNumber(d.offlineClientsCount)} ${t("common.offline")}` : t("common.offline"))}
+                ${
+                  d.onlineClientsCount > 0
+                    ? `<span class="df-live-dot"></span><span>${esc(t("common.online"))}</span>`
+                    : esc(
+                        d.offlineClientsCount > 0
+                          ? `${formatNumber(d.offlineClientsCount)} ${t("common.offline")}`
+                          : t("common.offline"),
+                      )
+                }
               </span>
             </div>
-            <div class="df-kpi-value" id="ov-val-clients">${d.totalClientsCount > 0 ? `${formatNumber(d.onlineClientsCount)} / ${formatNumber(d.totalClientsCount)}` : "0"}</div>
+            <div class="df-kpi-value" id="ov-val-clients">${esc(clientsValText)}</div>
           </div>
-          <div class="df-kpi-sub" id="ov-sub-clients">${formatNumber(d.remote.totalTabs)} ${esc(t("overview.openTabs"))}${d.offlineClientsCount > 0 ? ` · ${formatNumber(d.offlineClientsCount)} ${esc(t("overview.offlineDevices"))}` : ""}</div>
+          <div class="df-kpi-foot">
+            <span class="df-kpi-sub" id="ov-sub-clients">${formatNumber(d.remote.totalTabs)} ${esc(t("overview.openTabs"))}${d.offlineClientsCount > 0 ? ` · ${formatNumber(d.offlineClientsCount)} ${esc(t("overview.offlineDevices"))}` : ""}</span>
+            <span class="df-kpi-arrow" aria-hidden="true">${icon("arrowRight")}</span>
+          </div>
         </button>
 
-        <div class="df-card df-kpi-card df-kpi-card-composite">
+        <div class="df-card df-kpi-card df-kpi-card-composite df-kpi-tone-accent df-enter-card" style="--stagger:2">
           <button type="button" class="df-kpi-card-hit" data-kpi-nav="trajectories" aria-label="${esc(t("overview.trajectories"))}"></button>
           <div>
             <div class="df-kpi-label">
-              <span>${esc(t("overview.trajectories"))}</span>
-              <button type="button" class="df-pill df-pill-amber df-pill-action" id="ov-pill-issues" data-kpi-issues="1" aria-label="${esc(t("overview.filterIssuesAria"))}" style="${d.traj.issueCount > 0 ? "" : "display:none"}">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesPill"))}</button>
+              <span class="df-kpi-title-wrap">
+                <span class="df-kpi-icon df-tone-accent" aria-hidden="true">${icon("trajectories")}</span>
+                <span>${esc(t("overview.trajectories"))}</span>
+              </span>
+              <button type="button" class="df-pill df-pill-amber df-pill-action" id="ov-pill-issues" data-kpi-issues="1" aria-label="${esc(t("overview.filterIssuesAria"))}" style="${d.traj.issueCount > 0 ? "" : "display:none"}">${icon("alertTriangle")}<span>${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesPill"))}</span></button>
             </div>
-            <div class="df-kpi-value" id="ov-val-traj">${formatNumber(d.traj.total)}</div>
+            <div class="df-kpi-value" id="ov-val-traj">${esc(trajValText)}</div>
           </div>
-          <div class="df-kpi-sub" id="ov-sub-traj">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesCount"))}</div>
+          <div class="df-kpi-foot">
+            <span class="df-kpi-sub" id="ov-sub-traj">${formatNumber(d.traj.issueCount)} ${esc(t("overview.issuesCount"))}</span>
+            <span class="df-kpi-arrow" aria-hidden="true">${icon("arrowRight")}</span>
+          </div>
         </div>
 
-        <button type="button" class="df-card df-kpi-card" data-kpi-nav="tasks">
+        <button type="button" class="df-card df-kpi-card df-kpi-tone-blue df-enter-card" style="--stagger:3" data-kpi-nav="tasks">
           <div>
             <div class="df-kpi-label">
-              <span>${esc(t("overview.remoteTasks"))}</span>
+              <span class="df-kpi-title-wrap">
+                <span class="df-kpi-icon df-tone-blue" aria-hidden="true">${icon("tasks")}</span>
+                <span>${esc(t("overview.remoteTasks"))}</span>
+              </span>
               <span style="display:inline-flex;gap:4px;align-items:center">
-                <span class="df-pill df-pill-amber" id="ov-pill-attention" style="${d.attentionCount > 0 ? "" : "display:none"}">${d.attentionCount} ${esc(t("overview.a2aAttentionPill"))}</span>
-                <span class="df-pill df-pill-blue" id="ov-pill-running" style="${d.runningTasks > 0 ? "" : "display:none"}">${d.runningTasks} ${esc(t("overview.activePill"))}</span>
+                <span class="df-pill df-pill-amber" id="ov-pill-attention" style="${d.attentionCount > 0 ? "" : "display:none"}">${icon("alertTriangle")}<span>${d.attentionCount} ${esc(t("overview.a2aAttentionPill"))}</span></span>
+                <span class="df-pill df-pill-blue" id="ov-pill-running" style="${d.runningTasks > 0 ? "" : "display:none"}">${icon("activity")}<span>${d.runningTasks} ${esc(t("overview.activePill"))}</span></span>
               </span>
             </div>
-            <div class="df-kpi-value" id="ov-val-tasks">${formatNumber(d.totalTasks)}</div>
+            <div class="df-kpi-value" id="ov-val-tasks">${esc(tasksValText)}</div>
           </div>
-          <div class="df-kpi-sub" id="ov-sub-tasks">${esc(formatTasksSubText(d))}</div>
+          <div class="df-kpi-foot">
+            <span class="df-kpi-sub" id="ov-sub-tasks">${esc(formatTasksSubText(d))}</span>
+            <span class="df-kpi-arrow" aria-hidden="true">${icon("arrowRight")}</span>
+          </div>
         </button>
 
-        <button type="button" class="df-card df-kpi-card" data-kpi-nav="sync">
+        <button type="button" class="df-card df-kpi-card df-kpi-tone-teal df-enter-card" style="--stagger:4" data-kpi-nav="sync">
           <div>
-            <div class="df-kpi-label"><span>${esc(t("overview.storage"))}</span></div>
+            <div class="df-kpi-label">
+              <span class="df-kpi-title-wrap">
+                <span class="df-kpi-icon df-tone-teal" aria-hidden="true">${icon("hardDrive")}</span>
+                <span>${esc(t("overview.storage"))}</span>
+              </span>
+            </div>
             <div class="df-kpi-value" id="ov-val-storage">${esc(formatBytes(d.storage.usageBytes))}</div>
-            <div class="df-progress" id="ov-storage-prog" style="${d.storage.quotaBytes > 0 ? "" : "display:none"}"><span id="ov-storage-bar" style="width:${d.quotaPct}%"></span></div>
+            <div class="df-progress df-progress-animated" id="ov-storage-prog" style="${d.storage.quotaBytes > 0 ? "" : "display:none"}"><span id="ov-storage-bar" class="${storageToneClass(d.quotaPct)}" style="width:${d.quotaPct}%"></span></div>
           </div>
-          <div class="df-kpi-sub" id="ov-sub-storage">
-            ${esc(t("overview.available"))}: ${esc(formatBytes(d.storage.availableBytes))}
-            ${d.storage.quotaBytes > 0 ? ` · ${d.quotaPct}%` : ""}
+          <div class="df-kpi-foot">
+            <span class="df-kpi-sub" id="ov-sub-storage">
+              ${esc(t("overview.available"))}: ${esc(formatBytes(d.storage.availableBytes))}
+              ${d.storage.quotaBytes > 0 ? ` · ${d.quotaPct}%` : ""}
+            </span>
+            <span class="df-kpi-arrow" aria-hidden="true">${icon("arrowRight")}</span>
           </div>
         </button>
       </div>
 
       <div class="df-grid-2">
-        <div class="df-card df-card-tight">
+        <div class="df-card df-card-tight df-enter-card" style="--stagger:5">
           <div class="df-card-header">
             <div class="df-card-title">
-              ${icon("remote")}
+              <span class="df-card-icon df-tone-green" aria-hidden="true">${icon("remote")}</span>
               <span>${esc(t("overview.fleetTitle"))}</span>
               <span class="df-nav-badge ${d.onlineClientsCount > 0 ? "is-live" : ""}" id="ov-fleet-badge">${clients.length > 0 && d.onlineClientsCount !== clients.length ? `${d.onlineClientsCount}/${clients.length}` : clients.length}</span>
             </div>
-            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="remote">
-              ${esc(t("overview.openConsole"))} →
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-nav-arrow" data-goto="remote">
+              <span>${esc(t("overview.openConsole"))}</span>
+              ${icon("arrowRight")}
             </button>
           </div>
           <div id="ov-fleet-body" style="flex:1;display:flex;flex-direction:column">
-            ${renderFleetCardBody(clients, locale, d.archivedClientsCount)}
+            ${renderFleetCardBody(clients, locale, d.archivedClientsCount, true)}
           </div>
         </div>
 
-        <div class="df-card df-card-tight">
+        <div class="df-card df-card-tight df-enter-card" style="--stagger:6">
           <div class="df-card-header">
             <div class="df-card-title">
-              ${icon("trajectories")}
+              <span class="df-card-icon df-tone-accent" aria-hidden="true">${icon("trajectories")}</span>
               <span>${esc(t("overview.recentTrajTitle"))}</span>
             </div>
-            <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-goto="trajectories">
-              ${esc(t("nav.trajectories"))} →
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-nav-arrow" data-goto="trajectories">
+              <span>${esc(t("nav.trajectories"))}</span>
+              ${icon("arrowRight")}
             </button>
           </div>
           <div id="ov-traj-body" style="flex:1;display:flex;flex-direction:column">
-            ${renderTrajCardBody(recentTraj, locale)}
+            ${renderTrajCardBody(recentTraj, locale, true)}
           </div>
         </div>
       </div>
 
-      <div class="df-card df-card-tight">
+      <div class="df-card df-card-tight df-enter-card" style="--stagger:7">
         <div class="df-card-header">
           <div class="df-card-title">
+            <span class="df-card-icon df-tone-blue" aria-hidden="true">${icon("server")}</span>
             <span>${esc(t("overview.serverInfo"))}</span>
             <span class="df-pill mono" id="ov-server-ver" style="${d.server.version ? "" : "display:none"}">${d.server.version ? `v${esc(d.server.version)}` : ""}</span>
-            <span class="muted" id="ov-server-uptime" style="font-weight:400;font-size:12px">
-              ${esc(t("overview.uptime"))} ${esc(formatUptime(d.server.uptime))} · ${esc(d.server.basePath || "/api")} · ${formatNumber(d.remote.activePulls)} ${esc(t("overview.activePulls"))}
+            <span class="muted df-meta-item" style="font-weight:400;font-size:12px">
+              ${icon("activity")}
+              <span id="ov-server-uptime">${esc(t("overview.uptime"))} ${esc(formatUptime(d.server.uptime))} · ${esc(d.server.basePath || "/api")} · ${formatNumber(d.remote.activePulls)} ${esc(t("overview.activePulls"))}</span>
             </span>
           </div>
           <div class="df-server-links">
-            <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="ov-btn-config-sync" data-goto="sync">
-              ${esc(t("overview.configSyncPrefix"))}: ${d.configSync.found ? `${formatNumber(Number(d.configSync.historyCount || 0) + 1)} ${esc(t("overview.verSuffix"))}` : "—"} →
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-nav-arrow" id="ov-btn-config-sync" data-goto="sync">
+              ${icon("sliders")}
+              <span class="df-ov-link-label">${esc(t("overview.configSyncPrefix"))}: ${d.configSync.found ? `${formatNumber(Number(d.configSync.historyCount || 0) + 1)} ${esc(t("overview.verSuffix"))}` : "—"}</span>
+              ${icon("arrowRight")}
             </button>
-            <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="ov-btn-archives" data-goto="sync">
-              ${esc(t("overview.archiveV5Prefix"))}: ${formatNumber(d.archives.count || 0)} →
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-nav-arrow" id="ov-btn-archives" data-goto="sync">
+              ${icon("archive")}
+              <span class="df-ov-link-label">${esc(t("overview.archiveV5Prefix"))}: ${formatNumber(d.archives.count || 0)}</span>
+              ${icon("arrowRight")}
             </button>
           </div>
         </div>
@@ -504,13 +695,15 @@ export function renderOverviewView(container, ctx, opts = {}) {
           ${renderA2aStripMarkup(d.a2a)}
         </div>
         <div id="ov-caps" class="df-caps-strip" style="${(d.server.capabilities || []).length > 0 ? "display:flex" : "display:none"}">
-          ${(d.server.capabilities || [])
-            .map((cap) => `<span class="df-cap-chip">${esc(cap)}</span>`)
-            .join("")}
+          ${renderCapabilitiesMarkup(d.server.capabilities)}
         </div>
       </div>
     </div>
   `;
+
+  animateCountValue(container.querySelector("#ov-val-clients"), clientsValText);
+  animateCountValue(container.querySelector("#ov-val-traj"), trajValText);
+  animateCountValue(container.querySelector("#ov-val-tasks"), tasksValText);
 
   container.querySelector("#ov-pill-issues")?.addEventListener("click", (e) => {
     e.stopPropagation();
