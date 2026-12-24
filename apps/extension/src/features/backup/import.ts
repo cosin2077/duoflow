@@ -3,6 +3,9 @@ import { domainError, type SettingsSnapshot, SettingsSnapshotSchema } from "@duo
 import type { z } from "zod";
 
 import { type DuoFlowDatabase, RestoreSnapshotRecordSchema } from "../../platform/storage/database";
+import { LIFECYCLE_HOOK_STORAGE_KEY } from "../agent/lifecycle-hooks";
+import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
+import type { ConfigSyncStorageArea } from "../server/config-sync";
 import { createPortableBackup } from "./export";
 import {
   base64ToBytes,
@@ -197,6 +200,7 @@ export async function restorePortableBackupUnlocked(
     database.pageSourceResources,
     database.pageSourceIndexes,
     database.pageSourceOverlays,
+    database.reflectionLogs,
     database.conversationLeases,
   ] as const;
   await database.transaction("rw", tables, async () => {
@@ -276,6 +280,7 @@ export async function restorePortableBackupUnlocked(
     await database.pageSourceIndexes.bulkPut(backup.records.pageSourceIndexes);
     await database.queueClaims.bulkPut(backup.records.queueClaims);
     await database.pageSourceOverlays.bulkPut(backup.records.pageSourceOverlays);
+    await database.reflectionLogs.bulkPut(backup.records.reflectionLogs);
     await database.conversationLeases.clear();
   });
   return backup.settings;
@@ -296,11 +301,65 @@ interface BackupSettingsStore {
   ): Promise<SettingsSnapshot>;
 }
 
+interface RuntimeStateRollbackSnapshot {
+  pageAutomations?: unknown;
+  lifecycleHooks?: unknown;
+}
+
+async function captureRuntimeStateRollback(
+  storageArea: ConfigSyncStorageArea,
+): Promise<RuntimeStateRollbackSnapshot> {
+  const stored = await storageArea.get([PAGE_AUTOMATION_STORAGE_KEY, LIFECYCLE_HOOK_STORAGE_KEY]);
+  return {
+    ...(Object.hasOwn(stored, PAGE_AUTOMATION_STORAGE_KEY)
+      ? { pageAutomations: stored[PAGE_AUTOMATION_STORAGE_KEY] }
+      : {}),
+    ...(Object.hasOwn(stored, LIFECYCLE_HOOK_STORAGE_KEY)
+      ? { lifecycleHooks: stored[LIFECYCLE_HOOK_STORAGE_KEY] }
+      : {}),
+  };
+}
+
+async function applyRuntimeStateStorage(
+  storageArea: ConfigSyncStorageArea,
+  runtimeState: NonNullable<PortableBackup["runtimeState"]>,
+): Promise<void> {
+  if (runtimeState.pageAutomations.length > 0) {
+    await storageArea.set({ [PAGE_AUTOMATION_STORAGE_KEY]: runtimeState.pageAutomations });
+  } else {
+    await storageArea.remove(PAGE_AUTOMATION_STORAGE_KEY);
+  }
+  if (runtimeState.lifecycleHooks.length > 0) {
+    await storageArea.set({ [LIFECYCLE_HOOK_STORAGE_KEY]: runtimeState.lifecycleHooks });
+  } else {
+    await storageArea.remove(LIFECYCLE_HOOK_STORAGE_KEY);
+  }
+}
+
+async function restoreRuntimeStateRollback(
+  storageArea: ConfigSyncStorageArea,
+  snapshot: RuntimeStateRollbackSnapshot,
+): Promise<void> {
+  if (Object.hasOwn(snapshot, "pageAutomations") && snapshot.pageAutomations !== undefined) {
+    await storageArea.set({ [PAGE_AUTOMATION_STORAGE_KEY]: snapshot.pageAutomations });
+  } else {
+    await storageArea.remove(PAGE_AUTOMATION_STORAGE_KEY);
+  }
+  if (Object.hasOwn(snapshot, "lifecycleHooks") && snapshot.lifecycleHooks !== undefined) {
+    await storageArea.set({ [LIFECYCLE_HOOK_STORAGE_KEY]: snapshot.lifecycleHooks });
+  } else {
+    await storageArea.remove(LIFECYCLE_HOOK_STORAGE_KEY);
+  }
+}
+
 export function restorePortableBackupAndSettings(
   database: DuoFlowDatabase,
   settings: BackupSettingsStore,
   input: PortableBackup,
-  options: { includeIncomingSiteApiKeys?: boolean } = {},
+  options: {
+    includeIncomingSiteApiKeys?: boolean;
+    storageArea?: ConfigSyncStorageArea;
+  } = {},
 ): Promise<void> {
   return withRestoreLock(database, async () => {
     const backup = PortableBackupSchema.parse(input);
@@ -313,13 +372,28 @@ export function restorePortableBackupAndSettings(
     }
     const previousSettings = await settings.getSnapshot();
     const previousDatabase = await createPortableBackup(database, previousSettings);
-    await claimRestoreSnapshot(database, { settings: previousSettings, backup: previousDatabase });
+    const shouldRestoreRuntime =
+      options.storageArea !== undefined && backup.runtimeState !== undefined;
+    const previousRuntimeState =
+      shouldRestoreRuntime && options.storageArea
+        ? await captureRuntimeStateRollback(options.storageArea)
+        : undefined;
+    await claimRestoreSnapshot(database, {
+      settings: previousSettings,
+      backup: previousDatabase,
+      ...(previousRuntimeState === undefined ? {} : { runtimeStateRollback: previousRuntimeState }),
+    });
     let appliedData = false;
+    let appliedRuntimeState = false;
     try {
       await database.restoreSnapshots.update("pending", { phase: "applying" });
       await restorePortableBackupUnlocked(database, backup);
       appliedData = true;
       await settings.replaceSnapshot(backup.settings, options);
+      if (shouldRestoreRuntime && options.storageArea && backup.runtimeState) {
+        await applyRuntimeStateStorage(options.storageArea, backup.runtimeState);
+        appliedRuntimeState = true;
+      }
       await database.restoreSnapshots.delete("pending");
     } catch (error) {
       if (!appliedData) {
@@ -331,6 +405,9 @@ export function restorePortableBackupAndSettings(
         await settings.replaceSnapshot(previousSettings, {
           includeIncomingSiteApiKeys: true,
         });
+        if (appliedRuntimeState && options.storageArea && previousRuntimeState !== undefined) {
+          await restoreRuntimeStateRollback(options.storageArea, previousRuntimeState);
+        }
         await runRollbackContinuation(error);
         await database.restoreSnapshots.delete("pending");
       } catch {
@@ -351,7 +428,10 @@ export function restorePortableBackupAndSettings(
 export function recoverPendingRestore(
   database: DuoFlowDatabase,
   settings: BackupSettingsStore,
-  options: { restoreArchiveSideEffects?: (snapshot: unknown) => Promise<void> } = {},
+  options: {
+    restoreArchiveSideEffects?: (snapshot: unknown) => Promise<void>;
+    storageArea?: ConfigSyncStorageArea;
+  } = {},
 ): Promise<boolean> {
   return withRestoreLock(database, async () => {
     const pending = await database.restoreSnapshots.get("pending");
@@ -370,6 +450,18 @@ export function recoverPendingRestore(
     const previousDatabase = PortableBackupSchema.parse(record.backup);
     await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
     await settings.replaceSnapshot(previousSettings);
+    if (
+      record.runtimeStateRollback !== undefined &&
+      record.runtimeStateRollback !== null &&
+      typeof record.runtimeStateRollback === "object" &&
+      !Array.isArray(record.runtimeStateRollback) &&
+      options.storageArea !== undefined
+    ) {
+      await restoreRuntimeStateRollback(
+        options.storageArea,
+        record.runtimeStateRollback as RuntimeStateRollbackSnapshot,
+      );
+    }
     if (record.archiveRollback !== undefined) {
       if (!options.restoreArchiveSideEffects) {
         throw domainError(

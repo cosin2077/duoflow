@@ -26,7 +26,12 @@ import {
   type PublicSettingsSnapshot,
   projectPublicSettings,
 } from "../../features/settings/public";
-import { preserveLocalProviderSecrets, sameProviderOrigin } from "./provider-secrets";
+import {
+  preserveLocalCapabilitySecrets,
+  preserveLocalProviderSecrets,
+  preserveLocalSearchSecrets,
+  sameProviderOrigin,
+} from "./provider-secrets";
 
 export const SETTINGS_STORAGE_KEY = "settings.v1";
 
@@ -334,11 +339,17 @@ export class SettingsStore {
       }
       return SettingsSnapshotSchema.parse({
         ...incoming,
+        capabilities: preserveLocalCapabilitySecrets(incoming.capabilities, current.capabilities),
         permissions: current.permissions,
         services: {
           ...incoming.services,
-          search: current.services.search,
-          server: current.services.server,
+          search: preserveLocalSearchSecrets(incoming.services.search, current.services.search),
+          server: {
+            ...current.services.server,
+            ...(incoming.services.server.defaultStorageProvider === undefined
+              ? {}
+              : { defaultStorageProvider: incoming.services.server.defaultStorageProvider }),
+          },
         },
         providers: preserveLocalProviderSecrets(incoming.providers, current.providers, options),
       });

@@ -695,4 +695,140 @@ describe("ServerConfigSyncService", () => {
       }),
     ).toThrow(/高于当前扩展支持的版本/);
   });
+
+  it("deep-merges capabilities.visionStream.duplexModel and deduplicates starterTemplates & excludedSitePatterns in merge mode", async () => {
+    let storedEnvelope: ConfigSyncEnvelope | undefined;
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      if (url.pathname.endsWith("/api/config-sync") && init?.method === "PUT") {
+        storedEnvelope = JSON.parse(String(init.body)) as ConfigSyncEnvelope;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            updatedAt: storedEnvelope.updatedAt,
+            sizeBytes: String(init.body).length,
+            summary: storedEnvelope.summary,
+            historyCount: 0,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.pathname.endsWith("/api/config-sync") && (init?.method ?? "GET") === "GET") {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            found: true,
+            updatedAt: storedEnvelope?.updatedAt ?? 1,
+            sizeBytes: JSON.stringify(storedEnvelope).length,
+            summary: storedEnvelope?.summary,
+            history: [],
+            envelope: storedEnvelope,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const sharedServer = {
+      url: "https://sync-merge.example.test",
+      authMode: "token" as const,
+      username: "",
+      password: "",
+      token: "sync-merge-secret-token",
+    };
+
+    const dbA = new DuoFlowDatabase(`config-sync-deep-a-${crypto.randomUUID()}`);
+    const dbB = new DuoFlowDatabase(`config-sync-deep-b-${crypto.randomUUID()}`);
+    const settingsA = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      services: { server: sharedServer },
+      capabilities: {
+        visionStream: {
+          mode: "live",
+          provider: "opendive",
+          instantActionEnabled: true,
+          jpegQuality: 75,
+          maxFps: 6,
+          duplexModel: {
+            enabled: true,
+            source: "standalone",
+            apiKey: "",
+            baseUrl: "https://duplex.example.test/v1",
+            model: "gemini-live-2",
+          },
+        },
+      },
+      agent: {
+        starterTemplates: [{ label: "云端模板", prompt: "执行云端分析" }],
+        excludedSitePatterns: ["*.cloud-bank.example", "*.alipay.com"],
+      },
+    });
+    let settingsB = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      services: { server: sharedServer },
+      capabilities: {
+        visionStream: {
+          mode: "hybrid",
+          provider: "opendive",
+          instantActionEnabled: false,
+          jpegQuality: 65,
+          maxFps: 5,
+          duplexModel: {
+            enabled: true,
+            source: "standalone",
+            apiKey: "local-duplex-secret-key",
+            baseUrl: "https://duplex.example.test/v1",
+            model: "gemini-live-1",
+          },
+        },
+      },
+      agent: {
+        starterTemplates: [{ label: "本机模板", prompt: "本机快捷操作" }],
+        excludedSitePatterns: ["*.local-bank.example", "*.alipay.com"],
+      },
+    });
+
+    const serviceA = new ServerConfigSyncService({
+      client: new ServerClient({ fetch: fetcher }),
+      settings: {
+        getSnapshot: async () => settingsA,
+        replaceSnapshot: async (input) => SettingsSnapshotSchema.parse(input),
+      },
+      database: dbA,
+      storageArea: createMemoryStorageArea(),
+      iterations: 100_000,
+    });
+    const serviceB = new ServerConfigSyncService({
+      client: new ServerClient({ fetch: fetcher }),
+      settings: {
+        getSnapshot: async () => settingsB,
+        replaceSnapshot: async (input) => {
+          settingsB = SettingsSnapshotSchema.parse(input);
+          return settingsB;
+        },
+      },
+      database: dbB,
+      storageArea: createMemoryStorageArea(),
+      iterations: 100_000,
+    });
+
+    await serviceA.push();
+    await serviceB.pull({ mode: "merge" });
+
+    expect(settingsB.capabilities.visionStream?.mode).toBe("live");
+    expect(settingsB.capabilities.visionStream?.duplexModel?.model).toBe("gemini-live-2");
+    expect(settingsB.capabilities.visionStream?.duplexModel?.apiKey).toBe(
+      "local-duplex-secret-key",
+    );
+    expect(settingsB.agent.starterTemplates.map((t) => t.label)).toEqual(["本机模板", "云端模板"]);
+    expect(settingsB.agent.excludedSitePatterns).toEqual([
+      "*.local-bank.example",
+      "*.alipay.com",
+      "*.cloud-bank.example",
+    ]);
+
+    await dbA.delete();
+    await dbB.delete();
+  });
 });

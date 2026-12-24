@@ -1226,4 +1226,164 @@ describe("encrypted backup", () => {
       title: "Created after preparing crash",
     });
   });
+
+  it("strips duplexModel.apiKey, preserves search routing/defaultStorageProvider, and round-trips reflectionLogs & runtimeState", async () => {
+    const source = new DuoFlowDatabase(`backup-ext-src-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`backup-ext-dst-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+
+    const makeStorageArea = (initial: Record<string, unknown> = {}) => {
+      const map = new Map<string, unknown>(Object.entries(initial));
+      return {
+        async get(keys: string | string[]) {
+          const list = Array.isArray(keys) ? keys : [keys];
+          return Object.fromEntries(list.filter((k) => map.has(k)).map((k) => [k, map.get(k)]));
+        },
+        async set(items: Record<string, unknown>) {
+          for (const [k, v] of Object.entries(items)) map.set(k, v);
+        },
+        async remove(keys: string | string[]) {
+          for (const k of Array.isArray(keys) ? keys : [keys]) map.delete(k);
+        },
+      };
+    };
+
+    const richSettings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      capabilities: {
+        visionStream: {
+          mode: "live",
+          provider: "opendive",
+          instantActionEnabled: false,
+          jpegQuality: 70,
+          maxFps: 5,
+          duplexModel: {
+            enabled: true,
+            source: "standalone",
+            apiKey: "duplex-secret-must-strip",
+            baseUrl: "https://duplex.example.test/v1",
+            model: "gemini-live-1",
+          },
+        },
+      },
+      services: {
+        search: {
+          provider: "brave",
+          apiKey: "brave-secret-must-strip",
+          endpoint: "https://brave.example.test",
+          fallbackEnabled: true,
+          fallbackProviders: ["anysearch"],
+          endpoints: { searxng: "https://searx.example.test" },
+          apiKeys: { brave: "brave-secret-must-strip" },
+        },
+        server: {
+          url: "https://srv.example.test",
+          authMode: "token",
+          token: "srv-secret-must-strip",
+          defaultStorageProvider: "server",
+        },
+      },
+    });
+
+    await source.reflectionLogs.add({
+      id: "reflection_test_1",
+      createdAt: "2026-12-24T08:00:00.000Z",
+      author: "agent",
+      title: "Repeated selector miss",
+      context: "Checkout flow",
+      attempts: "Tried CSS selector twice",
+      errors: "Element not found",
+      occurrences: 2,
+      source: {
+        origin: "https://shop.example.test",
+        conversationId: "conv_1",
+        sessionId: "sess_1",
+        taskCycleId: "cycle_1",
+        toolCallId: "call_1",
+      },
+      fingerprint: "fp-1",
+    });
+
+    const sourceRuntimeStorage = makeStorageArea({
+      "page-automation.rules.v1": [
+        {
+          schemaVersion: 1,
+          id: "rule-backup-1",
+          name: "Hide Banner",
+          scope: { origins: ["https://shop.example.test"], paths: ["/*"] },
+          triggers: ["dom_ready"],
+          match: { selectors: [".banner"] },
+          action: { type: "hide" },
+          options: { maxMatches: 50, debounceMs: 200, oncePerDocument: false },
+          enabled: true,
+          revision: 1,
+          createdAt: 100,
+          updatedAt: 100,
+        },
+      ],
+      "lifecycle-hooks.v1": [
+        {
+          schemaVersion: 1,
+          id: "hook-backup-1",
+          name: "Log Ready",
+          scope: "global",
+          triggers: ["dom_ready"],
+          source: "() => document.title",
+          options: { debounceMs: 200, timeoutMs: 5000, maxRunsPerDocument: 10 },
+          enabled: true,
+          revision: 1,
+          createdAt: 100,
+          updatedAt: 100,
+        },
+      ],
+    });
+
+    const backup = await createPortableBackup(source, richSettings, 1_000, {
+      storageArea: sourceRuntimeStorage,
+    });
+    expect(JSON.stringify(backup)).not.toContain("duplex-secret-must-strip");
+    expect(JSON.stringify(backup)).not.toContain("brave-secret-must-strip");
+    expect(JSON.stringify(backup)).not.toContain("srv-secret-must-strip");
+    expect(backup.settings.services.search.provider).toBe("brave");
+    expect(backup.settings.services.search.fallbackEnabled).toBe(true);
+    expect(backup.settings.services.search.fallbackProviders).toEqual(["anysearch"]);
+    expect(backup.settings.services.search.endpoints?.searxng).toBe("https://searx.example.test");
+    expect(backup.settings.services.server.defaultStorageProvider).toBe("server");
+    expect(backup.records.reflectionLogs).toHaveLength(1);
+    expect(backup.runtimeState?.pageAutomations).toHaveLength(1);
+    expect(backup.runtimeState?.lifecycleHooks).toHaveLength(1);
+
+    const storeData = new Map<string, unknown>();
+    const destSettings = new SettingsStore({
+      async get(key: string) {
+        return { [key]: storeData.get(key) };
+      },
+      async set(items) {
+        for (const [k, v] of Object.entries(items)) storeData.set(k, v);
+      },
+      async remove(key: string) {
+        storeData.delete(key);
+      },
+      async setAccessLevel() {},
+    });
+    const destRuntimeStorage = makeStorageArea();
+
+    await restorePortableBackupAndSettings(destination, destSettings, backup, {
+      storageArea: destRuntimeStorage,
+    });
+
+    await expect(destination.reflectionLogs.get("reflection_test_1")).resolves.toMatchObject({
+      title: "Repeated selector miss",
+    });
+    const restoredSnapshot = await destSettings.getSnapshot();
+    expect(restoredSnapshot.services.search.provider).toBe("brave");
+    expect(restoredSnapshot.services.search.fallbackEnabled).toBe(true);
+    expect(restoredSnapshot.services.server.defaultStorageProvider).toBe("server");
+    expect(
+      (await destRuntimeStorage.get("page-automation.rules.v1"))["page-automation.rules.v1"],
+    ).toEqual([expect.objectContaining({ id: "rule-backup-1" })]);
+    expect((await destRuntimeStorage.get("lifecycle-hooks.v1"))["lifecycle-hooks.v1"]).toEqual([
+      expect.objectContaining({ id: "hook-backup-1" }),
+    ]);
+  });
 });

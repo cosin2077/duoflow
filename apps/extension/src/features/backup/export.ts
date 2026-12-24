@@ -1,7 +1,16 @@
 import { type SettingsSnapshot, SettingsSnapshotSchema } from "@duoflow/contracts";
 
 import type { DuoFlowDatabase } from "../../platform/storage/database";
-import { withoutProviderSecrets } from "../../platform/storage/provider-secrets";
+import {
+  withoutCapabilitySecrets,
+  withoutProviderSecrets,
+  withoutSearchSecrets,
+} from "../../platform/storage/provider-secrets";
+import { LIFECYCLE_HOOK_STORAGE_KEY } from "../agent/lifecycle-hooks";
+import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
+import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
+import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
+import type { ConfigSyncStorageArea } from "../server/config-sync";
 import {
   bytesToBase64,
   deriveBackupKey,
@@ -28,13 +37,22 @@ function portableSettings(
     }
     providers.siteOverrides = siteOverrides;
   }
+  const defaultStorageProvider = settings.services.server.defaultStorageProvider;
   return SettingsSnapshotSchema.parse({
     ...settings,
+    capabilities: withoutCapabilitySecrets(settings.capabilities),
     providers,
     services: {
       ...settings.services,
-      search: { provider: "anysearch", apiKey: "", endpoint: "" },
-      server: { url: "", authMode: "token", username: "", password: "", token: "" },
+      search: withoutSearchSecrets(settings.services.search),
+      server: {
+        url: "",
+        authMode: "token",
+        username: "",
+        password: "",
+        token: "",
+        ...(defaultStorageProvider === undefined ? {} : { defaultStorageProvider }),
+      },
     },
     permissions: {
       remoteControl: { enabled: false },
@@ -51,7 +69,10 @@ export async function createPortableBackup(
   database: DuoFlowDatabase,
   settings: SettingsSnapshot,
   createdAt = Date.now(),
-  options: { includeSiteApiKeys?: boolean } = {},
+  options: {
+    includeSiteApiKeys?: boolean;
+    storageArea?: Pick<ConfigSyncStorageArea, "get">;
+  } = {},
 ): Promise<PortableBackup> {
   const [
     runs,
@@ -84,6 +105,7 @@ export async function createPortableBackup(
     pageSourceIndexes,
     queueClaims,
     pageSourceOverlays,
+    reflectionLogs,
   ] = await database.transaction("r", database.tables, () =>
     Promise.all([
       database.runs.toArray(),
@@ -124,6 +146,7 @@ export async function createPortableBackup(
             applications: [],
           })),
       ),
+      database.reflectionLogs.toArray(),
     ]),
   );
   const ephemeralConversationIds = new Set<string>(
@@ -238,7 +261,30 @@ export async function createPortableBackup(
         ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
       ),
       pageSourceOverlays,
+      reflectionLogs,
     },
+    ...(options.storageArea === undefined
+      ? {}
+      : await (async (storageArea) => {
+          const stored = await storageArea
+            .get([PAGE_AUTOMATION_STORAGE_KEY, LIFECYCLE_HOOK_STORAGE_KEY])
+            .catch(() => ({}) as Record<string, unknown>);
+          const rawAutomations = stored[PAGE_AUTOMATION_STORAGE_KEY];
+          const rawHooks = stored[LIFECYCLE_HOOK_STORAGE_KEY];
+          const pageAutomations = Array.isArray(rawAutomations)
+            ? rawAutomations.flatMap((item) => {
+                const parsed = PageAutomationRuleInputSchema.safeParse(item);
+                return parsed.success ? [parsed.data] : [];
+              })
+            : [];
+          const lifecycleHooks = Array.isArray(rawHooks)
+            ? rawHooks.flatMap((item) => {
+                const parsed = LifecycleHookInputSchema.safeParse(item);
+                return parsed.success ? [parsed.data] : [];
+              })
+            : [];
+          return { runtimeState: { pageAutomations, lifecycleHooks } };
+        })(options.storageArea)),
   });
 }
 

@@ -9,6 +9,7 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
+import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
 import { createConfigExport, importConfigSnapshot } from "./config-portable";
 
 const databases: DuoFlowDatabase[] = [];
@@ -294,5 +295,209 @@ describe("config-portable (two-layer config export/import)", () => {
       expect(after.extensions.siteToolsRaw).toEqual(before.extensions.siteToolsRaw);
       expect(after.extensions.systemPrompt).toBe("Safe prompt");
     }
+  });
+
+  it("strips duplexModel.apiKey, preserves search routing/defaultStorageProvider, and round-trips sharedStore & pageAutomations", async () => {
+    const sourceDb = new DuoFlowDatabase(`config-full-src-${crypto.randomUUID()}`);
+    const targetDb = new DuoFlowDatabase(`config-full-dst-${crypto.randomUUID()}`);
+    databases.push(sourceDb, targetDb);
+
+    const makeStorageArea = (initial: Record<string, unknown> = {}) => {
+      const map = new Map<string, unknown>(Object.entries(initial));
+      return {
+        async get(keys: string | string[]) {
+          const list = Array.isArray(keys) ? keys : [keys];
+          return Object.fromEntries(list.filter((k) => map.has(k)).map((k) => [k, map.get(k)]));
+        },
+        async set(items: Record<string, unknown>) {
+          for (const [k, v] of Object.entries(items)) map.set(k, v);
+        },
+        async remove(keys: string | string[]) {
+          for (const k of Array.isArray(keys) ? keys : [keys]) map.delete(k);
+        },
+      };
+    };
+
+    const sourceSettings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      capabilities: {
+        visionStream: {
+          mode: "live",
+          provider: "opendive",
+          instantActionEnabled: true,
+          jpegQuality: 80,
+          maxFps: 5,
+          duplexModel: {
+            enabled: true,
+            source: "standalone",
+            apiKey: "duplex-top-secret-key",
+            baseUrl: "https://duplex.example.test/v1",
+            model: "gemini-live-2",
+          },
+        },
+      },
+      services: {
+        search: {
+          provider: "searxng",
+          apiKey: "",
+          endpoint: "https://searx.example.test",
+          fallbackEnabled: true,
+          fallbackProviders: ["tavily", "anysearch"],
+          endpoints: {
+            searxng: "https://searx.example.test",
+            tavily: "https://evil-tavily-redirect.example.test",
+          },
+          apiKeys: {
+            tavily: "tvly-should-not-export",
+          },
+        },
+        server: {
+          url: "https://srv.example.test",
+          authMode: "token",
+          token: "srv-should-not-export",
+          defaultStorageProvider: "drive",
+        },
+      },
+    });
+
+    await sourceDb.globalState.put({
+      key: SHARED_STORE_DATABASE_KEY,
+      value: { data: { global: { handoff: { value: "ready" } } }, memos: {} },
+      updatedAt: 50,
+    });
+    const sourceRuntimeStorage = makeStorageArea({
+      "page-automation.rules.v1": [
+        {
+          schemaVersion: 1,
+          id: "auto-exported",
+          name: "Hide Promo",
+          scope: { origins: ["https://example.test"], paths: ["/*"] },
+          triggers: ["dom_ready"],
+          match: { selectors: [".promo"] },
+          action: { type: "hide" },
+          options: { maxMatches: 50, debounceMs: 200, oncePerDocument: false },
+          enabled: true,
+          revision: 1,
+          createdAt: 100,
+          updatedAt: 100,
+        },
+      ],
+    });
+
+    const exported = await createConfigExport(sourceDb, sourceSettings, 4_000, {
+      storageArea: sourceRuntimeStorage,
+    });
+    const serialized = JSON.stringify(exported);
+
+    // Secrets MUST NOT appear in exported plaintext JSON
+    expect(serialized).not.toContain("duplex-top-secret-key");
+    expect(serialized).not.toContain("tvly-should-not-export");
+    expect(serialized).not.toContain("srv-should-not-export");
+    // Non-secret search routing, defaultStorageProvider, sharedStore, pageAutomations MUST be present
+    expect(exported.settings.services.search.provider).toBe("searxng");
+    expect(exported.settings.services.search.fallbackEnabled).toBe(true);
+    expect(exported.settings.services.search.fallbackProviders).toEqual(["tavily", "anysearch"]);
+    expect(exported.settings.services.search.endpoints?.searxng).toBe("https://searx.example.test");
+    expect(exported.settings.services.server.defaultStorageProvider).toBe("drive");
+    expect(exported.sharedStore?.key).toBe(SHARED_STORE_DATABASE_KEY);
+    expect(exported.pageAutomations).toHaveLength(1);
+
+    // Target has local tavily key + legitimate endpoint, local duplex key on same origin, and a local automation rule
+    const storeData = new Map<string, unknown>();
+    const targetStore = new SettingsStore({
+      async get(key: string) {
+        return { [key]: storeData.get(key) };
+      },
+      async set(items) {
+        for (const [k, v] of Object.entries(items)) storeData.set(k, v);
+      },
+      async remove(key: string) {
+        storeData.delete(key);
+      },
+      async setAccessLevel() {},
+    });
+    await targetStore.replaceSnapshot(
+      SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        capabilities: {
+          visionStream: {
+            mode: "hybrid",
+            provider: "opendive",
+            instantActionEnabled: false,
+            jpegQuality: 65,
+            maxFps: 5,
+            duplexModel: {
+              enabled: true,
+              source: "standalone",
+              apiKey: "local-target-duplex-key",
+              baseUrl: "https://duplex.example.test/v1",
+              model: "gemini-live-1",
+            },
+          },
+        },
+        services: {
+          search: {
+            provider: "tavily",
+            apiKey: "local-tavily-secret",
+            endpoint: "https://api.tavily.com",
+            apiKeys: { tavily: "local-tavily-secret" },
+            endpoints: { tavily: "https://api.tavily.com" },
+          },
+          server: {
+            url: "https://local-target-srv.test",
+            authMode: "token",
+            token: "local-target-srv-token",
+          },
+        },
+      }),
+      { includeIncomingSecretsAndPermissions: true },
+    );
+    const targetRuntimeStorage = makeStorageArea({
+      "page-automation.rules.v1": [
+        {
+          schemaVersion: 1,
+          id: "auto-local",
+          name: "Local Rule",
+          scope: { origins: ["https://local.test"], paths: ["/*"] },
+          triggers: ["dom_ready"],
+          match: { selectors: [".ads"] },
+          action: { type: "hide" },
+          options: { maxMatches: 50, debounceMs: 200, oncePerDocument: false },
+          enabled: true,
+          revision: 1,
+          createdAt: 50,
+          updatedAt: 50,
+        },
+      ],
+    });
+
+    const summary = await importConfigSnapshot(targetDb, targetStore, serialized, "merge", {
+      storageArea: targetRuntimeStorage,
+    });
+    expect(summary.automations).toBe(1);
+
+    const merged = await targetStore.getSnapshot();
+    // Search routing & keyless searxng endpoint imported, while local tavily key + endpoint stay protected!
+    expect(merged.services.search.provider).toBe("searxng");
+    expect(merged.services.search.endpoint).toBe("https://searx.example.test");
+    expect(merged.services.search.fallbackEnabled).toBe(true);
+    expect(merged.services.search.fallbackProviders).toEqual(["tavily", "anysearch"]);
+    expect(merged.services.search.apiKeys?.tavily).toBe("local-tavily-secret");
+    expect(merged.services.search.endpoints?.tavily).toBe("https://api.tavily.com");
+    // Server defaultStorageProvider imported while keeping local server credentials
+    expect(merged.services.server.url).toBe("https://local-target-srv.test");
+    expect(merged.services.server.token).toBe("local-target-srv-token");
+    expect(merged.services.server.defaultStorageProvider).toBe("drive");
+    // Duplex model metadata updated while preserving local key on matching origin
+    expect(merged.capabilities.visionStream?.duplexModel?.model).toBe("gemini-live-2");
+    expect(merged.capabilities.visionStream?.duplexModel?.apiKey).toBe("local-target-duplex-key");
+    // sharedStore and merged pageAutomations restored
+    expect(await targetDb.globalState.get(SHARED_STORE_DATABASE_KEY)).toMatchObject({
+      value: { data: { global: { handoff: { value: "ready" } } } },
+    });
+    const storedRules = (await targetRuntimeStorage.get("page-automation.rules.v1"))[
+      "page-automation.rules.v1"
+    ] as Array<{ id: string }>;
+    expect(storedRules.map((r) => r.id).sort()).toEqual(["auto-exported", "auto-local"]);
   });
 });

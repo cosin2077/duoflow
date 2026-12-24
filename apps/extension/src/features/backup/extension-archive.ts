@@ -346,6 +346,27 @@ function sanitizeUntrustedArchiveSettings(
   if (incoming.services.companion.hostName !== current.services.companion.hostName) {
     skipped.push("companion");
   }
+  const incomingDuplex = incoming.capabilities.visionStream?.duplexModel;
+  const localDuplex = current.capabilities.visionStream?.duplexModel;
+  const hasDuplexTrustDiff =
+    incomingDuplex !== undefined &&
+    (incomingDuplex.baseUrl !== (localDuplex?.baseUrl ?? "") || Boolean(incomingDuplex.apiKey));
+  if (hasDuplexTrustDiff) {
+    skipped.push("visionStreamDuplexModel");
+  }
+  const safeCapabilities = incoming.capabilities.visionStream?.duplexModel
+    ? {
+        ...incoming.capabilities,
+        visionStream: {
+          ...incoming.capabilities.visionStream,
+          duplexModel: {
+            ...incoming.capabilities.visionStream.duplexModel,
+            baseUrl: localDuplex?.baseUrl ?? "",
+            apiKey: localDuplex?.apiKey ?? "",
+          },
+        },
+      }
+    : incoming.capabilities;
   const hasProviderTrustDiff =
     incoming.providers.profiles.some(
       (profile) =>
@@ -391,6 +412,7 @@ function sanitizeUntrustedArchiveSettings(
   return {
     settings: SettingsSnapshotSchema.parse({
       ...incoming,
+      capabilities: safeCapabilities,
       providers: safeProviders,
       services: {
         ...incoming.services,

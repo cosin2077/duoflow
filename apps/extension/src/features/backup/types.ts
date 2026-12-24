@@ -34,6 +34,9 @@ import {
   SubAgentRunRecordSchema as StoredSubAgentRunRecordSchema,
   ToolVariableRecordSchema,
 } from "../../platform/storage/database";
+import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
+import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
+import { ReflectionRecordSchema } from "../agent/reflection-log";
 
 export const PortableArtifactBlobSchema = z
   .object({
@@ -73,7 +76,17 @@ const PortableBackupRecordShape = {
   pageSourceIndexes: z.array(PageSourceIndexRecordSchema).default([]),
   queueClaims: z.array(QueueClaimRecordSchema).default([]),
   pageSourceOverlays: z.array(PageSourceOverlaySchema),
+  reflectionLogs: z.array(ReflectionRecordSchema).default([]),
 };
+
+export const PortableBackupRuntimeStateSchema = z
+  .object({
+    pageAutomations: z.array(PageAutomationRuleInputSchema).default([]),
+    lifecycleHooks: z.array(LifecycleHookInputSchema).default([]),
+  })
+  .strict();
+
+export type PortableBackupRuntimeState = z.infer<typeof PortableBackupRuntimeStateSchema>;
 
 export const PortableBackupSchema = z
   .object({
@@ -87,6 +100,7 @@ export const PortableBackupSchema = z
         subAgentRuns: z.array(StoredSubAgentRunRecordSchema),
       })
       .strict(),
+    runtimeState: PortableBackupRuntimeStateSchema.optional(),
   })
   .strict()
   .superRefine((backup, context) => {

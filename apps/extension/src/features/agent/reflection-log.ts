@@ -44,13 +44,14 @@ const SourceSchema = z
     toolCallId: z.string().max(256),
   })
   .strict();
-const RecordSchema = ReflectionReportSchema.extend({
+export const ReflectionRecordSchema = ReflectionReportSchema.extend({
   id: z.string().min(1),
   createdAt: z.string(),
   author: z.literal("agent"),
   source: SourceSchema,
   fingerprint: z.string(),
 }).strict();
+const RecordSchema = ReflectionRecordSchema;
 export type ReflectionRecord = z.infer<typeof RecordSchema>;
 
 export function sanitizeReflectionData(value: unknown, settings?: SettingsSnapshot): unknown {

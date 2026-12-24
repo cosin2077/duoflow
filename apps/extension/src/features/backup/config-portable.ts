@@ -2,14 +2,24 @@ import {
   MemoryEntrySchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
+  type StarterTemplate,
 } from "@duoflow/contracts";
 import { z } from "zod";
 import { type DuoFlowDatabase, GlobalStateRecordSchema } from "../../platform/storage/database";
 import {
+  mergeCapabilities,
+  preserveLocalCapabilitySecrets,
+  preserveLocalSearchSecrets,
   sameProviderOrigin,
+  withoutCapabilitySecrets,
   withoutProviderSecrets,
+  withoutSearchSecrets,
 } from "../../platform/storage/provider-secrets";
 import type { SettingsStore } from "../../platform/storage/settings";
+import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
+import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
+import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
+import type { ConfigSyncStorageArea } from "../server/config-sync";
 
 const SKILL_GUIDE_KEY_PREFIX = "skill-guide:";
 
@@ -21,6 +31,8 @@ export const ConfigPortableSchema = z
     settings: SettingsSnapshotSchema,
     memories: z.array(MemoryEntrySchema).default([]),
     skillGuides: z.array(GlobalStateRecordSchema).default([]),
+    sharedStore: GlobalStateRecordSchema.optional(),
+    pageAutomations: z.array(PageAutomationRuleInputSchema).default([]),
   })
   .strict();
 
@@ -32,26 +44,60 @@ export interface ConfigImportSummary {
   profiles: number;
   memories: number;
   skills: number;
+  automations?: number;
+}
+
+function defaultChromeLocalStorage(): ConfigSyncStorageArea | undefined {
+  const local = (globalThis as { chrome?: { storage?: { local?: ConfigSyncStorageArea } } }).chrome
+    ?.storage?.local;
+  return local && typeof local.get === "function" && typeof local.set === "function"
+    ? local
+    : undefined;
+}
+
+function mergeById(existing: unknown[], incoming: unknown[]): unknown[] {
+  const byId = new Map<string, unknown>();
+  const anonymous: unknown[] = [];
+  for (const item of [...existing, ...incoming]) {
+    if (item && typeof item === "object" && "id" in item && typeof item.id === "string") {
+      byId.set(item.id, item);
+    } else {
+      anonymous.push(item);
+    }
+  }
+  return [...byId.values(), ...anonymous];
+}
+
+function mergeStarterTemplates(
+  current: readonly StarterTemplate[],
+  incoming: readonly StarterTemplate[],
+): StarterTemplate[] {
+  const byLabel = new Map<string, StarterTemplate>();
+  for (const item of current) {
+    byLabel.set(item.label.trim().toLowerCase(), item);
+  }
+  for (const item of incoming) {
+    byLabel.set(item.label.trim().toLowerCase(), item);
+  }
+  return [...byLabel.values()].slice(0, 12);
 }
 
 function desensitizedSettings(settings: SettingsSnapshot): SettingsSnapshot {
+  const defaultStorageProvider = settings.services.server.defaultStorageProvider;
   return SettingsSnapshotSchema.parse({
     ...settings,
+    capabilities: withoutCapabilitySecrets(settings.capabilities),
     providers: withoutProviderSecrets(settings.providers),
     services: {
       ...settings.services,
-      search: {
-        provider: settings.services.search.provider,
-        apiKey: "",
-        endpoint: settings.services.search.endpoint,
-        apiKeys: {},
-      },
+      search: withoutSearchSecrets(settings.services.search, { includeEmptyApiKeys: true }),
       server: {
         url: settings.services.server.url,
         authMode: settings.services.server.authMode,
         username: "",
         password: "",
         token: "",
+        ...(defaultStorageProvider === undefined ? {} : { defaultStorageProvider }),
       },
     },
   });
@@ -61,12 +107,25 @@ export async function createConfigExport(
   database: DuoFlowDatabase,
   settings: SettingsSnapshot,
   createdAt = Date.now(),
+  options: { storageArea?: Pick<ConfigSyncStorageArea, "get"> } = {},
 ): Promise<ConfigPortable> {
-  const [memories, allGlobalState] = await Promise.all([
+  const storageArea = options.storageArea ?? defaultChromeLocalStorage();
+  const [memories, allGlobalState, storedRuntime] = await Promise.all([
     database.memories.toArray(),
     database.globalState.toArray(),
+    storageArea
+      ? storageArea.get([PAGE_AUTOMATION_STORAGE_KEY]).catch(() => ({}) as Record<string, unknown>)
+      : Promise.resolve({} as Record<string, unknown>),
   ]);
   const skillGuides = allGlobalState.filter((row) => row.key.startsWith(SKILL_GUIDE_KEY_PREFIX));
+  const sharedStore = allGlobalState.find((row) => row.key === SHARED_STORE_DATABASE_KEY);
+  const rawAutomations = storedRuntime[PAGE_AUTOMATION_STORAGE_KEY];
+  const pageAutomations = Array.isArray(rawAutomations)
+    ? rawAutomations.flatMap((item) => {
+        const parsed = PageAutomationRuleInputSchema.safeParse(item);
+        return parsed.success ? [parsed.data] : [];
+      })
+    : [];
   return ConfigPortableSchema.parse({
     schemaVersion: 1,
     kind: "duoflow-config",
@@ -74,6 +133,8 @@ export async function createConfigExport(
     settings: desensitizedSettings(settings),
     memories,
     skillGuides,
+    ...(sharedStore === undefined ? {} : { sharedStore }),
+    pageAutomations,
   });
 }
 
@@ -93,6 +154,15 @@ export function parseConfigExport(raw: string): ConfigPortable {
     throw new Error("配置文件格式不兼容，请确认选择的是 DuoFlow 配置导出文件");
   }
   return result.data;
+}
+
+function rawHasField(raw: string, field: string): boolean {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return Boolean(parsed && typeof parsed === "object" && Object.hasOwn(parsed, field));
+  } catch {
+    return false;
+  }
 }
 
 function mergeProviderProfiles(
@@ -169,9 +239,12 @@ export async function importConfigSnapshot(
   settingsStore: SettingsStore,
   raw: string,
   mode: ConfigImportMode = "merge",
+  options: { storageArea?: ConfigSyncStorageArea } = {},
 ): Promise<ConfigImportSummary> {
   const incoming = parseConfigExport(raw);
   const current = await settingsStore.getSnapshot();
+  const hasExplicitAutomations = rawHasField(raw, "pageAutomations");
+  const storageArea = options.storageArea ?? defaultChromeLocalStorage();
 
   const safeIncomingAgent = {
     ...incoming.settings.agent,
@@ -184,11 +257,26 @@ export async function importConfigSnapshot(
     autoSteerOnComplete: current.agent.autoSteerOnComplete,
   };
 
+  const mergedSearch = preserveLocalSearchSecrets(
+    incoming.settings.services.search,
+    current.services.search,
+  );
+  const mergedServer = {
+    ...current.services.server,
+    ...(incoming.settings.services.server.defaultStorageProvider === undefined
+      ? {}
+      : { defaultStorageProvider: incoming.settings.services.server.defaultStorageProvider }),
+  };
+
   const nextSettings = SettingsSnapshotSchema.parse(
     mode === "replace"
       ? {
           ...incoming.settings,
           agent: safeIncomingAgent,
+          capabilities: preserveLocalCapabilitySecrets(
+            incoming.settings.capabilities,
+            current.capabilities,
+          ),
           providers: mergeProviderProfiles(
             current.providers,
             incoming.settings.providers,
@@ -196,8 +284,8 @@ export async function importConfigSnapshot(
           ),
           services: {
             ...incoming.settings.services,
-            search: current.services.search,
-            server: current.services.server,
+            search: mergedSearch,
+            server: mergedServer,
             companion: current.services.companion,
           },
           extensions: {
@@ -209,8 +297,17 @@ export async function importConfigSnapshot(
         }
       : {
           ...current,
-          agent: { ...current.agent, ...safeIncomingAgent },
-          capabilities: { ...current.capabilities, ...incoming.settings.capabilities },
+          agent: {
+            ...current.agent,
+            ...safeIncomingAgent,
+            starterTemplates: mergeStarterTemplates(
+              current.agent.starterTemplates,
+              safeIncomingAgent.starterTemplates,
+            ),
+          },
+          capabilities: mergeCapabilities(current.capabilities, incoming.settings.capabilities, {
+            preserveLocalSecretsOnly: true,
+          }),
           shortcuts: {
             ...current.shortcuts,
             ...incoming.settings.shortcuts,
@@ -223,6 +320,8 @@ export async function importConfigSnapshot(
           providers: mergeProviderProfiles(current.providers, incoming.settings.providers, "merge"),
           services: {
             ...current.services,
+            search: mergedSearch,
+            server: mergedServer,
             companion: current.services.companion,
             drive: {
               ...current.services.drive,
@@ -267,6 +366,8 @@ export async function importConfigSnapshot(
   const incomingSkillGuides = incoming.skillGuides.filter((row) =>
     row.key.startsWith(SKILL_GUIDE_KEY_PREFIX),
   );
+  const incomingSharedStore =
+    incoming.sharedStore?.key === SHARED_STORE_DATABASE_KEY ? incoming.sharedStore : undefined;
   await database.transaction("rw", database.memories, database.globalState, async () => {
     if (mode === "replace") {
       await database.memories.clear();
@@ -283,12 +384,37 @@ export async function importConfigSnapshot(
     if (incomingSkillGuides.length > 0) {
       await database.globalState.bulkPut(incomingSkillGuides);
     }
+    if (incomingSharedStore !== undefined) {
+      await database.globalState.put(incomingSharedStore);
+    }
   });
+
+  if (
+    storageArea &&
+    (incoming.pageAutomations.length > 0 || (mode === "replace" && hasExplicitAutomations))
+  ) {
+    const existingRaw = (await storageArea.get([PAGE_AUTOMATION_STORAGE_KEY]))[
+      PAGE_AUTOMATION_STORAGE_KEY
+    ];
+    const existingList = Array.isArray(existingRaw) ? existingRaw : [];
+    const nextAutomations =
+      mode === "merge"
+        ? mergeById(existingList, incoming.pageAutomations)
+        : incoming.pageAutomations;
+    if (nextAutomations.length > 0) {
+      await storageArea.set({ [PAGE_AUTOMATION_STORAGE_KEY]: nextAutomations });
+    } else {
+      await storageArea.remove(PAGE_AUTOMATION_STORAGE_KEY);
+    }
+  }
 
   return {
     mode,
     profiles: incoming.settings.providers.profiles.length,
     memories: incoming.memories.length,
     skills: incomingSkillGuides.length,
+    ...(incoming.pageAutomations.length > 0
+      ? { automations: incoming.pageAutomations.length }
+      : {}),
   };
 }

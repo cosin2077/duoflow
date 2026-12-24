@@ -521,4 +521,164 @@ describe("GitHubConfigSyncService", () => {
     expect(expiredStatus.syncErrorCode).toBe("auth_expired");
     expect(expiredStatus.syncError).toContain("授权已失效");
   });
+
+  it("syncs DuoFlow Server connection credentials through GitHub E2EE while preserving existing local server in merge mode", async () => {
+    let savedFiles: Record<string, string> = {};
+    const fakeFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "https://api.github.com/user") {
+        return jsonResponse({ login: "alice" });
+      }
+      if (url.startsWith("https://api.github.com/gists?per_page=") && method === "GET") {
+        return jsonResponse(
+          Object.keys(savedFiles).length === 0
+            ? []
+            : [
+                {
+                  id: "gist_srv_1",
+                  public: false,
+                  description: "DuoFlow encrypted config sync vault (do not edit manually)",
+                  files: Object.fromEntries(
+                    Object.entries(savedFiles).map(([name, content]) => [
+                      name,
+                      { filename: name, content, size: content.length },
+                    ]),
+                  ),
+                },
+              ],
+        );
+      }
+      if (url === "https://api.github.com/gists" && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          files: Record<string, { content: string } | null>;
+        };
+        savedFiles = {};
+        for (const [name, entry] of Object.entries(body.files)) {
+          if (entry && typeof entry.content === "string") savedFiles[name] = entry.content;
+        }
+        return jsonResponse(
+          {
+            id: "gist_srv_1",
+            public: false,
+            files: Object.fromEntries(
+              Object.entries(savedFiles).map(([name, content]) => [
+                name,
+                { filename: name, content, size: content.length },
+              ]),
+            ),
+          },
+          201,
+        );
+      }
+      if (url === "https://api.github.com/gists/gist_srv_1" && method === "GET") {
+        return jsonResponse({
+          id: "gist_srv_1",
+          public: false,
+          files: Object.fromEntries(
+            Object.entries(savedFiles).map(([name, content]) => [
+              name,
+              { filename: name, content, size: content.length },
+            ]),
+          ),
+        });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    const settingsA = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      services: {
+        server: {
+          url: "https://my-duoflow.example.test",
+          authMode: "token",
+          username: "",
+          password: "",
+          token: "srv-e2ee-secret-token-1234",
+          defaultStorageProvider: "server",
+        },
+      },
+    });
+    const storageA = createMemoryStorage();
+    const dbA = createFakeDatabase();
+    const serviceA = new GitHubConfigSyncService({
+      settings: {
+        getSnapshot: async () => settingsA,
+        replaceSnapshot: async (next) => SettingsSnapshotSchema.parse(next),
+      },
+      database: dbA.database,
+      storageArea: storageA,
+      fetch: fakeFetch,
+      iterations: 100_000,
+    });
+    await serviceA.connectWithToken("ghp_server_sync_pat");
+    await serviceA.push({ passphrase: "strong-passphrase-1234" });
+
+    // Ciphertext on GitHub must never expose server token in plaintext
+    expect(savedFiles[GITHUB_SYNC_GIST_FILENAME]).not.toContain("srv-e2ee-secret-token-1234");
+
+    // Device B (fresh device, no server configured) pulls in merge mode -> adopts server config
+    let settingsB = makeEmptySettings();
+    const storageB = createMemoryStorage();
+    const dbB = createFakeDatabase();
+    const serviceB = new GitHubConfigSyncService({
+      settings: {
+        getSnapshot: async () => settingsB,
+        replaceSnapshot: async (next) => {
+          settingsB = SettingsSnapshotSchema.parse(next);
+          return settingsB;
+        },
+      },
+      database: dbB.database,
+      storageArea: storageB,
+      fetch: fakeFetch,
+      iterations: 100_000,
+    });
+    await serviceB.connectWithToken("ghp_server_sync_pat");
+    await serviceB.pull({ passphrase: "strong-passphrase-1234", mode: "merge" });
+    expect(settingsB.services.server).toEqual({
+      url: "https://my-duoflow.example.test",
+      authMode: "token",
+      username: "",
+      password: "",
+      token: "srv-e2ee-secret-token-1234",
+      defaultStorageProvider: "server",
+    });
+
+    // Device C (already has its own local server) pulls in merge mode -> keeps local server; replace -> updates
+    let settingsC = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      services: {
+        server: {
+          url: "https://local-c.example.test",
+          authMode: "token",
+          username: "",
+          password: "",
+          token: "local-c-token",
+        },
+      },
+    });
+    const serviceC = new GitHubConfigSyncService({
+      settings: {
+        getSnapshot: async () => settingsC,
+        replaceSnapshot: async (next) => {
+          settingsC = SettingsSnapshotSchema.parse(next);
+          return settingsC;
+        },
+      },
+      database: createFakeDatabase().database,
+      storageArea: createMemoryStorage(),
+      fetch: fakeFetch,
+      iterations: 100_000,
+    });
+    await serviceC.connectWithToken("ghp_server_sync_pat");
+    await serviceC.pull({ passphrase: "strong-passphrase-1234", mode: "merge" });
+    expect(settingsC.services.server.url).toBe("https://local-c.example.test");
+    expect(settingsC.services.server.token).toBe("local-c-token");
+    expect(settingsC.services.server.defaultStorageProvider).toBe("server");
+
+    await serviceC.pull({ passphrase: "strong-passphrase-1234", mode: "replace" });
+    expect(settingsC.services.server.url).toBe("https://my-duoflow.example.test");
+    expect(settingsC.services.server.token).toBe("srv-e2ee-secret-token-1234");
+  });
 });

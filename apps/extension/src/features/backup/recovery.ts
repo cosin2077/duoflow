@@ -1,10 +1,19 @@
 import { domainError } from "@duoflow/contracts";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
+import type { ConfigSyncStorageArea } from "../server/config-sync";
 import { recoverPendingRestore } from "./import";
 
 /** Derived from the recovery entry point so this module never duplicates its contract. */
 export type BackupSettingsStore = Parameters<typeof recoverPendingRestore>[1];
+
+function defaultChromeLocalStorage(): ConfigSyncStorageArea | undefined {
+  const local = (globalThis as { chrome?: { storage?: { local?: ConfigSyncStorageArea } } }).chrome
+    ?.storage?.local;
+  return local && typeof local.get === "function" && typeof local.set === "function"
+    ? local
+    : undefined;
+}
 
 export interface RestoreRecoveryStatus {
   /** A restore claim outlives its rollback snapshot, so every new import is refused while it survives. */
@@ -27,9 +36,11 @@ export function createRestoreRecovery(
   options: {
     warn?: (message: string) => void;
     restoreArchiveSideEffects?: (snapshot: unknown) => Promise<void>;
+    storageArea?: ConfigSyncStorageArea;
   } = {},
 ): RestoreRecovery {
   let failure: string | undefined;
+  const storageArea = options.storageArea ?? defaultChromeLocalStorage();
   const status = async (): Promise<RestoreRecoveryStatus> => {
     const pending = (await database.restoreSnapshots.get("pending")) !== undefined;
     return {
@@ -44,6 +55,7 @@ export function createRestoreRecovery(
         ...(options.restoreArchiveSideEffects === undefined
           ? {}
           : { restoreArchiveSideEffects: options.restoreArchiveSideEffects }),
+        ...(storageArea === undefined ? {} : { storageArea }),
       });
       failure = undefined;
       return recovered;

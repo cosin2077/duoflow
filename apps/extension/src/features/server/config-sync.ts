@@ -2,11 +2,13 @@ import {
   domainError,
   type MemoryEntry,
   MemoryEntrySchema,
+  normalizeExcludedSitePattern,
   parseEvolvableArray,
   parseEvolvableRecord,
   type ServerSettings,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
+  type StarterTemplate,
 } from "@duoflow/contracts";
 import { z } from "zod";
 import {
@@ -14,6 +16,7 @@ import {
   type GlobalStateRecord,
   GlobalStateRecordSchema,
 } from "../../platform/storage/database";
+import { mergeCapabilities } from "../../platform/storage/provider-secrets";
 import { LIFECYCLE_HOOK_STORAGE_KEY } from "../agent/lifecycle-hooks";
 import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
@@ -496,18 +499,68 @@ function mergePermissionDomain<T extends { enabled: boolean }>(current: T, incom
   return current.enabled ? current : incoming.enabled ? incoming : current;
 }
 
+function hasServerConnection(server: ServerSettings): boolean {
+  return Boolean(
+    server.url.trim() || server.token.trim() || server.password || server.username.trim(),
+  );
+}
+
+function mergeStarterTemplates(
+  current: readonly StarterTemplate[],
+  incoming: readonly StarterTemplate[],
+): StarterTemplate[] {
+  const byLabel = new Map<string, StarterTemplate>();
+  for (const item of current) {
+    byLabel.set(item.label.trim().toLowerCase(), item);
+  }
+  for (const item of incoming) {
+    byLabel.set(item.label.trim().toLowerCase(), item);
+  }
+  return [...byLabel.values()].slice(0, 12);
+}
+
+function mergeExcludedSitePatterns(
+  current: readonly string[],
+  incoming: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of [...current, ...incoming]) {
+    const normalized = normalizeExcludedSitePattern(raw);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    result.push(raw);
+    if (result.length >= 200) break;
+  }
+  return result;
+}
+
 function buildRestoredSettings(
   current: SettingsSnapshot,
   incoming: SettingsSnapshot,
   mode: ConfigSyncPullMode,
+  options: { includeServerConnection?: boolean } = {},
 ): SettingsSnapshot {
   const preservedClientName = current.permissions.remoteControl.clientName?.trim();
-  const mergedServer: ServerSettings = {
-    ...current.services.server,
-    ...(incoming.services.server.defaultStorageProvider === undefined
-      ? {}
-      : { defaultStorageProvider: incoming.services.server.defaultStorageProvider }),
-  };
+  const incomingHasServer = hasServerConnection(incoming.services.server);
+  const currentHasServer = hasServerConnection(current.services.server);
+  const mergedServer: ServerSettings =
+    options.includeServerConnection &&
+    incomingHasServer &&
+    (mode === "replace" || !currentHasServer)
+      ? {
+          ...incoming.services.server,
+          ...(incoming.services.server.defaultStorageProvider === undefined &&
+          current.services.server.defaultStorageProvider !== undefined
+            ? { defaultStorageProvider: current.services.server.defaultStorageProvider }
+            : {}),
+        }
+      : {
+          ...current.services.server,
+          ...(incoming.services.server.defaultStorageProvider === undefined
+            ? {}
+            : { defaultStorageProvider: incoming.services.server.defaultStorageProvider }),
+        };
 
   if (mode === "replace") {
     return SettingsSnapshotSchema.parse({
@@ -521,7 +574,8 @@ function buildRestoredSettings(
       },
       services: {
         ...incoming.services,
-        // Always keep the active device's Server URL & credentials intact.
+        // Keep the active device's Server URL & credentials for Server sync;
+        // GitHub sync restores them when the incoming snapshot carries them.
         server: mergedServer,
       },
     });
@@ -545,8 +599,19 @@ function buildRestoredSettings(
 
   return SettingsSnapshotSchema.parse({
     ...current,
-    agent: { ...current.agent, ...incoming.agent },
-    capabilities: { ...current.capabilities, ...incoming.capabilities },
+    agent: {
+      ...current.agent,
+      ...incoming.agent,
+      starterTemplates: mergeStarterTemplates(
+        current.agent.starterTemplates,
+        incoming.agent.starterTemplates,
+      ),
+      excludedSitePatterns: mergeExcludedSitePatterns(
+        current.agent.excludedSitePatterns,
+        incoming.agent.excludedSitePatterns,
+      ),
+    },
+    capabilities: mergeCapabilities(current.capabilities, incoming.capabilities),
     shortcuts: {
       ...current.shortcuts,
       ...incoming.shortcuts,
@@ -685,12 +750,13 @@ export function buildConfigSyncPayload(
   snapshot: SettingsSnapshot,
   local: LocalConfigSyncState,
   createdAt = Date.now(),
+  options: { includeServerConnection?: boolean } = {},
 ): ConfigSyncPayload {
   return ConfigSyncPayloadSchema.parse({
     schemaVersion: CONFIG_SYNC_SCHEMA_VERSION,
     kind: "duoflow-cloud-config",
     createdAt,
-    settings: scrubServerConnection(snapshot),
+    settings: options.includeServerConnection ? snapshot : scrubServerConnection(snapshot),
     memories: local.memories,
     globalState: local.globalState,
     lifecycleHooks: local.lifecycleHooks,
@@ -758,8 +824,9 @@ export async function applyRestoredConfigSyncPayload(
     readonly database: Pick<DuoFlowDatabase, "memories" | "globalState" | "transaction">;
     readonly storageArea: ConfigSyncStorageArea;
   },
+  options: { includeServerConnection?: boolean } = {},
 ): Promise<SettingsSnapshot> {
-  const nextSettings = buildRestoredSettings(current, payload.settings, mode);
+  const nextSettings = buildRestoredSettings(current, payload.settings, mode, options);
   const [prevMemories, allPrevGlobalState, prevRuntime] = await Promise.all([
     deps.database.memories.toArray(),
     deps.database.globalState.toArray(),

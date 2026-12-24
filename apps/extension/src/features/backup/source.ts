@@ -1,6 +1,7 @@
 import { downloadBlob } from "../../platform/download";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
+import type { ConfigSyncStorageArea } from "../server/config-sync";
 import {
   type ConfigImportMode,
   type ConfigImportSummary,
@@ -26,9 +27,18 @@ function triggerDownload(bytes: Uint8Array, fileName: string, mimeType = "applic
   downloadBlob(new Blob([bytes as BlobPart], { type: mimeType }), fileName);
 }
 
+function defaultChromeLocalStorage(): ConfigSyncStorageArea | undefined {
+  const local = (globalThis as { chrome?: { storage?: { local?: ConfigSyncStorageArea } } }).chrome
+    ?.storage?.local;
+  return local && typeof local.get === "function" && typeof local.set === "function"
+    ? local
+    : undefined;
+}
+
 export function createChromeBackupSource(
   database = new DuoFlowDatabase(),
   settings = new SettingsStore(),
+  storageArea: ConfigSyncStorageArea | undefined = defaultChromeLocalStorage(),
 ): BackupSource {
   return {
     async exportBackup(passphrase) {
@@ -38,6 +48,7 @@ export function createChromeBackupSource(
         Date.now(),
         {
           includeSiteApiKeys: true,
+          ...(storageArea === undefined ? {} : { storageArea }),
         },
       );
       const encrypted = await exportEncryptedBackup(payload, passphrase);
@@ -52,17 +63,22 @@ export function createChromeBackupSource(
       );
       await restorePortableBackupAndSettings(database, settings, backup, {
         includeIncomingSiteApiKeys: true,
+        ...(storageArea === undefined ? {} : { storageArea }),
       });
     },
     async exportConfig() {
-      const payload = await createConfigExport(database, await settings.getSnapshot(), Date.now());
+      const payload = await createConfigExport(database, await settings.getSnapshot(), Date.now(), {
+        ...(storageArea === undefined ? {} : { storageArea }),
+      });
       const bytes = serializeConfigExport(payload);
       const fileName = `duoflow-config-${new Date(payload.createdAt).toISOString().slice(0, 10)}.json`;
       triggerDownload(bytes, fileName);
       return { fileName, bytes: bytes.byteLength };
     },
     async importConfig(file, mode = "merge") {
-      return importConfigSnapshot(database, settings, await file.text(), mode);
+      return importConfigSnapshot(database, settings, await file.text(), mode, {
+        ...(storageArea === undefined ? {} : { storageArea }),
+      });
     },
     async estimateStorage() {
       const estimate = await navigator.storage.estimate();

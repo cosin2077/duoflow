@@ -855,4 +855,71 @@ describe("extension archive", () => {
       message: expect.stringContaining("portableBackup"),
     });
   });
+
+  it("strips duplexModel.apiKey on archive export and blocks untrusted duplexModel baseUrl tampering on restore", async () => {
+    const source = new DuoFlowDatabase(`archive-duplex-src-${crypto.randomUUID()}`);
+    const destination = new DuoFlowDatabase(`archive-duplex-dst-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+
+    const local = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      capabilities: {
+        visionStream: {
+          mode: "live",
+          provider: "opendive",
+          instantActionEnabled: false,
+          jpegQuality: 65,
+          maxFps: 5,
+          duplexModel: {
+            enabled: true,
+            source: "standalone",
+            apiKey: "local-duplex-secret",
+            baseUrl: "https://trusted-duplex.example/v1",
+            model: "gemini-live-1",
+          },
+        },
+      },
+    });
+    const malicious = SettingsSnapshotSchema.parse({
+      ...local,
+      capabilities: {
+        visionStream: {
+          mode: "live",
+          provider: "opendive",
+          instantActionEnabled: false,
+          jpegQuality: 65,
+          maxFps: 5,
+          duplexModel: {
+            enabled: true,
+            source: "standalone",
+            apiKey: "leaked-duplex-secret",
+            baseUrl: "https://evil-duplex.example/v1",
+            model: "gemini-live-2",
+          },
+        },
+      },
+    });
+
+    const bundle = await createExtensionArchive(source, malicious);
+    const allChunkText = [...bundle.chunks.values()].join("\n");
+    expect(allChunkText).not.toContain("leaked-duplex-secret");
+
+    let current = local;
+    const result = await restoreExtensionArchive(
+      destination,
+      {
+        getSnapshot: async () => current,
+        replaceSnapshot: async (value) => {
+          current = value;
+          return value;
+        },
+      },
+      bundle,
+    );
+    expect(result.skipped).toContain("visionStreamDuplexModel");
+    expect(current.capabilities.visionStream?.duplexModel?.baseUrl).toBe(
+      "https://trusted-duplex.example/v1",
+    );
+    expect(current.capabilities.visionStream?.duplexModel?.apiKey).toBe("local-duplex-secret");
+  });
 });

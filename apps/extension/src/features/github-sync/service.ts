@@ -977,7 +977,9 @@ export class GitHubConfigSyncService {
       }
 
       const now = this.now();
-      const payload = buildConfigSyncPayload(snapshot, local, now);
+      const payload = buildConfigSyncPayload(snapshot, local, now, {
+        includeServerConnection: true,
+      });
       const envelope = await encryptConfigSyncPayloadWithSecret(
         payload,
         passphrase,
@@ -1124,11 +1126,17 @@ export class GitHubConfigSyncService {
         "解密失败：同步口令与加密该 GitHub 云端配置时使用的口令不一致",
       );
 
-      const persistedSettings = await applyRestoredConfigSyncPayload(current, payload, mode, {
-        settings: this.settings,
-        database: this.database,
-        storageArea: this.storageArea,
-      });
+      const persistedSettings = await applyRestoredConfigSyncPayload(
+        current,
+        payload,
+        mode,
+        {
+          settings: this.settings,
+          database: this.database,
+          storageArea: this.storageArea,
+        },
+        { includeServerConnection: true },
+      );
 
       const remember = options.rememberPassphrase !== false;
       const { savedPassphrase: _prevPassphrase, ...authWithoutPassphrase } = activeAuth;

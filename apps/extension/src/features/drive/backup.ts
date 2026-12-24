@@ -57,9 +57,9 @@ const DRIVE_PASSPHRASE_SALT_BYTES = 16;
 const DRIVE_PENDING_AUTH_STORAGE_KEY = "drive.auth.pending.v1";
 
 interface StorageArea {
-  get(key: string): Promise<Record<string, unknown>>;
+  get(key: string | string[]): Promise<Record<string, unknown>>;
   set(items: Record<string, unknown>): Promise<void>;
-  remove(key: string): Promise<void>;
+  remove(key: string | string[]): Promise<void>;
 }
 
 const StoredPassphraseKeySchema = z
@@ -371,6 +371,7 @@ export function createChromeDriveBackupService(
         Date.now(),
         {
           includeSiteApiKeys: true,
+          storageArea: persistentStorage,
         },
       );
       return exportEncryptedBackup(payload, passphrase);
@@ -379,6 +380,7 @@ export function createChromeDriveBackupService(
       const backup = await importEncryptedBackup(data, passphrase);
       await restorePortableBackupAndSettings(database, settings, backup, {
         includeIncomingSiteApiKeys: true,
+        storageArea: persistentStorage,
       });
     },
     upload: (clientId, data) => client.upload(clientId, data),
@@ -403,7 +405,7 @@ export function createChromeDriveBackupService(
         database,
         await settings.getSnapshot(),
         Date.now(),
-        { includeSiteApiKeys: true },
+        { includeSiteApiKeys: true, storageArea: persistentStorage },
       );
       return exportEncryptedBackupWithKey(payload, stored.key, stored);
     },
