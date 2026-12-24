@@ -201,10 +201,28 @@
   margin: var(--wa-sm) 0 var(--wa-xs);
   padding: 0;
 }
-.wa-provider-presets-label {
+.wa-provider-presets-label,
+.wa-provider-protocols-label {
   color: var(--wa-ref-content-muted);
   font-size: var(--wa-font-xs);
   margin-right: var(--wa-xs);
+}
+.wa-provider-protocols-label {
+  display: block;
+  margin-top: 8px;
+}
+.wa-provider-advanced-divider {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--wa-ref-content-line);
+  color: var(--wa-ref-content-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
 }
 .wa-provider-preset-btn {
   display: inline-flex;
@@ -503,8 +521,10 @@
   background: var(--wa-ref-content-control);
   overflow-wrap: anywhere;
 }
-.wa-settings-view[data-settings-reference] .wa-ref-general-shortcuts > summary {
+.wa-settings-view[data-settings-reference] .wa-ref-general-shortcuts {
   border-top: 1px solid var(--wa-ref-content-line);
+}
+.wa-settings-view[data-settings-reference] .wa-ref-general-shortcuts > summary {
   padding: 8px 12px;
   color: var(--wa-ref-content-accent);
   cursor: pointer;

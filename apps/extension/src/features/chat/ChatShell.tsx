@@ -1693,6 +1693,7 @@ export function ChatShell({
                   onRemoveContextReference={onRemoveContextReference}
                   onPreviewAttachment={onPreviewArtifact}
                   disabled={Boolean(editorDisabled)}
+                  pageUnavailable={pageUnavailable}
                   variant={sidepanel ? "sidepanel" : "page"}
                   onToggleLive={onToggleLive}
                   liveStatus={liveStatus}

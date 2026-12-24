@@ -170,6 +170,9 @@ export function OptionsSettingsLayout(props: {
     const tokens = normalizedQuery.split(/\s+/u).filter(Boolean);
     const results: ResolvedDomMatch[] = [];
     const seen = new Set<string>();
+    const seenStaticIds = new Set<string>();
+    const seenNormalizedByCategory = new Map<string, string[]>();
+    const normalizeTitle = (value: string) => value.toLowerCase().replace(/[\s()（）·\-_/]+/gu, "");
 
     if (searchItems) {
       for (const item of searchItems) {
@@ -180,6 +183,13 @@ export function OptionsSettingsLayout(props: {
         const key = `${item.categoryLabel}::${item.label.toLowerCase()}`;
         if (seen.has(key)) continue;
         seen.add(key);
+        seenStaticIds.add(item.id);
+        const norm = normalizeTitle(item.label);
+        if (norm) {
+          const list = seenNormalizedByCategory.get(item.categoryLabel) ?? [];
+          list.push(norm);
+          seenNormalizedByCategory.set(item.categoryLabel, list);
+        }
         results.push(item);
       }
     }
@@ -202,16 +212,39 @@ export function OptionsSettingsLayout(props: {
         const title = extractItemTitle(element);
         if (!title) continue;
         const categoryLabel = resolveSectionCategoryLabel?.(sectionId) ?? sectionId;
-        // Avoid duplicating trajectory upload toggle under Server when static item already covers it.
+        // Avoid duplicating items already represented by static search registry entries.
         if (
-          element.matches(".wa-server-toggle-field") &&
-          seen.has(`${categoryLabel}::自动上传运行轨迹（json）到 server`)
+          (element.matches(".wa-server-toggle-field") &&
+            seenStaticIds.has("server-trajectory-upload")) ||
+          (element.matches("[data-server-config-sync]") && seenStaticIds.has("cloud-sync")) ||
+          (element.matches("[data-archive-settings]") && seenStaticIds.has("archive-v5")) ||
+          (element.matches(".wa-server-remote-field") && seenStaticIds.has("remote-control")) ||
+          (element.matches(".wa-service-box") &&
+            !element.matches("[data-server-view]") &&
+            element.querySelector(".wa-github-sync-head") !== null &&
+            seenStaticIds.has("github-sync"))
         ) {
           continue;
         }
         const key = `${categoryLabel}::${title.toLowerCase()}`;
         if (seen.has(key)) continue;
+        const normalizedDomTitle = normalizeTitle(title);
+        const existingNormalized = seenNormalizedByCategory.get(categoryLabel) ?? [];
+        if (
+          normalizedDomTitle.length >= 5 &&
+          existingNormalized.some(
+            (existing) =>
+              existing.length >= 5 &&
+              (existing.includes(normalizedDomTitle) || normalizedDomTitle.includes(existing)),
+          )
+        ) {
+          continue;
+        }
         seen.add(key);
+        if (normalizedDomTitle) {
+          existingNormalized.push(normalizedDomTitle);
+          seenNormalizedByCategory.set(categoryLabel, existingNormalized);
+        }
         const titleLower = title.toLowerCase();
         const matchedInTitle = tokens.every((token) => titleLower.includes(token));
         const snippet = matchedInTitle

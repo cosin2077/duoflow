@@ -32,7 +32,7 @@ import type { AgentWorkflowOptions } from "./workflow-types";
 
 export const CONVERSATION_TITLE_TIMEOUT_MS = 30_000;
 export const CONVERSATION_TITLE_RETRY_BUDGET_MS = 90_000;
-export const CONVERSATION_TITLE_MAX_LENGTH = 12;
+export const CONVERSATION_TITLE_MAX_LENGTH = 24;
 export const CONVERSATION_TITLE_DEFAULT = "新对话";
 export const CONVERSATION_TITLE_SOURCES = new Set(["default", "auto", "manual", "system"]);
 export type ConversationTitleSource = "default" | "auto" | "manual" | "system";
@@ -370,7 +370,10 @@ export function truncateConversationTitleExcerpt(value: string, limit: number): 
 }
 
 export function normalizeConversationTitle(value: string): string {
-  const cleaned = value.replace(/[「」"'“”‘’。．.!！?？,，:：;；、\n\r]/gu, "").trim();
+  const cleaned = value
+    .replace(/[「」"'“”‘’。．!！?？,，:：;；、\n\r]/gu, "")
+    .replace(/(?<![\p{L}\p{N}])\.|\.(?![\p{L}\p{N}])/gu, "")
+    .trim();
   const hasCjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
     cleaned,
   );

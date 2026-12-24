@@ -1006,6 +1006,13 @@ export function ServerView({
                 </button>
               ) : null}
             </div>
+            {!hasServerCredentials ? (
+              <div className="wa-hint">
+                {isZh
+                  ? "请先在上方填写 Server 地址与鉴权凭据后启用。"
+                  : "Enter the Server URL and credentials above to enable."}
+              </div>
+            ) : null}
             {!pushToast && message ? (
               <p className="wa-sync-feedback wa-github-feedback" role="status" aria-live="polite">
                 <CheckCircle2 size={14} aria-hidden="true" />

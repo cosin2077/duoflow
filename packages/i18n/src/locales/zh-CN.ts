@@ -177,7 +177,7 @@ export const zhCN = {
   "settings.quick.aiChipInspectPrompt": "帮我查看当前 DuoFlow 关键配置和已开启的高风险权限",
   "settings.quick.aiChipUndo": "撤销上次修改",
   "settings.quick.aiChipUndoPrompt": "撤销上一次通过 Agent 修改的配置",
-  "settings.quick.executionMode": "工具执行模式",
+  "settings.quick.executionMode": "全局执行模式",
   "settings.quick.autonomousConfirm":
     "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
   "settings.quick.modeReadOnlyHelp": "仅读取页面并回答，不执行写入或代码操作。",
@@ -271,7 +271,7 @@ export const zhCN = {
   "welcome.task1Desc": "不用写代码，演示一遍重复操作，立刻沉淀为可复用的专属技能。",
   "welcome.task1Prompt": "/record",
   "welcome.task2Title": "一句话改造当前页面",
-  "welcome.task2Badge": "需页面源码",
+  "welcome.task2Badge": "需允许用户脚本",
   "welcome.task2Desc": "实时隐藏干扰侧栏、优化排版，或给老旧网页加上原本没有的小按钮。",
   "welcome.task2Prompt":
     "帮我改造当前页面：隐藏右侧推荐栏和底部悬浮横幅，把正文区拉宽居中，并在表格右上角加一个「一键复制为 Markdown 表格」按钮。",
@@ -454,6 +454,7 @@ export const zhCN = {
   "composer.placeholderSteer": "补充指令，按所选方式发送",
   "composer.placeholderQueue": "补充指令，任务完成后发送",
   "composer.placeholderSidepanelIdle": "询问当前页面，输入 @ 引用或 / 命令",
+  "composer.placeholderSidepanelPureChat": "直接提问，或输入 @ 关联其他网页、/ 触发命令",
   "composer.placeholderPageIdle": "告诉我你想在这页面上做什么…",
   "composer.sendOptions": "消息发送选项",
   "composer.addAttachment": "添加附件",
@@ -1011,7 +1012,7 @@ export const zhCN = {
   // Settings: Page Source, Page Extensions, Browser Control
   "settings.pageSource.title": "页面源码",
   "settings.pageSource.desc":
-    "允许采集、搜索和按行读取当前页面及网络资源源码，并通过 CSS Overlay 修改已授权页面；JavaScript Overlay 还需增强页面控制权限。",
+    "允许采集、搜索和按行读取当前页面及网络资源源码，并通过 CSS Overlay 修改已授权页面；JavaScript Overlay 还需开启 Chrome「允许运行用户脚本」（启用 run_js 工具）。",
   "settings.pageExtensions.title": "页面扩展",
   "settings.pageExtensions.desc":
     "允许当前网页注册 Page Tool 与 Runtime Plugin；每次执行仍校验文档身份。",
@@ -1140,9 +1141,9 @@ export const zhCN = {
   "settings.permissions.fullAccessDesc":
     "允许主 Agent 自动执行页面提交、持久化写入、代码工具及 Server 文件/命令等高风险操作；仍受硬性安全规则限制。",
   "settings.permissions.fullAccessRisk":
-    "在跟随全局（非只读）或会话设为自动执行时生效；会话设为只读或按需确认时不会启用。",
+    "仅在全局或当前会话处于「自动执行」模式时生效；「只读」或「按需确认」模式下仍按确认规则拦截。",
   "settings.permissions.fullAccessSideNote":
-    "自动允许所有高风险工具（含 Server 命令与脚本）；只读或按需确认会话除外。",
+    "仅在「自动执行」模式下自动放行高风险工具（含 Server 命令与脚本）；只读或按需确认模式仍会拦截。",
   "settings.permissions.fullAccessConfirm":
     "完全访问权限会让主 Agent 自动执行高风险操作，包括页面提交、持久化写入、代码工具、Server 文件与命令。确认启用？",
   "settings.permissions.transportShort": "请求通道",
@@ -1342,7 +1343,7 @@ export const zhCN = {
   "settings.permissions.scopeTitle": "适用范围",
   "settings.permissions.scopePages": "可执行页面",
   "settings.permissions.scopePagesDesc":
-    "仅 http/https 普通网页可执行页面工具；chrome://、扩展商店与扩展自身页面由 Chrome 拒绝注入。",
+    "支持普通 http/https 网页，以及在 Chrome 扩展详情开启「允许访问文件网址」后的本地 file:// 页面（只读）；chrome://、扩展商店与扩展自身页面由 Chrome 拒绝注入。",
   "settings.permissions.scopeConfirm": "确认范围",
   "settings.permissions.scopeConfirmDesc":
     "按需确认只在页面提交、持久化写入、本地文件、用户脚本与对外写入前请求确认；子代理与翻译始终只读。",
@@ -1422,6 +1423,7 @@ export const zhCN = {
   "settings.data.modeReplace": "覆盖",
   "settings.data.importConfigBtn": "导入配置（{mode}）",
   "settings.data.backupPasswordLabel": "完整加密备份密码（含会话与产物）",
+  "settings.data.backupPasswordPlaceholder": "输入用于加密导出或解密导入的密码",
   "settings.data.backupPasswordShort": "备份密码",
   "settings.data.chooseBackupLabel": "选择加密备份文件",
   "settings.data.noFileSelected": "未选择文件",
@@ -1533,6 +1535,7 @@ export const zhCN = {
   "clipLib.kindAll": "全部",
   "clipLib.emptySearch": "没有匹配的摘录",
   "clipLib.emptyScope": "当前范围暂无摘录",
+  "clipLib.emptyScopeHint": "在任意网页划选文字，点击浮动工具条即可保存高亮或注释",
   "clipLib.locate": "定位原文",
   "clipLib.openSource": "打开来源页",
   "clipLib.noText": "（无原文）",
@@ -1633,6 +1636,7 @@ export const zhCN = {
   "trace.waitingApproval": "等待授权",
   "trace.runningTool": "执行工具",
   "trace.readingPage": "读取页面内容",
+  "trace.readPage": "已读取页面",
   "trace.processing": "正在处理",
   "trace.completed": "已完成",
   "trace.stopped": "已停止",

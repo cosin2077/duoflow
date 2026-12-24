@@ -190,7 +190,7 @@ export const en = {
     "Show my current key DuoFlow settings and enabled high-risk permissions",
   "settings.quick.aiChipUndo": "Undo last change",
   "settings.quick.aiChipUndoPrompt": "Roll back the last Agent configuration change",
-  "settings.quick.executionMode": "Tool execution mode",
+  "settings.quick.executionMode": "Global execution mode",
   "settings.quick.autonomousConfirm":
     "Autonomous mode allows the main Agent to submit forms, write persistent data, and run code without per-action approval. Enable?",
   "settings.quick.modeReadOnlyHelp": "Reads pages and answers only; never writes or runs code.",
@@ -293,7 +293,7 @@ export const en = {
     "Demonstrate a repetitive browser flow once and turn it into a reusable skill.",
   "welcome.task1Prompt": "/record",
   "welcome.task2Title": "Restyle this page",
-  "welcome.task2Badge": "Page Source",
+  "welcome.task2Badge": "User Scripts",
   "welcome.task2Desc":
     "Hide distracting sidebars, widen reading layouts, or add custom helper buttons live.",
   "welcome.task2Prompt":
@@ -486,6 +486,7 @@ export const en = {
   "composer.placeholderSteer": "Add instruction using selected delivery mode",
   "composer.placeholderQueue": "Add instruction to send after task completes",
   "composer.placeholderSidepanelIdle": "Ask about this page, @ tab, or / cmd",
+  "composer.placeholderSidepanelPureChat": "Ask anything, @ to reference a tab, or / cmd",
   "composer.placeholderPageIdle": "Tell me what you want to do on this page…",
   "composer.sendOptions": "Message options",
   "composer.addAttachment": "Add attachment",
@@ -1064,7 +1065,7 @@ export const en = {
   // Settings: Page Source, Page Extensions, Browser Control
   "settings.pageSource.title": "Page source",
   "settings.pageSource.desc":
-    "Allow collecting, searching, and reading page & network resource source code, and applying CSS overlays on authorized pages; JavaScript overlays also require Enhanced Page Control.",
+    "Allow collecting, searching, and reading page & network resource source code, and applying CSS overlays on authorized pages; JavaScript overlays also require Chrome “Allow User Scripts” (run_js tool).",
   "settings.pageExtensions.title": "Page extensions",
   "settings.pageExtensions.desc":
     "Allow webpages to register Page Tools and Runtime Plugins; document identity is verified on every call.",
@@ -1205,9 +1206,9 @@ export const en = {
   "settings.permissions.fullAccessDesc":
     "Allow the main Agent to automatically run page submits, persistent writes, code tools, and Server files/commands; hard safety rules still apply.",
   "settings.permissions.fullAccessRisk":
-    "Applies when following a non-read-only global mode or when a chat is set to autonomous; read-only and guarded chats still enforce their limits.",
+    "Applies only when global or chat mode is set to Autonomous; Read-only and Ask when needed modes still enforce their safeguards.",
   "settings.permissions.fullAccessSideNote":
-    "Auto-approves all high-risk tools (including Server shell & scripts) except in read-only or guarded chats.",
+    "Auto-approves high-risk tools (including Server shell & scripts) only in Autonomous mode; read-only and guarded modes still enforce limits.",
   "settings.permissions.fullAccessConfirm":
     "Full access lets the main Agent automatically run high-risk actions including page submits, persistent writes, code tools, and Server files/commands. Enable?",
   "settings.permissions.transportShort": "Transport",
@@ -1424,7 +1425,7 @@ export const en = {
   "settings.permissions.scopeTitle": "Scope & boundaries",
   "settings.permissions.scopePages": "Eligible pages",
   "settings.permissions.scopePagesDesc":
-    "Page tools run on regular http/https pages only; Chrome blocks injection on chrome://, Web Store, and extension pages.",
+    'Page tools run on regular http/https pages, plus local file:// pages (read-only) when Chrome\'s "Allow access to file URLs" is enabled; Chrome blocks injection on chrome://, Web Store, and extension pages.',
   "settings.permissions.scopeConfirm": "Confirmation scope",
   "settings.permissions.scopeConfirmDesc":
     "Ask when needed prompts before page submits, persistent writes, local files, user scripts, and external writes; subagents & translation are always read-only.",
@@ -1508,6 +1509,7 @@ export const en = {
   "settings.data.importConfigBtn": "Import config ({mode})",
   "settings.data.backupPasswordLabel":
     "Full encrypted backup passphrase (includes chats & artifacts)",
+  "settings.data.backupPasswordPlaceholder": "Enter passphrase to encrypt export or decrypt import",
   "settings.data.backupPasswordShort": "Backup passphrase",
   "settings.data.chooseBackupLabel": "Select encrypted backup file",
   "settings.data.noFileSelected": "No file selected",
@@ -1620,6 +1622,8 @@ export const en = {
   "clipLib.kindAll": "All",
   "clipLib.emptySearch": "No matching clips",
   "clipLib.emptyScope": "No clips in this scope",
+  "clipLib.emptyScopeHint":
+    "Select text on any webpage and use the floating toolbar to save highlights or notes",
   "clipLib.locate": "Locate on page",
   "clipLib.openSource": "Open source page",
   "clipLib.noText": "(No text)",
@@ -1724,6 +1728,7 @@ export const en = {
   "trace.waitingApproval": "Awaiting approval",
   "trace.runningTool": "Running tool",
   "trace.readingPage": "Reading page",
+  "trace.readPage": "Read page",
   "trace.processing": "Processing",
   "trace.completed": "Completed",
   "trace.stopped": "Stopped",

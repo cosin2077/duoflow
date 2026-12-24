@@ -588,15 +588,19 @@ export function RunsView({
             onClick={() => setStatusFilter(value)}
           >
             {label}
-            {value === "attention"
-              ? ` ${counts.attention}`
-              : value === "research"
-                ? ` ${relations.research.length}`
-                : value === "running"
-                  ? ` ${counts.running}`
-                  : value === "persistent"
-                    ? ` ${runtimeTasks.length}`
-                    : ""}
+            {value === ""
+              ? ` ${runsMatchingSite.length}`
+              : value === "attention"
+                ? ` ${counts.attention}`
+                : value === "research"
+                  ? ` ${relations.research.length}`
+                  : value === "running"
+                    ? ` ${counts.running}`
+                    : value === "persistent"
+                      ? ` ${runtimeTasks.length}`
+                      : value === "done"
+                        ? ` ${counts.done}`
+                        : ""}
           </button>
         ))}
       </div>

@@ -175,6 +175,7 @@ export function DataSettingsView({
             id="wa-local-backup-password"
             label={t("settings.data.backupPasswordShort")}
             autoComplete="new-password"
+            placeholder={t("settings.data.backupPasswordPlaceholder")}
             value={passphrase}
             onChange={(event) => setPassphrase(event.currentTarget.value)}
           />

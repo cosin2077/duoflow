@@ -19,11 +19,9 @@ function localizeActivityText(
   if (httpMatch?.[1]) {
     const code = httpMatch[1];
     if (code === "429") {
-      return isZh ? "服务端限流（HTTP 429），正在自动重试…" : "Rate limited (HTTP 429), retrying…";
+      return isZh ? "HTTP 429 限流，正在自动重试…" : "HTTP 429 rate limited, retrying…";
     }
-    return isZh
-      ? `服务端暂时异常（HTTP ${code}），正在自动重试…`
-      : `Server error (HTTP ${code}), retrying…`;
+    return isZh ? `HTTP ${code} 异常，正在自动重试…` : `HTTP ${code} error, retrying…`;
   }
   return text;
 }

@@ -190,6 +190,7 @@ export function PageContextAndExclusionSettings({
         }
       />
       <SettingsSwitchRow
+        advanced
         label={
           isZh
             ? "捕获页面接口正文（Hook fetch / XHR）"

@@ -144,7 +144,19 @@ export function ClipLibrary({
       <div className="wa-clip-list">
         {visible.length === 0 ? (
           <div className="wa-clip-empty">
-            {state.query.trim() ? t("clipLib.emptySearch") : t("clipLib.emptyScope")}
+            <div>{state.query.trim() ? t("clipLib.emptySearch") : t("clipLib.emptyScope")}</div>
+            {!state.query.trim() ? (
+              <p
+                style={{
+                  margin: "6px 0 0",
+                  fontSize: "12px",
+                  color: "var(--wa-ink-muted, var(--wa-ink-soft))",
+                  lineHeight: 1.5,
+                }}
+              >
+                {t("clipLib.emptyScopeHint")}
+              </p>
+            ) : null}
           </div>
         ) : (
           visible.map((entry) => {

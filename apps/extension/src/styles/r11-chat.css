@@ -1084,14 +1084,17 @@
 }
 /* The running composer keeps one primary send action; stopping stays quiet but reachable. */
 /* Stopping is the send slot's twin: same disc, neutral surface, error tint on hover only. */
-.wa-chat-shell .wa-composer.is-active .wa-composer-card .wa-composer-stop {
-  color: var(--wa-ink-soft);
-  background: var(--wa-fill);
-  box-shadow: none;
-}
-.wa-chat-shell .wa-composer.is-active .wa-composer-card .wa-composer-stop:hover:not(:disabled) {
+.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-composer-stop {
   color: var(--wa-error);
   background: var(--wa-error-soft);
+  box-shadow: none;
+}
+.wa-chat-shell.is-sidepanel
+  .wa-composer.is-active
+  .wa-composer-card
+  .wa-composer-stop:hover:not(:disabled) {
+  color: var(--wa-on-accent);
+  background: var(--wa-error);
 }
 .wa-chat-shell .wa-composer.is-active .wa-composer-card .wa-send-button {
   box-shadow: none;
@@ -1391,15 +1394,12 @@
 .wa-chat-shell.is-sidepanel .wa-message-actions:has(.is-copied, .is-copy-failed) {
   opacity: 1;
 }
-.wa-chat-shell.is-sidepanel
-  .wa-message-list
-  > .wa-message-assistant:last-of-type
-  .wa-message-actions {
+.wa-chat-shell.is-sidepanel .wa-message-list > .wa-message-assistant .wa-message-actions {
   opacity: 0.72;
 }
 .wa-chat-shell.is-sidepanel
   .wa-message-list
-  > .wa-message-assistant:last-of-type:is(:hover, :focus-within)
+  > .wa-message-assistant:is(:hover, :focus-within)
   .wa-message-actions {
   opacity: 1;
 }
@@ -1455,6 +1455,29 @@
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-progress-status {
   flex: 0 1 auto;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-progress[data-phase="retrying"] {
+  align-items: flex-start;
+  color: var(--wa-warning-ink, var(--wa-warning));
+}
+.wa-chat-shell.is-sidepanel
+  .wa-conversation-progress[data-phase="retrying"]
+  .wa-conversation-progress-status {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.wa-chat-shell.is-sidepanel
+  .wa-conversation-progress[data-phase="retrying"]
+  .wa-conversation-progress-label {
+  color: var(--wa-warning-ink, var(--wa-warning));
+}
+.wa-chat-shell.is-sidepanel
+  .wa-conversation-progress[data-phase="retrying"]
+  .wa-conversation-progress-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.4;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-progress-label {
   color: var(--wa-ink-soft);
@@ -1663,6 +1686,13 @@
 .wa-execution-trace-step.is-reasoning .wa-execution-trace-summary {
   color: var(--wa-ink-soft);
   font-weight: 500;
+  white-space: normal;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.45;
+  text-align: left;
 }
 .wa-execution-trace-step.is-reasoning .wa-execution-trace-detail {
   padding: 2px var(--wa-sm) var(--wa-space-6) var(--wa-2xl);
@@ -1734,6 +1764,29 @@
   box-shadow: none;
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-progress[data-phase="retrying"] {
+  align-items: flex-start;
+  color: var(--wa-warning-ink, var(--wa-warning));
+}
+.wa-chat-shell.is-sidepanel
+  .wa-conversation-progress[data-phase="retrying"]
+  .wa-conversation-progress-status {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.wa-chat-shell.is-sidepanel
+  .wa-conversation-progress[data-phase="retrying"]
+  .wa-conversation-progress-label {
+  color: var(--wa-warning-ink, var(--wa-warning));
+}
+.wa-chat-shell.is-sidepanel
+  .wa-conversation-progress[data-phase="retrying"]
+  .wa-conversation-progress-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.4;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-progress-label {
   flex: 0 1 auto;
@@ -3373,17 +3426,17 @@
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control {
     flex: 0 1 auto;
-    min-width: 68px;
-    max-width: 120px;
+    min-width: 60px;
+    max-width: 96px;
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control .wa-model-trigger {
     padding: 0 var(--wa-space-6);
     gap: var(--wa-space-2);
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-permission-control {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     min-width: 0;
-    max-width: 168px;
+    max-width: 112px;
     overflow: hidden;
   }
   .wa-chat-shell.is-sidepanel

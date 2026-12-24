@@ -131,6 +131,7 @@ export interface ComposerProps {
   onToggleLive?: (() => void) | undefined;
   liveStatus?: "idle" | "connecting" | "active" | "stopping" | "error" | undefined;
   liveConfigured?: boolean | undefined;
+  pageUnavailable?: boolean | undefined;
   /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
 }
@@ -175,6 +176,7 @@ function ComposerSession({
   onToggleLive,
   liveStatus = "idle",
   liveConfigured,
+  pageUnavailable = false,
   variant = "page",
 }: ComposerProps) {
   const { t } = useI18n();
@@ -1039,7 +1041,9 @@ function ComposerSession({
                                   ? t("composer.placeholderSidepanelActive")
                                   : t("composer.placeholderQueue")
                               : variant === "sidepanel"
-                                ? t("composer.placeholderSidepanelIdle")
+                                ? pageUnavailable
+                                  ? t("composer.placeholderSidepanelPureChat")
+                                  : t("composer.placeholderSidepanelIdle")
                                 : t("composer.placeholderPageIdle")
             }
             rows={1}

@@ -386,7 +386,7 @@ export function ExtensionsView({
           </div>
           <button
             type="button"
-            className="wa-memory-action-btn"
+            className="wa-memory-action-btn wa-extension-add-site-btn"
             onClick={() => {
               setAddingSite((open) => !open);
               setNewSiteError("");

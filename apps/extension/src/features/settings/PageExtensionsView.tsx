@@ -1,8 +1,8 @@
 import type { PermissionDomain } from "@duoflow/contracts";
-import { Puzzle } from "lucide-react";
+import { ExternalLink, Puzzle } from "lucide-react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { PermissionSwitch } from "./PermissionsView";
-import type { PermissionAvailability } from "./permission-state";
+import { openExtensionDetailsPage, type PermissionAvailability } from "./permission-state";
 import { SettingsSection } from "./SettingsDesign";
 
 export function PageExtensionsView({
@@ -43,6 +43,18 @@ export function PageExtensionsView({
         showLabel={false}
         onChange={onChange}
       />
+      {!availability.available ? (
+        <div className="wa-readiness-actions" style={{ marginTop: 8 }}>
+          <button
+            type="button"
+            className="wa-readiness-btn"
+            onClick={() => void openExtensionDetailsPage()}
+          >
+            <ExternalLink size={13} strokeWidth={2} aria-hidden="true" />
+            <span>{t("settings.permissions.readinessOpenDetails")}</span>
+          </button>
+        </div>
+      ) : null}
     </SettingsSection>
   );
 }

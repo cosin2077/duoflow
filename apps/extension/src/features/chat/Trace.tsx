@@ -675,7 +675,7 @@ export const Trace = memo(function Trace({
       }
     } else if (toolCalls.length === 1) {
       const singleLabel = allReading
-        ? t("trace.readingPage")
+        ? t("trace.readPage")
         : lastToolCall
           ? toolSummary(lastToolCall, undefined, locale)
           : t("trace.runningTool");
@@ -695,7 +695,7 @@ export const Trace = memo(function Trace({
               summary: summarizeToolCategories(toolCalls, t),
             });
     } else if (allReading) {
-      compactMain = t("trace.readingPage");
+      compactMain = t("trace.readPage");
       compactSub = t("trace.stepsCount", { count: toolCalls.length });
     } else if (allSameCategory && primaryCategory === "search") {
       compactMain = t("trace.searchedCount", { count: toolCalls.length });
@@ -767,9 +767,17 @@ export const Trace = memo(function Trace({
           </span>
           <span className="wa-trace-inline-label">
             <span className="wa-trace-inline-main">{compactMain}</span>
-            {compactSub ? <span className="wa-trace-inline-sub"> · {compactSub}</span> : null}
+            {compactSub ? (
+              <span className="wa-trace-inline-sub">
+                {"\u00A0"}·{"\u00A0"}
+                {compactSub}
+              </span>
+            ) : null}
             {showRecoveredInlineNote ? (
-              <span className="wa-trace-inline-note is-recovered"> · {recoveredNote}</span>
+              <span className="wa-trace-inline-note is-recovered">
+                {"\u00A0"}·{"\u00A0"}
+                {recoveredNote}
+              </span>
             ) : null}
           </span>
           <ChevronDown aria-hidden="true" size={13} className="wa-trace-inline-chevron" />

@@ -1655,8 +1655,12 @@ summary:focus-visible,
 .wa-capability-row.wa-risk {
   margin: var(--wa-settings-space-1) calc(-1 * var(--wa-settings-space-2));
   padding-inline: var(--wa-settings-space-2);
-  border: 1px solid var(--wa-settings-warning-line);
+  border: 1px solid var(--wa-settings-line);
   border-radius: var(--wa-radius-md);
+  background: transparent;
+}
+.wa-capability-row.wa-risk:has(input:checked) {
+  border-color: var(--wa-settings-warning-line);
   background: var(--wa-settings-warning-soft);
 }
 .wa-capability-copy {
@@ -1682,6 +1686,10 @@ summary:focus-visible,
   font-size: var(--wa-settings-body-size);
 }
 .wa-settings-section[data-settings-section="capabilities"] .wa-capability-row.wa-risk {
+  border-color: var(--wa-settings-line);
+}
+.wa-settings-section[data-settings-section="capabilities"]
+  .wa-capability-row.wa-risk:has(input:checked) {
   border-color: var(--wa-settings-warning-line);
 }
 /* Footnote belonging to the risk row above it (e.g. the full-access scope
@@ -2815,6 +2823,17 @@ summary:focus-visible,
 .wa-memory-action-btn.is-danger:hover {
   color: var(--wa-error-ink);
   border-color: color-mix(in oklab, var(--wa-error) 35%, var(--wa-settings-line));
+}
+.wa-memory-action-btn.wa-extension-add-site-btn {
+  padding: 4px 10px;
+  border-color: var(--wa-settings-line);
+  background: var(--wa-settings-surface-soft);
+  color: var(--wa-settings-text);
+  font-weight: 500;
+}
+.wa-memory-action-btn.wa-extension-add-site-btn:hover {
+  border-color: var(--wa-settings-accent);
+  color: var(--wa-settings-accent);
 }
 .wa-memory-card-preview {
   margin: 0;
@@ -4051,7 +4070,8 @@ summary:focus-visible,
 }
 
 @media (prefers-color-scheme: dark) {
-  .wa-settings-view {
+  :root:not([data-wa-theme="light"]) .wa-settings-view,
+  :host(:not([data-wa-theme="light"])) .wa-settings-view {
     --wa-settings-bg: #191b28;
     --wa-settings-surface: #222534;
     --wa-settings-surface-soft: #2b2e3e;
@@ -4085,6 +4105,42 @@ summary:focus-visible,
     --wa-settings-save-error-bg: #392327;
     --wa-settings-card-border: #393d4f;
   }
+}
+
+:root[data-wa-theme="dark"] .wa-settings-view,
+:host([data-wa-theme="dark"]) .wa-settings-view,
+:host-context([data-wa-theme="dark"]) .wa-settings-view,
+[data-wa-theme="dark"] .wa-settings-view,
+.wa-settings-view[data-wa-theme="dark"] {
+  --wa-settings-bg: #191b28;
+  --wa-settings-surface: #222534;
+  --wa-settings-surface-soft: #2b2e3e;
+  --wa-settings-text: #f1f2f7;
+  --wa-settings-muted: #a6aabd;
+  --wa-settings-label: #f1f2f7;
+  --wa-settings-line: #393d4f;
+  --wa-settings-code: #b5b9ca;
+  --wa-settings-accent: #9187ff;
+  --wa-settings-accent-ink: #b1a5ff;
+  --wa-settings-accent-soft: #302c55;
+  --wa-settings-success: #65d696;
+  --wa-settings-success-soft: #203c30;
+  --wa-settings-warning: #efb75d;
+  --wa-settings-warning-soft: #3b3020;
+  --wa-settings-warning-line: #6b542e;
+  --wa-settings-risk-danger: #f2a0a6;
+  --wa-settings-info-border: #42547e;
+  --wa-settings-info-bg: #232b43;
+  --wa-settings-info-text: #bdc8e5;
+  --wa-settings-service-bg: #1e2130;
+  --wa-settings-switch-off: #4a4f63;
+  --wa-settings-danger: #ff9299;
+  --wa-settings-danger-border: #744048;
+  --wa-settings-danger-bg: #372328;
+  --wa-settings-save-error: #ffadb3;
+  --wa-settings-save-error-border: #744048;
+  --wa-settings-save-error-bg: #392327;
+  --wa-settings-card-border: #393d4f;
 }
 
 @media (max-width: 640px) {
@@ -4420,9 +4476,18 @@ summary:focus-visible,
 }
 
 @media (prefers-color-scheme: dark) {
-  .wa-settings-view {
+  :root:not([data-wa-theme="light"]) .wa-settings-view,
+  :host(:not([data-wa-theme="light"])) .wa-settings-view {
     --wa-settings-placeholder: #a6aabd;
   }
+}
+
+:root[data-wa-theme="dark"] .wa-settings-view,
+:host([data-wa-theme="dark"]) .wa-settings-view,
+:host-context([data-wa-theme="dark"]) .wa-settings-view,
+[data-wa-theme="dark"] .wa-settings-view,
+.wa-settings-view[data-wa-theme="dark"] {
+  --wa-settings-placeholder: #a6aabd;
 }
 .wa-provider-form .wa-provider-actions {
   display: grid;

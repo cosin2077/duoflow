@@ -481,7 +481,7 @@ export class AgentWorkflow {
           (conversation.executionMode === undefined ||
             conversation.executionMode === "autonomous") &&
           settings.fullAccessEnabled &&
-          (parsed.mode ?? conversation.executionMode ?? settings.executionMode) !== "read_only",
+          (parsed.mode ?? conversation.executionMode ?? settings.executionMode) === "autonomous",
         source: parsed.source,
         ...(researchMode ? { researchMode: true } : {}),
         status: "created",
@@ -864,7 +864,7 @@ export class AgentWorkflow {
       (snapshot.conversation.executionMode === undefined ||
         snapshot.conversation.executionMode === "autonomous") &&
       policySettings.fullAccessEnabled &&
-      policyMode !== "read_only";
+      policyMode === "autonomous";
     const taskCycleId = currentTaskCycleId(snapshot.messages);
     const provider = this.options.createProvider(profile);
     const continuesTaskCycle = isContinuationOnlyUserText(stripDeepResearchCommand(prompt));
@@ -2748,6 +2748,7 @@ export class AgentWorkflow {
       ...(await this.options.loadAgentSettings?.()),
     });
     const fullAccessEnabled =
+      initial.run.mode === "autonomous" &&
       (initial.conversation.executionMode === undefined ||
         initial.conversation.executionMode === "autonomous") &&
       (initial.run.fullAccessEnabled ?? runSettings.fullAccessEnabled) === true;

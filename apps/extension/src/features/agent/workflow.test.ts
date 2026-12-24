@@ -607,8 +607,12 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(second.run.id);
     await workflow.setConversationPermission(second.run.id, undefined);
     executionMode = "guarded";
+    fullAccessEnabled = true;
+    const thirdGuarded = await workflow.continueDraft(second.run.id, "third", target());
+    expect(thirdGuarded.run).toMatchObject({ mode: "guarded", fullAccessEnabled: false });
+    await workflow.waitForIdle(thirdGuarded.run.id);
     fullAccessEnabled = false;
-    const third = await workflow.continueDraft(second.run.id, "third", target());
+    const third = await workflow.continueDraft(thirdGuarded.run.id, "third-off", target());
     expect(third.run).toMatchObject({ mode: "guarded", fullAccessEnabled: false });
     await workflow.waitForIdle(third.run.id);
     fullAccessEnabled = true;
@@ -11597,7 +11601,7 @@ describe("deriveConversationTitleFromUserText (WA-029/WA-050)", () => {
       "查一下天气",
     );
     expect(deriveConversationTitleFromUserText("我想了解一下 TypeScript 5.8？谢谢。")).toBe(
-      "了解一下 TypeSc…",
+      "了解一下 TypeScript 5.8",
     );
     expect(deriveConversationTitleFromUserText("能否分析财报\n第二行内容")).toBe("分析财报");
   });
@@ -11614,14 +11618,17 @@ describe("deriveConversationTitleFromUserText (WA-029/WA-050)", () => {
     ).toBe("检查代码");
   });
 
-  it("truncates to a maximum of 12 characters with an ellipsis without splitting emoji", () => {
-    expect(deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十")).toBe(
-      "一二三四五六七八九十一…",
-    );
+  it("truncates to a maximum of 24 characters with an ellipsis without splitting emoji", () => {
     expect(
-      Array.from(deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十"))
-        .length,
-    ).toBe(12);
-    expect(deriveConversationTitleFromUserText("1234567890😀AB")).toBe("1234567890😀…");
+      deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十一二三四五六"),
+    ).toBe("一二三四五六七八九十一二三四五六七八九十一二三…");
+    expect(
+      Array.from(
+        deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十一二三四五六"),
+      ).length,
+    ).toBe(24);
+    expect(
+      deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十一二😀AB"),
+    ).toBe("一二三四五六七八九十一二三四五六七八九十一二😀…");
   });
 });

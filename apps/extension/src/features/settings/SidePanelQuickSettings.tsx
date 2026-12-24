@@ -105,11 +105,12 @@ export function SidePanelQuickSettings({
     settings.providers.profiles,
     { requiresTextQueries: false },
   );
-  const quickDuplexVisionDesc = !liveVideoEnabled
-    ? t("settings.quick.liveDisabled")
-    : duplexValidation.valid
-      ? t("settings.quick.liveReady", { model: duplexResolved.model })
-      : t("settings.quick.liveUnconfigured");
+  const liveVideoEffective = duplexValidation.valid && liveVideoEnabled;
+  const quickDuplexVisionDesc = !duplexValidation.valid
+    ? t("settings.quick.liveUnconfigured")
+    : !liveVideoEnabled
+      ? t("settings.quick.liveDisabled")
+      : t("settings.quick.liveReady", { model: duplexResolved.model });
 
   const toggleLiveVideoEnabled = (enabled: boolean) => {
     const currentDuplex = visionStream?.duplexModel ?? {
@@ -294,13 +295,17 @@ export function SidePanelQuickSettings({
             id="wa-quick-live-video-enabled"
             label={t("settings.quick.duplexVision")}
             description={quickDuplexVisionDesc}
-            checked={liveVideoEnabled}
-            disabled={!settingsLoaded}
+            checked={liveVideoEffective}
+            disabled={!settingsLoaded || !duplexValidation.valid}
             onChange={toggleLiveVideoEnabled}
           />
           <SettingsRow
-            title={t("settings.permissions.duplexModelTitle")}
-            description={t("settings.permissions.duplexModelName") + " · " + duplexResolved.model}
+            title={isZh ? "配置 Live 视频流模型与密钥" : "Configure Live model & API key"}
+            description={
+              duplexValidation.valid
+                ? `${duplexResolved.model} · ${isZh ? "已配置" : "Configured"}`
+                : `${duplexResolved.model} · ${isZh ? "前往完整设置配置 Gemini 密钥" : "Set Gemini API key in full settings"}`
+            }
             onClick={openSettingsAt("live")}
           />
           {profile ? (

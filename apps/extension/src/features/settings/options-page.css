@@ -373,8 +373,14 @@
 .wa-settings-options .wa-capability-row.wa-risk {
   margin: 10px 0;
   padding: 12px 14px;
-  border: 1px solid var(--wa-settings-warning-line);
+  border: 1px solid var(--wa-settings-line);
   border-radius: 14px;
+  background: transparent;
+}
+
+.wa-settings-options .wa-capability-row.wa-risk:has(input:checked) {
+  border-color: var(--wa-settings-warning-line);
+  background: var(--wa-settings-warning-soft);
 }
 
 .wa-settings-options .wa-capability-row.wa-risk + small {
@@ -3768,6 +3774,8 @@
   max-height: min(400px, 60vh);
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--wa-line-strong) transparent;
   margin-top: 0;
   padding: 4px;
   border: 1px solid var(--wa-settings-line);

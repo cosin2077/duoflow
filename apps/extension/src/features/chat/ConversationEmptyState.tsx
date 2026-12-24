@@ -34,14 +34,61 @@ export function ConversationEmptyState({
   const [templatesOpen, setTemplatesOpen] = useState(false);
 
   const keyedStarterTemplates = useMemo(() => {
+    const isZh = locale.toLowerCase().startsWith("zh");
+    const pureChatFallback: readonly StarterTemplate[] = isZh
+      ? [
+          {
+            label: "深度主题调研",
+            prompt:
+              "/research 请围绕我接下来提出的主题进行深度调研，梳理背景、核心亮点、局限性与同类对比，并标注可靠来源。",
+          },
+          {
+            label: "认知脚手架精学",
+            prompt:
+              "请作为我的“认知脚手架”，按全局直觉 → 由浅入深 → 系统框架 → 巩固检验的层次，带我系统学懂我接下来提出的主题。",
+          },
+          {
+            label: "拆解问题与行动计划",
+            prompt:
+              "请帮我拆解接下来的问题，梳理核心目标、关键约束、可选方案对比，并给出清晰的下一步行动清单。",
+          },
+        ]
+      : [
+          {
+            label: "Deep topic research",
+            prompt:
+              "/research Deeply research the topic I share next: summarize background, strengths, trade-offs, and alternatives with reliable sources.",
+          },
+          {
+            label: "Guided concept learning",
+            prompt:
+              "Act as my learning scaffold for the topic I share next: big-picture intuition, step-by-step concepts, mental model, and 2–3 check questions.",
+          },
+          {
+            label: "Break down a problem",
+            prompt:
+              "Help me break down the problem I share next into goals, constraints, option trade-offs, and concrete next steps.",
+          },
+        ];
+    const filtered = pageUnavailable
+      ? starterTemplates.filter(
+          (template) =>
+            !/(?:当前页面|this page|current page)/iu.test(`${template.label} ${template.prompt}`),
+        )
+      : starterTemplates;
+    const effective = pageUnavailable
+      ? filtered.length > 0
+        ? filtered
+        : pureChatFallback
+      : starterTemplates;
     const counts = new Map<string, number>();
-    return starterTemplates.map((template) => {
+    return effective.map((template) => {
       const base = `${template.label}\u0000${template.prompt}`;
       const seen = counts.get(base) ?? 0;
       counts.set(base, seen + 1);
       return { ...template, key: `${base}\u0000${seen}` };
     });
-  }, [starterTemplates]);
+  }, [locale, pageUnavailable, starterTemplates]);
 
   return (
     <div className="wa-conversation-empty-state">

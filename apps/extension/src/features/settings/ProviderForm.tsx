@@ -1195,6 +1195,7 @@ export function ProviderForm({
           );
         })}
       </fieldset>
+      <span className="wa-provider-protocols-label">{t("settings.provider.protocolAria")}</span>
       <fieldset className="wa-ref-protocols" aria-label={t("settings.provider.protocolAria")}>
         {(
           [
@@ -1713,6 +1714,13 @@ export function ProviderForm({
             />
           </div>
         </fieldset>
+        <div
+          className="wa-provider-advanced-divider wa-span-two"
+          data-settings-level="advanced"
+          aria-hidden="true"
+        >
+          <span>{isZhLocale ? "模型参数与上下文" : "Model & context parameters"}</span>
+        </div>
         {advancedFields}
       </div>
       {referenceOutput}

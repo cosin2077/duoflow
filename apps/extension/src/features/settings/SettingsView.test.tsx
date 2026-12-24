@@ -1939,7 +1939,7 @@ describe("SettingsView", () => {
     expect(executionMode).not.toHaveTextContent("智能保护");
     expect(
       screen.getByText(
-        "在跟随全局（非只读）或会话设为自动执行时生效；会话设为只读或按需确认时不会启用。",
+        "仅在全局或当前会话处于「自动执行」模式时生效；「只读」或「按需确认」模式下仍按确认规则拦截。",
       ),
     ).toBeVisible();
     const recovery = screen.getByRole("switch", {
