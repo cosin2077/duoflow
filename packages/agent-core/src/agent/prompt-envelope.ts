@@ -35,6 +35,9 @@ const PROMPT_MESSAGE_RESERVED_META_FIELDS = new Set(["version", "kind", "source"
 const BOUNDARY_TAGS_TO_NEUTRALIZE = [
   "system-reminder",
   "system",
+  "duoflow_control",
+  "duoflow_context",
+  "duoflow_data",
   "wa_control",
   "wa_context",
   "wa_data",
@@ -104,7 +107,7 @@ function unescapeXmlAttr(value: string): string {
 
 const SYSTEM_REMINDER_TAG_PATTERN = /<(\/?)(system-reminder)(?=[\s>/])([^>\n]{0,256})>/giu;
 const BOUNDARY_TAG_PATTERN =
-  /<(\/?)(system-reminder|system|wa_control|wa_context|wa_data|untrusted_data|agent_status|page_context)(?=[\s>/])([^>\n]{0,256})>/giu;
+  /<(\/?)(system-reminder|system|duoflow_control|duoflow_context|duoflow_data|wa_control|wa_context|wa_data|untrusted_data|agent_status|page_context)(?=[\s>/])([^>\n]{0,256})>/giu;
 
 export function sanitizeSystemReminderTags(value: string): string {
   return value
@@ -127,9 +130,9 @@ function serializeEnvelopePayload(payload: unknown): string {
 }
 
 function resolveEnvelopeTag(kind: PromptMessageKind, trust: PromptMessageTrust): string {
-  if (kind === "control") return "wa_control";
-  if (kind === "context") return "wa_context";
-  return trust === "untrusted" ? "untrusted_data" : "wa_data";
+  if (kind === "control") return "duoflow_control";
+  if (kind === "context") return "duoflow_context";
+  return trust === "untrusted" ? "untrusted_data" : "duoflow_data";
 }
 
 function formatXmlAttributes(attrs: Readonly<Record<string, unknown>>): string {
@@ -194,7 +197,7 @@ export function parsePromptEnvelopeXml(input: string): ParsedXmlPromptEnvelope |
     trimmed = trimmed.slice("<system-reminder>".length, -"</system-reminder>".length).trim();
   }
   const match =
-    /^<(wa_control|wa_context|wa_data|untrusted_data)\s+([^>]*)>\n([\s\S]*)\n<\/\1>$/u.exec(
+    /^<(duoflow_control|duoflow_context|duoflow_data|wa_control|wa_context|wa_data|untrusted_data)\s+([^>]*)>\n([\s\S]*)\n<\/\1>$/u.exec(
       trimmed,
     );
   if (!match) return undefined;
@@ -206,6 +209,10 @@ export function parsePromptEnvelopeXml(input: string): ParsedXmlPromptEnvelope |
     attrs[attrMatch[1]!] = unescapeXmlAttr(attrMatch[2]!);
   }
   const kind: PromptMessageKind =
-    tag === "wa_control" ? "control" : tag === "wa_context" ? "context" : "data";
+    tag === "duoflow_control" || tag === "wa_control"
+      ? "control"
+      : tag === "duoflow_context" || tag === "wa_context"
+        ? "context"
+        : "data";
   return { tag, kind, attrs, payload, wrappedInSystemReminder };
 }

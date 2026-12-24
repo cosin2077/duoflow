@@ -20,6 +20,7 @@ import {
   PageTargetSchema,
   type ProviderProfile,
   type QueuedInstructionId,
+  type ReasoningEffort,
   type RunMode,
   RunModeSchema,
   type ToolApprovalContext,
@@ -164,6 +165,7 @@ export interface AgentWorkflowOptions {
       signal: AbortSignal;
       currentMessageId?: CanonicalMessage["id"];
       estimateOnly?: boolean;
+      reasoningEffort?: ReasoningEffort;
     },
   ): Promise<ModelMessage[]>;
   recoverModelInput?(

@@ -3665,6 +3665,9 @@ export default defineBackground(() => {
               ...(context.currentMessageId === undefined
                 ? {}
                 : { currentMessageId: context.currentMessageId }),
+              ...(context.reasoningEffort === undefined
+                ? {}
+                : { reasoningEffort: context.reasoningEffort }),
             },
           ),
         recoverModelInput: async (error, messages, context) =>

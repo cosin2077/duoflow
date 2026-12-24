@@ -15,6 +15,7 @@ import {
   ProviderProfileSchema,
   type ProviderSettings,
   ProviderSettingsSchema,
+  type ReasoningEffort,
 } from "@duoflow/contracts";
 
 import { isPdfAttachment, type PdfReader, pdfSummary, pdfText } from "../pdf/attachment";
@@ -176,38 +177,88 @@ function toModelMessage(message: CanonicalMessage): ModelMessage {
 
 const MAX_TEXT_ATTACHMENT_CHARACTERS = 200_000;
 export const MAX_MODEL_IMAGE_ATTACHMENTS = 12;
+export const MODEL_IMAGE_LOW_WATER_ATTACHMENTS = 6;
 export const MODEL_IMAGE_EPOCH_STRIDE = 6;
-const MAX_MODEL_IMAGE_BYTES = 12 * 1024 * 1024;
+export const MAX_MODEL_IMAGE_BYTES = 12 * 1024 * 1024;
+export const MODEL_IMAGE_LOW_WATER_BYTES = 6 * 1024 * 1024;
 
 /**
- * Epoch-based image retention for KV Prompt Cache stability:
- * - While count <= highWater (12), retain every image append-only (0 prefix mutations).
- * - Once count > highWater, advance the cutoff in fixed `stride` (6) chunks rather than
- *   sliding by 1 every turn: e.g., counts 13..18 all share cutoff=6 (retaining indices 6..N-1),
- *   counts 19..24 all share cutoff=12, etc. This keeps the serialized message prefix byte-identical
- *   for 6 consecutive screenshot turns instead of busting the KV cache on every single turn.
- * - Finally enforce `maxBytes` newest-first within the active epoch window.
+ * Returns true when the active model/provider relies on prefix-bound signed thinking blocks
+ * (e.g., Anthropic / Claude extended thinking). Mid-window deletion of historical images
+ * invalidates thinking signatures / KV cache continuity, so pruning is deferred until full
+ * context compaction resets the window.
  */
-export function selectEpochRetainedImageIndices(
-  sizes: readonly number[],
-  options?: { highWater?: number; stride?: number; maxBytes?: number },
-): Set<number> {
-  const highWater = options?.highWater ?? MAX_MODEL_IMAGE_ATTACHMENTS;
-  const stride = Math.max(1, Math.min(highWater, options?.stride ?? MODEL_IMAGE_EPOCH_STRIDE));
-  const maxBytes = options?.maxBytes ?? MAX_MODEL_IMAGE_BYTES;
-  const count = sizes.length;
-  const epochStart =
-    count <= highWater ? 0 : Math.floor((count - 1 - (highWater - stride)) / stride) * stride;
-  const retained = new Set<number>();
-  let remainingBytes = maxBytes;
-  for (let idx = count - 1; idx >= epochStart; idx -= 1) {
-    const size = sizes[idx] ?? 0;
-    if (size > remainingBytes) continue;
-    retained.add(idx);
-    remainingBytes -= size;
+export function hasThinkingPrefixBinding(
+  profile?: ProviderProfile,
+  reasoningEffort?: ReasoningEffort,
+  hasAssistantReasoning = false,
+): boolean {
+  if (!profile) return false;
+  if (reasoningEffort === "off") return false;
+  const isAnthropicOrClaude = profile.kind === "anthropic" || /\bclaude\b/iu.test(profile.model);
+  if (!isAnthropicOrClaude) return false;
+  if (reasoningEffort === "low" || reasoningEffort === "medium" || reasoningEffort === "high") {
+    return true;
   }
-  return retained;
+  return hasAssistantReasoning;
 }
+
+/**
+ * Hysteresis image retention for KV Prompt Cache stability (MiniMax-style dual watermark):
+ * - Below BOTH high watermarks (<= 12 images AND <= 12 MiB), every image is retained
+ *   append-only with zero prefix mutations.
+ * - Once EITHER high watermark is crossed, oldest images are dropped in one batch down to
+ *   the low watermarks (6 images / 6 MiB, always keeping at least the newest eligible image).
+ * - Pure chronological replay guarantees the retained prefix stays byte-identical across
+ *   all subsequent turns until the next high-watermark crossing.
+ */
+export function selectHysteresisRetainedImageIndices(
+  sizes: readonly number[],
+  options?: {
+    highWater?: number;
+    lowWater?: number;
+    stride?: number;
+    maxBytes?: number;
+    lowWaterBytes?: number;
+  },
+): Set<number> {
+  const highWater = Math.max(1, options?.highWater ?? MAX_MODEL_IMAGE_ATTACHMENTS);
+  const lowWater = Math.max(
+    1,
+    Math.min(
+      highWater,
+      options?.lowWater ??
+        (options?.stride !== undefined
+          ? Math.max(1, highWater - options.stride)
+          : Math.max(1, Math.floor(highWater / 2))),
+    ),
+  );
+  const maxBytes = Math.max(1, options?.maxBytes ?? MAX_MODEL_IMAGE_BYTES);
+  const lowWaterBytes = Math.max(
+    1,
+    Math.min(maxBytes, options?.lowWaterBytes ?? Math.max(1, Math.floor(maxBytes / 2))),
+  );
+
+  const active: number[] = [];
+  let activeBytes = 0;
+  for (let idx = 0; idx < sizes.length; idx += 1) {
+    const size = Math.max(0, sizes[idx] ?? 0);
+    if (size > maxBytes) continue;
+    active.push(idx);
+    activeBytes += size;
+    if (active.length > highWater || activeBytes > maxBytes) {
+      while (active.length > 1 && (active.length > lowWater || activeBytes > lowWaterBytes)) {
+        const dropped = active.shift();
+        if (dropped === undefined) break;
+        activeBytes -= Math.max(0, sizes[dropped] ?? 0);
+      }
+    }
+  }
+  return new Set(active);
+}
+
+/** Backwards-compatible alias for `selectHysteresisRetainedImageIndices`. */
+export const selectEpochRetainedImageIndices = selectHysteresisRetainedImageIndices;
 const TEXT_ATTACHMENT_NAME =
   /\.(?:txt|md|markdown|json|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|less|py|sh|bash|zsh|ya?ml|xml|toml|ini|log|sql|go|rs|java|c|cpp|h|vue|svelte|html?)$/iu;
 
@@ -329,6 +380,7 @@ export function createModelMessagePreparer({
       signal: AbortSignal;
       profile?: ProviderProfile;
       currentMessageId?: CanonicalMessage["id"];
+      reasoningEffort?: ReasoningEffort;
     },
   ): Promise<ModelMessage[]> => {
     const prepared: ModelMessage[] = [];
@@ -339,20 +391,22 @@ export function createModelMessagePreparer({
         ? MAX_TEXT_ATTACHMENT_CHARACTERS
         : context.profile.contextWindow,
     );
-    const currentMessageIndex =
-      context?.currentMessageId === undefined
-        ? -1
-        : messages.findIndex((message) => message.id === context.currentMessageId);
-    const currentUserIndex =
-      currentMessageIndex < 0
-        ? messages.findLastIndex((message) => message.role === "user")
-        : currentMessageIndex;
+    const hasAssistantReasoning = messages.some(
+      (message) => message.role === "assistant" && Boolean(message.reasoning?.trim()),
+    );
+    const preserveThinkingPrefix = hasThinkingPrefixBinding(
+      context?.profile,
+      context?.reasoningEffort,
+      hasAssistantReasoning,
+    );
 
-    // Pass 1: Load artifacts and allocate image budget via epoch pruning so that:
-    // - Within budget (<= 12 images and <= 12 MiB in the active turn), every image is
-    //   retained append-only with zero retroactive mutations (100% KV Prompt Cache prefix).
-    // - Once count exceeds 12, oldest images are pruned in fixed 6-image epochs instead of
-    //   1-by-1 sliding eviction, preserving KV Prompt Cache across 6 consecutive screenshot turns.
+    // Pass 1: Load artifacts and allocate image budget via hysteresis watermarks so that:
+    // - Historical tool screenshots are NOT eagerly stripped on new user messages (keeping
+    //   KV Prompt Cache prefix byte-identical across turns).
+    // - Below high watermarks (12 images / 12 MiB), every image is retained append-only.
+    // - Once either high watermark is crossed, oldest images are pruned in one batch down
+    //   to low watermarks (6 images / 6 MiB), except when signed-thinking prefix binding is
+    //   active (e.g. Claude extended thinking), where mid-window deletion is disabled.
     const loadedPerMessage: Array<
       Array<{
         id: CanonicalMessage["modelArtifactIds"][number];
@@ -379,13 +433,6 @@ export function createModelMessagePreparer({
       loadedPerMessage.push(artifacts);
       for (const [entryIndex, { artifact }] of artifacts.entries()) {
         if (!artifact.mimeType.startsWith("image/")) continue;
-        if (
-          message.role === "tool" &&
-          artifact.kind === "screenshot" &&
-          messageIndex < currentUserIndex
-        ) {
-          continue;
-        }
         eligibleImages.push({
           messageIndex,
           entryIndex,
@@ -394,9 +441,9 @@ export function createModelMessagePreparer({
       }
     }
 
-    const retainedEligibleIndices = selectEpochRetainedImageIndices(
-      eligibleImages.map((item) => item.size),
-    );
+    const retainedEligibleIndices = preserveThinkingPrefix
+      ? new Set(eligibleImages.map((_, idx) => idx))
+      : selectHysteresisRetainedImageIndices(eligibleImages.map((item) => item.size));
     const retainedImageKeys = new Set<string>();
     for (const idx of retainedEligibleIndices) {
       const candidate = eligibleImages[idx];
@@ -426,18 +473,9 @@ export function createModelMessagePreparer({
       const images: typeof artifacts = [];
       const notes: string[] = [];
       let skippedImages = 0;
-      let historicalScreenshots = 0;
       for (const [entryIndex, entry] of artifacts.entries()) {
         const { artifact, id } = entry;
         if (artifact.mimeType.startsWith("image/")) {
-          if (
-            message.role === "tool" &&
-            artifact.kind === "screenshot" &&
-            messageIndex < currentUserIndex
-          ) {
-            historicalScreenshots += 1;
-            continue;
-          }
           if (retainedImageKeys.has(`${messageIndex}:${entryIndex}`)) {
             images.push(entry);
           } else {
@@ -456,10 +494,10 @@ export function createModelMessagePreparer({
         if (result.note !== undefined) notes.push(result.note);
       }
       if (skippedImages > 0) {
-        notes.push(`已省略 ${skippedImages} 个超出模型附件预算的图片。`);
+        notes.push(
+          `较早的 ${skippedImages} 张图片已因请求图像预算省略，不再可见；请勿凭记忆臆测其画面细节，如需查看请重新截图或重读原产物。`,
+        );
       }
-      if (historicalScreenshots > 0)
-        notes.push("历史截图图片已省略；页面可能已变化，需要时重新截图。");
       const joinedNotes = notes.join("\n\n");
       const text = notes.length === 0 ? message.content : `${message.content}\n\n${joinedNotes}`;
       const withNotes: ModelMessage =

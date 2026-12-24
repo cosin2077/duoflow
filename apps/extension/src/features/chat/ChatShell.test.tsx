@@ -541,7 +541,7 @@ describe("slash command behavior", () => {
     fireEvent.change(input, { target: { value: "/explain 梗" } });
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(onSteer).toHaveBeenCalledOnce());
-    expect(onSteer.mock.calls[0]?.[0]).toContain('<wa_control source="slash-command"');
+    expect(onSteer.mock.calls[0]?.[0]).toContain('<duoflow_control source="slash-command"');
     expect(onSteer.mock.calls[0]?.[0]).toContain("```json");
     expect(onSteer.mock.calls[0]?.[0]).toContain('"mode":"culture","limit":15');
     expect(onSend).not.toHaveBeenCalled();

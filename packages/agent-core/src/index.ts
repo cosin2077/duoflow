@@ -1,6 +1,7 @@
 export * from "./agent/agent-status";
 export * from "./agent/context";
 export * from "./agent/conversation-activity";
+export * from "./agent/current-date";
 export * from "./agent/forks";
 export * from "./agent/pre-finish-guard";
 export * from "./agent/prompt-envelope";

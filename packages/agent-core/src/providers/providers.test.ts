@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AnthropicProvider } from "./anthropic";
 import { ProviderStreamError, providerHttpError, providerStreamError } from "./errors";
 import { GeminiProvider } from "./gemini";
-import { OpenAiCompatibleProvider } from "./openai-compatible";
+import { buildOpenAiRequestBody, OpenAiCompatibleProvider } from "./openai-compatible";
 import type {
   ModelEvent,
   ModelProvider,
@@ -1700,5 +1700,83 @@ describe("model provider adapters", () => {
     }
     expect(capturedHeaders?.["x-session-id"]).toBe("conv_opencode_123");
     expect(capturedHeaders?.["x-opencode-session"]).toBe("conv_opencode_123");
+  });
+
+  it("respects cacheControlMode on AnthropicProvider and OpenAiCompatibleProvider", async () => {
+    let anthropicNoneBody: Record<string, unknown> | undefined;
+    let anthropicReadOnlyBody: Record<string, unknown> | undefined;
+    const anthropic = new AnthropicProvider(profile("anthropic"), async (_u, init) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      if (!anthropicNoneBody) anthropicNoneBody = parsed;
+      else anthropicReadOnlyBody = parsed;
+      return fragmentedResponse(
+        [
+          'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":10}}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n',
+          'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}\n\n',
+          'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+        ].join(""),
+      );
+    });
+    const baseReq = {
+      ...request(),
+      sessionId: "sess-cache-mode",
+      tools: [
+        {
+          name: "page_snapshot",
+          description: "snapshot",
+          parameters: { type: "object", properties: {} },
+          capability: {
+            scope: "page" as const,
+            effect: "read" as const,
+            risk: "low" as const,
+            executor: "content" as const,
+            replay: "safe" as const,
+            permissions: [],
+          },
+          runtime: {
+            outputTrust: "page" as const,
+            timeoutMs: 5_000,
+            surfaces: ["agent" as const],
+          },
+        },
+      ],
+      messages: [
+        { role: "system" as const, content: "sys" },
+        { role: "user" as const, content: "u1" },
+        { role: "assistant" as const, content: "a1" },
+        { role: "user" as const, content: "compact" },
+      ],
+    };
+    for await (const _ev of anthropic.stream(
+      { ...baseReq, cacheControlMode: "none" },
+      new AbortController().signal,
+    )) {
+      // drain
+    }
+    for await (const _ev of anthropic.stream(
+      { ...baseReq, cacheControlMode: "read_only" },
+      new AbortController().signal,
+    )) {
+      // drain
+    }
+    expect(JSON.stringify(anthropicNoneBody)).not.toContain("cache_control");
+    expect(JSON.stringify(anthropicReadOnlyBody?.system)).toContain("cache_control");
+    expect(JSON.stringify(anthropicReadOnlyBody?.tools)).toContain("cache_control");
+    const roMessages = (anthropicReadOnlyBody?.messages ?? []) as Array<{ content: unknown }>;
+    // Breakpoint sits on second-to-last message (assistant prefix), NOT on final compaction tail
+    expect(JSON.stringify(roMessages.at(-2))).toContain("cache_control");
+    expect(JSON.stringify(roMessages.at(-1))).not.toContain("cache_control");
+
+    const openAiNone = buildOpenAiRequestBody(
+      { model: "gpt-5" },
+      { ...baseReq, cacheControlMode: "none" },
+    );
+    const openAiReadOnly = buildOpenAiRequestBody(
+      { model: "gpt-5" },
+      { ...baseReq, cacheControlMode: "read_only" },
+    );
+    expect(openAiNone.prompt_cache_key).toBeUndefined();
+    expect(openAiReadOnly.prompt_cache_key).toBe("sess-cache-mode");
   });
 });

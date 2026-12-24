@@ -1,4 +1,7 @@
-import { stringifyUntrustedEnvelope } from "@duoflow/agent-core";
+import {
+  injectAppendOnlyCurrentDateMessages,
+  stringifyUntrustedEnvelope,
+} from "@duoflow/agent-core";
 import {
   type AgentEnvironmentContext,
   type AgentRun,
@@ -151,10 +154,19 @@ export function filterEphemeralSlashCommandHistory(
   return messages.filter(
     (message) =>
       message.id === latestUserMessageId ||
-      !/^<wa_control source="slash-command" trust="runtime" ephemeral="true">/u.test(
+      !/^<(?:duoflow_control|wa_control) source="slash-command" trust="runtime" ephemeral="true">/u.test(
         message.content,
       ),
   );
+}
+
+export function prepareRequestHistoryWithDates(
+  conversationId: Conversation["id"],
+  messages: readonly CanonicalMessage[],
+  now: number,
+): CanonicalMessage[] {
+  const filtered = filterEphemeralSlashCommandHistory(messages);
+  return injectAppendOnlyCurrentDateMessages(conversationId, filtered, now);
 }
 
 const UNBOUND_EXCLUDED_EXECUTORS = new Set(["content", "cdp", "page", "user-script"]);
@@ -237,7 +249,7 @@ export function buildRuntimeModelContext(
     ];
     deferredToolsCatalogPrompt = catalogPrompt;
   }
-  const requestHistory = filterEphemeralSlashCommandHistory(messages);
+  const requestHistory = prepareRequestHistoryWithDates(conversation.id, messages, now);
   const runtimeHasCanvasNote = Boolean(
     runtime?.systemPrompt?.includes(CANVAS_WORKSPACE_RUNTIME_SYSTEM_NOTE),
   );
@@ -255,17 +267,18 @@ export function buildRuntimeModelContext(
         ]
       : []),
   ];
+  const prefixMessages = [
+    ...(systemParts.length > 0
+      ? [runtimeSystemMessage(conversation.id, systemParts.join("\n\n"), now)]
+      : []),
+    ...(shared ? [runtimeContextMessage(conversation.id, shared, now)] : []),
+    ...(runtime?.contextMessages ?? []).map((content) =>
+      runtimeContextMessage(conversation.id, content, now),
+    ),
+  ];
   return {
-    messages: [
-      ...(systemParts.length > 0
-        ? [runtimeSystemMessage(conversation.id, systemParts.join("\n\n"), now)]
-        : []),
-      ...(shared ? [runtimeContextMessage(conversation.id, shared, now)] : []),
-      ...(runtime?.contextMessages ?? []).map((content) =>
-        runtimeContextMessage(conversation.id, content, now),
-      ),
-      ...requestHistory,
-    ],
+    prefixMessages,
+    messages: [...prefixMessages, ...requestHistory],
     tools: directTools,
     allTools: canvasWorkspace ? directTools : combinedTools,
     transient: (runtime?.transientContextMessages ?? []).map((content) =>

@@ -951,8 +951,10 @@ export class WorkflowManualLiveManager {
       const liveTools = preparedContext.tools.filter(
         (tool) => !LIVE_EXCLUDED_TOOL_NAMES.has(tool.name),
       );
-      const rawSkillContextMessages = (runtime?.contextMessages ?? []).filter((msg) =>
-        msg.includes('<wa_context source="skills"'),
+      const rawSkillContextMessages = (runtime?.contextMessages ?? []).filter(
+        (msg) =>
+          msg.includes('<duoflow_context source="skills"') ||
+          msg.includes('<wa_context source="skills"'),
       );
       const liveSkillContextMessages = rawSkillContextMessages.map((msg) =>
         msg.replace(

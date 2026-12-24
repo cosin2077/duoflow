@@ -351,7 +351,7 @@ describe("projectModelContext", () => {
     expect(projected[1]?.role).toBe("user");
     const parsedSummary = parsePromptEnvelopeXml(String(projected[1]?.content));
     expect(parsedSummary).toMatchObject({
-      tag: "wa_context",
+      tag: "duoflow_context",
       kind: "context",
       attrs: {
         source: "conversation-summary",

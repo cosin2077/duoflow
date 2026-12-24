@@ -21,9 +21,13 @@ import {
   type ModelProvider,
 } from "../providers/types";
 import {
+  AGENT_STATUS_TODO_REMINDER_INTERVAL,
+  AGENT_STATUS_TODO_STALE_USER_TURNS,
   type AgentStatusProjectionInput,
   buildAgentStatusSnapshot,
-  createAgentStatusMessage,
+  computePageContextSignature,
+  computeTodoSignature,
+  createModelAgentStatusMessage,
 } from "./agent-status";
 import {
   estimateModelRequestTokens,
@@ -33,6 +37,7 @@ import {
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
 } from "./context";
+import { ensureTranscriptCurrentDateRollover } from "./current-date";
 import {
   BROWSER_INTERACTION_TOOLS,
   BROWSER_MUTATION_TOOLS,
@@ -993,6 +998,23 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   let toolErrorStreakCount = 0;
   const seenSuccessKeys = new Set<string>();
   let consecutiveUnknownToolTurns = 0;
+  let lastAnnouncedPageContextSignature: string | undefined;
+  let lastTodoSignature: string | undefined;
+  let turnsSinceTodoReminder = AGENT_STATUS_TODO_REMINDER_INTERVAL;
+  let userTurnsSinceTodoChange = 0;
+  let lastSummaryIdSeen = transcript.findLast(
+    (message) => message.contextSummary !== undefined,
+  )?.id;
+  const resetStatusAnnouncementStateOnCompaction = () => {
+    const currentSummaryId = transcript.findLast(
+      (message) => message.contextSummary !== undefined,
+    )?.id;
+    if (currentSummaryId !== lastSummaryIdSeen) {
+      lastSummaryIdSeen = currentSummaryId;
+      lastAnnouncedPageContextSignature = undefined;
+      turnsSinceTodoReminder = AGENT_STATUS_TODO_REMINDER_INTERVAL;
+    }
+  };
   const verifyAuthority = async () => {
     if (options.verifyAuthority && !(await options.verifyAuthority())) {
       throw new Error("Agent run authority is no longer valid");
@@ -1032,8 +1054,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         promptEnvelope: steer.promptEnvelope,
       });
       transcript.push(message);
+      userTurnsSinceTodoChange += 1;
       await options.checkpoint({ type: "steering", message });
     }
+    resetStatusAnnouncementStateOnCompaction();
+    ensureTranscriptCurrentDateRollover(transcript, conversationId);
     const projectTranscript = (fixedInputTokens = 0, completeHistory = false) =>
       projectModelContext(transcript, {
         fixedInputTokens,
@@ -1055,7 +1080,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       ? createMessage(
           conversationId,
           "user",
-          '<wa_control source="budget-delivery" trust="runtime">时间或轮次预算即将耗尽，本轮为最终交付轮（已暂停所有工具调用）。请立即基于目前已核实的页面事实与工具结果，直接输出完整、准确的最终回答（如任务指定了 JSON/格式要求请严格遵守）；未完成或缺失的部分请如实说明，切勿编造。</wa_control>',
+          '<duoflow_control source="budget-delivery" trust="runtime">时间或轮次预算即将耗尽，本轮为最终交付轮（已暂停所有工具调用）。请立即基于目前已核实的页面事实与工具结果，直接输出完整、准确的最终回答（如任务指定了 JSON/格式要求请严格遵守）；未完成或缺失的部分请如实说明，切勿编造。</duoflow_control>',
         )
       : undefined;
     const isProgressCheckpointTurn =
@@ -1066,7 +1091,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       ? createMessage(
           conversationId,
           "user",
-          `<wa_control source="progress-checkpoint" trust="runtime">长链路进度检查点（第 ${turns} 轮）：较早的页面快照与长文本将按 epoch 自动折叠。请先收敛思路——把已核实的关键事实/数据、剩余未满足的原子约束以及已排除的无效路径简明沉淀到 \`update_agent_status\`（或在下一步聚焦推进剩余约束，避免重复翻页与偏离主路径）。</wa_control>`,
+          `<duoflow_control source="progress-checkpoint" trust="runtime">长链路进度检查点（第 ${turns} 轮）：较早的页面快照与长文本将按 epoch 自动折叠。请先收敛思路——把已核实的关键事实/数据、剩余未满足的原子约束以及已排除的无效路径简明沉淀到 \`update_agent_status\`（或在下一步聚焦推进剩余约束，避免重复翻页与偏离主路径）。</duoflow_control>`,
         )
       : undefined;
     const transientMessages = [
@@ -1088,6 +1113,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       sessionId,
       ...(currentMessageId === undefined ? {} : { currentMessageId }),
     };
+    let turnStatusCommitted = false;
+    let turnPageContextSignature: string | undefined;
+    let turnTodoSignature: string | undefined;
+    let turnTodoIncluded = false;
     const prepareRequest = async (messages: CanonicalMessage[]): Promise<ModelMessage[]> => {
       const statusInput = await options.getAgentStatus?.({ iteration: turns, toolCalls });
       latestStatusInput = statusInput;
@@ -1096,9 +1125,29 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           ? undefined
           : (() => {
               const snapshot = buildAgentStatusSnapshot(statusInput);
-              return Object.keys(snapshot).length === 0
-                ? undefined
-                : createAgentStatusMessage(conversationId, snapshot);
+              if (Object.keys(snapshot).length === 0) return undefined;
+              const pageSignature = computePageContextSignature(snapshot.pageContext);
+              const todoSignature = computeTodoSignature(snapshot.todo);
+              const includePageContext =
+                pageSignature !== undefined && pageSignature !== lastAnnouncedPageContextSignature;
+              let includeTodo = false;
+              if (todoSignature !== undefined) {
+                if (todoSignature !== lastTodoSignature) {
+                  includeTodo = true;
+                } else if (
+                  userTurnsSinceTodoChange < AGENT_STATUS_TODO_STALE_USER_TURNS &&
+                  turnsSinceTodoReminder >= AGENT_STATUS_TODO_REMINDER_INTERVAL
+                ) {
+                  includeTodo = true;
+                }
+              }
+              turnPageContextSignature = pageSignature;
+              turnTodoSignature = todoSignature;
+              turnTodoIncluded = includeTodo;
+              return createModelAgentStatusMessage(conversationId, snapshot, undefined, {
+                includePageContext,
+                includeTodo,
+              });
             })();
       const statusIndex = Math.min(projectedMessages.length, messages.length);
       const requestMessages =
@@ -1115,6 +1164,26 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           : { ...message, sourceMessageId: (message as CanonicalMessage).id },
       );
       return outputRecovery ? [...linked, outputRecovery] : linked;
+    };
+    const commitTurnStatusAnnouncement = () => {
+      if (turnStatusCommitted) return;
+      turnStatusCommitted = true;
+      if (turnPageContextSignature !== undefined) {
+        lastAnnouncedPageContextSignature = turnPageContextSignature;
+      }
+      if (turnTodoSignature === undefined) {
+        lastTodoSignature = undefined;
+        turnsSinceTodoReminder = 0;
+        userTurnsSinceTodoChange = 0;
+      } else if (turnTodoSignature !== lastTodoSignature) {
+        lastTodoSignature = turnTodoSignature;
+        turnsSinceTodoReminder = 0;
+        userTurnsSinceTodoChange = 0;
+      } else if (turnTodoIncluded) {
+        turnsSinceTodoReminder = 0;
+      } else {
+        turnsSinceTodoReminder += 1;
+      }
     };
     let requestMessages = await prepareRequest(modelMessages);
     let estimatedPromptTokens = estimateModelRequestTokens({
@@ -1222,6 +1291,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         if (recovery.messages.some((message) => message.conversationId !== conversationId))
           throw new Error("Context recovery changed conversation ownership");
         transcript.splice(0, transcript.length, ...recovery.messages);
+        resetStatusAnnouncementStateOnCompaction();
       }
       const projectedTokens = estimateModelRequestTokens({
         messages: projectedMessages,
@@ -1263,6 +1333,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           { providerCode: "context_window_fixed_overflow" },
         );
       await options.checkpoint({ type: "model-request", estimatedPromptTokens, contextWindow });
+      commitTurnStatusAnnouncement();
       const roundController = new AbortController();
       const onOuterAbort = () => roundController.abort(signal.reason);
       if (signal.aborted) {
@@ -1535,7 +1606,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         outputRecovery = {
           role: "user",
           content:
-            '<wa_control source="empty-response-recovery">上一轮模型返回了空响应。请基于现有工具结果继续执行下一步工具调用，或直接输出完整的最终答复。</wa_control>',
+            '<duoflow_control source="empty-response-recovery">上一轮模型返回了空响应。请基于现有工具结果继续执行下一步工具调用，或直接输出完整的最终答复。</duoflow_control>',
         };
         continue;
       }
@@ -1639,7 +1710,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       outputLimitRecoveries++;
       outputRecovery = {
         role: "user",
-        content: `<wa_control source="output-limit-recovery">上一轮输出长度预算耗尽，全部工具调用均未执行。恢复 ${outputLimitRecoveries}/2：请重新生成完整且更短的工具参数，禁止拼接半截 JSON；长文件分段 write/append 或使用已有 fileRef。文本可接续已显示内容。继续遵循原用户指令和授权，截断不构成新授权。</wa_control>`,
+        content: `<duoflow_control source="output-limit-recovery">上一轮输出长度预算耗尽，全部工具调用均未执行。恢复 ${outputLimitRecoveries}/2：请重新生成完整且更短的工具参数，禁止拼接半截 JSON；长文件分段 write/append 或使用已有 fileRef。文本可接续已显示内容。继续遵循原用户指令和授权，截断不构成新授权。</duoflow_control>`,
       };
       await options.checkpoint({
         type: "notice",
@@ -1668,7 +1739,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       reasoningOnlyRecoveries += 1;
       outputRecovery = {
         role: "user",
-        content: `<wa_control source="reasoning-only-recovery">上一轮只输出了思考过程，没有发出工具调用或正文答复。请立即直接发出下一步工具调用，或直接向用户说明当前结果/阻断原因。</wa_control>`,
+        content: `<duoflow_control source="reasoning-only-recovery">上一轮只输出了思考过程，没有发出工具调用或正文答复。请立即直接发出下一步工具调用，或直接向用户说明当前结果/阻断原因。</duoflow_control>`,
       };
       continue;
     }
@@ -1706,6 +1777,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
                 message.kind !== "background-tab-outcome" &&
                 message.contextSummary === undefined &&
                 message.promptEnvelope === undefined &&
+                !message.content.trim().startsWith("<duoflow_control") &&
                 !message.content.trim().startsWith("<wa_control"),
             )?.content ?? "";
         const preFinishAudit = evaluatePreFinishAudit({
@@ -2156,7 +2228,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       deferredNoProgressNudge = createMessage(
         conversationId,
         "user",
-        `<wa_control source="no-progress-warning">${warningText}</wa_control>`,
+        `<duoflow_control source="no-progress-warning">${warningText}</duoflow_control>`,
       );
       await options.checkpoint({ type: "notice", message: notice });
     } else if (stagnationWarning) {
@@ -2168,7 +2240,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       deferredNoProgressNudge = createMessage(
         conversationId,
         "user",
-        `<wa_control source="stagnation-guard">${stagnationWarning}</wa_control>`,
+        `<duoflow_control source="stagnation-guard">${stagnationWarning}</duoflow_control>`,
       );
       await options.checkpoint({ type: "notice", message: notice });
     }

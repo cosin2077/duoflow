@@ -222,6 +222,24 @@ describe("OpenAiResponsesProvider", () => {
     expect(o3NoThinking.reasoning).toEqual({ effort: "low" });
   });
 
+  it("omits prompt_cache_key when cacheControlMode is none and preserves it for read_only", () => {
+    const noneBody = buildOpenAiResponsesRequestBody("gpt-5", {
+      sessionId: "sess-123",
+      messages: [{ role: "user", content: "hi" }],
+      tools: [],
+      cacheControlMode: "none",
+    });
+    expect(noneBody.prompt_cache_key).toBeUndefined();
+
+    const readOnlyBody = buildOpenAiResponsesRequestBody("gpt-5", {
+      sessionId: "sess-123",
+      messages: [{ role: "user", content: "hi" }],
+      tools: [],
+      cacheControlMode: "read_only",
+    });
+    expect(readOnlyBody.prompt_cache_key).toBe("sess-123");
+  });
+
   it("streams reasoning, text, usage (with cache & reasoning tokens), and completed finish", async () => {
     let capturedUrl = "";
     let capturedAuth = "";

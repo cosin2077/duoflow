@@ -174,7 +174,7 @@ export function expandComposerSlashPrompt(text: string): string {
     const mode = match?.[1] === "梗" ? "culture" : match?.[1] === "术语" ? "terms" : "all";
     const limit =
       match?.[1] && /^\d+$/u.test(match[1]) ? Math.max(1, Math.min(30, Number(match[1]))) : 15;
-    return `<wa_control source="slash-command" trust="runtime" ephemeral="true">\n## 运行时控制\n\n\`\`\`json\n${JSON.stringify({ action: "explain", mode, limit })}\n\`\`\`\n</wa_control>`;
+    return `<duoflow_control source="slash-command" trust="runtime" ephemeral="true">\n## 运行时控制\n\n\`\`\`json\n${JSON.stringify({ action: "explain", mode, limit })}\n\`\`\`\n</duoflow_control>`;
   }
   if (command.action === "export") return "";
   return text;

@@ -231,7 +231,7 @@ export function buildOpenAiResponsesRequestBody(
     }
   }
 
-  if (request.sessionId?.trim()) {
+  if (request.cacheControlMode !== "none" && request.sessionId?.trim()) {
     body.prompt_cache_key = request.sessionId.trim();
   }
 

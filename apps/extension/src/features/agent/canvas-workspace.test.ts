@@ -163,30 +163,41 @@ describe("canvas-workspace detection and prompt/tool slimming", () => {
   });
 });
 
-describe("epoch screenshot pruning (KV prompt cache stability)", () => {
-  it("keeps cutoff identical across 6 consecutive screenshot additions after high-water", () => {
+describe("hysteresis screenshot pruning (KV prompt cache stability)", () => {
+  it("keeps cutoff identical across 7 consecutive screenshot additions after high-water and applies byte hysteresis", () => {
     const sizes12 = Array.from({ length: 12 }, () => 10_000);
     expect([...selectEpochRetainedImageIndices(sizes12)].sort((a, b) => a - b)).toEqual([
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
     ]);
 
-    // Counts 13..18 must all share epoch cutoff = 6
-    for (let n = 13; n <= 18; n += 1) {
+    // Count 13 crosses highWater=12 -> drops oldest down to lowWater=6 (cutoff=7).
+    // Counts 13..19 all share cutoff = 7 (zero prefix mutation across 7 consecutive turns).
+    for (let n = 13; n <= 19; n += 1) {
       const retained = [
         ...selectEpochRetainedImageIndices(Array.from({ length: n }, () => 10_000)),
       ].sort((a, b) => a - b);
-      expect(retained[0]).toBe(6);
+      expect(retained[0]).toBe(7);
       expect(retained[retained.length - 1]).toBe(n - 1);
     }
 
-    // Counts 19..24 must all share epoch cutoff = 12
-    for (let n = 19; n <= 24; n += 1) {
+    // Count 20 crosses highWater=12 again -> drops oldest down to lowWater=6 (cutoff=14).
+    for (let n = 20; n <= 26; n += 1) {
       const retained = [
         ...selectEpochRetainedImageIndices(Array.from({ length: n }, () => 10_000)),
       ].sort((a, b) => a - b);
-      expect(retained[0]).toBe(12);
+      expect(retained[0]).toBe(14);
       expect(retained[retained.length - 1]).toBe(n - 1);
     }
+
+    // Byte hysteresis: 300B x 3 = 900B <= 1000B -> keep all; 4th -> 1200B > 1000B -> prune to <= 500B ({3});
+    // 5th & 6th stay <= 1000B with cutoff=3 untouched.
+    const opts = { highWater: 12, lowWater: 6, maxBytes: 1_000, lowWaterBytes: 500 };
+    expect([...selectEpochRetainedImageIndices([300, 300, 300], opts)]).toEqual([0, 1, 2]);
+    expect([...selectEpochRetainedImageIndices([300, 300, 300, 300], opts)]).toEqual([3]);
+    expect([...selectEpochRetainedImageIndices([300, 300, 300, 300, 300], opts)]).toEqual([3, 4]);
+    expect([...selectEpochRetainedImageIndices([300, 300, 300, 300, 300, 300], opts)]).toEqual([
+      3, 4, 5,
+    ]);
   });
 });
 

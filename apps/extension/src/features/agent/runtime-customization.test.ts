@@ -150,7 +150,7 @@ describe("Agent runtime customization", () => {
     expect(contextMessages).toHaveLength(1);
     const parsedMemory = parsePromptEnvelopeXml(String(contextMessages?.[0]));
     expect(parsedMemory).toMatchObject({
-      tag: "wa_context",
+      tag: "duoflow_context",
       kind: "context",
       attrs: {
         source: "memory",
@@ -397,7 +397,7 @@ describe("Agent runtime customization", () => {
     expect(runtime.systemPrompt).not.toContain("Agent 记录：回答时给出来源。");
     const parsed = parsePromptEnvelopeXml(runtime.contextMessages[0] ?? "");
     expect(parsed).toMatchObject({
-      tag: "wa_context",
+      tag: "duoflow_context",
       kind: "context",
       attrs: { source: "memory", trust: "persistent" },
     });
@@ -998,17 +998,70 @@ it("injects published and enabled site skill guides into contextMessages while o
   ]);
 });
 
-it("includes current local date context at the end of base system prompt for cross-day prefix caching", () => {
+it("keeps base system prompt date-free and injects current local date as an append-only context message", () => {
   const settings = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
   const runtime = buildAgentRuntimeCustomization(settings, "https://example.test", new Set());
-  expect(runtime.systemPrompt).toMatch(
-    /当前日期：\d{4}-\d{2}-\d{2}（[A-Za-z]+，UTC[+-]\d{2}:\d{2}）/,
-  );
+  expect(runtime.systemPrompt).not.toMatch(/当前日期：/u);
   expect(runtime.systemPrompt).toContain("结构化筛选与站内 UI 优先");
-  const dateIndex = runtime.systemPrompt.indexOf("当前日期：");
-  const boundaryIndex = runtime.systemPrompt.indexOf("## 运行与安全边界");
-  expect(boundaryIndex).toBeGreaterThan(0);
-  expect(dateIndex).toBeGreaterThan(boundaryIndex);
+
+  const conversationId = createId("conversation");
+  const day1 = new Date(2026, 4, 10, 23, 50, 0).getTime();
+  const day2 = new Date(2026, 4, 11, 0, 10, 0).getTime();
+  const conversation = ConversationSchema.parse({
+    id: conversationId,
+    title: "跨天会话",
+    revision: 1,
+    createdAt: day1,
+    updatedAt: day2,
+  });
+  const history = [
+    CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "第一天的问题",
+      createdAt: day1,
+      updatedAt: day1,
+    }),
+    CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "assistant",
+      content: "第一天的回复",
+      createdAt: day1 + 5_000,
+      updatedAt: day1 + 5_000,
+    }),
+    CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "第二天继续",
+      createdAt: day2,
+      updatedAt: day2,
+    }),
+  ];
+  const prepared = buildRuntimeModelContext(
+    conversation,
+    history,
+    false,
+    [],
+    {
+      contextMessages: runtime.contextMessages,
+      transientContextMessages: runtime.transientContextMessages,
+      systemPrompt: runtime.systemPrompt,
+      tools: runtime.tools.map(({ definition }) => definition),
+    },
+    day2,
+    true,
+    "https://example.test",
+  );
+  const dateMessages = prepared.messages.filter((m) =>
+    m.content.includes('<duoflow_context source="current-date"'),
+  );
+  expect(dateMessages).toHaveLength(2);
+  expect(dateMessages[0]?.content).toContain("2026-05-10");
+  expect(dateMessages[1]?.content).toContain("日期已更新");
+  expect(dateMessages[1]?.content).toContain("2026-05-11");
 });
 
 it("keeps prefix memory byte-identical across queries and places per-turn recall in transient tail messages", () => {
@@ -1159,6 +1212,6 @@ it("keeps prefix memory byte-identical across queries and places per-turn recall
   expect(prepared.messages.some((m) => m.content.includes("核心用户画像卡"))).toBe(true);
   expect(prepared.messages.some((m) => m.content.includes("memory-recall"))).toBe(false);
   expect(prepared.transient).toHaveLength(1);
-  expect(prepared.transient[0]?.content).toContain('<wa_context source="memory-recall"');
+  expect(prepared.transient[0]?.content).toContain('<duoflow_context source="memory-recall"');
   expect(prepared.transient[0]?.content).toContain("生产环境改为每周四发布");
 });
