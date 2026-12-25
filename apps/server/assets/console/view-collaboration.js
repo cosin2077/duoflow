@@ -94,7 +94,7 @@ function trace(nodes, id, clientMap) {
     if (visited.has(node.taskId)) continue;
     visited.add(node.taskId);
     const elapsed =
-      node.finishedAt === null
+      !Number.isFinite(node.finishedAt) || !Number.isFinite(node.createdAt)
         ? ""
         : ` · ${((node.finishedAt - node.createdAt) / 1000).toFixed(1)}s`;
     rows.push(`<article class="df-trace ${id === node.taskId ? "is-current" : ""}" style="margin-inline-start:${Math.min(depth, 5) * 12}px">

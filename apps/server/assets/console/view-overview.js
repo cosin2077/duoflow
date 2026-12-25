@@ -69,8 +69,14 @@ function computeOverviewData(ctx) {
   const scheduledCount = Number(remote.scheduledCount ?? a2a.scheduledCount ?? 0);
   const attentionCount = Number(remote.attentionCount ?? a2a.attentionCount ?? 0);
   const quotaPct =
-    storage.quotaBytes > 0
-      ? Math.min(100, Math.round((storage.usageBytes / storage.quotaBytes) * 100))
+    Number(storage.quotaBytes) > 0
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round((Number(storage.usageBytes || 0) / Number(storage.quotaBytes)) * 100),
+          ),
+        )
       : 0;
   return {
     remote,

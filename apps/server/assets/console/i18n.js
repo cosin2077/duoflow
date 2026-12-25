@@ -1385,6 +1385,7 @@ export function formatTaskStatus(status) {
   if (currentLocale !== "zh-CN") return status || "unknown";
   if (s === "uncertain") return "结果未确认";
   if (s === "running") return "运行中";
+  if (s === "scheduled") return "预约中";
   if (s === "queued") return "排队中";
   if (s === "claimed") return "已领取";
   if (s === "dispatched") return "已下发";

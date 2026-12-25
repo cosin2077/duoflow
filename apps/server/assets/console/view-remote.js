@@ -669,8 +669,15 @@ function getActiveTaskErrorText(activeTask) {
   return activeTask.error ? String(activeTask.error) : "";
 }
 
+function formatTaskResultText(result) {
+  if (result == null) return "";
+  if (typeof result === "string") return result;
+  if (typeof result === "object" && typeof result.text === "string") return result.text;
+  return prettyJson(result);
+}
+
 function getStreamCopyText(activeTask) {
-  const taskResult = activeTask?.result ? String(activeTask.result) : "";
+  const taskResult = formatTaskResultText(activeTask?.result);
   if (
     activeTask &&
     TERMINAL_STATUSES.has(activeTask.status) &&
@@ -776,7 +783,7 @@ function filterRemoteTasks(tasks) {
 
 export function getStreamDisplayOutput(activeTask) {
   const activeRunning = isTaskActive(activeTask);
-  const taskResult = activeTask?.result ? String(activeTask.result) : "";
+  const taskResult = formatTaskResultText(activeTask?.result);
   if (
     activeTask &&
     TERMINAL_STATUSES.has(activeTask.status) &&
@@ -2559,7 +2566,7 @@ function renderRecentTasksCard(locale) {
                             <span class="df-pill ${statusPillClass(task.status)}">${esc(formatTaskStatus(task.status))}</span>
                             ${isA2aTask(task) ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
                             ${blockInfo ? `<span class="df-pill ${blockInfo.pillClass}">${esc(blockInfo.label)}</span>` : ""}
-                            <span class="df-pill mono">${esc(task.action)}</span>
+                            ${task.action ? `<span class="df-pill mono">${esc(task.action)}</span>` : ""}
                             <span class="truncate">${esc(task.input?.text || task.taskId)}</span>
                           </div>
                           <div class="df-row-meta">

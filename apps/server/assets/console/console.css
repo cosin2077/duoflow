@@ -2406,6 +2406,7 @@ textarea {
 }
 
 .df-stream-card {
+  flex-shrink: 0;
   background: var(--bg-surface);
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-md);
@@ -2443,6 +2444,7 @@ textarea {
 }
 
 .df-shot-card {
+  flex-shrink: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -2651,6 +2653,7 @@ textarea {
 }
 
 .df-msg-card {
+  flex-shrink: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -3578,7 +3581,7 @@ textarea {
   .df-fleet-rail {
     border-right: 0;
     border-bottom: 1px solid var(--border);
-    max-height: 260px;
+    max-height: 288px;
     overflow: hidden;
   }
   .df-chord-pill {
@@ -4039,6 +4042,7 @@ textarea {
 }
 
 .df-insights-panel {
+  flex-shrink: 0;
   margin: 10px 20px 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -5256,6 +5260,10 @@ textarea {
   background: var(--bg-app);
 }
 
+.df-chat-messages > * {
+  flex-shrink: 0;
+}
+
 .df-chat-welcome {
   margin: auto;
   max-width: 600px;
@@ -5336,6 +5344,7 @@ textarea {
 }
 
 .df-chat-bubble {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -5380,6 +5389,20 @@ textarea {
   font-size: 12.5px;
   line-height: 1.6;
   color: var(--text-primary);
+}
+
+.df-chat-bubble-streaming .df-stream-error,
+.df-chat-bubble-streaming .df-stream-notice {
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(244, 63, 94, 0.28);
+}
+
+.df-chat-bubble-streaming .df-stream-notice {
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.df-chat-bubble-streaming .df-stream-notice.is-danger {
+  border-color: rgba(244, 63, 94, 0.28);
 }
 
 .df-chat-bubble-streaming .df-stream-output {
@@ -6127,6 +6150,13 @@ textarea {
 .df-a2a-url svg {
   flex-shrink: 0;
   color: var(--accent-text);
+}
+
+.df-a2a-url > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .df-cap-chip {
