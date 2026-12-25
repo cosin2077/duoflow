@@ -2274,4 +2274,141 @@ describe("Manual-only Live isolation, multi-turn session, safety guards, and pas
     expect(onRunTerminal).toHaveBeenCalledTimes(1);
     await database.delete();
   });
+
+  it("preserves existing conversation messages when startManualLive receives conversationId without runId and injects memory context into Live", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const { workflow, supervisor } = await createTestWorkflow({
+      sockets,
+      createdBodies,
+      loadRuntimeContext: async () => ({
+        systemPrompt: "Base system prompt",
+        contextMessages: [
+          '<duoflow_context source="memory" trust="persistent">\n{"global":{"preferredLanguage":"zh-CN","note":"始终使用简洁中文"}}\n</duoflow_context>',
+        ],
+        tools: [],
+      }),
+      providerStream: vi.fn(async function* () {
+        yield { type: "text" as const, delta: "普通模式已记录关键标识 MEM-7741。" };
+        yield {
+          type: "finish" as const,
+          reason: "stop" as const,
+          usage: { inputTokens: 10, outputTokens: 8, totalTokens: 18 },
+        };
+      }),
+    });
+
+    const target = PageTargetSchema.parse({
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_conv_only",
+      url: "https://example.test/orders",
+    });
+
+    const normal1 = await workflow.start({
+      prompt: "帮我记住当前工单号 TICKET-8842",
+      target,
+    });
+    await waitFor(async () => (await supervisor.getRun(normal1.run.id))?.status === "completed");
+
+    // Start Live passing ONLY conversationId (no runId): MUST reuse existing history instead of wiping messages!
+    const liveStarted = await workflow.startManualLive({
+      target,
+      conversationId: normal1.conversation.id,
+    });
+    expect(liveStarted.snapshot.conversation.id).toBe(normal1.conversation.id);
+    expect(liveStarted.snapshot.messages.length).toBeGreaterThanOrEqual(2);
+    expect(liveStarted.snapshot.messages.some((m) => m.content.includes("TICKET-8842"))).toBe(true);
+    expect(liveStarted.snapshot.messages.some((m) => m.content.includes("MEM-7741"))).toBe(true);
+
+    const liveSystemInstruction = String(createdBodies[0]?.system_instruction ?? "");
+    expect(liveSystemInstruction).toContain("TICKET-8842");
+    expect(liveSystemInstruction).toContain("MEM-7741");
+    expect(liveSystemInstruction).toContain('<duoflow_context source="memory"');
+    expect(liveSystemInstruction).toContain("始终使用简洁中文");
+
+    await workflow.stopManualLive("user_stopped");
+  });
+
+  it("persists substantial partial assistant output with [interrupted] marker on output.interrupted so subsequent Normal turns keep context", async () => {
+    const sockets: FakeLiveSocket[] = [];
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const seenNormalPrompts: string[] = [];
+
+    const { workflow, supervisor } = await createTestWorkflow({
+      sockets,
+      createdBodies,
+      providerStream: vi.fn(async function* (request: {
+        messages: Array<{ role: string; content: string }>;
+      }) {
+        seenNormalPrompts.push(request.messages.map((m) => `${m.role}:${m.content}`).join("\n"));
+        yield { type: "text" as const, delta: "已按你打断前看到的方案二继续执行。" };
+        yield {
+          type: "finish" as const,
+          reason: "stop" as const,
+          usage: { inputTokens: 12, outputTokens: 8, totalTokens: 20 },
+        };
+      }),
+    });
+
+    const target = PageTargetSchema.parse({
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc_interrupt",
+      url: "https://example.test/dashboard",
+    });
+
+    const liveStarted = await workflow.startManualLive({ target });
+    await workflow.sendManualLiveMessage({
+      text: "给我两个修复方案",
+      conversationId: liveStarted.snapshot.conversation.id,
+      runId: liveStarted.snapshot.run.id,
+    });
+
+    const ws = sockets[0];
+    expect(ws).toBeDefined();
+    ws?.emitServer({
+      event_type: "output.transcript.start",
+      transcript_id: "t_int_1",
+      source: "model",
+    });
+    ws?.emitServer({
+      event_type: "output.transcript.delta",
+      transcript_id: "t_int_1",
+      text: "方案一是直接清理缓存，方案二是在网关层加熔断保护",
+    });
+    await waitFor(() =>
+      (workflow.getManualLiveState().streamingText ?? "").includes("方案二是在网关层加熔断保护"),
+    );
+
+    ws?.emitServer({ event_type: "output.interrupted" });
+    await waitFor(() =>
+      (workflow.getManualLiveState().lastCompletedText ?? "").includes("[interrupted]"),
+    );
+
+    await workflow.stopManualLive("user_stopped");
+
+    // Continue in Normal mode: the interrupted partial answer MUST be visible in conversation history
+    const normalFollowUp = await workflow.continueDraft(
+      liveStarted.snapshot.run.id,
+      "就按你刚才说的方案二来写",
+      target,
+    );
+    await waitFor(
+      async () => (await supervisor.getRun(normalFollowUp.run.id))?.status === "completed",
+    );
+
+    expect(seenNormalPrompts.at(-1)).toContain("方案二是在网关层加熔断保护");
+    expect(seenNormalPrompts.at(-1)).toContain("[interrupted]");
+
+    const finalSnap = await workflow.getSnapshot(normalFollowUp.run.id);
+    expect(
+      finalSnap?.messages.some(
+        (m) =>
+          m.role === "assistant" &&
+          m.content.includes("方案二是在网关层加熔断保护") &&
+          m.content.includes("[interrupted]"),
+      ),
+    ).toBe(true);
+  });
 });

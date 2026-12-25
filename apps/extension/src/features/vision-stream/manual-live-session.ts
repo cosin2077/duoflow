@@ -1420,9 +1420,31 @@ export class ManualLiveSessionController {
 
     if (event.type === "interrupted") {
       this.clearPendingSilentTurnTimer();
+      const partialContent = this.assistantText.trim();
       this.assistantText = "";
+      this.emittedToolInTurn = false;
       this.turnPhase = "listening";
       this.deps.onAudioInterrupt?.();
+      if (partialContent.length >= 12) {
+        const interruptedAt = Date.now();
+        const interruptedMsg: CanonicalMessage = CanonicalMessageSchema.parse({
+          id: createId("message"),
+          conversationId: this.conversationId,
+          role: "assistant",
+          content: `${partialContent}\n\n[interrupted]`,
+          toolCallIds: [],
+          createdAt: interruptedAt,
+          updatedAt: interruptedAt,
+        });
+        await this.deps.checkpoint({
+          type: "assistant",
+          message: interruptedMsg,
+          estimatedPromptTokens: this.totalInputTokens ?? 0,
+          durationMs: Math.max(0, interruptedAt - this.lastTurnStartedAt),
+        });
+        this.lastCompletedMessageId = interruptedMsg.id;
+        this.lastCompletedText = interruptedMsg.content;
+      }
       await this.deps.onTurnActivity?.("idle");
       this.emitState();
       return;

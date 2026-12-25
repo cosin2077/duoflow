@@ -569,24 +569,112 @@ export function isDefaultLiveConversationTitle(title: string): boolean {
   );
 }
 
+const LIVE_PRIOR_TOTAL_BUDGET = 5_000;
+const LIVE_PRIOR_SUMMARY_BUDGET = 1_200;
+const LIVE_PRIOR_TOOL_BUDGET = 1_400;
+const LIVE_PRIOR_MIN_DIALOGUE_BUDGET = 1_600;
+const LIVE_PRIOR_DIALOGUE_CLIP = 640;
+const LIVE_PRIOR_TOOL_CLIP = 420;
+const LIVE_PRIOR_MAX_TOOL_ENTRIES = 3;
+const LIVE_PRIOR_MAX_DIALOGUE_ENTRIES = 16;
+
+function clipLiveContextSnippet(text: string, maxChars: number): string {
+  const normalized = text.replace(/\r\n?/gu, "\n").trim();
+  if (normalized.length <= maxChars) return normalized;
+  if (maxChars <= 1) return normalized.slice(0, Math.max(0, maxChars));
+  return `${normalized.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
 export function buildLivePriorContextSummary(
   messages: readonly CanonicalMessage[],
 ): string | undefined {
   if (messages.length === 0) return undefined;
-  const lines: string[] = [];
-  let charBudget = 2_400;
-  const recent = messages.slice(-14);
-  for (const msg of recent) {
-    if (charBudget <= 0) break;
-    if (msg.role === "user" && msg.content.trim()) {
-      const snippet = msg.content.trim().slice(0, 320);
-      const line = `- User: ${snippet}`;
-      lines.push(line);
-      charBudget -= line.length;
+  const filtered = filterEphemeralSlashCommandHistory(messages);
+  if (filtered.length === 0) return undefined;
+
+  let summaryMessage: CanonicalMessage | undefined;
+  for (let i = filtered.length - 1; i >= 0; i -= 1) {
+    const candidate = filtered[i];
+    if (
+      candidate &&
+      candidate.role === "system" &&
+      candidate.contextSummary &&
+      candidate.content.trim()
+    ) {
+      summaryMessage = candidate;
+      break;
+    }
+  }
+
+  let windowStart = 0;
+  if (summaryMessage?.contextSummary?.throughMessageId) {
+    const throughIdx = filtered.findIndex(
+      (msg) => msg.id === summaryMessage.contextSummary?.throughMessageId,
+    );
+    if (throughIdx >= 0) {
+      windowStart = throughIdx + 1;
+    }
+  }
+
+  const summaryBlock = summaryMessage
+    ? clipLiveContextSnippet(summaryMessage.content, LIVE_PRIOR_SUMMARY_BUDGET)
+    : undefined;
+  const summaryUsed = summaryBlock ? summaryBlock.length : 0;
+
+  type PriorEntry = { index: number; line: string };
+  const selectedTools: PriorEntry[] = [];
+  let toolBudget = LIVE_PRIOR_TOOL_BUDGET;
+  for (
+    let i = filtered.length - 1;
+    i >= windowStart && selectedTools.length < LIVE_PRIOR_MAX_TOOL_ENTRIES && toolBudget > 0;
+    i -= 1
+  ) {
+    const msg = filtered[i];
+    if (!msg || msg.role !== "tool") continue;
+    const rawOutput = (msg.toolResult?.result ?? msg.content).trim();
+    if (!rawOutput) continue;
+    const toolName = msg.toolResult?.name || "tool";
+    const statusSuffix = msg.toolResult?.status === "failed" ? ", failed" : "";
+    const prefix = `- Tool (${toolName}${statusSuffix}): `;
+    const allowedContent = Math.min(LIVE_PRIOR_TOOL_CLIP, toolBudget - prefix.length);
+    if (allowedContent < 24) {
+      if (selectedTools.length > 0) break;
+      continue;
+    }
+    const line = `${prefix}${clipLiveContextSnippet(rawOutput, allowedContent)}`;
+    selectedTools.push({ index: i, line });
+    toolBudget -= line.length;
+  }
+
+  const toolUsed = selectedTools.reduce((sum, entry) => sum + entry.line.length, 0);
+  let dialogueBudget = Math.max(
+    LIVE_PRIOR_MIN_DIALOGUE_BUDGET,
+    LIVE_PRIOR_TOTAL_BUDGET - summaryUsed - toolUsed,
+  );
+  const selectedDialogue: PriorEntry[] = [];
+  for (
+    let i = filtered.length - 1;
+    i >= windowStart && selectedDialogue.length < LIVE_PRIOR_MAX_DIALOGUE_ENTRIES;
+    i -= 1
+  ) {
+    const msg = filtered[i];
+    if (!msg) continue;
+    let line: string | undefined;
+    if (msg.role === "user") {
+      const parts: string[] = [];
+      if (msg.content.trim()) {
+        parts.push(clipLiveContextSnippet(msg.content, LIVE_PRIOR_DIALOGUE_CLIP));
+      }
+      if (msg.artifactIds.length > 0) {
+        parts.push(`[attachments: ${msg.artifactIds.length}]`);
+      }
+      if (parts.length > 0) {
+        line = `- User: ${parts.join(" ")}`;
+      }
     } else if (msg.role === "assistant") {
       const parts: string[] = [];
       if (msg.content.trim()) {
-        parts.push(msg.content.trim().slice(0, 320));
+        parts.push(clipLiveContextSnippet(msg.content, LIVE_PRIOR_DIALOGUE_CLIP));
       }
       if (msg.toolCalls?.length) {
         parts.push(
@@ -597,14 +685,44 @@ export function buildLivePriorContextSummary(
         );
       }
       if (parts.length > 0) {
-        const line = `- Assistant: ${parts.join(" ")}`;
-        lines.push(line);
-        charBudget -= line.length;
+        line = `- Assistant: ${parts.join(" ")}`;
       }
     }
+    if (!line) continue;
+    if (line.length > dialogueBudget) {
+      if (selectedDialogue.length === 0) {
+        selectedDialogue.push({
+          index: i,
+          line: clipLiveContextSnippet(line, dialogueBudget),
+        });
+      }
+      break;
+    }
+    selectedDialogue.push({ index: i, line });
+    dialogueBudget -= line.length;
   }
-  if (lines.length === 0) return undefined;
-  return `## Prior Conversation Context (before entering Live)\nThe user switched this existing conversation into Live mode. Continue seamlessly with this context:\n${lines.join("\n")}`;
+
+  const chronologicalLines = [...selectedTools, ...selectedDialogue]
+    .sort((a, b) => a.index - b.index)
+    .map((entry) => entry.line);
+
+  if (!summaryBlock && chronologicalLines.length === 0) return undefined;
+
+  const sections: string[] = [
+    "## Prior Conversation Context (before entering Live)",
+    "The user switched this existing conversation into Live mode. Continue seamlessly with this context:",
+  ];
+  if (summaryBlock) {
+    sections.push(`### Earlier Summary\n${summaryBlock}`);
+  }
+  if (chronologicalLines.length > 0) {
+    sections.push(
+      summaryBlock
+        ? `### Recent Turns\n${chronologicalLines.join("\n")}`
+        : chronologicalLines.join("\n"),
+    );
+  }
+  return sections.join("\n");
 }
 
 export function enrichLiveToolError(toolName: string, rawMessage: string): string {

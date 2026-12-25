@@ -828,12 +828,37 @@ export class WorkflowManualLiveManager {
       let reuseExisting = false;
       if (input.runId) {
         const existing = await this.host.getSnapshot(input.runId);
-        if (
-          existing &&
-          (existing.run.status === "created" || terminalStatuses.has(existing.run.status))
-        ) {
+        if (existing) {
+          if (existing.run.status !== "created" && !terminalStatuses.has(existing.run.status)) {
+            throw domainError(
+              "CONVERSATION_BUSY",
+              "当前会话存在进行中的任务，请先停止后再开启 Live",
+            );
+          }
           existingConversation = existing.conversation;
           existingMessages = [...existing.messages];
+          reuseExisting = true;
+        }
+      }
+      if (!reuseExisting && input.conversationId) {
+        const existingByConversation = await this.host.conversations.get(input.conversationId);
+        if (existingByConversation) {
+          const latestRunId = existingByConversation.conversation.currentRunId;
+          const latestRun =
+            persistedRuns.find((candidate) => candidate.id === latestRunId) ??
+            (latestRunId ? await this.host.options.supervisor.getRun(latestRunId) : undefined);
+          if (
+            latestRun &&
+            latestRun.status !== "created" &&
+            !terminalStatuses.has(latestRun.status)
+          ) {
+            throw domainError(
+              "CONVERSATION_BUSY",
+              "当前会话存在进行中的任务，请先停止后再开启 Live",
+            );
+          }
+          existingConversation = existingByConversation.conversation;
+          existingMessages = [...existingByConversation.messages];
           reuseExisting = true;
         }
       }
@@ -962,6 +987,18 @@ export class WorkflowManualLiveManager {
           "直接调用 run_skill_guide({ name, mode: 'guide' })",
         ),
       );
+      const LIVE_MEMORY_CONTEXT_CHAR_LIMIT = 2_400;
+      const liveMemoryContextMessages = (runtime?.contextMessages ?? [])
+        .filter(
+          (msg) =>
+            msg.includes('<duoflow_context source="memory"') ||
+            msg.includes('<wa_context source="memory"'),
+        )
+        .map((msg) =>
+          msg.length <= LIVE_MEMORY_CONTEXT_CHAR_LIMIT
+            ? msg
+            : `${msg.slice(0, LIVE_MEMORY_CONTEXT_CHAR_LIMIT - 1).trimEnd()}…`,
+        );
       if (
         liveSkillContextMessages.length > 0 &&
         !liveTools.some((t) => t.name === "run_skill_guide")
@@ -974,6 +1011,7 @@ export class WorkflowManualLiveManager {
       const priorContextSummary = buildLivePriorContextSummary(existingMessages);
       const liveSystemParts = [
         ...(runtime?.systemPrompt ? [runtime.systemPrompt] : []),
+        ...liveMemoryContextMessages,
         ...liveSkillContextMessages,
         ...(target && isPdfViewerUrl(targetUrl) ? [PDF_RUNTIME_SYSTEM_NOTE] : []),
         ...(!target
