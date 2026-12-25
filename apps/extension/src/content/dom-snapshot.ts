@@ -556,7 +556,11 @@ function collectVisibleAlerts(
       if (isHidden(el, ancestorCache)) continue;
       if (options.viewportOnly && !isInViewport(el, view)) continue;
       const raw = (
-        el instanceof HTMLElement ? el.innerText || el.textContent || "" : (el.textContent ?? "")
+        (el instanceof HTMLElement
+          ? el.innerText || el.textContent || ""
+          : (el.textContent ?? "")) ||
+        el.getAttribute("aria-label") ||
+        ""
       )
         .replace(/\s+/gu, " ")
         .trim();

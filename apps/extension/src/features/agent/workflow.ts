@@ -164,6 +164,10 @@ import {
   type ConversationUsageUpdate,
   defaultAgentSettings,
   interruptedToolCallStatuses,
+  MODEL_ESTABLISHED_TRANSPORT_FAILURE_RETRIES,
+  MODEL_PRE_OUTPUT_TIMEOUT_RETRIES,
+  MODEL_RESPONSE_START_TIMEOUT_MS,
+  MODEL_RESPONSE_START_TIMEOUT_RETRIES,
   MODEL_RETRY_BUDGET_MS,
   MODEL_RETRY_MAX_RETRIES,
   PARALLEL_TOOL_NAMES,
@@ -3948,10 +3952,14 @@ export class AgentWorkflow {
           retry: {
             maxRetries: MODEL_RETRY_MAX_RETRIES,
             retryBudgetMs: MODEL_RETRY_BUDGET_MS,
-            preOutputTimeoutRetries: 1,
-            // A wrong API base fails the same way every attempt, so a transport failure gets
-            // one extra try (matching the upstream schedule's first step) instead of six.
+            responseStartTimeoutMs: MODEL_RESPONSE_START_TIMEOUT_MS,
+            responseStartTimeoutRetries: MODEL_RESPONSE_START_TIMEOUT_RETRIES,
+            preOutputTimeoutRetries: MODEL_PRE_OUTPUT_TIMEOUT_RETRIES,
+            // A wrong API base fails the same way every attempt, so a cold-start transport failure
+            // fails fast after 1 retry; once a model turn succeeds in this run, transient network
+            // blips get full backoff retries while DNS failures stay fast-fail.
             transportFailureRetries: 1,
+            establishedTransportFailureRetries: MODEL_ESTABLISHED_TRANSPORT_FAILURE_RETRIES,
             onRetry: async (error, delayMs, attempt, maxRetries) => {
               await this.options.supervisor.setActivity(
                 initial.run.id,

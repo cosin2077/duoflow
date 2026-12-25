@@ -42,9 +42,12 @@ import {
   BROWSER_INTERACTION_TOOLS,
   BROWSER_MUTATION_TOOLS,
   detectEnvironmentBlockSignal,
+  detectPendingLoadingSignal,
   evaluatePreFinishAudit,
   extractMutationCausalIssue,
   type MutationCausalIssue,
+  type PageLoadingSignal,
+  type PreFinishAuditResult,
 } from "./pre-finish-guard";
 import type { SteeringQueue } from "./steering";
 import { projectToolOutput } from "./tool-output";
@@ -253,6 +256,12 @@ export interface ModelRetryOptions {
    * far below `maxRetries` instead of burning the whole backoff schedule.
    */
   transportFailureRetries?: number;
+  /**
+   * Additional attempts allowed for transient network transport failures after at least
+   * one model turn has already succeeded in this run (proving the API endpoint is valid).
+   * DNS failures still stay capped at `transportFailureRetries`.
+   */
+  establishedTransportFailureRetries?: number;
   /** Fixed delay, or a function returning a delay, before the next attempt. */
   retryDelayMs?: number | ((attempt: number, error: unknown) => number);
   onRetry?: (
@@ -631,6 +640,7 @@ async function collectRoundWithRetry(
   onProgress?: (progress: Pick<CollectedRound, "content" | "reasoning" | "calls">) => Promise<void>,
   onGenerationProgress?: () => void,
   onInterruptedUsage?: (usage: Usage, durationMs: number) => Promise<void> | void,
+  hasEstablishedConnection = false,
 ): Promise<CollectedRound> {
   const retry = { ...DEFAULT_MODEL_RETRY, ...(options ?? {}) };
   const maxRetries = Math.max(0, Math.floor(Number(retry.maxRetries) || 0));
@@ -649,6 +659,10 @@ async function collectRoundWithRetry(
   const transportFailureRetries = Math.max(
     0,
     Math.floor(Number(retry.transportFailureRetries) || 0),
+  );
+  const establishedTransportFailureRetries = Math.max(
+    transportFailureRetries,
+    Math.floor(Number(retry.establishedTransportFailureRetries ?? Math.min(maxRetries, 3)) || 0),
   );
   const startedAt = Date.now();
   let lastError: unknown;
@@ -764,21 +778,27 @@ async function collectRoundWithRetry(
         await onInterruptedUsage?.(lastUsage, Math.max(0, Date.now() - attemptStartedAt));
       }
       if (signal.aborted) throw signal.reason ?? lastError;
+      const transportKind = transportFailureKind(lastError);
       const phaseRetryLimit =
         timeoutError?.timeoutPhase === "response_start"
           ? responseStartTimeoutRetries
-          : timeoutError?.timeoutPhase === "pre_output"
+          : timeoutError?.timeoutPhase === "pre_output" ||
+              timeoutError?.timeoutPhase === "stream_idle"
             ? preOutputTimeoutRetries
-            : transportFailureKind(lastError) !== undefined
-              ? transportFailureRetries
-              : maxRetries;
+            : transportKind === "network" && hasEstablishedConnection
+              ? establishedTransportFailureRetries
+              : transportKind !== undefined
+                ? transportFailureRetries
+                : maxRetries;
       const effectiveRetryLimit = Math.min(maxRetries, phaseRetryLimit);
       const remainingBudget = retryBudgetMs - Math.max(0, Date.now() - startedAt);
       const canRetryBeforeVisibleOutput =
-        timeoutError === undefined &&
+        (timeoutError === undefined || timeoutError.timeoutPhase === "stream_idle") &&
         retryableProviderFailure(lastError) &&
         (!outputOrToolProgressed ||
-          (!visibleTextProgressed && isMalformedProviderJsonError(lastError)));
+          (timeoutError === undefined &&
+            !visibleTextProgressed &&
+            isMalformedProviderJsonError(lastError)));
       if (
         (progressed && !canRetryBeforeVisibleOutput) ||
         !retryableProviderFailure(lastError) ||
@@ -971,10 +991,12 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       ? Math.max(0, timeBudgetMs - deliveryReserveMs)
       : undefined;
   let toolCalls = 0;
+  let hasSucceededModelTurn = false;
   let browserInteractionCalls = 0;
   let browserMutationCalls = 0;
   let lastMutationIssue: MutationCausalIssue | undefined;
-  let preFinishAuditsUsed = 0;
+  let lastPageLoadingSignal: PageLoadingSignal | undefined;
+  const usedPreFinishAuditReasons = new Set<PreFinishAuditResult["reason"]>();
   let latestStatusInput: AgentStatusProjectionInput | undefined;
   let envBlockHost = "";
   let consecutiveEnvBlockSnapshots = 0;
@@ -1031,8 +1053,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       outputRecovery = undefined;
       monitorHandoffUserId = undefined;
       consecutiveObservationOnlyTurns = 0;
-      preFinishAuditsUsed = 0;
+      usedPreFinishAuditReasons.clear();
       lastMutationIssue = undefined;
+      lastPageLoadingSignal = undefined;
       consecutiveEnvBlockSnapshots = 0;
       envBlockWarned = false;
       visitedNavKeys.clear();
@@ -1368,6 +1391,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             ? undefined
             : (usage, durationMs) =>
                 options.onInterruptedUsage?.(usage, durationMs, estimatedPromptTokens),
+          hasSucceededModelTurn,
         );
       } catch (error) {
         if (
@@ -1440,6 +1464,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       }
     }
     await verifyAuthority();
+    hasSucceededModelTurn = true;
     outputRecovery = undefined;
     const finishKind = completionKind(round.finishReason);
     const invalidToolBatch =
@@ -1763,7 +1788,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       if (
         options.preFinishGuard !== false &&
         !deliveryOnlyTurn &&
-        preFinishAuditsUsed < 1 &&
+        usedPreFinishAuditReasons.size < 2 &&
         turns < maxTurns &&
         browserInteractionCalls > 0 &&
         !(await options.hasQueuedInstructions?.())
@@ -1786,12 +1811,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           browserInteractionCalls,
           browserMutationCalls,
           lastMutationIssue,
+          lastPageLoadingSignal,
           statusInput: latestStatusInput,
+          excludedReasons: usedPreFinishAuditReasons,
         });
         if (preFinishAudit) {
           await verifyAuthority();
           signal.throwIfAborted();
-          preFinishAuditsUsed += 1;
+          usedPreFinishAuditReasons.add(preFinishAudit.reason);
           outputRecovery = {
             role: "user",
             content: preFinishAudit.controlMessage,
@@ -2045,9 +2072,26 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             call.name === "page_snapshot" ||
             ((call.name === "navigate" ||
               call.name === "go_back" ||
+              call.name === "go_forward" ||
               call.name === "page_batch_actions") &&
               typeof result.observation === "string" &&
               result.observation.includes('"snapshot":{'));
+          if (hasEmbeddedSnapshot || call.name === "get_page_text") {
+            lastPageLoadingSignal = detectPendingLoadingSignal(call.name, result.observation);
+          } else if (call.name === "take_screenshot") {
+            lastPageLoadingSignal = undefined;
+          } else if (
+            call.name === "navigate" ||
+            call.name === "go_back" ||
+            call.name === "go_forward"
+          ) {
+            lastPageLoadingSignal = detectPendingLoadingSignal(call.name, result.observation);
+          } else if (BROWSER_MUTATION_TOOLS.has(call.name)) {
+            const mutationLoadingSignal = detectPendingLoadingSignal(call.name, result.observation);
+            if (mutationLoadingSignal) {
+              lastPageLoadingSignal = mutationLoadingSignal;
+            }
+          }
           if (hasEmbeddedSnapshot) {
             const blockSignal = detectEnvironmentBlockSignal(result.observation);
             if (blockSignal) {

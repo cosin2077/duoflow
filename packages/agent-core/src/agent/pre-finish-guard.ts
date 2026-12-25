@@ -46,17 +46,29 @@ export interface MutationCausalIssue {
   failedRequests: string[];
 }
 
+export interface PageLoadingSignal {
+  toolName: string;
+  indicator: string;
+}
+
 export interface PreFinishAuditInput {
   userInstruction: string;
   assistantDraft: string;
   browserInteractionCalls: number;
   browserMutationCalls: number;
   lastMutationIssue?: MutationCausalIssue | undefined;
+  lastPageLoadingSignal?: PageLoadingSignal | undefined;
   statusInput?: AgentStatusProjectionInput | undefined;
+  excludedReasons?: ReadonlySet<PreFinishAuditResult["reason"]> | undefined;
 }
 
 export interface PreFinishAuditResult {
-  reason: "json_format" | "mutation_causal_error" | "open_notebook_todo" | "multi_constraint_audit";
+  reason:
+    | "json_format"
+    | "mutation_causal_error"
+    | "pending_page_loading"
+    | "open_notebook_todo"
+    | "multi_constraint_audit";
   controlMessage: string;
 }
 
@@ -77,6 +89,12 @@ const BLOCKER_OR_HANDOFF_DRAFT_PATTERN =
 
 const JSON_REQUIRED_PATTERN =
   /\b(return (a |the )?(valid )?json|output (only )?(valid )?json|in json format|json object|return a list of objects with keys|respond with json)\b|返回\s*JSON|以\s*JSON\s*格式/iu;
+
+const STANDALONE_LOADING_LINE_PATTERN =
+  /^(?:loading(?:\s+(?:data|results?|more|page|content|reviews?|products?|listings?|items?|charts?|map|search|options?|filters?|details?|comments?|table|feed|prices?|availability|offers?|deals?))?|fetching(?:\s+(?:data|results?|more|listings?|products?|prices?|offers?|details?|availability))?|searching(?:\s+(?:for\s+[\w\s-]{1,24}|results?|listings?|products?))?|updating(?:\s+(?:results?|prices?|filters?|listings?|cart|page))?|refreshing(?:\s+(?:results?|data|page))?|applying\s+filters?|calculating(?:\s+(?:results?|prices?|shipping|totals?))?|please\s+wait(?:\s+(?:a\s+moment|while\s+[\w\s]{1,32}))?|one\s+moment(?:\s+please)?|working\s+on\s+it)(?:\s*(?:\.{1,3}|…))?$|^正在(?:加载|获取|搜索|查询|刷新|更新|计算)(?:[\u4e00-\u9fa5a-zA-Z0-9\s]{0,12})(?:\.{1,3}|…)?$|^(?:数据)?加载中(?:\.{1,3}|…)?$|^请稍[候等](?:\.{1,3}|…)?$/iu;
+
+const LIVE_STATUS_LOADING_PATTERN =
+  /\b(loading data|loading results?|loading more|loading page|loading reviews?|loading listings?|loading products?|loading charts?|fetching results?|fetching data|updating results?|applying filters?|please wait while|still loading)\b|正在加载|数据加载中|正在获取结果|加载中/iu;
 
 const CONSTRAINT_SIGNAL_PATTERNS: readonly RegExp[] = [
   /\b(under|below|less than|at least|at most|minimum|maximum|max|min|between|more than|over|cheapest|lowest|highest|most expensive|most recent|latest|newest|oldest|earliest|top \d+|first \d+)\b|至少|不超过|低于|高于|最便宜|最低|最高|最新|最早/iu,
@@ -214,6 +232,130 @@ export function extractMutationCausalIssue(
   return { toolName, validationErrors, failedRequests };
 }
 
+function normalizeLoadingCandidate(raw: string): string {
+  return raw
+    .replace(/^\s*(?:#{1,6}\s+|[-*•>]\s+)/u, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+function matchStandaloneLoadingText(raw: string): string | undefined {
+  const normalized = normalizeLoadingCandidate(raw);
+  if (normalized.length < 3 || normalized.length > 72) return undefined;
+  if (/^\[\d+\]/u.test(normalized)) return undefined;
+  return STANDALONE_LOADING_LINE_PATTERN.test(normalized) ? normalized : undefined;
+}
+
+function matchLiveStatusLoadingText(raw: string): string | undefined {
+  const normalized = normalizeLoadingCandidate(raw);
+  if (normalized.length < 3 || normalized.length > 100) return undefined;
+  if (
+    STANDALONE_LOADING_LINE_PATTERN.test(normalized) ||
+    LIVE_STATUS_LOADING_PATTERN.test(normalized)
+  ) {
+    return normalized.slice(0, 80);
+  }
+  return undefined;
+}
+
+/**
+ * High-precision detector for active page-loading / async-fetching placeholder states
+ * (e.g. "Loading Data", "Fetching Results...", ARIA live loading banners, or busy progressbars)
+ * so the agent does not conclude or finish before asynchronous results settle.
+ */
+export function detectPendingLoadingSignal(
+  toolName: string,
+  observation: string | undefined,
+): PageLoadingSignal | undefined {
+  if (!observation) return undefined;
+  const trimmed = observation.trim();
+  if (!trimmed) return undefined;
+
+  if (toolName === "get_page_text" && !trimmed.startsWith("{")) {
+    if (trimmed.length <= 400) {
+      for (const line of trimmed.split(/\r?\n/u)) {
+        const matched = matchStandaloneLoadingText(line);
+        if (matched) return { toolName, indicator: matched };
+      }
+    }
+    return undefined;
+  }
+
+  if (!trimmed.startsWith("{")) return undefined;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+
+  const snapshotObj =
+    parsed.snapshot && typeof parsed.snapshot === "object" && !Array.isArray(parsed.snapshot)
+      ? (parsed.snapshot as Record<string, unknown>)
+      : toolName === "page_snapshot"
+        ? parsed
+        : undefined;
+
+  if (snapshotObj) {
+    if (snapshotObj.pendingLoading === true || snapshotObj.readyState === "loading") {
+      return { toolName, indicator: "document readyState=loading" };
+    }
+    if (Array.isArray(snapshotObj.alerts)) {
+      for (const item of snapshotObj.alerts) {
+        if (typeof item !== "string") continue;
+        const matched = matchLiveStatusLoadingText(item);
+        if (matched) return { toolName, indicator: matched };
+      }
+    }
+    if (Array.isArray(snapshotObj.nodes)) {
+      for (const node of snapshotObj.nodes) {
+        if (!node || typeof node !== "object") continue;
+        const record = node as Record<string, unknown>;
+        const role = typeof record.role === "string" ? record.role.toLowerCase() : "";
+        const name = typeof record.name === "string" ? record.name.trim() : "";
+        if (record.busy === true) {
+          return { toolName, indicator: name ? `${role || "element"}: ${name}` : "aria-busy" };
+        }
+        if (role === "progressbar" && name) {
+          const matched = matchLiveStatusLoadingText(name);
+          if (matched) return { toolName, indicator: matched };
+        }
+      }
+    }
+    if (typeof snapshotObj.outline === "string" && snapshotObj.outline.trim()) {
+      for (const line of snapshotObj.outline.split(/\r?\n/u)) {
+        const matched = matchStandaloneLoadingText(line);
+        if (matched) return { toolName, indicator: matched };
+      }
+    }
+  }
+
+  if (BROWSER_MUTATION_TOOLS.has(toolName)) {
+    const delta =
+      parsed.causalDelta && typeof parsed.causalDelta === "object"
+        ? (parsed.causalDelta as Record<string, unknown>)
+        : undefined;
+    if (delta) {
+      if (Array.isArray(delta.toasts)) {
+        for (const item of delta.toasts) {
+          if (typeof item !== "string") continue;
+          const matched = matchLiveStatusLoadingText(item);
+          if (matched) return { toolName, indicator: matched };
+        }
+      }
+      if (Array.isArray(delta.added)) {
+        for (const item of delta.added) {
+          if (typeof item !== "string") continue;
+          const matched = matchStandaloneLoadingText(item);
+          if (matched) return { toolName, indicator: matched };
+        }
+      }
+    }
+  }
+
+  return undefined;
+}
+
 function containsValidJsonStructure(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
@@ -251,8 +393,8 @@ export function countPromptConstraintSignals(userInstruction: string): number {
 }
 
 /**
- * Deterministic, bounded (max 1x per run) pre-finish verification gate for multi-step
- * browser tasks. Never triggers on simple non-browser Q&A or explicit block/handoff replies.
+ * Deterministic, bounded pre-finish verification gate for multi-step browser tasks.
+ * Never triggers on simple non-browser Q&A or explicit block/handoff replies.
  */
 export function evaluatePreFinishAudit(
   input: PreFinishAuditInput,
@@ -260,9 +402,16 @@ export function evaluatePreFinishAudit(
   if (input.browserInteractionCalls <= 0) return undefined;
   const draft = input.assistantDraft.trim();
   const userText = input.userInstruction.trim();
+  const excluded = input.excludedReasons;
+  const isExcluded = (reason: PreFinishAuditResult["reason"]) => excluded?.has(reason) === true;
 
   // Check 1: User explicitly requested JSON output, but final reply contains no valid JSON.
-  if (userText && JSON_REQUIRED_PATTERN.test(userText) && !containsValidJsonStructure(draft)) {
+  if (
+    !isExcluded("json_format") &&
+    userText &&
+    JSON_REQUIRED_PATTERN.test(userText) &&
+    !containsValidJsonStructure(draft)
+  ) {
     return {
       reason: "json_format",
       controlMessage:
@@ -276,7 +425,7 @@ export function evaluatePreFinishAudit(
   }
 
   // Check 2: The last mutation tool reported unresolved validation errors or failed write HTTP calls.
-  if (input.lastMutationIssue) {
+  if (!isExcluded("mutation_causal_error") && input.lastMutationIssue) {
     const details = [
       ...input.lastMutationIssue.validationErrors.map((e) => `表单校验错误: ${e}`),
       ...input.lastMutationIssue.failedRequests.map((r) => `失败请求: ${r}`),
@@ -287,7 +436,20 @@ export function evaluatePreFinishAudit(
     };
   }
 
-  // Check 3: Agent's own notebook still has open/pending constraints or todos.
+  // Check 3: The last page observation/mutation still showed an active loading/fetching placeholder.
+  if (!isExcluded("pending_page_loading") && input.lastPageLoadingSignal) {
+    return {
+      reason: "pending_page_loading",
+      controlMessage: `<duoflow_control source="pre-finish-audit" trust="runtime">最近一次页面观察（${input.lastPageLoadingSignal.toolName}）仍检测到加载中占位状态（"${input.lastPageLoadingSignal.indicator}"）。请先短暂等待（约 2–4 秒）并重新获取 page_snapshot 确认数据或筛选结果已完全加载，再基于已稳定的页面内容继续操作或给出最终答复；若确认该提示仅为页面常驻元素而非主内容加载，请直接说明并交付。</duoflow_control>`,
+    };
+  }
+
+  // Soft audits (todo / multi-constraint) run at most once only if no prior audit already ran.
+  if (excluded && excluded.size > 0) {
+    return undefined;
+  }
+
+  // Check 4: Agent's own notebook still has open/pending constraints or todos.
   const notebook = input.statusInput?.notebook;
   const openTodos = (notebook?.todo ?? []).filter(
     (item) => item.status === "pending" || item.status === "in_progress",
@@ -303,7 +465,7 @@ export function evaluatePreFinishAudit(
     };
   }
 
-  // Check 4: High-complexity multi-constraint browser run without explicit verified status.
+  // Check 5: High-complexity multi-constraint browser run without explicit verified status.
   const alreadyVerified = notebook?.verification === "verified";
   if (
     !alreadyVerified &&

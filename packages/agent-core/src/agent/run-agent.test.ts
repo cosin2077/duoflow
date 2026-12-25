@@ -3570,6 +3570,185 @@ describe("runAgent", () => {
     expect(retryDetails).toEqual([{ attempt: 1, limit: 1 }]);
   });
 
+  it("retries transient mid-run network failures with establishedTransportFailureRetries while keeping cold-start network fast-fail", async () => {
+    const coldRetries: Array<{ attempt: number; limit: number }> = [];
+    let coldAttempts = 0;
+    const coldProvider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      // biome-ignore lint/correctness/useYield: cold-start failure before first stream event.
+      async *stream() {
+        coldAttempts += 1;
+        throw normalizeProviderError(new TypeError("Failed to fetch"));
+      },
+    };
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider: coldProvider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        retry: {
+          maxRetries: 3,
+          retryBudgetMs: 60_000,
+          transportFailureRetries: 1,
+          establishedTransportFailureRetries: 3,
+          retryDelayMs: 0,
+          onRetry: (_error, _delay, attempt, limit) => {
+            coldRetries.push({ attempt, limit });
+          },
+        },
+        async checkpoint() {},
+      }),
+    ).rejects.toMatchObject({ failureKind: "network" });
+    expect(coldAttempts).toBe(2);
+    expect(coldRetries).toEqual([{ attempt: 1, limit: 1 }]);
+
+    // Warm connection: turn 1 succeeds with a tool call, then turn 2 hits two transient network blips and recovers on attempt 3.
+    const warmRetries: Array<{ attempt: number; limit: number }> = [];
+    let warmStreamCalls = 0;
+    const warmProvider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream() {
+        warmStreamCalls += 1;
+        if (warmStreamCalls === 1) {
+          yield { type: "tool-call", id: "call-warm-1", name: "page_snapshot", arguments: {} };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        if (warmStreamCalls === 2 || warmStreamCalls === 3) {
+          throw normalizeProviderError(new TypeError("Failed to fetch"));
+        }
+        yield { type: "text", delta: "Recovered after transient network blips." };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider: warmProvider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: '{"url":"https://example.com","nodes":[]}' };
+        },
+      },
+      retry: {
+        maxRetries: 3,
+        retryBudgetMs: 60_000,
+        transportFailureRetries: 1,
+        establishedTransportFailureRetries: 3,
+        retryDelayMs: 0,
+        onRetry: (_error, _delay, attempt, limit) => {
+          warmRetries.push({ attempt, limit });
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(result.messages.at(-1)?.content).toBe("Recovered after transient network blips.");
+    expect(warmStreamCalls).toBe(4);
+    expect(warmRetries).toEqual([
+      { attempt: 1, limit: 3 },
+      { attempt: 2, limit: 3 },
+    ]);
+  });
+
+  it("retries response_start timeout when retry budget covers multiple attempts", async () => {
+    let attempts = 0;
+    const retries: Array<{ attempt: number; limit: number }> = [];
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(_request, signal) {
+        attempts += 1;
+        if (attempts <= 2) {
+          await new Promise<void>((_, reject) => {
+            const abort = () => reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+            signal.addEventListener("abort", abort, { once: true });
+            if (signal.aborted) abort();
+          });
+        }
+        yield { type: "text", delta: "Recovered after response_start timeouts." };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: {
+        maxRetries: 3,
+        retryBudgetMs: 1_000,
+        responseStartTimeoutMs: 40,
+        responseStartTimeoutRetries: 2,
+        retryDelayMs: 0,
+        onRetry: (_error, _delay, attempt, limit) => {
+          retries.push({ attempt, limit });
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(result.messages.at(-1)?.content).toBe("Recovered after response_start timeouts.");
+    expect(attempts).toBe(3);
+    expect(retries).toEqual([
+      { attempt: 1, limit: 2 },
+      { attempt: 2, limit: 2 },
+    ]);
+  });
+
+  it("retries stream_idle timeout when only reasoning progressed before visible output or tools", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(_request, signal) {
+        attempts += 1;
+        if (attempts === 1) {
+          yield { type: "reasoning", delta: "Thinking..." };
+          await new Promise<void>((_, reject) => {
+            const abort = () => reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+            signal.addEventListener("abort", abort, { once: true });
+            if (signal.aborted) abort();
+          });
+        }
+        yield { type: "text", delta: "Completed after reasoning stall." };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: {
+        maxRetries: 2,
+        retryBudgetMs: 1_000,
+        streamIdleTimeoutMs: 40,
+        preOutputTimeoutRetries: 2,
+        retryDelayMs: 0,
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(result.messages.at(-1)?.content).toBe("Completed after reasoning stall.");
+    expect(attempts).toBe(2);
+  });
+
   it("keeps the full retry budget for an HTTP 500 provider failure", async () => {
     const retryDetails: Array<{ attempt: number; limit: number }> = [];
     let attempts = 0;

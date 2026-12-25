@@ -56,8 +56,12 @@ export const StartAgentInputSchema = z
 
 export const defaultAgentSettings = AgentBehaviorSettingsSchema.parse({});
 export const RUNTIME_TURN_SAFETY_LIMIT = 300;
-export const MODEL_RETRY_MAX_RETRIES = 2;
-export const MODEL_RETRY_BUDGET_MS = 2 * 60 * 1000;
+export const MODEL_RETRY_MAX_RETRIES = 3;
+export const MODEL_RETRY_BUDGET_MS = 5 * 60 * 1000;
+export const MODEL_RESPONSE_START_TIMEOUT_MS = 90_000;
+export const MODEL_RESPONSE_START_TIMEOUT_RETRIES = 2;
+export const MODEL_PRE_OUTPUT_TIMEOUT_RETRIES = 2;
+export const MODEL_ESTABLISHED_TRANSPORT_FAILURE_RETRIES = 3;
 
 export const USER_STEERING_INTERRUPTED_JUDGE = Symbol("user-steering-interrupted-judge");
 

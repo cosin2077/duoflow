@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelEvent, ModelProvider } from "../providers/types";
 import {
   detectEnvironmentBlockSignal,
+  detectPendingLoadingSignal,
   evaluatePreFinishAudit,
   extractMutationCausalIssue,
 } from "./pre-finish-guard";
@@ -267,6 +268,224 @@ describe("pre-finish-guard", () => {
     expect(result.status).toBe("completed");
     expect(seenControlSources).toEqual(["pre-finish-audit"]);
     expect(result.messages.at(-1)?.content).toBe('{"username":"Alice","count":3}');
+    expect(result.turns).toBe(3);
+  });
+
+  it("detects pending page loading placeholders without false positives on normal content", () => {
+    expect(
+      detectPendingLoadingSignal(
+        "page_snapshot",
+        JSON.stringify({
+          url: "https://example.com/finance",
+          title: "Stock Quote",
+          outline: "ACME Corp\nLoading Data\nOverview",
+          nodes: [{ index: 1, role: "link", name: "Overview" }],
+        }),
+      ),
+    ).toEqual({ toolName: "page_snapshot", indicator: "Loading Data" });
+
+    expect(
+      detectPendingLoadingSignal(
+        "page_snapshot",
+        JSON.stringify({
+          url: "https://example.com/flights",
+          title: "Search",
+          alerts: ["Fetching Results..."],
+          outline: "Flights from NYC to LAX",
+          nodes: [],
+        }),
+      ),
+    ).toEqual({ toolName: "page_snapshot", indicator: "Fetching Results..." });
+
+    expect(
+      detectPendingLoadingSignal(
+        "click_element",
+        JSON.stringify({
+          clicked: true,
+          causalDelta: {
+            elapsedMs: 120,
+            added: ["正在加载..."],
+          },
+        }),
+      ),
+    ).toEqual({ toolName: "click_element", indicator: "正在加载..." });
+
+    expect(
+      detectPendingLoadingSignal(
+        "navigate",
+        JSON.stringify({
+          navigatedTo: "https://example.com/results",
+          snapshot: {
+            url: "https://example.com/results",
+            title: "Results",
+            nodes: [{ index: 1, role: "progressbar", name: "Loading results" }],
+          },
+        }),
+      ),
+    ).toEqual({ toolName: "navigate", indicator: "Loading results" });
+
+    // Negative cases: normal article text, Load more buttons, and step progress bars must not trigger.
+    expect(
+      detectPendingLoadingSignal(
+        "page_snapshot",
+        JSON.stringify({
+          url: "https://example.com/article",
+          title: "Warehouse Guide",
+          outline:
+            "A loading dock is an area where trucks are loaded.\nTop loading washing machine\nLoad more results\nLoading time: 0.3s",
+          nodes: [
+            { index: 1, role: "button", name: "Load more" },
+            { index: 2, role: "progressbar", name: "Step 2 of 4" },
+          ],
+        }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("intercepts premature finish on pending loading state in runAgent, waits for settled snapshot, and never loops", async () => {
+    const convId = createId("conversation");
+    let turnIndex = 0;
+    let snapshotCount = 0;
+    const auditMessages: string[] = [];
+
+    const provider: ModelProvider = {
+      profile: {
+        id: "p1",
+        name: "mock",
+        kind: "openai-compatible",
+        baseUrl: "https://example.invalid/v1",
+        model: "mock-model",
+        translationModel: "",
+        visionModel: "",
+        contextWindow: 128_000,
+        maxTurns: 20,
+      },
+      async *stream(request): AsyncIterable<ModelEvent> {
+        turnIndex += 1;
+        const tail = request.messages.at(-1);
+        if (tail && typeof tail.content === "string" && tail.content.includes("pre-finish-audit")) {
+          auditMessages.push(tail.content);
+        }
+        if (turnIndex === 1) {
+          yield { type: "tool-call", id: "tc_load_1", name: "page_snapshot", arguments: {} };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        if (turnIndex === 2) {
+          // Model tries to finish while snapshot still says "Fetching Results..."
+          yield { type: "text", delta: "No results found on this page." };
+          yield { type: "finish", reason: "stop" };
+          return;
+        }
+        if (turnIndex === 3) {
+          // After pending_page_loading intercept, model re-snapshots and sees loaded results
+          yield { type: "tool-call", id: "tc_load_2", name: "page_snapshot", arguments: {} };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        yield { type: "text", delta: "Loaded result: Flight #42 ($299)." };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [
+        makeMsg(convId, "system", "You are a browser agent."),
+        makeMsg(convId, "user", "Check the flight price."),
+      ],
+      tools: [makeTool("page_snapshot", "read")],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          snapshotCount += 1;
+          if (snapshotCount === 1) {
+            return {
+              ok: true,
+              observation: JSON.stringify({
+                url: "https://example.com/flights",
+                title: "Flights",
+                outline: "Flights\nFetching Results...",
+                nodes: [{ index: 1, role: "button", name: "Filter" }],
+              }),
+            };
+          }
+          return {
+            ok: true,
+            observation: JSON.stringify({
+              url: "https://example.com/flights",
+              title: "Flights",
+              outline: "Flights\nFlight #42 — $299",
+              nodes: [{ index: 1, role: "link", name: "Flight #42" }],
+            }),
+          };
+        },
+      },
+      checkpoint: async () => {},
+      maxTurns: 8,
+    });
+
+    expect(result.status).toBe("completed");
+    expect(auditMessages).toHaveLength(1);
+    expect(auditMessages[0]).toContain("Fetching Results...");
+    expect(result.messages.at(-1)?.content).toBe("Loaded result: Flight #42 ($299).");
+    expect(result.turns).toBe(4);
+  });
+
+  it("never loops on a permanently visible loading widget after 1 pending_page_loading audit", async () => {
+    const convId = createId("conversation");
+    let turnIndex = 0;
+
+    const provider: ModelProvider = {
+      profile: {
+        id: "p1",
+        name: "mock",
+        kind: "openai-compatible",
+        baseUrl: "https://example.invalid/v1",
+        model: "mock-model",
+        translationModel: "",
+        visionModel: "",
+        contextWindow: 128_000,
+        maxTurns: 20,
+      },
+      async *stream(): AsyncIterable<ModelEvent> {
+        turnIndex += 1;
+        if (turnIndex === 1) {
+          yield { type: "tool-call", id: "tc_perm_1", name: "page_snapshot", arguments: {} };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        yield { type: "text", delta: "Confirmed: main content is visible despite sidebar widget." };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [
+        makeMsg(convId, "system", "You are a browser agent."),
+        makeMsg(convId, "user", "Read the page."),
+      ],
+      tools: [makeTool("page_snapshot", "read")],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return {
+            ok: true,
+            observation: JSON.stringify({
+              url: "https://example.com/dashboard",
+              title: "Dashboard",
+              outline: "Main Content: OK\nLoading...",
+              nodes: [{ index: 1, role: "link", name: "Home" }],
+            }),
+          };
+        },
+      },
+      checkpoint: async () => {},
+      maxTurns: 6,
+    });
+
+    expect(result.status).toBe("completed");
     expect(result.turns).toBe(3);
   });
 });
