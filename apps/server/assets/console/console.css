@@ -761,10 +761,10 @@ textarea {
 }
 
 .df-login-logo {
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
   object-fit: cover;
   flex-shrink: 0;
 }
@@ -1207,8 +1207,8 @@ textarea {
   height: var(--topbar-height);
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 0 14px;
+  gap: 7px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1223,6 +1223,21 @@ textarea {
   font-weight: 600;
   font-size: 13.5px;
   letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+
+.df-brand-role {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.25;
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  flex-shrink: 0;
 }
 
 .df-ver-tag {

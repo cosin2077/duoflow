@@ -46,7 +46,10 @@ import {
 } from "./view-trajectories.js";
 
 const appEl = document.getElementById("app");
-const logoHref = document.querySelector('link[rel="icon"]')?.getAttribute("href") || "";
+const logoHref =
+  document.querySelector('meta[name="duoflow-admin-logo"]')?.getAttribute("content") ||
+  document.querySelector('link[rel="icon"]')?.getAttribute("href") ||
+  "";
 const CMD_SHORTCUT_LABEL = IS_MAC ? "⌘K" : "Ctrl K";
 
 const store = {
@@ -695,7 +698,7 @@ function mountLoginShell(opts = {}) {
 
       <form class="df-login-card ${opts.skipEnterAnim ? "" : "is-entering"}" id="df-login-card" novalidate>
         <div class="df-login-head">
-          ${logoHref ? `<img class="df-login-logo" src="${esc(logoHref)}" alt="DuoFlow">` : ""}
+          ${logoHref ? `<img class="df-login-logo" src="${esc(logoHref)}" alt="DuoFlow Admin">` : ""}
           <div>
             <h1 class="df-login-title">${esc(t("app.title"))}</h1>
             <p class="df-login-sub">${esc(t("app.subtitle"))}</p>
@@ -1052,8 +1055,9 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
       <div class="df-nav-backdrop ${store.navOpen ? "is-open" : ""}" id="df-nav-backdrop"></div>
       <aside class="df-sidebar ${store.navOpen ? "is-open" : ""}" id="df-sidebar" ${isMobileDrawerOpen ? 'role="dialog" aria-modal="true"' : ""} aria-label="${esc(t("a11y.primaryNav"))}">
         <div class="df-brand-bar">
-          ${logoHref ? `<img src="${esc(logoHref)}" alt="DuoFlow">` : ""}
+          ${logoHref ? `<img src="${esc(logoHref)}" alt="DuoFlow Admin">` : ""}
           <span class="df-brand-name">DuoFlow</span>
+          <span class="df-brand-role">Admin</span>
           ${ver ? `<span class="df-ver-tag">v${esc(ver)}</span>` : ""}
           <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-drawer-close" id="df-drawer-close" aria-label="${esc(t("nav.closeMenu"))}" title="${esc(t("nav.closeMenu"))}">
             ${icon("close")}
@@ -2017,7 +2021,7 @@ async function boot() {
       renderLogin("auto");
     }
   } catch (err) {
-    appEl.innerHTML = `<main class="df-login-wrap"><div class="df-login-card"><div class="df-login-head">${logoHref ? `<img class="df-login-logo" src="${esc(logoHref)}" alt="DuoFlow">` : ""}<div><h1 class="df-login-title">${esc(t("app.title"))}</h1><p class="df-login-sub">${esc(t("app.subtitle"))}</p></div></div><div class="df-alert df-alert-error" role="alert">${icon("alert")}<span style="min-width:0;overflow-wrap:anywhere">${esc(err.message || t("error.bootFailed"))}</span></div><button type="button" class="df-btn df-btn-primary df-btn-block" id="df-boot-retry">${esc(t("common.retry"))}</button></div></main>`;
+    appEl.innerHTML = `<main class="df-login-wrap"><div class="df-login-card"><div class="df-login-head">${logoHref ? `<img class="df-login-logo" src="${esc(logoHref)}" alt="DuoFlow Admin">` : ""}<div><h1 class="df-login-title">${esc(t("app.title"))}</h1><p class="df-login-sub">${esc(t("app.subtitle"))}</p></div></div><div class="df-alert df-alert-error" role="alert">${icon("alert")}<span style="min-width:0;overflow-wrap:anywhere">${esc(err.message || t("error.bootFailed"))}</span></div><button type="button" class="df-btn df-btn-primary df-btn-block" id="df-boot-retry">${esc(t("common.retry"))}</button></div></main>`;
     const retryBtn = appEl.querySelector("#df-boot-retry");
     retryBtn?.addEventListener("click", () => {
       if (booting || retryBtn.disabled) return;

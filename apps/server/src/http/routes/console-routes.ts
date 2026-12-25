@@ -3,7 +3,7 @@ import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { DUOFLOW_LOGO_DATA_URL } from "../../branding/logo.js";
+import { DUOFLOW_ADMIN_LOGO_DATA_URL } from "../../branding/logo.js";
 import { AppError, isNodeError } from "../../shared/errors.js";
 import { ArchiveRepository } from "../../storage/archive-repository.js";
 import { SERVER_VERSION } from "../../version.js";
@@ -39,6 +39,11 @@ const STATIC_ASSET_TYPES: Readonly<Record<string, string>> = {
   "traj-diagnostics.js": "application/javascript; charset=utf-8",
   "traj-analytics.js": "application/javascript; charset=utf-8",
   "view-sync.js": "application/javascript; charset=utf-8",
+  "admin-logo.svg": "image/svg+xml; charset=utf-8",
+  "admin-favicon.svg": "image/svg+xml; charset=utf-8",
+  "admin-icon.png": "image/png",
+  "admin-apple-touch-icon.png": "image/png",
+  "admin-favicon.ico": "image/x-icon",
 };
 
 const TrajectoryAnalyticsQuerySchema = z.object({
@@ -356,8 +361,8 @@ function applyConsoleSecurityHeaders(reply: FastifyReply): void {
   reply.header("referrer-policy", "no-referrer");
 }
 
-function readAsset(filename: string): string {
-  return fs.readFileSync(new URL(filename, CONSOLE_ASSETS_DIR), "utf8");
+function readAsset(filename: string): Buffer {
+  return fs.readFileSync(new URL(filename, CONSOLE_ASSETS_DIR));
 }
 
 function buildConsoleHtml(assetBase: string): string {
@@ -368,10 +373,15 @@ function buildConsoleHtml(assetBase: string): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#101116" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
   <meta name="duoflow-console-base" content="${escapedBase}">
   <meta name="duoflow-server-version" content="${SERVER_VERSION}">
+  <meta name="duoflow-admin-logo" content="${escapedBase}/assets/admin-logo.svg?v=${SERVER_VERSION}">
   <title>DuoFlow Console</title>
-  <link rel="icon" type="image/png" href="${DUOFLOW_LOGO_DATA_URL}">
+  <link rel="icon" type="image/svg+xml" href="${escapedBase}/assets/admin-favicon.svg?v=${SERVER_VERSION}">
+  <link rel="alternate icon" type="image/png" sizes="64x64" href="${escapedBase}/assets/admin-icon.png?v=${SERVER_VERSION}">
+  <link rel="apple-touch-icon" sizes="180x180" href="${escapedBase}/assets/admin-apple-touch-icon.png?v=${SERVER_VERSION}">
   <link rel="stylesheet" href="${escapedBase}/assets/console.css?v=${SERVER_VERSION}">
 </head>
 <body>
@@ -381,7 +391,7 @@ function buildConsoleHtml(assetBase: string): string {
         <div class="df-boot-orb" aria-hidden="true">
           <span class="df-boot-ring df-boot-ring-outer"></span>
           <span class="df-boot-ring df-boot-ring-inner"></span>
-          <img class="df-boot-logo" src="${DUOFLOW_LOGO_DATA_URL}" alt="" width="30" height="30">
+          <img class="df-boot-logo" src="${DUOFLOW_ADMIN_LOGO_DATA_URL}" alt="" width="30" height="30">
         </div>
         <div class="df-boot-brand">
           <span class="df-boot-name">DuoFlow Console</span>
@@ -443,6 +453,11 @@ export async function registerConsoleRoutes(
 
     app.get(mountPrefix, { schema: { hide: true } }, serveIndex);
     app.get(`${mountPrefix}/`, { schema: { hide: true } }, serveIndex);
+    app.get(`${mountPrefix}/favicon.ico`, { schema: { hide: true } }, async (_request, reply) => {
+      applyConsoleSecurityHeaders(reply);
+      reply.header("cache-control", "public, max-age=86400");
+      return reply.type("image/x-icon").send(readAsset("admin-favicon.ico"));
+    });
     app.get(`${mountPrefix}/assets/:file`, { schema: { hide: true } }, async (request, reply) => {
       const { file } = request.params as { file: string };
       const contentType = STATIC_ASSET_TYPES[file];

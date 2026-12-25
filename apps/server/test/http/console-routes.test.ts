@@ -963,3 +963,62 @@ test("Console 启动加载态、异步骨架屏与总览看板动效/图标资�
   assert.match(utilsRes.body, /export function renderLoadingState/);
   assert.match(utilsRes.body, /export function animateCountValue/);
 });
+
+test("Console 独立 Admin Logo 与多端 Favicon 资源与 Client 端区分", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-console-brand-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = loadConfig([], { WA_ROOT: root, WA_ROOT_API_ALIAS: "true" }, { projectDir: root });
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  const htmlRes = await app.inject({ method: "GET", url: "/duoflow/console" });
+  assert.equal(htmlRes.statusCode, 200);
+  assert.match(
+    htmlRes.body,
+    /<meta name="duoflow-admin-logo" content="\/duoflow\/console\/assets\/admin-logo\.svg\?v=/,
+  );
+  assert.match(
+    htmlRes.body,
+    /<link rel="icon" type="image\/svg\+xml" href="\/duoflow\/console\/assets\/admin-favicon\.svg\?v=/,
+  );
+  assert.match(
+    htmlRes.body,
+    /<link rel="alternate icon" type="image\/png" sizes="64x64" href="\/duoflow\/console\/assets\/admin-icon\.png\?v=/,
+  );
+  assert.match(
+    htmlRes.body,
+    /<link rel="apple-touch-icon" sizes="180x180" href="\/duoflow\/console\/assets\/admin-apple-touch-icon\.png\?v=/,
+  );
+  assert.match(htmlRes.body, /class="df-boot-logo" src="data:image\/svg\+xml;base64,/);
+
+  const [logoSvg, favSvg, iconPng, applePng, rootIco, consoleIco] = await Promise.all([
+    app.inject({ method: "GET", url: "/duoflow/console/assets/admin-logo.svg" }),
+    app.inject({ method: "GET", url: "/duoflow/console/assets/admin-favicon.svg" }),
+    app.inject({ method: "GET", url: "/duoflow/console/assets/admin-icon.png" }),
+    app.inject({ method: "GET", url: "/duoflow/console/assets/admin-apple-touch-icon.png" }),
+    app.inject({ method: "GET", url: "/favicon.ico" }),
+    app.inject({ method: "GET", url: "/duoflow/console/favicon.ico" }),
+  ]);
+
+  assert.equal(logoSvg.statusCode, 200);
+  assert.match(String(logoSvg.headers["content-type"]), /^image\/svg\+xml/);
+  assert.match(logoSvg.body, /<svg[^>]+viewBox="0 0 64 64"/);
+
+  assert.equal(favSvg.statusCode, 200);
+  assert.match(String(favSvg.headers["content-type"]), /^image\/svg\+xml/);
+  assert.match(favSvg.body, /<svg[^>]+viewBox="0 0 64 64"/);
+
+  assert.equal(iconPng.statusCode, 200);
+  assert.equal(iconPng.headers["content-type"], "image/png");
+  assert.deepEqual(iconPng.rawPayload.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+  assert.equal(applePng.statusCode, 200);
+  assert.equal(applePng.headers["content-type"], "image/png");
+  assert.deepEqual(applePng.rawPayload.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+  for (const icoRes of [rootIco, consoleIco]) {
+    assert.equal(icoRes.statusCode, 200);
+    assert.equal(icoRes.headers["content-type"], "image/x-icon");
+    assert.deepEqual(icoRes.rawPayload.subarray(0, 4), Buffer.from([0x00, 0x00, 0x01, 0x00]));
+  }
+});

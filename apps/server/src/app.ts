@@ -156,9 +156,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const isConsoleUiPath = (pathname: string): boolean =>
     pathname === consoleMount ||
     pathname === `${consoleMount}/` ||
+    pathname === `${consoleMount}/favicon.ico` ||
     pathname.startsWith(`${consoleMount}/assets/`) ||
     pathname === `${apiMount}/console` ||
     pathname === `${apiMount}/console/` ||
+    pathname === `${apiMount}/console/favicon.ico` ||
     pathname.startsWith(`${apiMount}/console/assets/`);
   const isConsoleAuthPath = (pathname: string): boolean =>
     pathname === `${apiMount}/console/auth/me` ||
@@ -198,6 +200,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       }
       if (config.rootApiAlias && (url === "/" || url.startsWith("/?"))) {
         return `${config.basePath}/console${url.slice(1)}`;
+      }
+      if (config.rootApiAlias && (url === "/favicon.ico" || url.startsWith("/favicon.ico?"))) {
+        return `${config.basePath}/console${url}`;
       }
       if (
         config.rootApiAlias &&
