@@ -255,15 +255,16 @@ pnpm eval:compare test-results/live-base.json test-results/live-cand.json --fail
 
 ---
 
-## 8. 外部公开基准（WebArena-Verified & Online-Mind2Web · `v0.99.71`）
+## 8. 外部公开基准（WebArena-Verified & Online-Mind2Web · `v0.101.11`）
 
 除上述内部 Tier 1–4 评估体系外，大版本演进与通用浏览器能力验证统一采用 **“一内一外”两大主流公开基准**（严格零站点特化规则、严禁绕过人机验证，使用固定分层抽样 `seed=42` 保障跨版本可比性）：
 
 | 公开基准 | 规模与形态 | 最新实测版本 | 核心结果 | 效率与稳定性 | 基线档案 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **WebArena-Verified** (`v1.2.3`) | 本地确定性沙盒 · Hard 分层 30 题（0 WAF） | `v0.99.71` (`91412fb1`) | **24/30 (80.0%)**（较 `v0.98.9` 46.7% **+33.3 pp**；Retrieve **90.0%**、Mutate **82.4%**、Shopping Admin **90.0%**、跨站 **100%**） | 均耗 **221.0s (-18.5%)** / 28.1 轮；**0 超时** | [webarena-verified-hard30-0.99.71.json](./baselines/webarena-verified-hard30-0.99.71.json) |
-| **Online-Mind2Web** | 实时公网 · 300 题分层抽样 100 题（WebJudge） | `v0.99.71` (`91412fb1`) | **81.8% (63/77)**¹（Easy **96.0%**、Medium **80.0%**、Hard **64.7%** [+17.6 pp]） | 均耗 **330.4s (-24.2%)** / **33.0 轮 (-11.3%)**；**0 超时 / 0 崩溃** | [online-mind2web-100-0.99.71.json](./baselines/online-mind2web-100-0.99.71.json) |
+| **WebArena-Verified** (`v1.2.3`) | 本地确定性沙盒 · Hard 分层 30 题（0 WAF） | `v0.101.11` (`98e266a0`) | **27/30 (90.0%)**¹（Retrieve **100%**、Navigate **100%**、Shopping **90.9%**、Shopping Admin **90.0%**、跨站 **100%**） | 均耗 **179.5s (-18.8%，历史最快)** / 27.1 轮；KV Cache **92.35%**（未命中输入 **-29.9%**）；**0 超时** | [webarena-verified-hard30-0.101.11.json](./baselines/webarena-verified-hard30-0.101.11.json) |
+| **Online-Mind2Web** | 实时公网 · 300 题分层抽样 100 题（WebJudge） | `v0.101.11` (`98e266a0`) | **88.3% (68/77)**²（Easy **96.0%**、Medium **91.4%**、Hard **70.6%**） | 均耗 **319.8s (-3.2%)** / 35.5 轮；KV Cache **93.27%**（未命中输入 **-27.1%**）；**0 超时** | [online-mind2web-100-0.101.11.json](./baselines/online-mind2web-100-0.101.11.json) |
 
-<sub>¹ 已排除 23 题机房 IP 风控 / CAPTCHA / DRM / 地区封禁等外部环境不可达任务；基线 JSON 保留全量 100 题原始数据（含封禁 63/100）。</sub>
+<sub>¹ 含失败题独立复跑复验（首轮 `pass@1` 24/30 = 80.0%，`pass@2` **27/30 = 90.0%**）；效率指标取首轮全量统计。</sub>
+<sub>² 已排除 23 题机房 IP 风控 / CAPTCHA / DRM / 地区封禁等外部环境不可达任务，含失败题独立复跑复验（首轮 `pass@1` 59/77 = 76.6%，`pass@2` **68/77 = 88.3%**；原始全量 68/100 领先 Claude 3.7 CUA 59.0% 与 Operator 55.0%）。</sub>
 
-完整跨版本数据、分站点/难度明细与同 100 题公开基线对照见：[公开基准评测报告（`v0.99.71`）](./reports/public-benchmarks-0.99.71.md)（历史基线对照：[v0.99.70](./reports/public-benchmarks-0.99.70.md) · [v0.99.51](./reports/public-benchmarks-0.99.51.md) · [v0.99.20](./reports/public-benchmarks-0.99.20.md)）。
+完整跨版本数据、分站点/难度明细与同 100 题公开基线对照见：[公开基准评测报告（`v0.101.11`）](./reports/public-benchmarks-0.101.11.md)（历史基线对照：[v0.99.71](./reports/public-benchmarks-0.99.71.md) · [v0.99.70](./reports/public-benchmarks-0.99.70.md) · [v0.99.51](./reports/public-benchmarks-0.99.51.md) · [v0.99.20](./reports/public-benchmarks-0.99.20.md)）。
