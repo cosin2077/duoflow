@@ -246,12 +246,15 @@ test("Evals API 支持上传、幂等更新、筛选趋势、A/B 对比、任务
   const cmp = compareRes.json();
   assert.equal(cmp.counts.fixed, 1);
   assert.equal(cmp.buckets.fixed[0].taskId, "102");
+  assert.equal(cmp.buckets.fixed[0].baseFailureBucket, "network_timeout");
+  assert.equal(cmp.buckets.fixed[0].baseStopReason, "stream_timeout");
   assert.equal(cmp.counts.regressed, 1);
   assert.equal(cmp.buckets.regressed[0].taskId, "103");
   assert.equal(cmp.counts.stillPassing, 1);
   assert.equal(cmp.metricDeltas.passRate, 0);
+  assert.equal(cmp.metricDeltas.passAt1ReachableRate, -0.3334);
 
-  // 8. 任务热力矩阵
+  // 8. 任务热力矩阵（全量 + verdict 过滤）
   const matrixRes = await app.inject({
     method: "GET",
     url: `${API}/console/evals/matrix?suite=webarena-verified&limit=10`,
@@ -266,6 +269,15 @@ test("Evals API 支持上传、幂等更新、筛选趋势、A/B 对比、任务
   assert.equal(matrix.rows[0].latestStatus, "failed");
   assert.equal(matrix.rows[0].flips, 1);
   assert.equal(matrix.latestFailureBuckets.early_exit_loading, 1);
+
+  const shipMatrixRes = await app.inject({
+    method: "GET",
+    url: `${API}/console/evals/matrix?suite=webarena-verified&verdict=ship&limit=10`,
+    headers: AUTH_HEADER,
+  });
+  assert.equal(shipMatrixRes.statusCode, 200);
+  assert.equal(shipMatrixRes.json().columns.length, 1);
+  assert.equal(shipMatrixRes.json().columns[0].runId, "wa-hard30-v0.101.11");
 
   // 9. Overview 应汇总 evals 信息与 capability
   const overviewRes = await app.inject({

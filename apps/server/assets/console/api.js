@@ -289,6 +289,7 @@ export const api = {
     qs.set("suite", suite);
     if (params.limit) qs.set("limit", String(params.limit));
     if (params.model) qs.set("model", params.model);
+    if (params.verdict) qs.set("verdict", params.verdict);
     return apiRequest(`/console/evals/matrix?${qs}`);
   },
   patchEvalRun: (runId, body) =>

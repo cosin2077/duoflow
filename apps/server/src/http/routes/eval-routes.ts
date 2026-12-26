@@ -139,6 +139,7 @@ const MatrixQuerySchema = z.object({
   suite: z.string().trim().min(1).max(100),
   limit: z.coerce.number().int().min(1).max(24).optional(),
   model: z.string().trim().min(1).max(200).optional(),
+  verdict: EvalVerdictSchema.optional(),
 });
 
 const PatchEvalRunBodySchema = z
@@ -716,6 +717,8 @@ function computeRunCompare(baseRun: EvalRunRecord, headRun: EvalRunRecord) {
     headDurationSec: number | null;
     baseTurns: number | null;
     headTurns: number | null;
+    baseFailureBucket: string | null;
+    baseStopReason: string | null;
     headFailureBucket: string | null;
     headStopReason: string | null;
     baseTrajectoryId: string | null;
@@ -747,6 +750,8 @@ function computeRunCompare(baseRun: EvalRunRecord, headRun: EvalRunRecord) {
       headDurationSec: h?.durationSec ?? null,
       baseTurns: b?.turns ?? null,
       headTurns: h?.turns ?? null,
+      baseFailureBucket: b?.failureBucket ?? null,
+      baseStopReason: b?.stopReason ?? null,
       headFailureBucket: h?.failureBucket ?? null,
       headStopReason: h?.stopReason ?? null,
       baseTrajectoryId: b?.trajectoryId ?? null,
@@ -831,6 +836,10 @@ function computeRunCompare(baseRun: EvalRunRecord, headRun: EvalRunRecord) {
         baseRun.summary.reachablePassRate,
       ),
       passAt1Rate: deltaOrNull(headRun.summary.passAt1Rate, baseRun.summary.passAt1Rate),
+      passAt1ReachableRate: deltaOrNull(
+        headRun.summary.passAt1ReachableRate,
+        baseRun.summary.passAt1ReachableRate,
+      ),
       avgDurationSec: deltaOrNull(
         headRun.summary.avgDurationSec,
         baseRun.summary.avgDurationSec,
@@ -1063,7 +1072,7 @@ export async function registerEvalRoutes(
     },
     async (request) => {
       const tenant = context.getTenant(request);
-      const { suite, model } = request.query;
+      const { suite, model, verdict } = request.query;
       const limit = request.query.limit ?? 10;
 
       const allItems = await loadEvalIndex(tenant.paths.base);
@@ -1071,6 +1080,7 @@ export async function registerEvalRoutes(
         .filter((item) => {
           if (item.suite !== suite) return false;
           if (model && item.model !== model) return false;
+          if (verdict && item.verdict !== verdict) return false;
           return item.hasCases;
         })
         .slice(0, limit)

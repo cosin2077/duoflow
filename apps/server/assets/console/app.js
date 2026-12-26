@@ -20,8 +20,12 @@ import {
 } from "./utils.js";
 import { renderCollaboration } from "./view-collaboration.js";
 import {
+  closeEvalDrawer,
   getEvalRouteState,
+  isEvalDrawerOpen,
   loadEvalsData,
+  refreshEvalsView,
+  releaseEvalDrawerTrap,
   renderEvalsView,
   resetEvalsState,
   setEvalRouteState,
@@ -512,7 +516,10 @@ async function refreshLiveData(manual = true) {
       patchShellBadges();
       patchSyncFreshness();
       if (anyFulfilled && (manual || changed)) {
-        renderCurrentView({ isPoll: !manual || store.view === "trajectories", animate: false });
+        renderCurrentView({
+          isPoll: !manual || store.view === "trajectories" || store.view === "evals",
+          animate: false,
+        });
       }
       if (store.cmdOpen && changed) {
         renderCommandList();
@@ -626,6 +633,9 @@ function navigate(nextView, opts = {}) {
   }
   if (nextView !== "remote" && store.view === "remote") {
     closeRemoteStream();
+  }
+  if (nextView !== "evals" && store.view === "evals") {
+    releaseEvalDrawerTrap();
   }
   if ((viewChanged || opts.fromHash) && ["tasks", "remote"].includes(nextView))
     selectTaskScope(opts.taskScope);
@@ -838,6 +848,7 @@ function mountLoginShell(opts = {}) {
       resetRemoteState();
       resetTrajectoriesState();
       resetSyncState();
+      resetEvalsState();
       store.auth = res;
       store.loginBusy = false;
       pendingLoginLocaleRebuild = false;
@@ -1259,15 +1270,11 @@ function bindShellEvents() {
     if (store.view === "evals") {
       const root = document.getElementById("df-view-root");
       if (root)
-        void loadEvalsData(
-          root,
-          {
-            navigate,
-            refreshSilently: () => refreshLiveData(false),
-            onEvalRouteChange: () => syncHashFromState(true),
-          },
-          { force: true },
-        );
+        void refreshEvalsView(root, {
+          navigate,
+          refreshSilently: () => refreshLiveData(false),
+          onEvalRouteChange: (push = false) => syncHashFromState(!push),
+        });
     }
   });
 
@@ -1448,7 +1455,7 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
     },
     onSelectClient: () => syncHashFromState(true),
     onSelectTrajectory: () => syncHashFromState(true),
-    onEvalRouteChange: () => syncHashFromState(true),
+    onEvalRouteChange: (push = false) => syncHashFromState(!push),
     onFilterChange: () => syncHashFromState(true),
   };
 
@@ -1548,6 +1555,15 @@ function buildCommandItems() {
         void refreshLiveData(true);
         if (store.view === "sync") {
           void loadSyncData(undefined, { force: true });
+        }
+        if (store.view === "evals") {
+          const root = document.getElementById("df-view-root");
+          if (root)
+            void refreshEvalsView(root, {
+              navigate,
+              refreshSilently: () => refreshLiveData(false),
+              onEvalRouteChange: (push = false) => syncHashFromState(!push),
+            });
         }
       },
     },
@@ -1979,7 +1995,14 @@ window.addEventListener("keydown", (e) => {
       setNavOpen(false);
       return;
     }
+    if (store.view === "evals" && isEvalDrawerOpen()) {
+      e.preventDefault();
+      closeEvalDrawer(true);
+      return;
+    }
   }
+
+  if (store.view === "evals" && isEvalDrawerOpen()) return;
 
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = document.activeElement?.tagName;
@@ -2041,6 +2064,15 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     void refreshLiveData(true);
     if (store.view === "sync") void loadSyncData(undefined, { force: true });
+    if (store.view === "evals") {
+      const root = document.getElementById("df-view-root");
+      if (root)
+        void refreshEvalsView(root, {
+          navigate,
+          refreshSilently: () => refreshLiveData(false),
+          onEvalRouteChange: (push = false) => syncHashFromState(!push),
+        });
+    }
     return;
   }
 

@@ -407,11 +407,26 @@ function getFocusableElements(root) {
   ).filter((el) => el.offsetParent !== null);
 }
 
+const activeFocusTraps = [];
+
 export function bindModalFocusTrap(modalEl, onEscape) {
+  const entry = { modalEl };
   const onKeyDown = (e) => {
+    if (!modalEl.isConnected) return;
+    // Only the topmost connected trap in the LIFO stack handles keyboard events
+    let topEntry = null;
+    for (let i = activeFocusTraps.length - 1; i >= 0; i -= 1) {
+      if (activeFocusTraps[i].modalEl.isConnected) {
+        topEntry = activeFocusTraps[i];
+        break;
+      }
+    }
+    if (topEntry !== entry) return;
+
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       onEscape?.();
       return;
     }
@@ -433,8 +448,13 @@ export function bindModalFocusTrap(modalEl, onEscape) {
       first.focus();
     }
   };
+  activeFocusTraps.push(entry);
   document.addEventListener("keydown", onKeyDown, true);
-  return () => document.removeEventListener("keydown", onKeyDown, true);
+  return () => {
+    const idx = activeFocusTraps.indexOf(entry);
+    if (idx >= 0) activeFocusTraps.splice(idx, 1);
+    document.removeEventListener("keydown", onKeyDown, true);
+  };
 }
 
 const openDialogs = new Set();
@@ -1016,6 +1036,8 @@ const ICONS = {
     '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>',
   externalLink:
     '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
+  arrowLeftRight:
+    '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>',
 };
 
 export function icon(name) {
