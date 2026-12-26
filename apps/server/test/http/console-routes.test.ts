@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
 import { SERVER_VERSION } from "../../src/version.js";
@@ -1021,4 +1022,68 @@ test("Console 独立 Admin Logo 与多端 Favicon 资源与 Client 端区分", a
     assert.equal(icoRes.headers["content-type"], "image/x-icon");
     assert.deepEqual(icoRes.rawPayload.subarray(0, 4), Buffer.from([0x00, 0x00, 0x01, 0x00]));
   }
+});
+
+test("Console 前端 ES 模块静态资源全部可访问且所有具名导入均匹配导出", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-console-esm-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = loadConfig([], { WA_ROOT: root }, { projectDir: root });
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  const assetsDir = fileURLToPath(new URL("../../assets/console", import.meta.url));
+  const jsFiles = (await readdir(assetsDir)).filter((name) => name.endsWith(".js")).sort();
+  assert.ok(jsFiles.length > 0);
+
+  const sources = new Map<string, string>();
+  const exportsByFile = new Map<string, Set<string>>();
+
+  for (const file of jsFiles) {
+    const res = await app.inject({ method: "GET", url: `/duoflow/console/assets/${file}` });
+    assert.equal(res.statusCode, 200, `${file} 必须通过静态资源路由可访问`);
+    assert.match(String(res.headers["content-type"]), /^application\/javascript/);
+
+    const src = await readFile(path.join(assetsDir, file), "utf8");
+    sources.set(file, src);
+    const exported = new Set<string>();
+    for (const match of src.matchAll(
+      /export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z0-9_$]+)/g,
+    )) {
+      if (match[1]) exported.add(match[1]);
+    }
+    for (const match of src.matchAll(/export\s*\{([^}]+)\}/g)) {
+      for (const part of (match[1] ?? "").split(",")) {
+        const name = part
+          .trim()
+          .split(/\s+as\s+/)
+          .pop()
+          ?.trim();
+        if (name) exported.add(name);
+      }
+    }
+    exportsByFile.set(file, exported);
+  }
+
+  const brokenImports: string[] = [];
+  for (const [file, src] of sources) {
+    for (const match of src.matchAll(/import\s*\{([^}]+)\}\s*from\s*["']\.\/([^"']+)["']/g)) {
+      const target = match[2] ?? "";
+      const targetExports = exportsByFile.get(target);
+      if (!targetExports) {
+        brokenImports.push(`${file} -> missing module ./${target}`);
+        continue;
+      }
+      for (const part of (match[1] ?? "").split(",")) {
+        const imported = part
+          .trim()
+          .split(/\s+as\s+/)[0]
+          ?.trim();
+        if (imported && !targetExports.has(imported)) {
+          brokenImports.push(`${file} imports '${imported}' missing from ./${target}`);
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(brokenImports, []);
 });

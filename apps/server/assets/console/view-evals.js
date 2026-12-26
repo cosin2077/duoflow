@@ -1,7 +1,6 @@
 import { api } from "./api.js";
 import { getLocale, t } from "./i18n.js";
 import {
-  confirmDialog,
   downloadJson,
   esc,
   formatCompactNumber,
@@ -9,6 +8,7 @@ import {
   formatRelativeTime,
   formatTime,
   icon,
+  openConfirmDialog,
   renderEmptyState,
   renderErrorBanner,
   renderLoadingState,
@@ -1458,11 +1458,11 @@ function bindEvalsEvents(container, ctx, suiteRuns) {
   container.querySelector("#ev-delete-run")?.addEventListener("click", async () => {
     const runId = evalState.selectedRunId;
     if (!runId) return;
-    const ok = await confirmDialog({
+    const ok = await openConfirmDialog({
       title: t("evals.deleteTitle"),
-      message: t("evals.deleteConfirm").replace("{runId}", runId),
-      confirmText: t("common.confirmDelete"),
-      danger: true,
+      description: t("evals.deleteConfirm").replace("{runId}", runId),
+      confirmLabel: t("common.confirmDelete"),
+      destructive: true,
     });
     if (!ok) return;
     try {
