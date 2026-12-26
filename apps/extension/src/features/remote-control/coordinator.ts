@@ -37,8 +37,10 @@ import type { AgentSupervisor } from "../supervisor/supervisor";
 import {
   getOrCreateRemoteClientId,
   getRemoteDocumentSequence,
+  getRemoteSessionConversationId,
   type RemoteClientIdStorage,
   type RemoteControlClientOptions,
+  setRemoteSessionConversationId,
 } from "./client";
 import { RemoteTaskExecutor } from "./executor";
 import { PreparedRemoteTargetStore, type PreparedRunOwnership } from "./prepared-targets";
@@ -79,10 +81,13 @@ function isActiveRunStatus(status: string): boolean {
 }
 
 function sanitizeConversationSummaries(
-  conversations: Array<{ id: string; title: string; updatedAt: number } | undefined>,
+  conversations: Array<
+    | { id: string; title: string; updatedAt: number; ephemeralTask?: boolean | undefined }
+    | undefined
+  >,
 ) {
   return conversations.flatMap((conversation) => {
-    if (conversation === undefined) return [];
+    if (conversation === undefined || conversation.ephemeralTask === true) return [];
     const id = conversation.id.trim();
     if (!id || id.length > MAX_REMOTE_CONV_ID_CHARS) return [];
     return [
@@ -93,6 +98,10 @@ function sanitizeConversationSummaries(
       },
     ];
   });
+}
+
+function remoteSessionStorageKey(origin: "remote" | "a2a", sessionKey: string): string {
+  return `${origin}:${sessionKey.trim()}`;
 }
 
 /**
@@ -871,10 +880,16 @@ export class RemoteControlCoordinator {
               !["created", "completed", "failed", "aborted"].includes(run.status),
           )
           .sort((left, right) => right.updatedAt - left.updatedAt)[0];
+        const sessionConvId =
+          task.target.conversation.mode === "session" && task.target.conversation.sessionKey
+            ? await this.lookupSessionConversationId(origin, task.target.conversation.sessionKey)
+            : undefined;
         const requestedConversation = ConversationIdSchema.parse(
           task.target.conversation.mode === "id"
             ? task.target.conversation.id
-            : latestTabless?.conversationId,
+            : task.target.conversation.mode === "session"
+              ? sessionConvId
+              : latestTabless?.conversationId,
         );
         const activeRun = await this.latestRunForConversation(requestedConversation);
         if (
@@ -892,41 +907,13 @@ export class RemoteControlCoordinator {
           "none",
         );
       }
-      let draft: Awaited<ReturnType<AgentWorkflow["createDraft"]>>;
-      let runOwnership: PreparedRunOwnership;
-      if (task.target.conversation.mode === "new") {
-        draft = await workflow.createDraft(undefined, undefined, { origin });
-        runOwnership = "conversation";
-      } else {
-        const latestTabless = (await this.options.database.runs.toArray())
-          .filter((run) => run.target?.tabId === undefined)
-          .sort((left, right) => right.updatedAt - left.updatedAt)[0];
-        const requested =
-          task.target.conversation.mode === "id"
-            ? ConversationIdSchema.parse(task.target.conversation.id)
-            : latestTabless?.conversationId;
-        if (requested === undefined) {
-          draft = await workflow.createDraft(undefined, undefined, { origin });
-          runOwnership = "conversation";
-        } else {
-          const existingConv = await this.options.database.conversations.get(requested);
-          if (!existingConv) throw new Error("Conversation not found");
-          if (isA2a && existingConv.origin !== "a2a") {
-            throw new Error("A2A can only continue conversations created via A2A");
-          }
-          const existing = await this.latestRunForConversation(requested);
-          if (existing?.status === "created" && existing.target === undefined) {
-            const repository = this.options.createConversationRepository(this.options.database);
-            const aggregate = await repository.get(requested);
-            if (!aggregate) throw new Error("Remote conversation is unavailable");
-            draft = { run: existing, ...aggregate };
-            runOwnership = "none";
-          } else {
-            draft = await workflow.createConversationDraft(requested, undefined);
-            runOwnership = "draft";
-          }
-        }
-      }
+      const { draft, runOwnership } = await this.resolveOrCreateRemoteDraft(
+        workflow,
+        task,
+        undefined,
+        origin,
+        true,
+      );
       return this.persistResolvedTarget(
         task,
         clientId,
@@ -979,18 +966,23 @@ export class RemoteControlCoordinator {
         throw new Error("Remote handoff Tab origin does not match tab.open_run target");
       }
       const tabId = bindingTabId;
+      const remoteOrigin = task.taskId.startsWith("a2a_") ? ("a2a" as const) : ("remote" as const);
       await this.options.remoteTasks.savePreparedTab(task.taskId, tabId, true);
       try {
-        const draft = await workflow.createDraft(pageTargetFromDocument(binding), undefined, {
-          origin: task.taskId.startsWith("a2a_") ? "a2a" : "remote",
-        });
+        const { draft, runOwnership } = await this.resolveOrCreateRemoteDraft(
+          workflow,
+          task,
+          pageTargetFromDocument(binding),
+          remoteOrigin,
+          false,
+        );
         return this.persistResolvedTarget(
           task,
           clientId,
           claimToken,
           { runId: draft.run.id, tabId, createdTab: true },
           { tabId: String(tabId), convId: draft.conversation.id },
-          "conversation",
+          runOwnership,
         );
       } catch (error) {
         await this.options.remoteTasks.discardPrepared(task.taskId).catch(() => undefined);
@@ -1006,12 +998,22 @@ export class RemoteControlCoordinator {
     }
     await this.options.remoteTasks.savePreparedTab(task.taskId, binding.tabId, false);
     const pageTarget = pageTargetFromDocument(binding);
+    const remoteOrigin = task.taskId.startsWith("a2a_") ? ("a2a" as const) : ("remote" as const);
 
     if (task.action === "agent.steer") {
+      const sessionConvId =
+        task.target.conversation.mode === "session" && task.target.conversation.sessionKey
+          ? await this.lookupSessionConversationId(
+              remoteOrigin,
+              task.target.conversation.sessionKey,
+            )
+          : undefined;
       const requestedConversation = ConversationIdSchema.parse(
         task.target.conversation.mode === "id"
           ? task.target.conversation.id
-          : (await this.latestRunForTab(binding.tabId))?.conversationId,
+          : task.target.conversation.mode === "session"
+            ? sessionConvId
+            : (await this.latestRunForTab(binding.tabId))?.conversationId,
       );
       const activeRun = await this.latestRunForConversation(requestedConversation, binding.tabId);
       if (!activeRun || ["created", "completed", "failed", "aborted"].includes(activeRun.status)) {
@@ -1027,34 +1029,13 @@ export class RemoteControlCoordinator {
       );
     }
 
-    let draft: Awaited<ReturnType<AgentWorkflow["createDraft"]>>;
-    let runOwnership: PreparedRunOwnership;
-    const remoteOrigin = task.taskId.startsWith("a2a_") ? ("a2a" as const) : ("remote" as const);
-    if (task.target.conversation.mode === "new") {
-      draft = await workflow.createDraft(pageTarget, undefined, { origin: remoteOrigin });
-      runOwnership = "conversation";
-    } else {
-      const requested =
-        task.target.conversation.mode === "id"
-          ? ConversationIdSchema.parse(task.target.conversation.id)
-          : (await this.latestRunForTab(binding.tabId))?.conversationId;
-      if (requested === undefined) {
-        draft = await workflow.createDraft(pageTarget, undefined, { origin: remoteOrigin });
-        runOwnership = "conversation";
-      } else {
-        const existing = await this.latestRunForConversation(requested, binding.tabId);
-        if (existing?.status === "created") {
-          const repository = this.options.createConversationRepository(this.options.database);
-          const aggregate = await repository.get(requested);
-          if (!aggregate) throw new Error("Remote conversation is unavailable");
-          draft = { run: existing, ...aggregate };
-          runOwnership = "none";
-        } else {
-          draft = await workflow.createConversationDraft(requested, pageTarget);
-          runOwnership = "draft";
-        }
-      }
-    }
+    const { draft, runOwnership } = await this.resolveOrCreateRemoteDraft(
+      workflow,
+      task,
+      pageTarget,
+      remoteOrigin,
+      true,
+    );
     return this.persistResolvedTarget(
       task,
       clientId,
@@ -1063,6 +1044,121 @@ export class RemoteControlCoordinator {
       { tabId: String(binding.tabId), convId: draft.conversation.id },
       runOwnership,
     );
+  }
+
+  private async lookupSessionConversationId(
+    origin: "remote" | "a2a",
+    sessionKey: string,
+  ): Promise<ReturnType<typeof ConversationIdSchema.parse> | undefined> {
+    const stored = await getRemoteSessionConversationId(
+      this.options.clientIdStorage,
+      remoteSessionStorageKey(origin, sessionKey),
+    );
+    if (!stored) return undefined;
+    const parsed = ConversationIdSchema.safeParse(stored);
+    if (!parsed.success) return undefined;
+    const existingConv = await this.options.database.conversations.get(parsed.data);
+    if (!existingConv) return undefined;
+    if (origin === "a2a" && existingConv.origin !== "a2a") return undefined;
+    return parsed.data;
+  }
+
+  private async latestReusableConversationId(
+    origin: "remote" | "a2a",
+    tabId?: number,
+  ): Promise<ReturnType<typeof ConversationIdSchema.parse> | undefined> {
+    const runs = (await this.options.database.runs.toArray())
+      .filter((run) =>
+        tabId === undefined ? run.target?.tabId === undefined : run.target?.tabId === tabId,
+      )
+      .sort((left, right) => right.updatedAt - left.updatedAt);
+    const seen = new Set<string>();
+    for (const run of runs) {
+      if (seen.has(run.conversationId)) continue;
+      seen.add(run.conversationId);
+      const conv = await this.options.database.conversations.get(run.conversationId);
+      if (!conv || conv.ephemeralTask === true) continue;
+      if (origin === "a2a" && conv.origin !== "a2a") continue;
+      return run.conversationId;
+    }
+    return undefined;
+  }
+
+  private async resolveOrCreateRemoteDraft(
+    workflow: AgentWorkflow,
+    task: RemotePublicTask,
+    pageTarget: ReturnType<typeof pageTargetFromDocument> | undefined,
+    origin: "remote" | "a2a",
+    allowLastFallback: boolean,
+  ): Promise<{
+    draft: Awaited<ReturnType<AgentWorkflow["createDraft"]>>;
+    runOwnership: PreparedRunOwnership;
+  }> {
+    const { mode, id, sessionKey, ephemeral } = task.target.conversation;
+    const createOptions = {
+      origin,
+      ...(ephemeral === true ? { ephemeralTask: true } : {}),
+    };
+
+    if (mode === "new") {
+      return {
+        draft: await workflow.createDraft(pageTarget, undefined, createOptions),
+        runOwnership: "conversation",
+      };
+    }
+
+    let requested: ReturnType<typeof ConversationIdSchema.parse> | undefined;
+    if (mode === "id") {
+      requested = ConversationIdSchema.parse(id);
+    } else if (mode === "session") {
+      requested = sessionKey
+        ? await this.lookupSessionConversationId(origin, sessionKey)
+        : undefined;
+    } else if (allowLastFallback) {
+      requested = await this.latestReusableConversationId(origin, pageTarget?.tabId);
+    }
+
+    if (requested === undefined) {
+      return {
+        draft: await workflow.createDraft(pageTarget, undefined, createOptions),
+        runOwnership: "conversation",
+      };
+    }
+
+    const existingConv = await this.options.database.conversations.get(requested);
+    if (mode === "id" && !existingConv && pageTarget === undefined) {
+      throw new Error("Conversation not found");
+    }
+    if (origin === "a2a" && existingConv && existingConv.origin !== "a2a") {
+      throw new Error("A2A can only continue conversations created via A2A");
+    }
+    if (mode === "session" && !existingConv) {
+      return {
+        draft: await workflow.createDraft(pageTarget, undefined, createOptions),
+        runOwnership: "conversation",
+      };
+    }
+
+    const existing = await this.latestRunForConversation(requested, pageTarget?.tabId);
+    const matchesTarget =
+      existing?.status === "created" &&
+      (pageTarget === undefined
+        ? existing.target === undefined
+        : existing.target?.tabId === pageTarget.tabId &&
+          existing.target?.documentId === pageTarget.documentId);
+    if (existing && matchesTarget) {
+      const repository = this.options.createConversationRepository(this.options.database);
+      const aggregate = await repository.get(requested);
+      if (!aggregate) throw new Error("Remote conversation is unavailable");
+      return {
+        draft: { run: existing, ...aggregate },
+        runOwnership: "none",
+      };
+    }
+    return {
+      draft: await workflow.createConversationDraft(requested, pageTarget),
+      runOwnership: "draft",
+    };
   }
 
   private async persistResolvedTarget(
@@ -1087,6 +1183,15 @@ export class RemoteControlCoordinator {
         prepared.createdTab,
         runOwnership,
       );
+      const sessionKey = task.target.conversation.sessionKey;
+      if (sessionKey && task.action !== "agent.steer") {
+        const origin = task.taskId.startsWith("a2a_") ? ("a2a" as const) : ("remote" as const);
+        await setRemoteSessionConversationId(
+          this.options.clientIdStorage,
+          remoteSessionStorageKey(origin, sessionKey),
+          resolved.convId,
+        ).catch(() => undefined);
+      }
       return target;
     } catch (error) {
       await target.rollback?.().catch(() => undefined);

@@ -35,7 +35,10 @@ function isDeterministicPrepareFailure(error: unknown): boolean {
 }
 const CLIENT_ID_STORAGE_KEY = "duoflow.remote-control.client-id";
 const DOCUMENT_SEQUENCE_STORAGE_KEY = "duoflow.remote-control.document-sequences";
+const SESSION_CONVERSATION_STORAGE_KEY = "duoflow.remote-control.session-conversations";
+const MAX_STORED_REMOTE_SESSIONS = 200;
 let documentSequenceQueue: Promise<unknown> = Promise.resolve();
+let sessionConversationQueue: Promise<unknown> = Promise.resolve();
 
 export interface RemoteClientIdStorage {
   get(key: string): Promise<Record<string, unknown>>;
@@ -104,6 +107,57 @@ export async function getRemoteDocumentSequence(
   });
   documentSequenceQueue = operation.catch(() => undefined);
   return operation;
+}
+
+function normalizeSessionMap(raw: unknown): Record<string, string> {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof key === "string" && key.trim() && typeof value === "string" && value.trim()) {
+      result[key] = value.trim();
+    }
+  }
+  return result;
+}
+
+export async function getRemoteSessionConversationId(
+  storage: RemoteClientIdStorage,
+  sessionKey: string,
+): Promise<string | undefined> {
+  const key = sessionKey.trim();
+  if (!key) return undefined;
+  await sessionConversationQueue;
+  const stored = (await storage.get(SESSION_CONVERSATION_STORAGE_KEY))[
+    SESSION_CONVERSATION_STORAGE_KEY
+  ];
+  return normalizeSessionMap(stored)[key];
+}
+
+export async function setRemoteSessionConversationId(
+  storage: RemoteClientIdStorage,
+  sessionKey: string,
+  conversationId: string,
+): Promise<void> {
+  const key = sessionKey.trim();
+  const value = conversationId.trim();
+  if (!key || !value) return;
+  const operation = sessionConversationQueue.then(async () => {
+    const stored = (await storage.get(SESSION_CONVERSATION_STORAGE_KEY))[
+      SESSION_CONVERSATION_STORAGE_KEY
+    ];
+    const records = normalizeSessionMap(stored);
+    const entries = Object.entries(records)
+      .filter(([existingKey]) => existingKey !== key)
+      .slice(-(MAX_STORED_REMOTE_SESSIONS - 1));
+    await storage.set({
+      [SESSION_CONVERSATION_STORAGE_KEY]: {
+        ...Object.fromEntries(entries),
+        [key]: value,
+      },
+    });
+  });
+  sessionConversationQueue = operation.catch(() => undefined);
+  await operation;
 }
 
 interface ActiveRemoteExecution {

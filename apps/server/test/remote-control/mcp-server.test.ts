@@ -294,4 +294,80 @@ describe("duoflow-mcp stdio server", () => {
     });
     assert.deepEqual(requests[8]?.body, { mode: "readable", scope: "article" });
   });
+
+  it("forwards sessionKey and ephemeral for duoflow_run_task and duoflow_open_and_run", async () => {
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/remote-control/tasks")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        requests.push({ url, body });
+        return new Response(
+          JSON.stringify({ ok: true, task: { taskId: "rt_sess_1", status: "queued" } }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        'event: task\ndata: {"taskId":"rt_sess_1","status":"completed","result":"ok","finishedAt":1}\n\n',
+        { status: 200, headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+
+    await handleJsonRpcMessage(
+      {
+        jsonrpc: "2.0",
+        id: 21,
+        method: "tools/call",
+        params: {
+          name: "duoflow_run_task",
+          arguments: {
+            clientId: "c1",
+            tabId: "42",
+            text: "Inspect page",
+            sessionKey: "proc-uopeople",
+            ephemeral: true,
+          },
+        },
+      },
+      config,
+      mockFetch,
+    );
+
+    await handleJsonRpcMessage(
+      {
+        jsonrpc: "2.0",
+        id: 22,
+        method: "tools/call",
+        params: {
+          name: "duoflow_open_and_run",
+          arguments: {
+            clientId: "c1",
+            url: "https://portal.uopeople.edu",
+            text: "Check fee waiver",
+            sessionKey: "proc-uopeople",
+          },
+        },
+      },
+      config,
+      mockFetch,
+    );
+
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[0]?.body.target, {
+      clientId: "c1",
+      tabId: "42",
+      conversation: {
+        mode: "session",
+        sessionKey: "proc-uopeople",
+        ephemeral: true,
+      },
+    });
+    assert.deepEqual(requests[1]?.body.target, {
+      clientId: "c1",
+      conversation: {
+        mode: "session",
+        sessionKey: "proc-uopeople",
+      },
+    });
+  });
 });

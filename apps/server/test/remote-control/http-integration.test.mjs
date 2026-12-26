@@ -749,3 +749,25 @@ test("task groups filter before pagination and total covers every matching task"
   assert.equal((await list("taskId=" + first.taskId)).total, 1);
   assert.equal((await list("group=scheduled")).total, 0);
 });
+
+test("POST /remote-control/tasks accepts X-DuoFlow-Session header and ephemeral flag", async (t) => {
+  const { url } = await startServer(t);
+  const res = await fetch(`${url}/remote-control/tasks`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-duoflow-session": "header-session-42",
+    },
+    body: JSON.stringify({
+      action: "agent.run",
+      ephemeral: true,
+      target: { clientId: "client-a" },
+      input: { text: "Check header session" },
+    }),
+  });
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.task.target.conversation.mode, "session");
+  assert.equal(body.task.target.conversation.sessionKey, "header-session-42");
+  assert.equal(body.task.target.conversation.ephemeral, true);
+});

@@ -16,13 +16,21 @@ export type RemoteTaskAction = z.infer<typeof RemoteTaskActionSchema>;
 
 export const RemoteConversationTargetSchema = z
   .object({
-    mode: z.enum(["last", "new", "id"]).default("last"),
+    mode: z.enum(["last", "new", "id", "session"]).default("last"),
     id: z.string().trim().max(200).default(""),
+    sessionKey: z.string().trim().min(1).max(200).optional(),
+    ephemeral: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, context) => {
     if (value.mode === "id" && !value.id) {
       context.addIssue({ code: "custom", message: "conversation.id is required for id mode" });
+    }
+    if (value.mode === "session" && !value.sessionKey) {
+      context.addIssue({
+        code: "custom",
+        message: "conversation.sessionKey is required for session mode",
+      });
     }
   });
 export type RemoteConversationTarget = z.infer<typeof RemoteConversationTargetSchema>;

@@ -538,7 +538,11 @@ export class AgentWorkflow {
   async createDraft(
     targetInput: PageTarget | undefined,
     draftConversationId?: Conversation["id"],
-    options: { reuseEmpty?: boolean; origin?: Conversation["origin"] } = {},
+    options: {
+      reuseEmpty?: boolean;
+      origin?: Conversation["origin"];
+      ephemeralTask?: boolean;
+    } = {},
   ): Promise<AgentSessionSnapshot> {
     const target = targetInput === undefined ? undefined : PageTargetSchema.parse(targetInput);
     if (target !== undefined && !target.documentId)
@@ -546,7 +550,11 @@ export class AgentWorkflow {
     const now = this.now();
     const siteOrigin = conversationSiteOrigin(target?.url);
     const initialMode = await this.defaultConversationMode();
-    if (draftConversationId === undefined && options.reuseEmpty === true) {
+    if (
+      draftConversationId === undefined &&
+      options.reuseEmpty === true &&
+      options.ephemeralTask !== true
+    ) {
       try {
         const candidates = (
           target === undefined
@@ -569,6 +577,7 @@ export class AgentWorkflow {
       title: "新对话",
       titleSource: "default",
       ...(options.origin === undefined ? {} : { origin: options.origin }),
+      ...(options.ephemeralTask === true ? { ephemeralTask: true } : {}),
       ...(siteOrigin === undefined ? {} : { siteOrigin }),
       messageIds: [],
       createdAt: now,

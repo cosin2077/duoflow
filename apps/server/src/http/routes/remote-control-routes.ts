@@ -153,10 +153,24 @@ export async function registerRemoteControlRoutes(
       },
     },
     async (request, reply) => {
+      const headerSession = request.headers["x-duoflow-session"];
+      const sessionKeyFromHeader =
+        typeof headerSession === "string"
+          ? headerSession.trim()
+          : Array.isArray(headerSession) && typeof headerSession[0] === "string"
+            ? headerSession[0].trim()
+            : "";
+      const hasBodySession = Boolean(
+        request.body.sessionKey?.trim() || request.body.target?.conversation?.sessionKey?.trim(),
+      );
+      const taskInput =
+        sessionKeyFromHeader && !hasBodySession
+          ? { ...request.body, sessionKey: sessionKeyFromHeader }
+          : request.body;
       const created = await context
         .getTenant(request)
         .remote.create(
-          request.body,
+          taskInput,
           "remote",
           request.body.notBefore,
           undefined,

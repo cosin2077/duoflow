@@ -479,3 +479,51 @@ test("scheduled A2A remains visible behind thirty newer tasks", async (t) => {
   assert.equal(page.tasks[0]?.taskId, scheduled.task.taskId);
   assert.equal((await store.page({ limit: 1 })).summary.scheduledCount, 1);
 });
+
+test("sessionKey normalizes conversation.mode to session, preserves ephemeral, and persists across reload", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-remote-session-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = createRemoteTaskStore({ root });
+
+  // 1. Shorthand top-level sessionKey defaults conversation.mode to "session"
+  const created = await store.create({
+    action: "tab.open_run",
+    sessionKey: "uopeople-flow-1",
+    ephemeral: true,
+    target: { clientId: "client-1" },
+    input: { url: "https://apply.uopeople.edu", text: "Check status" },
+  });
+  assert.equal(created.task.target.conversation.mode, "session");
+  assert.equal(created.task.target.conversation.sessionKey, "uopeople-flow-1");
+  assert.equal(created.task.target.conversation.ephemeral, true);
+
+  // 2. Explicit mode="session" without sessionKey is rejected
+  await assert.rejects(
+    store.create({
+      action: "agent.run",
+      target: { clientId: "client-1", conversation: { mode: "session" } },
+      input: { text: "Check" },
+    }),
+    /sessionKey/,
+  );
+
+  // 3. Omitting sessionKey/ephemeral keeps the exact legacy wire shape (no extra undefined keys)
+  const legacy = await store.create({
+    action: "agent.run",
+    target: { clientId: "client-1" },
+    input: { text: "Legacy" },
+  });
+  assert.deepEqual(legacy.task.target.conversation, { mode: "last", id: "" });
+  assert.equal("sessionKey" in legacy.task.target.conversation, false);
+  assert.equal("ephemeral" in legacy.task.target.conversation, false);
+
+  await store.shutdown();
+
+  // 4. Reloading from JsonRemoteTaskRepository preserves sessionKey & ephemeral
+  const reloaded = createRemoteTaskStore({ root });
+  t.after(() => reloaded.shutdown());
+  const loaded = await reloaded.get(created.task.taskId);
+  assert.equal(loaded?.target.conversation.mode, "session");
+  assert.equal(loaded?.target.conversation.sessionKey, "uopeople-flow-1");
+  assert.equal(loaded?.target.conversation.ephemeral, true);
+});

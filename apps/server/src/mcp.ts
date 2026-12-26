@@ -8,6 +8,7 @@ export interface DuoFlowMcpConfig {
   baseUrl: string;
   token: string;
   takeoverUrl?: string;
+  sessionKey?: string;
 }
 
 interface JsonRpcRequest {
@@ -39,7 +40,7 @@ export const DUOFLOW_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "duoflow_run_task",
     description:
-      "Dispatch an agent.run task to an existing tab in a live DuoFlow Chrome browser and wait via SSE until completion.",
+      "Dispatch an agent.run task to an existing tab in a live DuoFlow Chrome browser and wait via SSE until completion. Pass a stable sessionKey across steps of the same workflow to reuse one DuoFlow conversation across tabs (or ephemeral=true for one-off checks). Prefer Fast Path tools (duoflow_read_tab_content, duoflow_snapshot_tab, duoflow_screenshot_tab, duoflow_act_tab) for direct read/click ops without creating conversations.",
     inputSchema: {
       type: "object",
       properties: {
@@ -52,12 +53,23 @@ export const DUOFLOW_MCP_TOOLS: readonly McpToolDefinition[] = [
         text: { type: "string", description: "Instruction for the DuoFlow browser agent." },
         conversationMode: {
           type: "string",
-          enum: ["new", "last", "id"],
-          description: "Conversation binding mode. Defaults to 'new'.",
+          enum: ["new", "last", "id", "session"],
+          description:
+            "Conversation binding mode. Defaults to 'session' when sessionKey is set, otherwise 'new'.",
         },
         conversationId: {
           type: "string",
           description: "Required when conversationMode is 'id'.",
+        },
+        sessionKey: {
+          type: "string",
+          description:
+            "External workflow/session identifier (1-200 chars). Reuses the same client conversation across tabs and steps.",
+        },
+        ephemeral: {
+          type: "boolean",
+          description:
+            "When true, hides a newly created remote conversation from the browser sidebar history.",
         },
         expiresInMs: {
           type: "integer",
@@ -71,13 +83,31 @@ export const DUOFLOW_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "duoflow_open_and_run",
     description:
-      "Open a fresh URL in a new tab on a DuoFlow Chrome browser node and run an agent instruction on it, waiting via SSE until completion.",
+      "Open a fresh URL in a new tab on a DuoFlow Chrome browser node and run an agent instruction on it, waiting via SSE until completion. Pass sessionKey (or conversationMode='id' + conversationId) to continue an existing conversation on the newly opened tab instead of spawning a new one.",
     inputSchema: {
       type: "object",
       properties: {
         clientId: { type: "string", description: "Target browser clientId." },
         url: { type: "string", description: "HTTP(S) URL to open." },
         text: { type: "string", description: "Instruction to execute after the page loads." },
+        conversationMode: {
+          type: "string",
+          enum: ["new", "id", "session"],
+          description:
+            "Optional conversation binding mode. Defaults to 'session' when sessionKey is set.",
+        },
+        conversationId: {
+          type: "string",
+          description: "Required when conversationMode is 'id'.",
+        },
+        sessionKey: {
+          type: "string",
+          description: "External session identifier to reuse one conversation across opened tabs.",
+        },
+        ephemeral: {
+          type: "boolean",
+          description: "When true, hides a newly created conversation from sidebar history.",
+        },
         expiresInMs: {
           type: "integer",
           description: "Task timeout in milliseconds (default 300000).",
@@ -97,6 +127,8 @@ export const DUOFLOW_MCP_TOOLS: readonly McpToolDefinition[] = [
         clientId: { type: "string" },
         tabId: { type: "string" },
         text: { type: "string", description: "Steering message for the running agent." },
+        conversationId: { type: "string" },
+        sessionKey: { type: "string" },
       },
       required: ["clientId", "tabId", "text"],
       additionalProperties: false,
@@ -570,11 +602,15 @@ export async function executeMcpTool(
     case "duoflow_run_task": {
       const clientId = String(args.clientId ?? "");
       const text = String(args.text ?? "");
-      const mode = String(args.conversationMode ?? "new");
+      const sessionKey = String(args.sessionKey ?? config.sessionKey ?? "").trim();
+      const mode = String(args.conversationMode ?? (sessionKey ? "session" : "new"));
+      const conversation: Record<string, unknown> =
+        mode === "id" ? { mode: "id", id: String(args.conversationId ?? "") } : { mode };
+      if (sessionKey) conversation.sessionKey = sessionKey;
+      if (args.ephemeral === true) conversation.ephemeral = true;
       const target: Record<string, unknown> = {
         clientId,
-        conversation:
-          mode === "id" ? { mode: "id", id: String(args.conversationId ?? "") } : { mode },
+        conversation,
       };
       if (args.tabId) target.tabId = String(args.tabId);
       if (args.host) target.host = String(args.host).toLowerCase();
@@ -603,6 +639,20 @@ export async function executeMcpTool(
       const clientId = String(args.clientId ?? "");
       const url = String(args.url ?? "");
       const text = String(args.text ?? "");
+      const sessionKey = String(args.sessionKey ?? config.sessionKey ?? "").trim();
+      const explicitMode =
+        args.conversationMode !== undefined ? String(args.conversationMode) : undefined;
+      const mode = explicitMode ?? (sessionKey ? "session" : undefined);
+      const target: Record<string, unknown> = { clientId };
+      if (mode || sessionKey || args.ephemeral === true) {
+        const conversation: Record<string, unknown> = {
+          ...(mode ? { mode } : {}),
+          ...(mode === "id" ? { id: String(args.conversationId ?? "") } : {}),
+          ...(sessionKey ? { sessionKey } : {}),
+          ...(args.ephemeral === true ? { ephemeral: true } : {}),
+        };
+        target.conversation = conversation;
+      }
       const created = (await apiJson(
         config,
         "/remote-control/tasks",
@@ -610,7 +660,7 @@ export async function executeMcpTool(
           method: "POST",
           body: JSON.stringify({
             action: "tab.open_run",
-            target: { clientId },
+            target,
             input: { url, text },
             expiresInMs: typeof args.expiresInMs === "number" ? args.expiresInMs : 300_000,
           }),
@@ -624,6 +674,17 @@ export async function executeMcpTool(
     }
 
     case "duoflow_steer_task": {
+      const sessionKey = String(args.sessionKey ?? config.sessionKey ?? "").trim();
+      const conversationId = String(args.conversationId ?? "").trim();
+      const target: Record<string, unknown> = {
+        clientId: String(args.clientId ?? ""),
+        tabId: String(args.tabId ?? ""),
+      };
+      if (conversationId) {
+        target.conversation = { mode: "id", id: conversationId };
+      } else if (sessionKey) {
+        target.conversation = { mode: "session", sessionKey };
+      }
       return apiJson(
         config,
         "/remote-control/tasks",
@@ -631,10 +692,7 @@ export async function executeMcpTool(
           method: "POST",
           body: JSON.stringify({
             action: "agent.steer",
-            target: {
-              clientId: String(args.clientId ?? ""),
-              tabId: String(args.tabId ?? ""),
-            },
+            target,
             input: { text: String(args.text ?? "") },
           }),
         },
@@ -963,6 +1021,7 @@ function startStdioServer(): void {
     baseUrl: process.env.DUOFLOW_BASE_URL ?? "http://127.0.0.1:8787/duoflow/api",
     token: process.env.DUOFLOW_TOKEN ?? "",
     ...(process.env.DUOFLOW_TAKEOVER_URL ? { takeoverUrl: process.env.DUOFLOW_TAKEOVER_URL } : {}),
+    ...(process.env.DUOFLOW_SESSION_KEY ? { sessionKey: process.env.DUOFLOW_SESSION_KEY } : {}),
   };
 
   const rl = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });

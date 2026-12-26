@@ -1,5 +1,5 @@
 export type RemoteAction = "agent.run" | "agent.steer" | "tab.open_run";
-export type ConversationMode = "last" | "new" | "id";
+export type ConversationMode = "last" | "new" | "id" | "session";
 
 /** Reserved virtual tabId for client-level direct agent chat without a bound webpage tab. */
 export const REMOTE_AGENT_TAB_ID = "__agent__";
@@ -22,6 +22,8 @@ export type RemoteTaskStatus =
 export interface RemoteConversationTarget {
   mode: ConversationMode;
   id: string;
+  sessionKey?: string;
+  ephemeral?: boolean;
 }
 
 export interface RemoteTarget {

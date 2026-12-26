@@ -24,7 +24,7 @@ import type { RemoteTaskRepository } from "./task-repository.js";
 
 const TERMINAL = new Set<RemoteTaskStatus>(["completed", "failed", "cancelled"]);
 const ACTIONS = new Set<RemoteAction>(["agent.run", "agent.steer", "tab.open_run"]);
-const MODES = new Set<ConversationMode>(["last", "new", "id"]);
+const MODES = new Set<ConversationMode>(["last", "new", "id", "session"]);
 const TASK_TEXT_MAX = 32_000;
 const TASK_RESULT_MAX = 64 * 1024;
 const MAX_TTL = 7 * 24 * 60 * 60 * 1000;
@@ -235,19 +235,39 @@ function normalizeTaskInput(
     throw new AppError(400, "REMOTE_INVALID_ACTION", `不支持的 action：${action}`);
   const rawTarget = record(raw.target);
   const rawConversation = record(rawTarget.conversation);
-  const mode = remoteString(
-    rawConversation.mode || "last",
-    "conversation.mode",
-    16,
-  ) as ConversationMode;
-  if (!MODES.has(mode))
-    throw new AppError(400, "REMOTE_INVALID_INPUT", "conversation.mode 仅支持 last、new 或 id");
+  const sessionKey = remoteString(
+    rawConversation.sessionKey ?? raw.sessionKey,
+    "conversation.sessionKey",
+    200,
+  );
+  const ephemeralRaw =
+    rawConversation.ephemeral !== undefined ? rawConversation.ephemeral : raw.ephemeral;
+  if (ephemeralRaw !== undefined && typeof ephemeralRaw !== "boolean") {
+    throw new AppError(400, "REMOTE_INVALID_INPUT", "conversation.ephemeral 必须为布尔值");
+  }
+  const ephemeral = ephemeralRaw === true;
+  const rawMode = remoteString(rawConversation.mode, "conversation.mode", 16);
+  const mode = (rawMode || (sessionKey ? "session" : "last")) as ConversationMode;
+  if (!MODES.has(mode)) {
+    throw new AppError(
+      400,
+      "REMOTE_INVALID_INPUT",
+      "conversation.mode 仅支持 last、new、id 或 session",
+    );
+  }
   const conversationId = remoteString(rawConversation.id, "conversation.id", 200);
   if (mode === "id" && !conversationId) {
     throw new AppError(
       400,
       "REMOTE_INVALID_INPUT",
       "conversation.mode 为 id 时必须提供 conversation.id",
+    );
+  }
+  if (mode === "session" && !sessionKey) {
+    throw new AppError(
+      400,
+      "REMOTE_INVALID_INPUT",
+      "conversation.mode 为 session 时必须提供 sessionKey",
     );
   }
   const rawInput = record(raw.input);
@@ -276,7 +296,12 @@ function normalizeTaskInput(
       clientId: remoteString(rawTarget.clientId, "target.clientId", 200),
       tabId: remoteString(rawTarget.tabId, "target.tabId", 200),
       host: remoteString(rawTarget.host, "target.host", 512).toLowerCase(),
-      conversation: { mode, id: conversationId },
+      conversation: {
+        mode,
+        id: conversationId,
+        ...(sessionKey ? { sessionKey } : {}),
+        ...(ephemeral ? { ephemeral: true } : {}),
+      },
     },
     input: { text, url },
   };

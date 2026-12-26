@@ -83,6 +83,8 @@ export const RemoteEndpointSchema = z.object({
 export const RemoteTaskCreateBodySchema = z.looseObject({
   idempotencyKey: OptionalStringSchema,
   action: z.enum(["agent.run", "agent.steer", "tab.open_run"]),
+  sessionKey: OptionalStringSchema,
+  ephemeral: z.boolean().optional(),
   target: z
     .looseObject({
       clientId: OptionalStringSchema,
@@ -90,8 +92,10 @@ export const RemoteTaskCreateBodySchema = z.looseObject({
       host: OptionalStringSchema,
       conversation: z
         .looseObject({
-          mode: z.enum(["last", "new", "id"]).optional(),
+          mode: z.enum(["last", "new", "id", "session"]).optional(),
           id: OptionalStringSchema,
+          sessionKey: OptionalStringSchema,
+          ephemeral: z.boolean().optional(),
         })
         .optional(),
     })
@@ -182,7 +186,12 @@ export const PublicRemoteTaskSchema = z.looseObject({
     clientId: z.string(),
     tabId: z.string(),
     host: z.string(),
-    conversation: z.object({ mode: z.enum(["last", "new", "id"]), id: z.string() }),
+    conversation: z.object({
+      mode: z.enum(["last", "new", "id", "session"]),
+      id: z.string(),
+      sessionKey: z.string().optional(),
+      ephemeral: z.boolean().optional(),
+    }),
   }),
   input: z.object({ text: z.string(), url: z.string() }),
   createdAt: z.number(),

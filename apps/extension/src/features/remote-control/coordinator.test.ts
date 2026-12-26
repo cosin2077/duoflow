@@ -1482,7 +1482,8 @@ describe("RemoteControlCoordinator", () => {
       },
       createConversationDraft: async (conversationId: string, target: unknown) => {
         continuedConversations.push({ id: conversationId, target });
-        const conv = (await database.conversations.get(conversationId as never))!;
+        const conv = await database.conversations.get(conversationId as never);
+        if (!conv) throw new Error("Missing test conversation");
         const runId = createId("run");
         const run = AgentRunSchema.parse({
           id: runId,
@@ -2219,6 +2220,282 @@ describe("RemoteControlCoordinator", () => {
       );
       const activated = await invoke("tabs.history", { tabId: "11", action: "activate" });
       expect(activated).toMatchObject({ tabId: "11", action: "activate" });
+    } finally {
+      database.close();
+    }
+  });
+
+  it("reuses one conversation across tabs and tab.open_run via sessionKey, and honors ephemeral mode", async () => {
+    const database = new DuoFlowDatabase(`remote-session-reuse-${crypto.randomUUID()}`);
+    const documents = new DocumentRegistry();
+    const storageData: Record<string, unknown> = {};
+    const clientIdStorage = {
+      get: async (key: string) => ({ [key]: storageData[key] }),
+      set: async (values: Record<string, unknown>) => {
+        Object.assign(storageData, values);
+      },
+    };
+    const now = Date.now();
+    documents.registerNew({
+      tabId: 10,
+      frameId: 0,
+      documentId: "doc-apply",
+      url: "https://apply.uopeople.edu/step1",
+      registeredAt: now,
+    });
+    documents.registerNew({
+      tabId: 20,
+      frameId: 0,
+      documentId: "doc-portal",
+      url: "https://portal.uopeople.edu/home",
+      registeredAt: now + 1,
+    });
+    documents.registerNew({
+      tabId: 30,
+      frameId: 0,
+      documentId: "doc-your",
+      url: "https://your.uopeople.edu/waiver",
+      registeredAt: now + 2,
+    });
+
+    const createdCalls: Array<{
+      tabId: number | undefined;
+      origin?: string | undefined;
+      ephemeralTask?: boolean | undefined;
+    }> = [];
+    const continuedCalls: Array<{ convId: string; tabId: number | undefined }> = [];
+
+    const workflowMock = {
+      createDraft: async (
+        target: { tabId: number; frameId: number; documentId: string; url: string } | undefined,
+        _draftId?: string,
+        options?: { origin?: "user" | "remote" | "a2a"; ephemeralTask?: boolean },
+      ) => {
+        createdCalls.push({
+          tabId: target?.tabId,
+          origin: options?.origin,
+          ephemeralTask: options?.ephemeralTask,
+        });
+        const id = createId("conversation");
+        const runId = createId("run");
+        const conv = {
+          id,
+          currentRunId: runId,
+          title: "新对话",
+          ...(options?.origin ? { origin: options.origin } : {}),
+          ...(options?.ephemeralTask === true ? { ephemeralTask: true } : {}),
+          messageIds: [],
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+        };
+        const run = AgentRunSchema.parse({
+          id: runId,
+          sessionId: createId("session"),
+          conversationId: id,
+          ...(target ? { target } : {}),
+          status: "completed",
+          mode: "guarded",
+          source: "server-remote",
+          createdAt: now,
+          updatedAt: now + createdCalls.length,
+          revision: 1,
+          eventSequence: 0,
+        });
+        await database.conversations.put(conv);
+        await database.runs.put(run);
+        return { run, conversation: conv, messages: [] };
+      },
+      createConversationDraft: async (
+        conversationId: string,
+        target: { tabId: number; frameId: number; documentId: string; url: string } | undefined,
+      ) => {
+        continuedCalls.push({ convId: conversationId, tabId: target?.tabId });
+        const conv = await database.conversations.get(conversationId as never);
+        if (!conv) throw new Error("Missing test conversation");
+        const runId = createId("run");
+        const run = AgentRunSchema.parse({
+          id: runId,
+          sessionId: createId("session"),
+          conversationId: conv.id,
+          ...(target ? { target } : {}),
+          status: "completed",
+          mode: "guarded",
+          source: "server-remote",
+          createdAt: now,
+          updatedAt: now + 100 + continuedCalls.length,
+          revision: 1,
+          eventSequence: 0,
+        });
+        await database.runs.put(run);
+        return { run, conversation: conv, messages: [] };
+      },
+    };
+
+    const remoteTasks = new RemoteControlTaskRepository(database);
+    const coordinator = new RemoteControlCoordinator({
+      extensionId: "ext-session",
+      database,
+      documents,
+      clientIdStorage,
+      loadSettings: async () => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+      remoteTasks,
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async (id) => database.runs.get(id),
+        transition: async () => ({}) as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => workflowMock as never,
+      tabs: {
+        create: async () => ({ id: 99 }),
+        remove: async () => undefined,
+        get: async (tabId) => ({ title: `Tab ${tabId}` }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: () => ({ get: async () => undefined }) as never,
+    });
+
+    const internal = coordinator as unknown as {
+      buildEndpoints(clientId: string): Promise<Array<unknown>>;
+      resolveTarget(
+        task: unknown,
+        clientId: string,
+        claimToken: string,
+        endpoint: unknown,
+      ): Promise<{ tabId: string; convId: string }>;
+    };
+
+    const resolveClaimed = async (
+      task: Record<string, unknown>,
+      claimToken: string,
+      endpoint: Record<string, unknown>,
+    ) => {
+      await remoteTasks.receiveClaim({ ...task, claimToken });
+      return internal.resolveTarget(task, "ext-session:c1", claimToken, endpoint);
+    };
+
+    const makeEndpoint = (tabId: number, documentId: string, url: string) => ({
+      clientId: "ext-session:c1",
+      clientName: "Chrome",
+      documentId,
+      documentSequence: 1,
+      tab: {
+        tabId: String(tabId),
+        host: new URL(url).host,
+        url,
+        title: `Tab ${tabId}`,
+        state: "idle",
+        activeConvId: "",
+        recentConversations: [],
+      },
+    });
+
+    const makeTask = (
+      taskId: string,
+      action: "agent.run" | "tab.open_run",
+      conversation: Record<string, unknown>,
+      url = "",
+    ) => ({
+      taskId,
+      idempotencyKey: taskId,
+      action,
+      target: {
+        clientId: "ext-session:c1",
+        tabId: "",
+        host: "",
+        conversation,
+      },
+      input: { text: "step", url },
+      resolvedClientId: "",
+      resolvedTabId: "",
+      resolvedConvId: "",
+      status: "claimed",
+      blockedReason: "",
+      claim: null,
+      execution: null,
+      opening: null,
+      result: "",
+      error: "",
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: now + 60_000,
+      finishedAt: null,
+    });
+
+    try {
+      // Step 1: tab.open_run on apply.uopeople.edu creates 1 conversation bound to sessionKey
+      const step1 = await resolveClaimed(
+        makeTask(
+          "rt_step1",
+          "tab.open_run",
+          { mode: "session", id: "", sessionKey: "uopeople-1" },
+          "https://apply.uopeople.edu/step1",
+        ),
+        "claim_1",
+        makeEndpoint(10, "doc-apply", "https://apply.uopeople.edu/step1"),
+      );
+
+      // Step 2: agent.run on portal.uopeople.edu (different tab!) reuses the EXACT SAME conversation
+      const step2 = await resolveClaimed(
+        makeTask("rt_step2", "agent.run", { mode: "session", id: "", sessionKey: "uopeople-1" }),
+        "claim_2",
+        makeEndpoint(20, "doc-portal", "https://portal.uopeople.edu/home"),
+      );
+
+      // Step 3: tab.open_run on your.uopeople.edu ALSO reuses the EXACT SAME conversation
+      const step3 = await resolveClaimed(
+        makeTask(
+          "rt_step3",
+          "tab.open_run",
+          { mode: "session", id: "", sessionKey: "uopeople-1" },
+          "https://your.uopeople.edu/waiver",
+        ),
+        "claim_3",
+        makeEndpoint(30, "doc-your", "https://your.uopeople.edu/waiver"),
+      );
+
+      expect(step2.convId).toBe(step1.convId);
+      expect(step3.convId).toBe(step1.convId);
+      expect(createdCalls).toHaveLength(1);
+      expect(continuedCalls).toEqual([
+        { convId: step1.convId, tabId: 20 },
+        { convId: step1.convId, tabId: 30 },
+      ]);
+
+      // Step 4: if mapped conversation is deleted, sessionKey transparently recovers with a fresh conversation
+      await database.conversations.delete(step1.convId as never);
+      const step4 = await resolveClaimed(
+        makeTask("rt_step4", "agent.run", { mode: "session", id: "", sessionKey: "uopeople-1" }),
+        "claim_4",
+        makeEndpoint(20, "doc-portal", "https://portal.uopeople.edu/home"),
+      );
+      expect(step4.convId).not.toBe(step1.convId);
+
+      // Step 5: ephemeral: true creates an ephemeralTask conversation hidden from recentConversations
+      // and skipped by subsequent mode: "last" tasks on the same tab.
+      const ephemeralStep = await resolveClaimed(
+        makeTask("rt_ephemeral", "agent.run", { mode: "new", id: "", ephemeral: true }),
+        "claim_5",
+        makeEndpoint(20, "doc-portal", "https://portal.uopeople.edu/home"),
+      );
+      const ephemeralConv = await database.conversations.get(ephemeralStep.convId as never);
+      expect(ephemeralConv?.ephemeralTask).toBe(true);
+
+      const endpoints = (await internal.buildEndpoints("ext-session:c1")).map((ep) =>
+        RemoteEndpointSchema.parse(ep),
+      );
+      const portalEp = endpoints.find((ep) => ep.tab.tabId === "20");
+      expect(portalEp?.tab.recentConversations.some((c) => c.id === ephemeralStep.convId)).toBe(
+        false,
+      );
+
+      const lastStep = await resolveClaimed(
+        makeTask("rt_last_after_ephemeral", "agent.run", { mode: "last", id: "" }),
+        "claim_6",
+        makeEndpoint(20, "doc-portal", "https://portal.uopeople.edu/home"),
+      );
+      expect(lastStep.convId).toBe(step4.convId);
     } finally {
       database.close();
     }

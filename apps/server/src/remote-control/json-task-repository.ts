@@ -17,7 +17,12 @@ const taskSchema = z.object({
     clientId: z.string(),
     tabId: z.string(),
     host: z.string(),
-    conversation: z.object({ mode: z.enum(["last", "new", "id"]), id: z.string() }),
+    conversation: z.object({
+      mode: z.enum(["last", "new", "id", "session"]),
+      id: z.string(),
+      sessionKey: z.string().min(1).max(200).optional(),
+      ephemeral: z.boolean().optional(),
+    }),
   }),
   input: z.object({ text: z.string(), url: z.string() }),
   resolvedClientId: z.string(),
