@@ -334,3 +334,243 @@ test("Evals API 支持上传、幂等更新、筛选趋势、A/B 对比、任务
   });
   assert.equal(afterDel.json().total, 1);
 });
+
+test("Evals Phase 2 API 支持 Runner 长轮询认领、进度与 SSE 实时流、取消、完成及多租户隔离", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-evals-p2-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const config = loadConfig(
+    [],
+    {
+      WA_ROOT: root,
+      WA_AUTH_USERS: "alice|pass-a|alice-token\nbob|pass-b|bob-token",
+    },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  const ALICE_AUTH = { authorization: "Bearer alice-token" };
+  const BOB_AUTH = { authorization: "Bearer bob-token" };
+
+  // 启动真实 HTTP 监听以便测试长轮询并发与 SSE 流式推送
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+
+  // 1. Runner 启动长轮询等待（此时无任务）
+  const pullPromise = fetch(`${address}${API}/evals/runners/pull`, {
+    method: "POST",
+    headers: { ...ALICE_AUTH, "content-type": "application/json" },
+    body: JSON.stringify({
+      runnerId: "runner-alpha",
+      runnerName: "Alpha Linux Host",
+      suites: ["agent-core-micro", "webarena-verified"],
+      capabilities: {
+        supportsTaskIds: ["agent-core-micro", "webarena-verified"],
+        platform: "linux",
+      },
+      waitMs: 5000,
+    }),
+  }).then(
+    (r) => r.json() as Promise<{ ok: boolean; job: { jobId: string; claimToken: string } | null }>,
+  );
+
+  // 稍等片刻让长轮询进入等待态
+  await new Promise((r) => setTimeout(r, 60));
+
+  // 检查在线 Runner 列表（Alice 可见，Bob 不可见）
+  const aliceRunnersRes = await app.inject({
+    method: "GET",
+    url: `${API}/console/evals/runners`,
+    headers: ALICE_AUTH,
+  });
+  assert.equal(aliceRunnersRes.statusCode, 200);
+  assert.equal(aliceRunnersRes.json().runners.length, 1);
+  assert.equal(aliceRunnersRes.json().runners[0].runnerId, "runner-alpha");
+  assert.equal(aliceRunnersRes.json().runners[0].online, true);
+
+  const bobRunnersRes = await app.inject({
+    method: "GET",
+    url: `${API}/console/evals/runners`,
+    headers: BOB_AUTH,
+  });
+  assert.equal(bobRunnersRes.statusCode, 200);
+  assert.equal(bobRunnersRes.json().runners.length, 0);
+
+  // 2. Console 创建评测任务，应立即唤醒长轮询中的 Runner 并分配 claimToken
+  const createRes = await app.inject({
+    method: "POST",
+    url: `${API}/console/evals/jobs`,
+    headers: ALICE_AUTH,
+    payload: {
+      suite: "webarena-verified",
+      options: {
+        taskIds: ["31", "149"],
+        label: "rerun-failed-smoke",
+        verdict: "experiment",
+      },
+    },
+  });
+  assert.equal(createRes.statusCode, 201);
+  const createdJob = createRes.json().job;
+  assert.equal(createdJob.suite, "webarena-verified");
+
+  const pullResult = await pullPromise;
+  assert.equal(pullResult.ok, true);
+  assert.ok(pullResult.job);
+  assert.equal(pullResult.job.jobId, createdJob.jobId);
+  assert.equal(typeof pullResult.job.claimToken, "string");
+  assert.ok(pullResult.job.claimToken.length >= 16);
+  const claimToken = pullResult.job.claimToken;
+
+  // 多租户隔离：Bob 无法查看或取消 Alice 的任务
+  const bobGet = await app.inject({
+    method: "GET",
+    url: `${API}/console/evals/jobs/${createdJob.jobId}`,
+    headers: BOB_AUTH,
+  });
+  assert.equal(bobGet.statusCode, 404);
+  const bobCancel = await app.inject({
+    method: "POST",
+    url: `${API}/console/evals/jobs/${createdJob.jobId}/cancel`,
+    headers: BOB_AUTH,
+  });
+  assert.equal(bobCancel.statusCode, 404);
+
+  // 3. 错误的 claimToken 必须被 403 拒绝
+  const badProg = await app.inject({
+    method: "POST",
+    url: `${API}/evals/jobs/${createdJob.jobId}/progress`,
+    headers: ALICE_AUTH,
+    payload: { claimToken: "wrong-token", phase: "running" },
+  });
+  assert.equal(badProg.statusCode, 403);
+
+  const badComplete = await app.inject({
+    method: "POST",
+    url: `${API}/evals/jobs/${createdJob.jobId}/complete`,
+    headers: ALICE_AUTH,
+    payload: { claimToken: "wrong-token", status: "completed" },
+  });
+  assert.equal(badComplete.statusCode, 403);
+
+  // 4. 建立 SSE 实时流订阅，验证 job / log / case 事件并随完成自动关闭
+  const sseRes = await fetch(`${address}${API}/console/evals/jobs/${createdJob.jobId}/stream`, {
+    headers: ALICE_AUTH,
+  });
+  assert.equal(sseRes.status, 200);
+  assert.match(String(sseRes.headers.get("content-type")), /text\/event-stream/);
+  const sseTextPromise = sseRes.text();
+
+  await new Promise((r) => setTimeout(r, 40));
+
+  // Runner 推送实时进度、日志与用例
+  const progRes = await app.inject({
+    method: "POST",
+    url: `${API}/evals/jobs/${createdJob.jobId}/progress`,
+    headers: ALICE_AUTH,
+    payload: {
+      claimToken,
+      phase: "running",
+      currentTaskId: "31",
+      logs: [{ level: "info", text: "Running task 31..." }],
+      cases: [{ taskId: "31", status: "passed", durationSec: 12.5, turns: 4 }],
+    },
+  });
+  assert.equal(progRes.statusCode, 200);
+  assert.equal(progRes.json().cancelRequested, false);
+
+  // Runner 汇报任务完成并附带 resultRunId
+  const completeRes = await app.inject({
+    method: "POST",
+    url: `${API}/evals/jobs/${createdJob.jobId}/complete`,
+    headers: ALICE_AUTH,
+    payload: {
+      claimToken,
+      status: "completed",
+      resultRunId: "wa-run-result-1",
+      progress: { total: 2, completed: 2, passed: 2, failed: 0, blocked: 0 },
+    },
+  });
+  assert.equal(completeRes.statusCode, 200);
+  assert.equal(completeRes.json().job.status, "completed");
+  assert.equal(completeRes.json().job.resultRunId, "wa-run-result-1");
+
+  const sseBody = await sseTextPromise;
+  assert.match(sseBody, /event: job\n/);
+  assert.match(sseBody, /event: log\n/);
+  assert.match(sseBody, /Running task 31/);
+  assert.match(sseBody, /event: case\n/);
+  assert.match(sseBody, /wa-run-result-1/);
+
+  // 5. 队列中取消任务（立即变为 cancelled）以及运行中取消（cancelRequested=true 透传给 Runner）
+  const queuedCreate = await app.inject({
+    method: "POST",
+    url: `${API}/console/evals/jobs`,
+    headers: ALICE_AUTH,
+    payload: { suite: "agent-core-micro" },
+  });
+  const queuedId = queuedCreate.json().job.jobId;
+  const queuedCancel = await app.inject({
+    method: "POST",
+    url: `${API}/console/evals/jobs/${queuedId}/cancel`,
+    headers: ALICE_AUTH,
+  });
+  assert.equal(queuedCancel.statusCode, 200);
+  assert.equal(queuedCancel.json().job.status, "cancelled");
+
+  // 创建并认领一个运行中任务，再发起取消
+  const runCreate = await app.inject({
+    method: "POST",
+    url: `${API}/console/evals/jobs`,
+    headers: ALICE_AUTH,
+    payload: { suite: "agent-core-micro" },
+  });
+  const runJobId = runCreate.json().job.jobId;
+  const claim2 = await app.inject({
+    method: "POST",
+    url: `${API}/evals/runners/pull`,
+    headers: ALICE_AUTH,
+    payload: {
+      runnerId: "runner-alpha",
+      runnerName: "Alpha Linux Host",
+      suites: ["agent-core-micro"],
+      waitMs: 500,
+    },
+  });
+  assert.equal(claim2.json().job.jobId, runJobId);
+  const runClaimToken = claim2.json().job.claimToken;
+
+  const cancelRunning = await app.inject({
+    method: "POST",
+    url: `${API}/console/evals/jobs/${runJobId}/cancel`,
+    headers: ALICE_AUTH,
+  });
+  assert.equal(cancelRunning.statusCode, 200);
+  assert.equal(cancelRunning.json().job.cancelRequested, true);
+
+  const progAfterCancel = await app.inject({
+    method: "POST",
+    url: `${API}/evals/jobs/${runJobId}/progress`,
+    headers: ALICE_AUTH,
+    payload: { claimToken: runClaimToken, phase: "stopping" },
+  });
+  assert.equal(progAfterCancel.statusCode, 200);
+  assert.equal(progAfterCancel.json().cancelRequested, true);
+
+  // Runner 汇报已取消
+  await app.inject({
+    method: "POST",
+    url: `${API}/evals/jobs/${runJobId}/complete`,
+    headers: ALICE_AUTH,
+    payload: { claimToken: runClaimToken, status: "cancelled" },
+  });
+
+  // 列表接口应返回全部任务且 activeCount 为 0
+  const listJobs = await app.inject({
+    method: "GET",
+    url: `${API}/console/evals/jobs`,
+    headers: ALICE_AUTH,
+  });
+  assert.equal(listJobs.statusCode, 200);
+  assert.equal(listJobs.json().jobs.length, 3);
+  assert.equal(listJobs.json().activeCount, 0);
+});

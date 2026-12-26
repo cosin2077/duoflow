@@ -3,6 +3,7 @@ import type { AuthConfig, Authenticator, AuthUser } from "../auth/auth-tenant.js
 import type { ConsoleSessionStore } from "../auth/console-session.js";
 import type { ServerConfig } from "../config/config.js";
 import type { DriveAuthBrokerLike } from "../drive-auth/drive-auth-broker.js";
+import type { EvalJobStore } from "../evals/job-store.js";
 import type { FetchGateway } from "../fetch/fetch-gateway.js";
 import type { FileWorkspace } from "../files/file-workspace.js";
 import type { MetricsRegistry, MetricsSnapshot } from "../observability/metrics.js";
@@ -19,6 +20,7 @@ export interface TenantModules {
   readonly user: AuthUser;
   readonly files: FileWorkspace;
   readonly remote: RemoteTaskStore;
+  readonly evalJobs: EvalJobStore;
   readonly paths: ReturnType<typeof storagePaths>;
   readonly storagePolicy: StoragePolicy;
 }

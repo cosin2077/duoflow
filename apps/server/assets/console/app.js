@@ -21,6 +21,7 @@ import {
 import { renderCollaboration } from "./view-collaboration.js";
 import {
   closeEvalDrawer,
+  closeEvalJobStream,
   getEvalRouteState,
   isEvalDrawerOpen,
   loadEvalsData,
@@ -274,6 +275,7 @@ function parseHashRoute() {
         suite: decodedSuite || "",
         tab: params.get("tab") || "scoreboard",
         runId: params.get("run") || "",
+        jobId: params.get("job") || "",
       },
     };
   }
@@ -312,6 +314,7 @@ function syncHashFromState(replace = false) {
     const qs = new URLSearchParams();
     if (ev.tab && ev.tab !== "scoreboard") qs.set("tab", ev.tab);
     if (ev.runId) qs.set("run", ev.runId);
+    if (ev.jobId && ev.tab === "jobs") qs.set("job", ev.jobId);
     const qstr = qs.toString();
     nextHash = qstr ? `${base}?${qstr}` : base;
   } else if (store.view === "sync") {
@@ -643,6 +646,7 @@ function navigate(nextView, opts = {}) {
   }
   if (nextView !== "evals" && store.view === "evals") {
     releaseEvalDrawerTrap();
+    closeEvalJobStream();
   }
   if ((viewChanged || opts.fromHash) && ["tasks", "remote"].includes(nextView))
     selectTaskScope(opts.taskScope);
@@ -652,11 +656,17 @@ function navigate(nextView, opts = {}) {
 
   if (opts.clientId) selectRemoteClient(opts.clientId);
   if (opts.trajectoryId) selectTrajectoryId(opts.trajectoryId);
-  if (opts.evalSuite !== undefined || opts.evalTab !== undefined || opts.evalRunId !== undefined) {
+  if (
+    opts.evalSuite !== undefined ||
+    opts.evalTab !== undefined ||
+    opts.evalRunId !== undefined ||
+    opts.evalJobId !== undefined
+  ) {
     setEvalRouteState({
       ...(opts.evalSuite !== undefined ? { suite: opts.evalSuite } : {}),
       ...(opts.evalTab !== undefined ? { tab: opts.evalTab } : {}),
       ...(opts.evalRunId !== undefined ? { runId: opts.evalRunId } : {}),
+      ...(opts.evalJobId !== undefined ? { jobId: opts.evalJobId } : {}),
     });
   }
   if (opts.client !== undefined) {

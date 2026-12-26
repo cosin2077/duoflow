@@ -13,6 +13,125 @@ const EVALS_DIRNAME = "evals";
 const EVALS_RUNS_DIRNAME = "runs";
 const EVALS_INDEX_FILENAME = "index.json";
 const EVAL_RUN_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
+const EVAL_JOB_ID_REGEX = /^ej_[a-zA-Z0-9_-]{4,64}$/;
+const EVAL_RUNNER_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$/;
+
+export const EvalJobStatusSchema = z.enum([
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+const EvalJobLogLevelSchema = z.enum(["info", "warn", "error", "case"]);
+
+const JobIdParamsSchema = z.object({
+  jobId: z.string().regex(EVAL_JOB_ID_REGEX),
+});
+
+const RunnerPullBodySchema = z
+  .object({
+    runnerId: z.string().trim().regex(EVAL_RUNNER_ID_REGEX),
+    runnerName: z.string().trim().min(1).max(120).optional(),
+    suites: z.array(z.string().trim().min(1).max(100)).min(1).max(64),
+    capabilities: z
+      .object({
+        supportsTaskIds: z.array(z.string().trim().min(1).max(100)).max(64).optional(),
+        supportsModelOverride: z.array(z.string().trim().min(1).max(100)).max(64).optional(),
+        supportsRepeat: z.array(z.string().trim().min(1).max(100)).max(64).optional(),
+        platform: z.string().trim().max(80).nullable().optional(),
+        host: z.string().trim().max(120).nullable().optional(),
+        version: z.string().trim().max(40).nullable().optional(),
+      })
+      .optional(),
+    currentJobId: z.string().regex(EVAL_JOB_ID_REGEX).nullable().optional(),
+    waitMs: z.number().int().min(0).max(25_000).optional(),
+  })
+  .strict();
+
+const CreateEvalJobBodySchema = z
+  .object({
+    suite: z.string().trim().min(1).max(100),
+    runnerId: z.string().trim().regex(EVAL_RUNNER_ID_REGEX).nullable().optional(),
+    options: z
+      .object({
+        taskIds: z.array(z.string().trim().min(1).max(200)).max(500).optional(),
+        model: z.string().trim().max(200).nullable().optional(),
+        label: z.string().trim().max(200).nullable().optional(),
+        subset: z.string().trim().max(100).nullable().optional(),
+        tier: z.string().trim().max(60).nullable().optional(),
+        mode: z.string().trim().max(60).nullable().optional(),
+        repeat: z.number().int().min(1).max(20).nullable().optional(),
+        verdict: z.enum(["baseline", "ship", "reject", "experiment", "running"]).optional(),
+        notes: z.string().max(4000).nullable().optional(),
+      })
+      .optional(),
+  })
+  .strict();
+
+const ListEvalJobsQuerySchema = z.object({
+  suite: z.string().trim().min(1).max(100).optional(),
+  status: EvalJobStatusSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+const EvalJobProgressBodySchema = z
+  .object({
+    claimToken: z.string().min(8).max(200),
+    phase: z.string().trim().max(80).nullable().optional(),
+    currentTaskId: z.string().trim().max(200).nullable().optional(),
+    total: z.number().int().nonnegative().nullable().optional(),
+    completed: z.number().int().nonnegative().optional(),
+    passed: z.number().int().nonnegative().optional(),
+    failed: z.number().int().nonnegative().optional(),
+    blocked: z.number().int().nonnegative().optional(),
+    logs: z
+      .array(
+        z.object({
+          ts: z.number().finite().positive().optional(),
+          level: EvalJobLogLevelSchema.optional(),
+          text: z.string().max(1200),
+          taskId: z.string().max(200).nullable().optional(),
+          status: z
+            .enum(["passed", "retry_passed", "failed", "blocked", "skipped"])
+            .nullable()
+            .optional(),
+        }),
+      )
+      .max(100)
+      .optional(),
+    cases: z
+      .array(
+        z.object({
+          taskId: z.string().trim().min(1).max(200),
+          status: z.enum(["passed", "retry_passed", "failed", "blocked", "skipped"]),
+          durationSec: z.number().finite().nonnegative().nullable().optional(),
+          turns: z.number().finite().nonnegative().nullable().optional(),
+          error: z.string().max(1000).nullable().optional(),
+        }),
+      )
+      .max(100)
+      .optional(),
+  })
+  .strict();
+
+const EvalJobCompleteBodySchema = z
+  .object({
+    claimToken: z.string().min(8).max(200),
+    status: z.enum(["completed", "failed", "cancelled"]),
+    resultRunId: z.string().regex(EVAL_RUN_ID_REGEX).nullable().optional(),
+    error: z.string().max(2000).nullable().optional(),
+    progress: z
+      .object({
+        total: z.number().int().nonnegative().nullable().optional(),
+        completed: z.number().int().nonnegative().optional(),
+        passed: z.number().int().nonnegative().optional(),
+        failed: z.number().int().nonnegative().optional(),
+        blocked: z.number().int().nonnegative().optional(),
+      })
+      .optional(),
+  })
+  .strict();
 
 export const EvalVerdictSchema = z.enum(["baseline", "ship", "reject", "experiment", "running"]);
 export type EvalVerdict = z.infer<typeof EvalVerdictSchema>;
@@ -1286,6 +1405,257 @@ export async function registerEvalRoutes(
         ok: true,
         deleted: runId,
       };
+    },
+  );
+
+  // ==================== Phase 2: Eval Runners & Live Jobs ====================
+
+  // Runner long-poll: register/heartbeat & claim next queued eval job.
+  api.post(
+    `${apiMount}/evals/runners/pull`,
+    {
+      schema: {
+        hide: true,
+        body: RunnerPullBodySchema,
+      },
+    },
+    async (request, reply) => {
+      const tenant = context.getTenant(request);
+      const ac = new AbortController();
+      const onClose = () => {
+        if (!reply.raw.writableEnded) ac.abort();
+      };
+      reply.raw.once("close", onClose);
+      try {
+        const result = await tenant.evalJobs.pull(
+          {
+            runnerId: request.body.runnerId,
+            runnerName: request.body.runnerName,
+            suites: request.body.suites,
+            capabilities: request.body.capabilities,
+            currentJobId: request.body.currentJobId,
+          },
+          request.body.waitMs ?? 15_000,
+          ac.signal,
+        );
+        return { ok: true, ...result };
+      } finally {
+        reply.raw.removeListener("close", onClose);
+      }
+    },
+  );
+
+  // Runner progress & log streaming push.
+  api.post(
+    `${apiMount}/evals/jobs/:jobId/progress`,
+    {
+      schema: {
+        hide: true,
+        params: JobIdParamsSchema,
+        body: EvalJobProgressBodySchema,
+      },
+    },
+    async (request) => {
+      const tenant = context.getTenant(request);
+      const { claimToken, ...progressPayload } = request.body;
+      const result = await tenant.evalJobs.reportProgress(
+        request.params.jobId,
+        claimToken,
+        progressPayload,
+      );
+      return { ok: true, ...result };
+    },
+  );
+
+  // Runner job completion / failure / cancellation report.
+  api.post(
+    `${apiMount}/evals/jobs/:jobId/complete`,
+    {
+      schema: {
+        hide: true,
+        params: JobIdParamsSchema,
+        body: EvalJobCompleteBodySchema,
+      },
+    },
+    async (request) => {
+      const tenant = context.getTenant(request);
+      const { claimToken, ...completePayload } = request.body;
+      const job = await tenant.evalJobs.completeJob(
+        request.params.jobId,
+        claimToken,
+        completePayload,
+      );
+      return { ok: true, job };
+    },
+  );
+
+  // Console: list registered eval runners.
+  api.get(
+    `${apiMount}/console/evals/runners`,
+    {
+      schema: { hide: true },
+    },
+    async (request) => {
+      const tenant = context.getTenant(request);
+      const runners = await tenant.evalJobs.listRunners();
+      return { ok: true, runners };
+    },
+  );
+
+  // Console: list recent eval jobs & online runners.
+  api.get(
+    `${apiMount}/console/evals/jobs`,
+    {
+      schema: {
+        hide: true,
+        querystring: ListEvalJobsQuerySchema,
+      },
+    },
+    async (request) => {
+      const tenant = context.getTenant(request);
+      const res = await tenant.evalJobs.listJobs({
+        suite: request.query.suite,
+        status: request.query.status,
+        limit: request.query.limit,
+      });
+      return { ok: true, ...res };
+    },
+  );
+
+  // Console: create & enqueue a new eval run job.
+  api.post(
+    `${apiMount}/console/evals/jobs`,
+    {
+      schema: {
+        hide: true,
+        body: CreateEvalJobBodySchema,
+      },
+    },
+    async (request, reply) => {
+      const tenant = context.getTenant(request);
+      const job = await tenant.evalJobs.createJob({
+        suite: request.body.suite,
+        runnerId: request.body.runnerId,
+        options: request.body.options,
+      });
+      return reply.code(201).send({ ok: true, job });
+    },
+  );
+
+  // Console: get single eval job state (with logs and live cases).
+  api.get(
+    `${apiMount}/console/evals/jobs/:jobId`,
+    {
+      schema: {
+        hide: true,
+        params: JobIdParamsSchema,
+      },
+    },
+    async (request) => {
+      const tenant = context.getTenant(request);
+      const job = await tenant.evalJobs.getJob(request.params.jobId);
+      if (!job) {
+        throw new AppError(404, "EVAL_JOB_NOT_FOUND", "评测运行任务不存在");
+      }
+      return { ok: true, job };
+    },
+  );
+
+  // Console: cancel queued or running eval job.
+  api.post(
+    `${apiMount}/console/evals/jobs/:jobId/cancel`,
+    {
+      schema: {
+        hide: true,
+        params: JobIdParamsSchema,
+      },
+    },
+    async (request) => {
+      const tenant = context.getTenant(request);
+      const job = await tenant.evalJobs.cancelJob(request.params.jobId);
+      return { ok: true, job };
+    },
+  );
+
+  // Console: real-time SSE stream for a single eval job.
+  api.get(
+    `${apiMount}/console/evals/jobs/:jobId/stream`,
+    {
+      schema: {
+        hide: true,
+        params: JobIdParamsSchema,
+      },
+    },
+    async (request, reply) => {
+      const store = context.getTenant(request).evalJobs;
+      const initial = await store.getJob(request.params.jobId);
+      if (!initial) {
+        return reply.code(404).send({
+          ok: false,
+          code: "EVAL_JOB_NOT_FOUND",
+          error: "评测运行任务不存在",
+        });
+      }
+      reply.hijack();
+      const baseHeaders: Record<string, string | number | readonly string[]> = {};
+      for (const [key, value] of Object.entries(reply.getHeaders())) {
+        if (value !== undefined) baseHeaders[key] = value;
+      }
+      reply.raw.writeHead(200, {
+        ...baseHeaders,
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        connection: "keep-alive",
+      });
+      const writeEvent = (eventName: string, data: unknown) => {
+        if (reply.raw.destroyed || reply.raw.writableEnded) return;
+        reply.raw.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+      const isTerm = (status: string) =>
+        status === "completed" || status === "failed" || status === "cancelled";
+
+      writeEvent("job", initial);
+      if (isTerm(initial.status) || reply.raw.destroyed || reply.raw.writableEnded) {
+        if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.end();
+        return;
+      }
+
+      await new Promise<void>((resolve) => {
+        let closed = false;
+        const finish = () => {
+          if (closed) return;
+          closed = true;
+          clearInterval(keepAlive);
+          unsubscribe();
+          reply.raw.removeListener("close", finish);
+          if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.end();
+          resolve();
+        };
+        const unsubscribe = store.subscribe((event) => {
+          if (event.type === "job") {
+            if (event.job.jobId !== request.params.jobId) return;
+            writeEvent("job", event.job);
+            if (isTerm(event.job.status)) finish();
+          } else if (event.type === "log") {
+            if (event.jobId !== request.params.jobId) return;
+            writeEvent("log", event.entry);
+          } else if (event.type === "case") {
+            if (event.jobId !== request.params.jobId) return;
+            writeEvent("case", event.liveCase);
+          }
+        });
+        const keepAlive = setInterval(() => {
+          if (reply.raw.destroyed || reply.raw.writableEnded) {
+            finish();
+            return;
+          }
+          reply.raw.write(": keepalive\n\n");
+        }, 20_000);
+        keepAlive.unref();
+        reply.raw.once("close", finish);
+        if (reply.raw.destroyed || reply.raw.writableEnded) finish();
+      });
+      return;
     },
   );
 }

@@ -301,4 +301,27 @@ export const api = {
     apiRequest(`/console/evals/runs/${encodeURIComponent(runId)}`, {
       method: "DELETE",
     }),
+
+  // Evals Phase 2: Runners & Live Jobs
+  listEvalRunners: () => apiRequest("/console/evals/runners"),
+  listEvalJobs: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.suite) qs.set("suite", params.suite);
+    if (params.status) qs.set("status", params.status);
+    if (params.limit) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs}` : "";
+    return apiRequest(`/console/evals/jobs${suffix}`);
+  },
+  createEvalJob: (body) =>
+    apiRequest("/console/evals/jobs", {
+      method: "POST",
+      body,
+    }),
+  getEvalJob: (jobId) => apiRequest(`/console/evals/jobs/${encodeURIComponent(jobId)}`),
+  cancelEvalJob: (jobId) =>
+    apiRequest(`/console/evals/jobs/${encodeURIComponent(jobId)}/cancel`, {
+      method: "POST",
+    }),
+  openEvalJobStream: (jobId) =>
+    new EventSource(`${API_BASE}/console/evals/jobs/${encodeURIComponent(jobId)}/stream`),
 };

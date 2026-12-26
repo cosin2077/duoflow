@@ -8,6 +8,7 @@ import { type AuthUser, createAuthenticator, loadAuthConfig } from "./auth/auth-
 import { createConsoleSessionStore } from "./auth/console-session.js";
 import type { ServerConfig } from "./config/config.js";
 import { DriveAuthBroker, type DriveAuthBrokerLike } from "./drive-auth/drive-auth-broker.js";
+import { createEvalJobStore } from "./evals/job-store.js";
 import { FetchGateway } from "./fetch/fetch-gateway.js";
 import { FileWorkspace } from "./files/file-workspace.js";
 import { registerOpenApiGenerator, registerOpenApiRoutes } from "./http/openapi.js";
@@ -285,6 +286,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           root: paths.remoteControl,
           storagePolicy,
           warn: (message) => app.log.warn({ user: user.username }, message),
+        }),
+        evalJobs: createEvalJobStore({
+          root: paths.base,
         }),
       };
       tenants.set(user.username, tenant);
@@ -646,6 +650,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     drainPromise ??= Promise.all([
       consoleSessions.flush(),
       ...[...tenants.values()].map((tenant) => tenant.remote.shutdown()),
+      ...[...tenants.values()].map((tenant) => tenant.evalJobs.shutdown()),
     ]).then(() => undefined);
     return drainPromise;
   });

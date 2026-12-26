@@ -1,6 +1,6 @@
 {
   "name": "@duoflow/server",
-  "version": "0.30.20",
+  "version": "0.30.21",
   "private": true,
   "type": "module",
   "description": "DuoFlow Server runtime",

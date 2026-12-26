@@ -256,7 +256,7 @@ function normalizeSummary(sum) {
   return out;
 }
 
-function normalizeBaselineFile(filePath, overrides = {}) {
+export function normalizeBaselineFile(filePath, overrides = {}) {
   const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
   const suite = String(raw.suite || raw.benchmark || path.basename(filePath, ".json"));
   const extVersion = raw.extensionVersion || raw.summary?.version || null;
@@ -463,7 +463,12 @@ async function main() {
   console.log(`Done: ${created} created, ${updated} updated (${runs.length} total).`);
 }
 
-main().catch((err) => {
-  console.error(`Error: ${err.message}`);
-  process.exit(1);
-});
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
+  });
+}

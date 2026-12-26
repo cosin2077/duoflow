@@ -19,13 +19,20 @@ import {
   showToast,
 } from "./utils.js";
 
+const BUILTIN_SUITES = [
+  "agent-core-micro",
+  "compaction-eval",
+  "browser-control-bench",
+  "agent-eval-live-stream-live",
+];
+
 const evalState = {
   loaded: false,
   loading: false,
   error: "",
   data: null,
   selectedSuite: "",
-  activeTab: "scoreboard", // "scoreboard" | "compare" | "matrix"
+  activeTab: "scoreboard", // "scoreboard" | "compare" | "matrix" | "jobs"
   modelFilter: "",
   verdictFilter: "",
   selectedRunId: "",
@@ -50,17 +57,56 @@ const evalState = {
   matrixStatusFilter: "all",
   matrixSearch: "",
   matrixBucketFilter: "",
+  // Phase 2: Runners & Live Jobs
+  runners: [],
+  jobs: [],
+  activeJobCount: 0,
+  selectedJobId: "",
+  selectedJobDetail: null,
+  jobsLoaded: false,
+  jobsLoading: false,
+  jobsError: "",
+  autoScrollLogs: true,
 };
 
 let activeLoadSeq = 0;
 let detailLoadSeq = 0;
 let compareLoadSeq = 0;
 let matrixLoadSeq = 0;
+let jobsLoadSeq = 0;
+let jobDetailLoadSeq = 0;
 let activeContainer = null;
 let activeCtx = null;
 let untrapDrawer = null;
 let drawerReturnFocus = null;
 let pendingScrollToCases = false;
+let jobStream = null;
+let jobStreamId = "";
+let jobsPollTimer = null;
+
+function closeJobEventSourceOnly() {
+  if (jobStream) {
+    try {
+      jobStream.close();
+    } catch {
+      // ignore
+    }
+    jobStream = null;
+  }
+  jobStreamId = "";
+}
+
+function stopJobsPolling() {
+  if (jobsPollTimer) {
+    clearInterval(jobsPollTimer);
+    jobsPollTimer = null;
+  }
+}
+
+export function closeEvalJobStream() {
+  closeJobEventSourceOnly();
+  stopJobsPolling();
+}
 
 export function releaseEvalDrawerTrap() {
   untrapDrawer?.();
@@ -72,6 +118,9 @@ export function resetEvalsState() {
   detailLoadSeq += 1;
   compareLoadSeq += 1;
   matrixLoadSeq += 1;
+  jobsLoadSeq += 1;
+  jobDetailLoadSeq += 1;
+  closeEvalJobStream();
   releaseEvalDrawerTrap();
   drawerReturnFocus = null;
   pendingScrollToCases = false;
@@ -105,6 +154,15 @@ export function resetEvalsState() {
   evalState.matrixStatusFilter = "all";
   evalState.matrixSearch = "";
   evalState.matrixBucketFilter = "";
+  evalState.runners = [];
+  evalState.jobs = [];
+  evalState.activeJobCount = 0;
+  evalState.selectedJobId = "";
+  evalState.selectedJobDetail = null;
+  evalState.jobsLoaded = false;
+  evalState.jobsLoading = false;
+  evalState.jobsError = "";
+  evalState.autoScrollLogs = true;
 }
 
 export function getEvalRouteState() {
@@ -112,12 +170,14 @@ export function getEvalRouteState() {
     suite: evalState.selectedSuite,
     tab: evalState.activeTab,
     runId: evalState.selectedRunId,
+    jobId: evalState.selectedJobId,
   };
 }
 
 export function setEvalRouteState(route = {}) {
   const suiteChanged = typeof route.suite === "string" && route.suite !== evalState.selectedSuite;
   const runChanged = typeof route.runId === "string" && route.runId !== evalState.selectedRunId;
+  const jobChanged = typeof route.jobId === "string" && route.jobId !== evalState.selectedJobId;
 
   if (suiteChanged) {
     detailLoadSeq += 1;
@@ -132,7 +192,8 @@ export function setEvalRouteState(route = {}) {
     evalState.matrixSearch = "";
     evalState.matrixBucketFilter = "";
   }
-  if (["scoreboard", "compare", "matrix"].includes(route.tab)) {
+  if (["scoreboard", "compare", "matrix", "jobs"].includes(route.tab)) {
+    if (route.tab !== "jobs") closeJobEventSourceOnly();
     evalState.activeTab = route.tab;
   }
   if (runChanged) {
@@ -149,6 +210,12 @@ export function setEvalRouteState(route = {}) {
       releaseEvalDrawerTrap();
       drawerReturnFocus = null;
     }
+  }
+  if (jobChanged) {
+    jobDetailLoadSeq += 1;
+    closeJobEventSourceOnly();
+    evalState.selectedJobId = route.jobId;
+    evalState.selectedJobDetail = null;
   }
 }
 
@@ -352,11 +419,29 @@ export async function loadEvalsData(container, ctx, { force = false } = {}) {
     const params = { limit: 300 };
     if (evalState.modelFilter) params.model = evalState.modelFilter;
     if (evalState.verdictFilter) params.verdict = evalState.verdictFilter;
-    const res = await api.listEvalRuns(params);
+    const [res, jobsResult] = await Promise.all([
+      api.listEvalRuns(params),
+      api.listEvalJobs({ limit: 50 }).catch(() => null),
+    ]);
     if (seq !== activeLoadSeq) return;
     evalState.data = res;
     evalState.loaded = true;
     evalState.loading = false;
+    if (jobsResult) {
+      evalState.jobs = Array.isArray(jobsResult.jobs) ? jobsResult.jobs : [];
+      evalState.runners = Array.isArray(jobsResult.runners) ? jobsResult.runners : [];
+      evalState.activeJobCount = Number(jobsResult.activeCount || 0);
+      evalState.jobsLoaded = true;
+      evalState.jobsError = "";
+      if (!evalState.selectedJobId && evalState.jobs.length > 0) {
+        const activeJob = evalState.jobs.find((j) => !isJobTerminal(j.status));
+        evalState.selectedJobId = (activeJob || evalState.jobs[0]).jobId;
+      }
+      if (evalState.selectedJobId) {
+        const match = evalState.jobs.find((j) => j.jobId === evalState.selectedJobId);
+        if (match) evalState.selectedJobDetail = match;
+      }
+    }
 
     const suites = res.suites || [];
     let routeMutated = false;
@@ -414,6 +499,7 @@ export async function loadEvalsData(container, ctx, { force = false } = {}) {
 
     if (container) {
       renderEvalsShell(container, ctx, { preserveDrawer: true });
+      syncJobsPolling(container, ctx);
       if (needDetail) {
         void loadRunDetail(evalState.selectedRunId, container, ctx, {
           force,
@@ -424,6 +510,8 @@ export async function loadEvalsData(container, ctx, { force = false } = {}) {
         void loadCompareData(container, ctx, { skipInitialRender: true });
       } else if (needMatrix) {
         void loadMatrixData(container, ctx, { force, skipInitialRender: true });
+      } else if (evalState.activeTab === "jobs" && evalState.selectedJobId) {
+        openJobInspector(evalState.selectedJobId, container, ctx, { skipRouteSync: true });
       }
     }
   } catch (err) {
@@ -957,6 +1045,9 @@ function renderRunDetailDrawerHtml({ isUpdating = false } = {}) {
       retry_passed: cases.filter((c) => c.status === "retry_passed").length,
       passed: cases.filter((c) => c.status === "passed").length,
     };
+    const failedOrBlockedIds = cases
+      .filter((c) => c.status === "failed" || c.status === "blocked")
+      .map((c) => String(c.taskId));
 
     bodyHtml = `
       <div class="df-eval-drawer-kpis">
@@ -1016,6 +1107,11 @@ function renderRunDetailDrawerHtml({ isUpdating = false } = {}) {
             <span>${esc(t("evals.drawerCasesSection"))}</span>
             ${cases.length > 0 ? `<span class="df-nav-badge" id="ev-drawer-cases-count">${filteredCases.length}/${cases.length}</span>` : `<span class="df-pill">${esc(t("evals.snapshotBadge"))}</span>`}
           </div>
+          ${
+            failedOrBlockedIds.length > 0
+              ? `<button type="button" class="df-btn df-btn-sm" id="ev-drawer-rerun-failed">${icon("play")}<span>${esc(t("evals.rerunFailedBtn"))} (${failedOrBlockedIds.length})</span></button>`
+              : ""
+          }
         </div>
         ${
           cases.length === 0
@@ -1209,6 +1305,20 @@ function bindDrawerEvents(
   drawerRoot.querySelector("#ev-export-run")?.addEventListener("click", () => {
     const r = evalState.runDetailCache.get(evalState.selectedRunId);
     if (r) downloadJson(`${r.runId}.json`, r);
+  });
+
+  drawerRoot.querySelector("#ev-drawer-rerun-failed")?.addEventListener("click", () => {
+    const r = evalState.runDetailCache.get(evalState.selectedRunId);
+    if (!r) return;
+    const failedIds = (r.cases || [])
+      .filter((c) => c.status === "failed" || c.status === "blocked")
+      .map((c) => String(c.taskId));
+    openRunEvalModal(container, ctx, {
+      suite: r.suite,
+      taskIds: failedIds,
+      label: `rerun-failed-${shortVersionTag(r)}`,
+      model: r.model || "",
+    });
   });
 
   drawerRoot.querySelector("#ev-drawer-compare")?.addEventListener("click", () => {
@@ -2154,6 +2264,9 @@ function renderMatrixTab() {
     retry: allRows.filter((r) => r.latestStatus === "retry_passed").length,
     blocked: allRows.filter((r) => r.latestStatus === "blocked").length,
   };
+  const failingLatestIds = allRows
+    .filter((r) => r.latestStatus === "failed" || r.latestStatus === "blocked")
+    .map((r) => String(r.taskId));
 
   return `
     ${
@@ -2195,11 +2308,18 @@ function renderMatrixTab() {
           <span>${esc(t("evals.matrixTitle"))}</span>
           <span class="df-nav-badge" id="ev-matrix-count">${rows.length}/${allRows.length}</span>
         </div>
-        <div class="df-eval-legend-inline">
-          <span class="df-eval-cell-chip is-passed" aria-hidden="true">✓</span><span class="muted">${esc(t("evals.statusPassed"))}</span>
-          <span class="df-eval-cell-chip is-retry" aria-hidden="true">↻</span><span class="muted">${esc(t("evals.statusRetryPassed"))}</span>
-          <span class="df-eval-cell-chip is-failed" aria-hidden="true">✕</span><span class="muted">${esc(t("evals.statusFailed"))}</span>
-          <span class="df-eval-cell-chip is-blocked" aria-hidden="true">⊘</span><span class="muted">${esc(t("evals.statusBlocked"))}</span>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <div class="df-eval-legend-inline">
+            <span class="df-eval-cell-chip is-passed" aria-hidden="true">✓</span><span class="muted">${esc(t("evals.statusPassed"))}</span>
+            <span class="df-eval-cell-chip is-retry" aria-hidden="true">↻</span><span class="muted">${esc(t("evals.statusRetryPassed"))}</span>
+            <span class="df-eval-cell-chip is-failed" aria-hidden="true">✕</span><span class="muted">${esc(t("evals.statusFailed"))}</span>
+            <span class="df-eval-cell-chip is-blocked" aria-hidden="true">⊘</span><span class="muted">${esc(t("evals.statusBlocked"))}</span>
+          </div>
+          ${
+            failingLatestIds.length > 0
+              ? `<button type="button" class="df-btn df-btn-sm" id="ev-matrix-rerun-failed">${icon("play")}<span>${esc(t("evals.rerunFailedBtn"))} (${failingLatestIds.length})</span></button>`
+              : ""
+          }
         </div>
       </div>
 
@@ -2254,6 +2374,1022 @@ function renderMatrixTab() {
   `;
 }
 
+// ==================== Phase 2: Runners, Live Jobs & Launch Modal ====================
+
+function isJobTerminal(status) {
+  return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+function jobStatusLabel(status) {
+  if (status === "queued") return t("evals.jobStatusQueued");
+  if (status === "running") return t("evals.jobStatusRunning");
+  if (status === "completed") return t("evals.jobStatusCompleted");
+  if (status === "failed") return t("evals.jobStatusFailed");
+  if (status === "cancelled") return t("evals.jobStatusCancelled");
+  return String(status || "");
+}
+
+function jobStatusPillClass(status) {
+  if (status === "completed") return "df-pill-green";
+  if (status === "running") return "df-pill-blue";
+  if (status === "queued") return "df-pill-accent";
+  if (status === "failed") return "df-pill-red";
+  if (status === "cancelled") return "df-pill-amber";
+  return "";
+}
+
+function fmtLogClock(ts) {
+  try {
+    const d = new Date(Number(ts || Date.now()));
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const ss = String(d.getSeconds()).padStart(2, "0");
+    return `${hh}:${mm}:${ss}`;
+  } catch {
+    return "--:--:--";
+  }
+}
+
+function getOnlineRunners() {
+  return (evalState.runners || []).filter((r) => r.online);
+}
+
+function getAvailableSuites(extraSuite = "") {
+  const ordered = [];
+  const seen = new Set();
+  const add = (s) => {
+    const v = String(s || "").trim();
+    if (!v || seen.has(v)) return;
+    seen.add(v);
+    ordered.push(v);
+  };
+  if (extraSuite) add(extraSuite);
+  for (const r of evalState.runners || []) {
+    for (const s of r.suites || []) add(s);
+  }
+  for (const s of evalState.data?.suites || []) add(s.suite);
+  for (const s of BUILTIN_SUITES) add(s);
+  return ordered;
+}
+
+function recomputeActiveJobCount() {
+  evalState.activeJobCount = (evalState.jobs || []).filter((j) => !isJobTerminal(j.status)).length;
+}
+
+function upsertJobRecord(job) {
+  if (!job?.jobId) return;
+  const idx = evalState.jobs.findIndex((j) => j.jobId === job.jobId);
+  if (idx >= 0) {
+    evalState.jobs[idx] = { ...evalState.jobs[idx], ...job };
+  } else {
+    evalState.jobs.unshift(job);
+  }
+  if (evalState.selectedJobId === job.jobId) {
+    const prev = evalState.selectedJobDetail;
+    evalState.selectedJobDetail = {
+      ...job,
+      logs: Array.isArray(job.logs) ? job.logs : prev?.logs || [],
+      liveCases: Array.isArray(job.liveCases) ? job.liveCases : prev?.liveCases || [],
+    };
+  }
+  recomputeActiveJobCount();
+}
+
+function syncJobsPolling(container, ctx) {
+  const shouldPoll =
+    Boolean(container?.isConnected) &&
+    (evalState.activeTab === "jobs" || evalState.activeJobCount > 0);
+  if (!shouldPoll) {
+    stopJobsPolling();
+    return;
+  }
+  if (jobsPollTimer) return;
+  jobsPollTimer = setInterval(() => {
+    if (!container?.isConnected || document.visibilityState !== "visible") {
+      if (!container?.isConnected) closeEvalJobStream();
+      return;
+    }
+    void loadEvalJobs(container, ctx, { silent: true });
+  }, 5000);
+}
+
+async function loadEvalJobs(container, ctx, { silent = false } = {}) {
+  const seq = ++jobsLoadSeq;
+  if (!silent) {
+    evalState.jobsLoading = true;
+    evalState.jobsError = "";
+  }
+  try {
+    const res = await api.listEvalJobs({ limit: 50 });
+    if (seq !== jobsLoadSeq) return;
+    evalState.jobs = Array.isArray(res.jobs) ? res.jobs : [];
+    evalState.runners = Array.isArray(res.runners) ? res.runners : [];
+    evalState.activeJobCount = Number(res.activeCount || 0);
+    evalState.jobsLoaded = true;
+    evalState.jobsLoading = false;
+    evalState.jobsError = "";
+
+    if (!evalState.selectedJobId && evalState.jobs.length > 0) {
+      const activeJob = evalState.jobs.find((j) => !isJobTerminal(j.status));
+      evalState.selectedJobId = (activeJob || evalState.jobs[0]).jobId;
+    }
+    if (evalState.selectedJobId) {
+      const found = evalState.jobs.find((j) => j.jobId === evalState.selectedJobId);
+      if (found) {
+        const prev = evalState.selectedJobDetail;
+        const preserveLogs =
+          prev && prev.jobId === found.jobId && prev.logs?.length > (found.logs?.length || 0);
+        evalState.selectedJobDetail = {
+          ...found,
+          logs: preserveLogs ? prev.logs : found.logs || [],
+          liveCases:
+            prev &&
+            prev.jobId === found.jobId &&
+            (prev.liveCases?.length || 0) > (found.liveCases?.length || 0)
+              ? prev.liveCases
+              : found.liveCases || [],
+        };
+      }
+    }
+
+    if (container?.isConnected) {
+      patchJobsLiveUi(container, ctx);
+      syncJobsPolling(container, ctx);
+      if (
+        evalState.activeTab === "jobs" &&
+        evalState.selectedJobId &&
+        evalState.selectedJobDetail &&
+        !isJobTerminal(evalState.selectedJobDetail.status) &&
+        (!jobStream || jobStreamId !== evalState.selectedJobId)
+      ) {
+        connectJobStream(evalState.selectedJobId, container, ctx);
+      }
+    }
+  } catch (err) {
+    if (seq !== jobsLoadSeq) return;
+    evalState.jobsLoading = false;
+    if (!silent) {
+      evalState.jobsError = err?.message || t("error.loadFailed");
+      if (container?.isConnected && evalState.activeTab === "jobs") {
+        patchJobsLiveUi(container, ctx);
+      }
+    }
+  }
+}
+
+async function loadJobDetail(jobId, container, ctx) {
+  if (!jobId) return;
+  const seq = ++jobDetailLoadSeq;
+  try {
+    const res = await api.getEvalJob(jobId);
+    if (seq !== jobDetailLoadSeq || evalState.selectedJobId !== jobId) return;
+    if (res?.job) {
+      upsertJobRecord(res.job);
+      patchJobInspectorOnly(container, ctx);
+      patchTopbarJobIndicators(container, ctx);
+      if (!isJobTerminal(res.job.status) && evalState.activeTab === "jobs") {
+        connectJobStream(jobId, container, ctx);
+      }
+    }
+  } catch (err) {
+    if (seq !== jobDetailLoadSeq || evalState.selectedJobId !== jobId) return;
+    showToast(err?.message || t("error.loadFailed"), "error");
+  }
+}
+
+function connectJobStream(jobId, container, ctx) {
+  if (!jobId || evalState.activeTab !== "jobs") return;
+  if (typeof EventSource !== "function") return;
+  if (jobStream && jobStreamId === jobId && jobStream.readyState !== EventSource.CLOSED) return;
+
+  closeJobEventSourceOnly();
+  const es = api.openEvalJobStream(jobId);
+  jobStream = es;
+  jobStreamId = jobId;
+
+  es.addEventListener("job", (ev) => {
+    if (jobStream !== es || evalState.selectedJobId !== jobId) return;
+    let nextJob;
+    try {
+      nextJob = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+    const prevStatus =
+      evalState.selectedJobDetail?.jobId === jobId ? evalState.selectedJobDetail.status : null;
+    upsertJobRecord(nextJob);
+    patchJobInspectorOnly(container, ctx);
+    patchJobListOnly(container, ctx);
+    patchTopbarJobIndicators(container, ctx);
+
+    if (isJobTerminal(nextJob.status)) {
+      closeJobEventSourceOnly();
+      if (prevStatus && !isJobTerminal(prevStatus)) {
+        if (nextJob.status === "completed") {
+          showToast(t("evals.jobCompletedToast"), "success");
+          void loadEvalsData(container, ctx, { force: true });
+          void ctx?.refreshSilently?.();
+        } else {
+          void loadEvalJobs(container, ctx, { silent: true });
+        }
+      }
+    }
+  });
+
+  es.addEventListener("log", (ev) => {
+    if (jobStream !== es || evalState.selectedJobId !== jobId) return;
+    let entry;
+    try {
+      entry = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+    if (!evalState.selectedJobDetail || evalState.selectedJobDetail.jobId !== jobId) return;
+    const logs = evalState.selectedJobDetail.logs || [];
+    if (logs.some((l) => l.seq === entry.seq)) return;
+    logs.push(entry);
+    if (logs.length > 500) logs.splice(0, logs.length - 500);
+    evalState.selectedJobDetail.logs = logs;
+    appendLogLineToDom(container, entry);
+  });
+
+  es.addEventListener("case", (ev) => {
+    if (jobStream !== es || evalState.selectedJobId !== jobId) return;
+    let liveCase;
+    try {
+      liveCase = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+    if (!evalState.selectedJobDetail || evalState.selectedJobDetail.jobId !== jobId) return;
+    const cases = evalState.selectedJobDetail.liveCases || [];
+    const idx = cases.findIndex((c) => c.taskId === liveCase.taskId);
+    if (idx >= 0) cases[idx] = liveCase;
+    else cases.push(liveCase);
+    evalState.selectedJobDetail.liveCases = cases;
+    patchLiveCasesInDom(container, cases);
+  });
+
+  es.onerror = () => {
+    if (jobStream !== es) return;
+    const cur = evalState.selectedJobDetail;
+    if (cur && cur.jobId === jobId && isJobTerminal(cur.status)) {
+      closeJobEventSourceOnly();
+    }
+  };
+}
+
+function openJobInspector(jobId, container, ctx, { skipRouteSync = false } = {}) {
+  if (!jobId) return;
+  const changed = evalState.selectedJobId !== jobId;
+  if (changed) {
+    closeJobEventSourceOnly();
+    evalState.selectedJobId = jobId;
+  }
+  const existing = evalState.jobs.find((j) => j.jobId === jobId) || null;
+  if (existing && (!evalState.selectedJobDetail || evalState.selectedJobDetail.jobId !== jobId)) {
+    evalState.selectedJobDetail = existing;
+  }
+  if (!skipRouteSync) ctx?.onEvalRouteChange?.(false);
+  patchJobListOnly(container, ctx);
+  patchJobInspectorOnly(container, ctx);
+
+  if (existing && !isJobTerminal(existing.status)) {
+    connectJobStream(jobId, container, ctx);
+  } else {
+    void loadJobDetail(jobId, container, ctx);
+  }
+}
+
+function renderLogLineHtml(entry) {
+  const lvl = ["error", "warn", "case"].includes(entry.level) ? entry.level : "info";
+  return `<div class="df-eval-log-line is-${lvl}"><span class="df-eval-log-ts">${esc(fmtLogClock(entry.ts))}</span><span class="df-eval-log-msg">${esc(entry.text)}</span></div>`;
+}
+
+function appendLogLineToDom(container, entry) {
+  const box = container?.querySelector("#ev-job-log-box");
+  if (!box) return;
+  box.querySelector(".df-eval-log-empty")?.remove();
+  const wrap = document.createElement("div");
+  wrap.innerHTML = renderLogLineHtml(entry);
+  if (wrap.firstElementChild) box.appendChild(wrap.firstElementChild);
+  while (box.childElementCount > 500) {
+    box.firstElementChild?.remove();
+  }
+  if (evalState.autoScrollLogs) {
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+function renderLiveCaseChipHtml(c) {
+  const tone =
+    c.status === "passed" || c.status === "retry_passed"
+      ? "is-passed"
+      : c.status === "blocked"
+        ? "is-blocked"
+        : "is-failed";
+  const sym =
+    c.status === "passed"
+      ? "✓"
+      : c.status === "retry_passed"
+        ? "↻"
+        : c.status === "blocked"
+          ? "⊘"
+          : "✕";
+  const dur =
+    c.durationSec !== null && c.durationSec !== undefined ? ` · ${fmtSec(c.durationSec)}` : "";
+  const title = `${c.taskId} · ${c.status}${dur}${c.error ? ` · ${c.error}` : ""}`;
+  return `<span class="df-eval-live-case-chip ${tone}" title="${esc(title)}"><span>${sym}</span><span class="mono">${esc(c.taskId)}</span>${dur ? `<span class="muted mono">${esc(fmtSec(c.durationSec))}</span>` : ""}</span>`;
+}
+
+function patchLiveCasesInDom(container, cases) {
+  const wrap = container?.querySelector("#ev-job-live-cases-wrap");
+  if (!wrap) return;
+  if (!cases || cases.length === 0) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  const list = wrap.querySelector("#ev-job-live-cases");
+  if (list) list.innerHTML = cases.map(renderLiveCaseChipHtml).join("");
+  const badge = wrap.querySelector("#ev-job-live-cases-count");
+  if (badge) badge.textContent = String(cases.length);
+}
+
+function renderActiveJobBannerHtml() {
+  if (evalState.activeJobCount <= 0 || evalState.activeTab === "jobs") return "";
+  const activeJob = (evalState.jobs || []).find((j) => !isJobTerminal(j.status));
+  if (!activeJob) return "";
+  const p = activeJob.progress || {};
+  const progText =
+    p.total && p.total > 0
+      ? `${p.completed || 0}/${p.total}`
+      : p.completed > 0
+        ? `${p.completed} done`
+        : jobStatusLabel(activeJob.status);
+  return `
+    <div class="df-eval-active-banner" id="ev-active-banner" role="status">
+      <div class="df-eval-active-banner-left">
+        <span class="df-eval-runner-dot is-online" aria-hidden="true"></span>
+        <strong>${esc(t("evals.jobActiveBanner"))}</strong>
+        <span class="df-pill ${jobStatusPillClass(activeJob.status)}">${esc(jobStatusLabel(activeJob.status))}</span>
+        <span class="mono">${esc(suiteDisplayName(activeJob.suite))}</span>
+        <span class="muted mono">${esc(progText)}${p.currentTaskId ? ` · #${esc(p.currentTaskId)}` : ""}</span>
+        ${evalState.activeJobCount > 1 ? `<span class="df-pill">+${evalState.activeJobCount - 1}</span>` : ""}
+      </div>
+      <button type="button" class="df-btn df-btn-sm" id="ev-open-active-job" data-jump-job="${esc(activeJob.jobId)}">
+        ${icon("activity")}<span>${esc(t("evals.jobOpenLive"))}</span>
+      </button>
+    </div>
+  `;
+}
+
+function renderRunnerStatusPillInner() {
+  const onlineCount = getOnlineRunners().length;
+  return `
+    <span class="df-eval-runner-dot ${onlineCount > 0 ? "is-online" : ""}" aria-hidden="true"></span>
+    <span>${esc(onlineCount > 0 ? `${onlineCount} ${t("evals.runnersOnline")}` : t("evals.noRunnersOnline"))}</span>
+  `;
+}
+
+function renderRunnersCardInnerHtml() {
+  const runners = evalState.runners || [];
+  const onlineCount = getOnlineRunners().length;
+  const setupCmd = `DUOFLOW_SERVER_URL=${window.location.origin} DUOFLOW_TOKEN=<your-token> pnpm eval:runner`;
+
+  return `
+    <div class="df-card-header">
+      <div class="df-card-title">
+        <span class="df-card-icon ${onlineCount > 0 ? "df-tone-green" : "df-tone-blue"}">${icon("server")}</span>
+        <span>${esc(t("evals.runnersSection"))}</span>
+        <span class="df-nav-badge">${onlineCount}/${runners.length}</span>
+      </div>
+      <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="ev-refresh-jobs">${icon("refresh")}<span>${esc(t("common.refresh"))}</span></button>
+    </div>
+    ${
+      runners.length > 0
+        ? `<div class="df-eval-runners-grid">
+            ${runners
+              .map((r) => {
+                const statusLabel = !r.online
+                  ? t("evals.runnerOffline")
+                  : r.busy
+                    ? t("evals.runnerBusy")
+                    : t("evals.runnerIdle");
+                const statusCls = !r.online ? "" : r.busy ? "df-pill-amber" : "df-pill-green";
+                const hostMeta = [r.capabilities?.platform, r.capabilities?.host]
+                  .filter(Boolean)
+                  .join(" · ");
+                return `
+                  <div class="df-eval-runner-card ${r.online ? "" : "is-offline"}">
+                    <div class="df-eval-runner-card-head">
+                      <span class="df-eval-runner-name">
+                        <span class="df-eval-runner-dot ${r.online ? "is-online" : ""}" aria-hidden="true"></span>
+                        <span class="truncate" title="${esc(r.runnerName)}">${esc(r.runnerName)}</span>
+                      </span>
+                      <span class="df-pill ${statusCls}">${esc(statusLabel)}</span>
+                    </div>
+                    <div class="muted" style="font-size:11.5px;display:flex;justify-content:space-between;gap:8px">
+                      <span class="mono truncate" title="${esc(r.runnerId)}">${esc(hostMeta || r.runnerId)}</span>
+                      <span title="${esc(formatTime(r.lastSeenAt))}">${esc(formatRelativeTime(r.lastSeenAt, getLocale()))}</span>
+                    </div>
+                    <div class="df-eval-runner-suites">
+                      ${(r.suites || [])
+                        .map(
+                          (s) =>
+                            `<button type="button" class="df-pill mono" style="cursor:pointer" data-quick-run-suite="${esc(s)}" data-quick-run-runner="${esc(r.runnerId)}" title="${esc(t("evals.runEvalBtn"))}">${esc(suiteDisplayName(s))}</button>`,
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>`
+        : ""
+    }
+    ${
+      onlineCount === 0
+        ? `<div style="padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;${runners.length > 0 ? "border-top:1px solid var(--border)" : ""}">
+            <div style="font-size:13px;font-weight:500">${esc(t("evals.runnerSetupTitle"))}</div>
+            <div class="muted" style="font-size:12px">${esc(t("evals.runnerSetupHint"))}</div>
+            <div class="df-eval-empty-cli" style="margin-top:2px;max-width:100%">
+              <code class="mono">${esc(setupCmd)}</code>
+              <button type="button" class="df-btn df-btn-sm" id="ev-copy-runner-cmd" data-copy-cmd="${esc(setupCmd)}">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+            </div>
+          </div>`
+        : ""
+    }
+  `;
+}
+
+function renderJobListItemsHtml() {
+  const jobs = evalState.jobs || [];
+  if (jobs.length === 0) {
+    return renderEmptyState({
+      iconName: "activity",
+      title: t("evals.jobsEmptyTitle"),
+      hint: t("evals.jobsEmptyHint"),
+      compact: true,
+      actionHtml: `<button type="button" class="df-btn df-btn-primary df-btn-sm" data-open-run-modal>${icon("play")}<span>${esc(t("evals.runEvalBtn"))}</span></button>`,
+    });
+  }
+  return `
+    <div class="df-eval-job-list">
+      ${jobs
+        .map((j) => {
+          const active = j.jobId === evalState.selectedJobId;
+          const p = j.progress || {};
+          const taskTag = j.options?.taskIds?.length ? `${j.options.taskIds.length} tasks` : "";
+          const progSummary =
+            p.total && p.total > 0
+              ? `${p.passed || 0}/${p.total}`
+              : p.completed > 0
+                ? `${p.passed || 0}/${p.completed}`
+                : "";
+          return `
+            <button type="button" class="df-eval-job-item ${active ? "is-selected" : ""}" data-select-job="${esc(j.jobId)}">
+              <div class="df-eval-job-item-top">
+                <strong class="truncate">${esc(suiteDisplayName(j.suite))}</strong>
+                <span class="df-pill ${jobStatusPillClass(j.status)}">${esc(jobStatusLabel(j.status))}</span>
+              </div>
+              ${
+                j.options?.label || taskTag || j.options?.model
+                  ? `<div class="muted truncate" style="font-size:11.5px">${esc([j.options?.label, taskTag, j.options?.model].filter(Boolean).join(" · "))}</div>`
+                  : ""
+              }
+              <div class="df-eval-job-item-meta">
+                <span class="mono truncate">${esc(j.claimedBy?.runnerName || j.runnerId || "auto")}${progSummary ? ` · ${progSummary}` : ""}</span>
+                <span title="${esc(formatTime(j.createdAt))}">${esc(formatRelativeTime(j.createdAt, getLocale()))}</span>
+              </div>
+            </button>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+function renderJobInspectorHtml(job) {
+  if (!job) {
+    return renderEmptyState({
+      iconName: "terminal",
+      title: t("evals.jobSelectHint"),
+      compact: true,
+    });
+  }
+
+  const p = job.progress || {};
+  const isActive = !isJobTerminal(job.status);
+  const pct =
+    p.total && p.total > 0
+      ? Math.min(100, Math.round(((p.completed || 0) / p.total) * 100))
+      : job.status === "completed"
+        ? 100
+        : job.status === "running"
+          ? 28
+          : job.status === "queued"
+            ? 6
+            : 100;
+  const fillTone =
+    job.status === "completed" ? "is-done" : job.status === "failed" ? "is-failed" : "";
+  const logs = job.logs || [];
+  const liveCases = job.liveCases || [];
+  const elapsedSec =
+    job.startedAt && (job.finishedAt || isActive)
+      ? Math.max(0, ((job.finishedAt || Date.now()) - job.startedAt) / 1000)
+      : null;
+
+  return `
+    <div class="df-card-header">
+      <div class="df-card-title" style="min-width:0">
+        <span class="df-card-icon df-tone-accent">${icon("terminal")}</span>
+        <span class="truncate">${esc(suiteDisplayName(job.suite))}</span>
+        <span class="df-pill ${jobStatusPillClass(job.status)}">${esc(jobStatusLabel(job.status))}</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        ${
+          job.resultRunId
+            ? `<button type="button" class="df-btn df-btn-primary df-btn-sm" id="ev-job-open-report" data-open-job-run="${esc(job.resultRunId)}" data-open-job-suite="${esc(job.suite)}">${icon("evals")}<span>${esc(t("evals.jobViewReport"))}</span></button>`
+            : ""
+        }
+        ${
+          isActive
+            ? `<button type="button" class="df-btn df-btn-ghost-danger df-btn-sm" id="ev-job-cancel" data-cancel-job="${esc(job.jobId)}" ${job.cancelRequested ? "disabled" : ""}>${icon("stop")}<span>${esc(job.cancelRequested ? t("evals.jobCancelRequested") : t("evals.jobCancelBtn"))}</span></button>`
+            : ""
+        }
+      </div>
+    </div>
+
+    <div class="df-eval-job-detail-body">
+      <div class="muted" style="display:flex;flex-wrap:wrap;gap:8px 14px;font-size:12px">
+        <span class="mono">${esc(job.jobId)}</span>
+        ${job.claimedBy ? `<span>Runner: <strong class="mono">${esc(job.claimedBy.runnerName)}</strong></span>` : ""}
+        ${job.options?.label ? `<span>${esc(job.options.label)}</span>` : ""}
+        ${job.options?.model ? `<span class="df-pill mono">${esc(job.options.model)}</span>` : ""}
+        ${job.options?.taskIds?.length ? `<span class="df-pill mono">${job.options.taskIds.length} tasks</span>` : ""}
+        ${elapsedSec !== null ? `<span class="mono">${fmtSec(elapsedSec)}</span>` : ""}
+      </div>
+
+      ${
+        job.error
+          ? `<div class="df-alert df-alert-error is-compact" role="alert">${icon("alert")}<span style="overflow-wrap:anywhere">${esc(job.error)}</span></div>`
+          : ""
+      }
+
+      <div class="df-eval-progress-wrap">
+        <div class="df-eval-progress-head">
+          <span class="mono">${esc(p.phase || job.status)}${p.currentTaskId ? ` · #${esc(p.currentTaskId)}` : ""}</span>
+          <span class="mono">
+            ${p.passed || 0} ✓ · ${p.failed || 0} ✕${p.blocked ? ` · ${p.blocked} ⊘` : ""}
+            ${p.total ? ` (${p.completed || 0}/${p.total})` : p.completed ? ` (${p.completed})` : ""}
+          </span>
+        </div>
+        <div class="df-eval-progress-track">
+          <div class="df-eval-progress-fill ${fillTone}" style="width:${pct}%"></div>
+        </div>
+      </div>
+
+      <div id="ev-job-live-cases-wrap" ${liveCases.length === 0 ? "hidden" : ""}>
+        <div class="df-eval-drawer-section-title" style="margin-bottom:6px">
+          <span>${esc(t("evals.jobLiveCases"))}</span>
+          <span class="df-nav-badge" id="ev-job-live-cases-count">${liveCases.length}</span>
+        </div>
+        <div class="df-eval-live-cases" id="ev-job-live-cases">
+          ${liveCases.map(renderLiveCaseChipHtml).join("")}
+        </div>
+      </div>
+
+      <div>
+        <div class="df-eval-drawer-section-title" style="margin-bottom:6px">
+          <span>${esc(t("evals.jobLiveLogs"))}</span>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;text-transform:none;letter-spacing:0;cursor:pointer;color:var(--text-secondary)">
+            <input type="checkbox" id="ev-job-autoscroll" ${evalState.autoScrollLogs ? "checked" : ""} />
+            <span>${esc(t("evals.jobAutoScroll"))}</span>
+          </label>
+        </div>
+        <div class="df-eval-log-box" id="ev-job-log-box" role="log" aria-live="polite">
+          ${
+            logs.length > 0
+              ? logs.map(renderLogLineHtml).join("")
+              : `<div class="muted df-eval-log-empty">${esc(t("evals.jobNoLogsYet"))}</div>`
+          }
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderJobsTab() {
+  const selectedJob =
+    (evalState.selectedJobDetail?.jobId === evalState.selectedJobId
+      ? evalState.selectedJobDetail
+      : null) ||
+    evalState.jobs.find((j) => j.jobId === evalState.selectedJobId) ||
+    null;
+
+  return `
+    <section class="df-card df-card-tight" id="ev-runners-card">
+      ${renderRunnersCardInnerHtml()}
+    </section>
+
+    <div class="df-eval-jobs-layout">
+      <section class="df-card df-card-tight">
+        <div class="df-card-header">
+          <div class="df-card-title">
+            <span class="df-card-icon df-tone-blue">${icon("activity")}</span>
+            <span>${esc(t("evals.jobsListTitle"))}</span>
+            <span class="df-nav-badge" id="ev-jobs-count-badge">${evalState.jobs.length}</span>
+          </div>
+        </div>
+        <div id="ev-job-list-body">
+          ${renderJobListItemsHtml()}
+        </div>
+      </section>
+
+      <section class="df-card df-card-tight" id="ev-job-inspector">
+        ${renderJobInspectorHtml(selectedJob)}
+      </section>
+    </div>
+  `;
+}
+
+function patchTopbarJobIndicators(container, ctx) {
+  if (!container) return;
+  const pill = container.querySelector("#ev-runner-pill");
+  if (pill) pill.innerHTML = renderRunnerStatusPillInner();
+
+  const tabBadge = container.querySelector("#ev-jobs-tab-badge");
+  if (tabBadge) {
+    tabBadge.textContent = String(evalState.activeJobCount);
+    tabBadge.hidden = evalState.activeJobCount <= 0;
+  }
+
+  const bannerSlot = container.querySelector("#ev-active-banner-slot");
+  if (bannerSlot) {
+    bannerSlot.innerHTML = renderActiveJobBannerHtml();
+    bannerSlot.querySelector("#ev-open-active-job")?.addEventListener("click", (e) => {
+      const jid = e.currentTarget.getAttribute("data-jump-job") || "";
+      evalState.activeTab = "jobs";
+      if (jid) evalState.selectedJobId = jid;
+      ctx?.onEvalRouteChange?.(true);
+      renderEvalsShell(container, ctx, { preserveDrawer: true });
+      if (jid) openJobInspector(jid, container, ctx, { skipRouteSync: true });
+    });
+  }
+}
+
+function patchJobListOnly(container, ctx) {
+  if (!container || evalState.activeTab !== "jobs") return;
+  const listBody = container.querySelector("#ev-job-list-body");
+  if (listBody) {
+    listBody.innerHTML = renderJobListItemsHtml();
+    bindJobListEvents(listBody, container, ctx);
+  }
+  const badge = container.querySelector("#ev-jobs-count-badge");
+  if (badge) badge.textContent = String(evalState.jobs.length);
+}
+
+function patchJobInspectorOnly(container, ctx) {
+  if (!container || evalState.activeTab !== "jobs") return;
+  const inspector = container.querySelector("#ev-job-inspector");
+  if (!inspector) return;
+  const prevBox = inspector.querySelector("#ev-job-log-box");
+  const prevScrollTop = prevBox ? prevBox.scrollTop : 0;
+  const job =
+    (evalState.selectedJobDetail?.jobId === evalState.selectedJobId
+      ? evalState.selectedJobDetail
+      : null) ||
+    evalState.jobs.find((j) => j.jobId === evalState.selectedJobId) ||
+    null;
+  inspector.innerHTML = renderJobInspectorHtml(job);
+  bindJobInspectorEvents(inspector, container, ctx);
+  const nextBox = inspector.querySelector("#ev-job-log-box");
+  if (nextBox) {
+    nextBox.scrollTop = evalState.autoScrollLogs ? nextBox.scrollHeight : prevScrollTop;
+  }
+}
+
+function patchJobsLiveUi(container, ctx) {
+  patchTopbarJobIndicators(container, ctx);
+  if (evalState.activeTab !== "jobs") return;
+  const runnersCard = container.querySelector("#ev-runners-card");
+  if (runnersCard) {
+    runnersCard.innerHTML = renderRunnersCardInnerHtml();
+    bindRunnersCardEvents(runnersCard, container, ctx);
+  }
+  patchJobListOnly(container, ctx);
+  if (!jobStream || jobStreamId !== evalState.selectedJobId) {
+    patchJobInspectorOnly(container, ctx);
+  }
+}
+
+function bindRunnersCardEvents(runnersCard, container, ctx) {
+  if (!runnersCard) return;
+  runnersCard.querySelector("#ev-refresh-jobs")?.addEventListener("click", () => {
+    void loadEvalJobs(container, ctx, { silent: false });
+  });
+  runnersCard.querySelector("#ev-copy-runner-cmd")?.addEventListener("click", (e) => {
+    const cmd = e.currentTarget.getAttribute("data-copy-cmd");
+    if (cmd) void safeCopy(cmd, e.currentTarget);
+  });
+  runnersCard.querySelectorAll("[data-quick-run-suite]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openRunEvalModal(container, ctx, {
+        suite: btn.getAttribute("data-quick-run-suite") || "",
+        runnerId: btn.getAttribute("data-quick-run-runner") || "",
+      });
+    });
+  });
+}
+
+function bindJobListEvents(listBody, container, ctx) {
+  if (!listBody) return;
+  listBody.querySelectorAll("[data-select-job]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const jid = btn.getAttribute("data-select-job") || "";
+      if (jid) openJobInspector(jid, container, ctx);
+    });
+  });
+  listBody.querySelectorAll("[data-open-run-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openRunEvalModal(container, ctx, { suite: evalState.selectedSuite });
+    });
+  });
+}
+
+function bindJobInspectorEvents(inspector, container, ctx) {
+  if (!inspector) return;
+  inspector.querySelector("#ev-job-autoscroll")?.addEventListener("change", (e) => {
+    evalState.autoScrollLogs = Boolean(e.target.checked);
+    if (evalState.autoScrollLogs) {
+      const box = inspector.querySelector("#ev-job-log-box");
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+  });
+  inspector.querySelector("#ev-job-cancel")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const jid = btn.getAttribute("data-cancel-job");
+    if (!jid || btn.disabled) return;
+    setButtonBusy(btn, true);
+    try {
+      const res = await api.cancelEvalJob(jid);
+      if (res?.job) {
+        upsertJobRecord(res.job);
+        patchJobInspectorOnly(container, ctx);
+        patchJobListOnly(container, ctx);
+        patchTopbarJobIndicators(container, ctx);
+      }
+      showToast(t("evals.jobCancelledToast"), "info");
+    } catch (err) {
+      showToast(err?.message || t("error.loadFailed"), "error");
+      setButtonBusy(btn, false);
+    }
+  });
+  inspector.querySelector("#ev-job-open-report")?.addEventListener("click", async (e) => {
+    const runId = e.currentTarget.getAttribute("data-open-job-run");
+    const suite = e.currentTarget.getAttribute("data-open-job-suite") || "";
+    if (!runId) return;
+    closeJobEventSourceOnly();
+    if (suite) evalState.selectedSuite = suite;
+    evalState.activeTab = "scoreboard";
+    evalState.selectedRunId = runId;
+    ctx?.onEvalRouteChange?.(true);
+    await loadEvalsData(container, ctx, { force: true });
+    openRunDrawer(runId, container, ctx);
+  });
+}
+
+function bindJobsTabEvents(pageRoot, container, ctx) {
+  bindRunnersCardEvents(pageRoot.querySelector("#ev-runners-card"), container, ctx);
+  bindJobListEvents(pageRoot.querySelector("#ev-job-list-body"), container, ctx);
+  bindJobInspectorEvents(pageRoot.querySelector("#ev-job-inspector"), container, ctx);
+  const logBox = pageRoot.querySelector("#ev-job-log-box");
+  if (logBox && evalState.autoScrollLogs) {
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+}
+
+function openRunEvalModal(container, ctx, prefill = {}) {
+  const prevFocused = document.activeElement;
+  const availableSuites = getAvailableSuites(prefill.suite || evalState.selectedSuite);
+  const initialSuite = prefill.suite || evalState.selectedSuite || availableSuites[0] || "";
+  const initialTaskIds = Array.isArray(prefill.taskIds) ? prefill.taskIds.join(", ") : "";
+  const initialLabel = prefill.label || "";
+  const initialModel = prefill.model || "";
+  const initialRunnerId = prefill.runnerId || "";
+
+  const host = document.createElement("div");
+  host.className = "df-modal-backdrop";
+  host.innerHTML = `
+    <form class="df-dialog-modal df-eval-run-modal" role="dialog" aria-modal="true" aria-labelledby="ev-run-modal-title">
+      <div class="df-dialog-head">
+        <h2 class="df-dialog-title" id="ev-run-modal-title">${esc(t("evals.modalRunTitle"))}</h2>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-ev-modal-close aria-label="${esc(t("common.close"))}">${icon("close")}</button>
+      </div>
+
+      <div class="df-eval-run-modal-body">
+        <div class="df-field">
+          <label for="ev-run-suite">${esc(t("evals.modalSuiteLabel"))}</label>
+          <select class="df-select" id="ev-run-suite">
+            ${availableSuites
+              .map((s) => {
+                const label = suiteDisplayName(s);
+                const text = label === s ? s : `${label} (${s})`;
+                return `<option value="${esc(s)}" ${s === initialSuite ? "selected" : ""}>${esc(text)}</option>`;
+              })
+              .join("")}
+          </select>
+        </div>
+
+        <div class="df-field">
+          <label for="ev-run-runner">${esc(t("evals.modalRunnerLabel"))}</label>
+          <select class="df-select" id="ev-run-runner"></select>
+        </div>
+
+        <div class="df-eval-run-modal-warn" id="ev-run-no-runner-warn" hidden>
+          ${icon("alertTriangle")}
+          <span>${esc(t("evals.modalNoRunnerWarn"))}</span>
+        </div>
+
+        <div class="df-field">
+          <label for="ev-run-task-ids">${esc(t("evals.modalTaskIdsLabel"))}</label>
+          <textarea class="df-input mono" id="ev-run-task-ids" rows="2" placeholder="${esc(t("evals.modalTaskIdsPlaceholder"))}">${esc(initialTaskIds)}</textarea>
+        </div>
+
+        <div class="df-eval-run-modal-grid">
+          <div class="df-field">
+            <label for="ev-run-label">${esc(t("evals.modalLabelField"))}</label>
+            <input class="df-input" id="ev-run-label" value="${esc(initialLabel)}" placeholder="${esc(t("evals.modalLabelPlaceholder"))}" />
+          </div>
+          <div class="df-field">
+            <label for="ev-run-model">${esc(t("evals.modalModelLabel"))}</label>
+            <input class="df-input mono" id="ev-run-model" value="${esc(initialModel)}" placeholder="${esc(t("evals.modalModelPlaceholder"))}" />
+          </div>
+        </div>
+
+        <div class="df-eval-run-modal-grid">
+          <div class="df-field">
+            <label for="ev-run-verdict">${esc(t("evals.verdictLabel"))}</label>
+            <select class="df-select" id="ev-run-verdict">
+              ${["experiment", "baseline", "ship", "reject"]
+                .map((v) => `<option value="${v}">${esc(verdictLabel(v))}</option>`)
+                .join("")}
+            </select>
+          </div>
+          <div class="df-field" id="ev-run-repeat-wrap" hidden>
+            <label for="ev-run-repeat">${esc(t("evals.modalRepeatLabel"))}</label>
+            <input class="df-input mono" id="ev-run-repeat" type="number" min="1" max="10" value="1" />
+          </div>
+        </div>
+
+        <div class="df-eval-run-modal-grid" id="ev-run-live-opts" hidden>
+          <div class="df-field">
+            <label for="ev-run-tier">${esc(t("evals.modalTierLabel"))}</label>
+            <select class="df-select" id="ev-run-tier">
+              <option value="smoke">smoke</option>
+              <option value="standard" selected>standard</option>
+              <option value="full">full</option>
+            </select>
+          </div>
+          <div class="df-field">
+            <label for="ev-run-mode">${esc(t("evals.modalModeLabel"))}</label>
+            <select class="df-select" id="ev-run-mode">
+              <option value="headless" selected>headless</option>
+              <option value="headed">headed</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="df-dialog-footer">
+        <button type="button" class="df-btn df-btn-sm" data-ev-modal-close>${esc(t("common.cancel"))}</button>
+        <button type="submit" class="df-btn df-btn-primary df-btn-sm" id="ev-run-submit">${icon("play")}<span>${esc(t("evals.modalSubmitBtn"))}</span></button>
+      </div>
+    </form>
+  `;
+  document.body.appendChild(host);
+
+  const form = host.querySelector("form");
+  const suiteSelect = host.querySelector("#ev-run-suite");
+  const runnerSelect = host.querySelector("#ev-run-runner");
+  const warnEl = host.querySelector("#ev-run-no-runner-warn");
+  const liveOptsEl = host.querySelector("#ev-run-live-opts");
+  const repeatWrapEl = host.querySelector("#ev-run-repeat-wrap");
+  const submitBtn = host.querySelector("#ev-run-submit");
+
+  const syncModalSuiteContext = (preferredRunner = "") => {
+    const suite = suiteSelect.value;
+    const matchingRunners = (evalState.runners || []).filter((r) =>
+      (r.suites || []).includes(suite),
+    );
+    const matchingOnline = matchingRunners.filter((r) => r.online);
+    runnerSelect.innerHTML = [
+      `<option value="">${esc(t("evals.modalRunnerAuto"))}</option>`,
+      ...matchingRunners.map((r) => {
+        const tag = !r.online
+          ? t("evals.runnerOffline")
+          : r.busy
+            ? t("evals.runnerBusy")
+            : t("evals.runnerIdle");
+        const selected = preferredRunner && preferredRunner === r.runnerId ? "selected" : "";
+        return `<option value="${esc(r.runnerId)}" ${selected}>${esc(r.runnerName)} (${esc(tag)})</option>`;
+      }),
+    ].join("");
+    if (warnEl) warnEl.hidden = matchingOnline.length > 0;
+
+    const isLiveStream = suite === "agent-eval-live-stream-live";
+    const supportsRepeat =
+      isLiveStream ||
+      matchingRunners.some((r) => (r.capabilities?.supportsRepeat || []).includes(suite));
+    if (liveOptsEl) liveOptsEl.hidden = !isLiveStream;
+    if (repeatWrapEl) repeatWrapEl.hidden = !supportsRepeat;
+  };
+
+  syncModalSuiteContext(initialRunnerId);
+  suiteSelect.addEventListener("change", () => syncModalSuiteContext(""));
+
+  let closed = false;
+  let untrap = () => {};
+  const close = (restoreFocus = true) => {
+    if (closed) return;
+    closed = true;
+    untrap();
+    host.remove();
+    if (restoreFocus && prevFocused && document.contains(prevFocused)) {
+      prevFocused.focus();
+    }
+  };
+  untrap = bindModalFocusTrap(form, () => close(true));
+  host.addEventListener("click", (e) => {
+    if (e.target === host) close(true);
+  });
+  host.querySelectorAll("[data-ev-modal-close]").forEach((btn) => {
+    btn.addEventListener("click", () => close(true));
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (submitBtn.disabled) return;
+    const suite = suiteSelect.value;
+    if (!suite) return;
+    const runnerId = runnerSelect.value || undefined;
+    const rawIds = host.querySelector("#ev-run-task-ids")?.value || "";
+    const taskIds = rawIds
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const label = host.querySelector("#ev-run-label")?.value.trim() || "";
+    const model = host.querySelector("#ev-run-model")?.value.trim() || "";
+    const verdict = host.querySelector("#ev-run-verdict")?.value || "experiment";
+    const options = {
+      verdict,
+      ...(taskIds.length > 0 ? { taskIds } : {}),
+      ...(label ? { label } : {}),
+      ...(model ? { model } : {}),
+    };
+    if (!liveOptsEl.hidden) {
+      const tier = host.querySelector("#ev-run-tier")?.value;
+      const mode = host.querySelector("#ev-run-mode")?.value;
+      if (tier) options.tier = tier;
+      if (mode) options.mode = mode;
+    }
+    if (!repeatWrapEl.hidden) {
+      const rep = Number(host.querySelector("#ev-run-repeat")?.value || "1");
+      if (Number.isInteger(rep) && rep > 1) options.repeat = Math.min(10, rep);
+    }
+
+    setButtonBusy(submitBtn, true);
+    try {
+      const res = await api.createEvalJob({
+        suite,
+        ...(runnerId ? { runnerId } : {}),
+        options,
+      });
+      close(false);
+      if (isEvalDrawerOpen()) closeEvalDrawer(false);
+      if (res?.job) {
+        upsertJobRecord(res.job);
+        evalState.selectedJobId = res.job.jobId;
+        evalState.selectedJobDetail = res.job;
+      }
+      evalState.activeTab = "jobs";
+      ctx?.onEvalRouteChange?.(true);
+      renderEvalsShell(container, ctx, { preserveDrawer: false });
+      syncJobsPolling(container, ctx);
+      if (res?.job?.jobId) {
+        connectJobStream(res.job.jobId, container, ctx);
+      }
+      showToast(t("evals.jobQueuedToast"), "success");
+    } catch (err) {
+      setButtonBusy(submitBtn, false);
+      showToast(err?.message || t("error.loadFailed"), "error");
+    }
+  });
+
+  suiteSelect.focus();
+}
+
 function renderEvalsShell(container, ctx, { preserveDrawer = false } = {}) {
   if (container) activeContainer = container;
   if (ctx) activeCtx = ctx;
@@ -2286,53 +3422,37 @@ function renderEvalsShell(container, ctx, { preserveDrawer = false } = {}) {
   const data = evalState.data || { suites: [], runs: [], filters: { models: [] } };
   const suites = data.suites || [];
   const allRuns = data.runs || [];
-
-  if (suites.length === 0 && !evalState.modelFilter && !evalState.verdictFilter) {
-    const cliCmd =
-      "DUOFLOW_SERVER_URL=https://<your-host> DUOFLOW_TOKEN=<token> node scripts/upload-eval-run.mjs --import-repo-baselines";
-    container.innerHTML = `
-      <div class="df-page df-eval-page">
-        ${renderEmptyState({
-          iconName: "evals",
-          title: t("evals.emptyTitle"),
-          hint: t("evals.emptyHint"),
-          actionHtml: `
-            <div class="df-eval-empty-cli">
-              <code class="mono">${esc(cliCmd)}</code>
-              <button type="button" class="df-btn df-btn-sm" id="ev-copy-cli">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
-            </div>
-          `,
-        })}
-      </div>
-    `;
-    container.querySelector("#ev-copy-cli")?.addEventListener("click", (e) => {
-      void safeCopy(cliCmd, e.currentTarget);
-    });
-    return;
-  }
+  const hasFilters = Boolean(evalState.modelFilter || evalState.verdictFilter);
+  const noSuitesYet = suites.length === 0 && !hasFilters;
 
   const activeSuiteObj =
     suites.find((s) => s.suite === evalState.selectedSuite) || suites[0] || null;
   const suiteRuns = activeSuiteObj ? allRuns.filter((r) => r.suite === activeSuiteObj.suite) : [];
   const models = data.filters?.models || [];
-  const hasFilters = Boolean(evalState.modelFilter || evalState.verdictFilter);
+  const showHistoryFilters = evalState.activeTab !== "jobs" && !noSuitesYet;
+  const uploadCliCmd =
+    "DUOFLOW_SERVER_URL=https://<your-host> DUOFLOW_TOKEN=<token> node scripts/upload-eval-run.mjs --import-repo-baselines";
 
   const pageInnerHtml = `
     <div class="df-eval-topbar">
-      <div class="df-eval-suite-pills" role="tablist" aria-label="${esc(t("evals.suiteSelect"))}">
-        ${suites
-          .map((s) => {
-            const active = s.suite === activeSuiteObj?.suite;
-            const rate = primaryRate(s.latestRun?.summary);
-            return `
-              <button type="button" role="tab" aria-selected="${active}" tabindex="${active ? "0" : "-1"}" class="df-eval-suite-tab ${active ? "is-active" : ""}" data-suite="${esc(s.suite)}">
-                <span>${esc(suiteDisplayName(s.suite))}</span>
-                <span class="df-pill ${rate >= 0.85 ? "df-pill-green" : rate >= 0.65 ? "df-pill-amber" : "df-pill-red"} mono">${fmtPct(rate)}</span>
-              </button>
-            `;
-          })
-          .join("")}
-      </div>
+      ${
+        suites.length > 0
+          ? `<div class="df-eval-suite-pills" role="tablist" aria-label="${esc(t("evals.suiteSelect"))}">
+              ${suites
+                .map((s) => {
+                  const active = s.suite === activeSuiteObj?.suite;
+                  const rate = primaryRate(s.latestRun?.summary);
+                  return `
+                    <button type="button" role="tab" aria-selected="${active}" tabindex="${active ? "0" : "-1"}" class="df-eval-suite-tab ${active ? "is-active" : ""}" data-suite="${esc(s.suite)}">
+                      <span>${esc(suiteDisplayName(s.suite))}</span>
+                      <span class="df-pill ${rate >= 0.85 ? "df-pill-green" : rate >= 0.65 ? "df-pill-amber" : "df-pill-red"} mono">${fmtPct(rate)}</span>
+                    </button>
+                  `;
+                })
+                .join("")}
+            </div>`
+          : ""
+      }
 
       <div class="df-eval-controls">
         <div class="df-mode-seg" role="tablist" aria-label="${esc(t("evals.viewTabsLabel"))}">
@@ -2340,55 +3460,91 @@ function renderEvalsShell(container, ctx, { preserveDrawer = false } = {}) {
             ["scoreboard", t("evals.tabScoreboard")],
             ["compare", t("evals.tabCompare")],
             ["matrix", t("evals.tabMatrix")],
+            ["jobs", t("evals.tabJobs")],
           ]
             .map(([tabKey, label]) => {
               const active = evalState.activeTab === tabKey;
-              return `<button type="button" role="tab" aria-selected="${active}" aria-controls="ev-tabpanel" tabindex="${active ? "0" : "-1"}" class="df-mode-btn ${active ? "is-active" : ""}" data-eval-tab="${tabKey}">${esc(label)}</button>`;
+              const badgeHtml =
+                tabKey === "jobs"
+                  ? `<span class="df-eval-tab-badge" id="ev-jobs-tab-badge" ${evalState.activeJobCount > 0 ? "" : "hidden"}>${evalState.activeJobCount}</span>`
+                  : "";
+              return `<button type="button" role="tab" aria-selected="${active}" aria-controls="ev-tabpanel" tabindex="${active ? "0" : "-1"}" class="df-mode-btn ${active ? "is-active" : ""}" data-eval-tab="${tabKey}">${esc(label)}${badgeHtml}</button>`;
             })
             .join("")}
         </div>
         <div class="df-eval-controls-right">
           ${
-            models.length > 0
+            showHistoryFilters && models.length > 0
               ? `<select class="df-select df-select-sm" id="ev-filter-model" aria-label="${esc(t("evals.colModel"))}">
                   <option value="">${esc(t("traj.allModels"))}</option>
                   ${models.map((m) => `<option value="${esc(m)}" ${evalState.modelFilter === m ? "selected" : ""}>${esc(m)}</option>`).join("")}
                 </select>`
               : ""
           }
-          <select class="df-select df-select-sm" id="ev-filter-verdict" aria-label="${esc(t("evals.colVerdict"))}">
-            <option value="">${esc(t("evals.allVerdicts"))}</option>
-            ${["baseline", "ship", "reject", "experiment", "running"]
-              .map(
-                (v) =>
-                  `<option value="${v}" ${evalState.verdictFilter === v ? "selected" : ""}>${esc(verdictLabel(v))}</option>`,
-              )
-              .join("")}
-          </select>
           ${
-            hasFilters
+            showHistoryFilters
+              ? `<select class="df-select df-select-sm" id="ev-filter-verdict" aria-label="${esc(t("evals.colVerdict"))}">
+                  <option value="">${esc(t("evals.allVerdicts"))}</option>
+                  ${["baseline", "ship", "reject", "experiment", "running"]
+                    .map(
+                      (v) =>
+                        `<option value="${v}" ${evalState.verdictFilter === v ? "selected" : ""}>${esc(verdictLabel(v))}</option>`,
+                    )
+                    .join("")}
+                </select>`
+              : ""
+          }
+          ${
+            showHistoryFilters && hasFilters
               ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="ev-reset-filters">${esc(t("evals.resetFilters"))}</button>`
               : ""
           }
+          <button type="button" class="df-eval-runner-btn" id="ev-runner-pill" title="${esc(t("evals.runnersSection"))}">
+            ${renderRunnerStatusPillInner()}
+          </button>
+          <button type="button" class="df-btn df-btn-primary df-btn-sm" id="ev-open-run-modal">
+            ${icon("play")}<span>${esc(t("evals.runEvalBtn"))}</span>
+          </button>
         </div>
       </div>
     </div>
 
+    <div id="ev-active-banner-slot">
+      ${renderActiveJobBannerHtml()}
+    </div>
+
     <div id="ev-tabpanel" role="tabpanel" class="df-eval-page">
       ${
-        !activeSuiteObj
-          ? renderEmptyState({
-              iconName: "evals",
-              title: t("evals.filteredEmptyTitle"),
-              actionHtml: hasFilters
-                ? `<button type="button" class="df-btn df-btn-sm" id="ev-empty-reset-filters">${esc(t("evals.resetFilters"))}</button>`
-                : "",
-            })
-          : evalState.activeTab === "scoreboard"
-            ? renderScoreboardTab(activeSuiteObj, suiteRuns)
-            : evalState.activeTab === "compare"
-              ? renderCompareTab(suiteRuns)
-              : renderMatrixTab()
+        evalState.activeTab === "jobs"
+          ? renderJobsTab()
+          : noSuitesYet
+            ? renderEmptyState({
+                iconName: "evals",
+                title: t("evals.emptyTitle"),
+                hint: t("evals.emptyHint"),
+                actionHtml: `
+                  <div style="display:flex;flex-direction:column;align-items:center;gap:12px;width:100%">
+                    <button type="button" class="df-btn df-btn-primary df-btn-sm" data-open-run-modal>${icon("play")}<span>${esc(t("evals.runEvalBtn"))}</span></button>
+                    <div class="df-eval-empty-cli">
+                      <code class="mono">${esc(uploadCliCmd)}</code>
+                      <button type="button" class="df-btn df-btn-sm" id="ev-copy-cli" data-copy-cli="${esc(uploadCliCmd)}">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+                    </div>
+                  </div>
+                `,
+              })
+            : !activeSuiteObj
+              ? renderEmptyState({
+                  iconName: "evals",
+                  title: t("evals.filteredEmptyTitle"),
+                  actionHtml: hasFilters
+                    ? `<button type="button" class="df-btn df-btn-sm" id="ev-empty-reset-filters">${esc(t("evals.resetFilters"))}</button>`
+                    : "",
+                })
+              : evalState.activeTab === "scoreboard"
+                ? renderScoreboardTab(activeSuiteObj, suiteRuns)
+                : evalState.activeTab === "compare"
+                  ? renderCompareTab(suiteRuns)
+                  : renderMatrixTab()
       }
     </div>
   `;
@@ -2467,6 +3623,43 @@ function bindTablistKeyboard(tablistEl) {
 function bindEvalsEvents(pageRoot, container, ctx, suiteRuns) {
   pageRoot.querySelectorAll('[role="tablist"]').forEach(bindTablistKeyboard);
 
+  pageRoot.querySelector("#ev-copy-cli")?.addEventListener("click", (e) => {
+    const cmd = e.currentTarget.getAttribute("data-copy-cli");
+    if (cmd) void safeCopy(cmd, e.currentTarget);
+  });
+
+  pageRoot.querySelector("#ev-open-run-modal")?.addEventListener("click", () => {
+    openRunEvalModal(container, ctx, { suite: evalState.selectedSuite });
+  });
+
+  pageRoot.querySelectorAll("[data-open-run-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openRunEvalModal(container, ctx, { suite: evalState.selectedSuite });
+    });
+  });
+
+  pageRoot.querySelector("#ev-runner-pill")?.addEventListener("click", () => {
+    if (evalState.activeTab === "jobs") {
+      void loadEvalJobs(container, ctx, { silent: false });
+      return;
+    }
+    evalState.activeTab = "jobs";
+    ctx.onEvalRouteChange?.(true);
+    renderEvalsShell(container, ctx, { preserveDrawer: true });
+    syncJobsPolling(container, ctx);
+    void loadEvalJobs(container, ctx, { silent: false });
+  });
+
+  pageRoot.querySelector("#ev-open-active-job")?.addEventListener("click", (e) => {
+    const jid = e.currentTarget.getAttribute("data-jump-job") || "";
+    evalState.activeTab = "jobs";
+    if (jid) evalState.selectedJobId = jid;
+    ctx.onEvalRouteChange?.(true);
+    renderEvalsShell(container, ctx, { preserveDrawer: true });
+    syncJobsPolling(container, ctx);
+    if (jid) openJobInspector(jid, container, ctx, { skipRouteSync: true });
+  });
+
   pageRoot.querySelectorAll("[data-suite]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const nextSuite = btn.getAttribute("data-suite") || "";
@@ -2502,13 +3695,20 @@ function bindEvalsEvents(pageRoot, container, ctx, suiteRuns) {
     btn.addEventListener("click", () => {
       const nextTab = btn.getAttribute("data-eval-tab") || "scoreboard";
       if (nextTab === evalState.activeTab) return;
+      if (nextTab !== "jobs") closeJobEventSourceOnly();
       evalState.activeTab = nextTab;
       ctx.onEvalRouteChange?.(true);
       renderEvalsShell(container, ctx, { preserveDrawer: true });
+      syncJobsPolling(container, ctx);
       if (nextTab === "compare" && evalState.compareBaseId && evalState.compareHeadId) {
         void loadCompareData(container, ctx);
       } else if (nextTab === "matrix" && evalState.selectedSuite) {
         void loadMatrixData(container, ctx);
+      } else if (nextTab === "jobs") {
+        void loadEvalJobs(container, ctx, { silent: false });
+        if (evalState.selectedJobId) {
+          openJobInspector(evalState.selectedJobId, container, ctx, { skipRouteSync: true });
+        }
       }
     });
   });
@@ -2625,6 +3825,19 @@ function bindEvalsEvents(pageRoot, container, ctx, suiteRuns) {
     void loadMatrixData(container, ctx, { force: true });
   });
 
+  pageRoot.querySelector("#ev-matrix-rerun-failed")?.addEventListener("click", () => {
+    const m = evalState.matrixData;
+    if (!m) return;
+    const failingIds = (m.rows || [])
+      .filter((r) => r.latestStatus === "failed" || r.latestStatus === "blocked")
+      .map((r) => String(r.taskId));
+    openRunEvalModal(container, ctx, {
+      suite: m.suite,
+      taskIds: failingIds,
+      label: `rerun-failed-${m.suite}`,
+    });
+  });
+
   const bindMatrixCellEvents = () => {
     pageRoot.querySelectorAll("[data-matrix-cell-run]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2726,6 +3939,10 @@ function bindEvalsEvents(pageRoot, container, ctx, suiteRuns) {
     }
     onMatrixSearchChange("");
   });
+
+  if (evalState.activeTab === "jobs") {
+    bindJobsTabEvents(pageRoot, container, ctx);
+  }
 }
 
 export function renderEvalsView(container, ctx, opts = {}) {
@@ -2741,6 +3958,7 @@ export function renderEvalsView(container, ctx, opts = {}) {
   const suiteRuns = getSuiteRuns(evalState.selectedSuite);
   syncCompareIdsForSuite(suiteRuns);
   renderEvalsShell(container, ctx, { preserveDrawer: false });
+  syncJobsPolling(container, ctx);
   // Ensure hashchange / back-forward navigation loads sub-resources automatically
   if (evalState.selectedRunId && !evalState.runDetailCache.has(evalState.selectedRunId)) {
     void loadRunDetail(evalState.selectedRunId, container, ctx);
@@ -2764,5 +3982,10 @@ export function renderEvalsView(container, ctx, opts = {}) {
       evalState.matrixVerdict !== evalState.verdictFilter)
   ) {
     void loadMatrixData(container, ctx);
+  } else if (evalState.activeTab === "jobs") {
+    void loadEvalJobs(container, ctx, { silent: false });
+    if (evalState.selectedJobId) {
+      openJobInspector(evalState.selectedJobId, container, ctx, { skipRouteSync: true });
+    }
   }
 }
