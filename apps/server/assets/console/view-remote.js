@@ -2413,6 +2413,8 @@ function renderRecentTasksCard(locale) {
     taskSourceFilter: state.taskSourceFilter,
     taskStateFilter: state.taskStateFilter,
   });
+  const isInitialLoading = !state.tasksLoaded && !state.tasksError;
+  const showLoading = state.tasksLoading || isInitialLoading;
   const isExpanded =
     !isRemoteCollapsible ||
     state.recentTasksOpen ||
@@ -2425,7 +2427,7 @@ function renderRecentTasksCard(locale) {
           <button type="button" class="df-recent-tasks-toggle" id="rc-toggle-recent-tasks" aria-expanded="false" aria-label="${esc(t("remote.recentTasksToggle"))}">
             <span class="df-recent-tasks-chevron" aria-hidden="true">${icon("chevron")}</span>
             <span class="df-recent-tasks-title">${esc(t("remote.recentTasks"))}</span>
-            <span class="df-nav-badge">${state.taskTotal}</span>
+            <span class="df-nav-badge">${isInitialLoading ? "…" : state.taskTotal}</span>
             ${activeCount > 0 ? `<span class="df-pill df-pill-green">${activeCount} ${esc(t("remote.taskFilterActive"))}</span>` : ""}
             ${attentionCount > 0 ? `<span class="df-pill df-pill-amber">${attentionCount} ${esc(t("remote.taskFilterAttention"))}</span>` : ""}
             ${scheduledCount > 0 ? `<span class="df-pill df-pill-accent">${scheduledCount} ${esc(t("remote.taskFilterScheduled"))}</span>` : ""}
@@ -2433,7 +2435,7 @@ function renderRecentTasksCard(locale) {
               ${esc(activeCount === 0 && attentionCount === 0 && scheduledCount === 0 && state.taskTotal > 0 ? `${t("remote.recentTasksAllDone")} · ${t("remote.recentTasksExpandHint")}` : t("remote.recentTasksExpandHint"))}
             </span>
           </button>
-          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon ${state.tasksLoading ? "is-refreshing" : ""}" id="rc-reload-tasks" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}" ${state.tasksLoading ? "disabled" : ""}>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon ${showLoading ? "is-refreshing" : ""}" id="rc-reload-tasks" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}" ${showLoading ? "disabled" : ""}>
             ${icon("refresh")}
           </button>
         </div>
@@ -2452,7 +2454,7 @@ function renderRecentTasksCard(locale) {
                 </button>`
               : `<span>${esc(t(viewName === "tasks" ? "nav.tasks" : "remote.recentTasks"))}</span>`
           }
-          <span class="df-nav-badge">${state.taskTotal}</span>
+          <span class="df-nav-badge">${isInitialLoading ? "…" : state.taskTotal}</span>
           ${attentionCount > 0 ? `<span class="df-pill df-pill-amber">${attentionCount} ${esc(t("remote.taskFilterAttention"))}</span>` : ""}
           ${scheduledCount > 0 ? `<span class="df-pill df-pill-accent">${scheduledCount} ${esc(t("remote.taskFilterScheduled"))}</span>` : ""}
         </div>
@@ -2462,7 +2464,7 @@ function renderRecentTasksCard(locale) {
               ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-collapse-recent-tasks">${esc(t("remote.recentTasksCollapseHint"))}</button>`
               : ""
           }
-          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon ${state.tasksLoading ? "is-refreshing" : ""}" id="rc-reload-tasks" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}" ${state.tasksLoading ? "disabled" : ""}>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon ${showLoading ? "is-refreshing" : ""}" id="rc-reload-tasks" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}" ${showLoading ? "disabled" : ""}>
             ${icon("refresh")}
           </button>
         </div>
@@ -2527,8 +2529,8 @@ function renderRecentTasksCard(locale) {
           : ""
       }
       ${
-        state.tasksLoading && !state.tasksLoaded
-          ? renderSkeletonRows(3)
+        isInitialLoading
+          ? `<div class="df-loading-rail" aria-hidden="true"><span></span></div>${renderSkeletonRows(viewName === "tasks" ? 5 : 3)}`
           : !hasUserFilter && state.tasks.length === 0
             ? state.tasksError
               ? ""

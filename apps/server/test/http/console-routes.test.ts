@@ -931,11 +931,13 @@ test("Console 启动加载态、异步骨架屏与总览看板动效/图标资�
   assert.match(htmlRes.body, /class="df-boot-orb"/);
   assert.match(htmlRes.body, /class="df-boot-bar"/);
 
-  const [cssRes, collabRes, overviewRes, utilsRes] = await Promise.all([
+  const [cssRes, collabRes, overviewRes, utilsRes, i18nRes, appRes] = await Promise.all([
     app.inject({ method: "GET", url: "/duoflow/console/assets/console.css" }),
     app.inject({ method: "GET", url: "/duoflow/console/assets/view-collaboration.js" }),
     app.inject({ method: "GET", url: "/duoflow/console/assets/view-overview.js" }),
     app.inject({ method: "GET", url: "/duoflow/console/assets/utils.js" }),
+    app.inject({ method: "GET", url: "/duoflow/console/assets/i18n.js" }),
+    app.inject({ method: "GET", url: "/duoflow/console/assets/app.js" }),
   ]);
 
   assert.equal(cssRes.statusCode, 200);
@@ -944,12 +946,39 @@ test("Console 启动加载态、异步骨架屏与总览看板动效/图标资�
     ".df-loading-card",
     ".df-loading-inline",
     ".df-skeleton {",
+    ".df-inspector-skeleton",
+    ".df-card-header-nowrap .df-card-title",
     ".df-ov-hero",
     ".df-kpi-icon",
     ".df-enter-card",
   ]) {
     assert.ok(cssRes.body.includes(selector), `console.css 应包含 ${selector}`);
   }
+  assert.match(
+    cssRes.body,
+    /\.df-loading-badge\s*\{[^}]*border-radius:\s*999px/s,
+    ".df-loading-badge 应为圆形以配合旋转光环",
+  );
+  assert.match(
+    cssRes.body,
+    /\.df-loading-badge-ring\s*\{[^}]*border-radius:\s*999px/s,
+    ".df-loading-badge-ring 应为圆形以防方角突出",
+  );
+  assert.match(
+    cssRes.body,
+    /@keyframes df-loading-rail\s*\{\s*0%\s*\{[^}]*\}\s*100%\s*\{[^}]*translateX\(310%\)/s,
+    "顶部进度条应完整滑出右边界",
+  );
+  assert.match(
+    cssRes.body,
+    /\.df-btn\.is-refreshing svg\s*\{[^}]*linear infinite/s,
+    "刷新按钮旋转应使用 linear 匀速动画",
+  );
+  assert.doesNotMatch(
+    cssRes.body,
+    /background-size:\s*480px 100%/,
+    "骨架屏 shimmer 应使用百分比尺寸避免宽容器重复条纹",
+  );
 
   assert.equal(collabRes.statusCode, 200);
   assert.match(collabRes.body, /renderLoadingState\(/);
@@ -963,6 +992,11 @@ test("Console 启动加载态、异步骨架屏与总览看板动效/图标资�
   assert.equal(utilsRes.statusCode, 200);
   assert.match(utilsRes.body, /export function renderLoadingState/);
   assert.match(utilsRes.body, /export function animateCountValue/);
+
+  assert.equal(i18nRes.statusCode, 200);
+  assert.match(i18nRes.body, /"loading\.boot"/);
+  assert.equal(appRes.statusCode, 200);
+  assert.match(appRes.body, /t\("loading\.boot"\)/);
 });
 
 test("Console 独立 Admin Logo 与多端 Favicon 资源与 Client 端区分", async (t) => {

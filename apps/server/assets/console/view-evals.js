@@ -928,7 +928,7 @@ function renderRunDetailDrawerHtml({ isUpdating = false } = {}) {
   );
 
   let bodyHtml = "";
-  if (evalState.runDetailLoading && !run) {
+  if ((evalState.runDetailLoading || !evalState.runDetailError) && !run) {
     bodyHtml = renderLoadingState({
       title: t("evals.loadingRun"),
       iconName: "evals",
@@ -1848,7 +1848,13 @@ function renderCompareBodyHtml() {
   if (evalState.compareBaseId && evalState.compareBaseId === evalState.compareHeadId) {
     return `<div class="df-card"><div class="df-eval-snapshot-notice" style="padding:4px 0"><span>${icon("alert")}</span><span>${esc(t("evals.sameRunWarning"))}</span></div></div>`;
   }
-  if (evalState.compareLoading) {
+  if (
+    evalState.compareLoading ||
+    (!evalState.compareData &&
+      !evalState.compareError &&
+      evalState.compareBaseId &&
+      evalState.compareHeadId)
+  ) {
     return renderLoadingState({ title: t("evals.loadingCompare"), iconName: "evals", rows: 3 });
   }
   if (evalState.compareError) {
@@ -2118,7 +2124,10 @@ function renderMatrixBucketHeaderRight() {
 }
 
 function renderMatrixTab() {
-  if (evalState.matrixLoading) {
+  if (
+    evalState.matrixLoading ||
+    (!evalState.matrixData && !evalState.matrixError && evalState.selectedSuite)
+  ) {
     return renderLoadingState({ title: t("evals.loadingMatrix"), iconName: "evals", rows: 5 });
   }
   if (evalState.matrixError) {

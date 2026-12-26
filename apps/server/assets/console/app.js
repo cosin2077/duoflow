@@ -167,6 +167,13 @@ function syncThemeButtons() {
 
 applyTheme(store.theme, false);
 document.documentElement.lang = getLocale();
+const bootEl = appEl.querySelector(".df-boot");
+if (bootEl) {
+  const bootText = t("loading.boot");
+  bootEl.setAttribute("aria-label", bootText);
+  const bootLabelSpan = bootEl.querySelector(".df-boot-label > span:first-child");
+  if (bootLabelSpan) bootLabelSpan.textContent = bootText;
+}
 
 function rebuildLoginForLocale(focusLangBtn = false) {
   if (store.loginBusy) {

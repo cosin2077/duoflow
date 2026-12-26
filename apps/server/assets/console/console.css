@@ -269,10 +269,10 @@ body {
 .df-boot-bar > span {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 44%;
+  width: 40%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--accent), var(--blue), var(--teal));
-  animation: df-loading-rail 1.35s var(--ease-in-out) infinite;
+  animation: df-loading-rail 1.4s var(--ease-in-out) infinite;
 }
 
 .df-boot-label {
@@ -358,10 +358,10 @@ body {
 
 @keyframes df-loading-rail {
   0% {
-    transform: translateX(-110%);
+    transform: translateX(-115%);
   }
   100% {
-    transform: translateX(250%);
+    transform: translateX(310%);
   }
 }
 
@@ -576,10 +576,10 @@ body {
 
 @keyframes df-shimmer {
   0% {
-    background-position: -240px 0;
+    background-position: 100% 0;
   }
   100% {
-    background-position: 240px 0;
+    background-position: 0% 0;
   }
 }
 
@@ -999,7 +999,7 @@ textarea {
 }
 
 .df-btn.is-refreshing svg {
-  animation: df-spin 0.72s var(--ease-in-out) infinite;
+  animation: df-spin 0.8s linear infinite;
 }
 
 .df-btn-primary {
@@ -1842,6 +1842,10 @@ textarea {
   flex-wrap: nowrap;
 }
 
+.df-card-header-nowrap .df-card-title {
+  flex-wrap: nowrap;
+}
+
 .df-card-title {
   font-size: 12.5px;
   font-weight: 600;
@@ -2523,6 +2527,26 @@ textarea {
   top: 0;
 }
 
+.df-convs-list-card .df-skeleton-stack {
+  padding: 10px 12px 12px;
+  gap: 8px;
+}
+
+.df-convs-list-card .df-skeleton-row {
+  padding: 9px 10px;
+  gap: 9px;
+}
+
+.df-convs-list-card .df-skeleton-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+
+.df-convs-list-card .df-skeleton-pill {
+  display: none;
+}
+
 .df-convs-scroll {
   overflow-y: auto;
   max-height: calc(100vh - 205px);
@@ -2950,12 +2974,12 @@ textarea {
   border-radius: var(--radius-sm);
   background: linear-gradient(
     90deg,
-    var(--shimmer-base) 20%,
+    var(--shimmer-base) 33%,
     var(--shimmer-hi) 50%,
-    var(--shimmer-base) 80%
+    var(--shimmer-base) 67%
   );
-  background-size: 480px 100%;
-  animation: df-shimmer 1.35s linear infinite;
+  background-size: 300% 100%;
+  animation: df-shimmer 1.45s ease-in-out infinite;
 }
 
 .df-skeleton-stack {
@@ -2963,6 +2987,17 @@ textarea {
   flex-direction: column;
   gap: 9px;
   padding: 14px 16px 16px;
+}
+
+.df-inspector-skeleton {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.df-inspector-skeleton .df-skeleton-stack {
+  padding: 0;
 }
 
 .df-skeleton-row {
@@ -2983,12 +3018,12 @@ textarea {
   flex-shrink: 0;
   background: linear-gradient(
     90deg,
-    var(--shimmer-base) 20%,
+    var(--shimmer-base) 33%,
     var(--shimmer-hi) 50%,
-    var(--shimmer-base) 80%
+    var(--shimmer-base) 67%
   );
-  background-size: 480px 100%;
-  animation: df-shimmer 1.35s linear infinite;
+  background-size: 300% 100%;
+  animation: df-shimmer 1.45s ease-in-out infinite;
 }
 
 .df-skeleton-body {
@@ -3004,12 +3039,12 @@ textarea {
   border-radius: 999px;
   background: linear-gradient(
     90deg,
-    var(--shimmer-base) 20%,
+    var(--shimmer-base) 33%,
     var(--shimmer-hi) 50%,
-    var(--shimmer-base) 80%
+    var(--shimmer-base) 67%
   );
-  background-size: 480px 100%;
-  animation: df-shimmer 1.35s linear infinite;
+  background-size: 300% 100%;
+  animation: df-shimmer 1.45s ease-in-out infinite;
 }
 
 .df-skeleton-line.is-wide {
@@ -3028,12 +3063,12 @@ textarea {
   flex-shrink: 0;
   background: linear-gradient(
     90deg,
-    var(--shimmer-base) 20%,
+    var(--shimmer-base) 33%,
     var(--shimmer-hi) 50%,
-    var(--shimmer-base) 80%
+    var(--shimmer-base) 67%
   );
-  background-size: 480px 100%;
-  animation: df-shimmer 1.35s linear infinite;
+  background-size: 300% 100%;
+  animation: df-shimmer 1.45s ease-in-out infinite;
 }
 
 /* Polished Loading Card & Inline Loader */
@@ -3054,7 +3089,7 @@ textarea {
 .df-loading-rail > span {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 38%;
+  width: 34%;
   border-radius: 999px;
   background: linear-gradient(90deg, transparent, var(--accent), var(--blue), transparent);
   animation: df-loading-rail 1.4s var(--ease-in-out) infinite;
@@ -3073,7 +3108,7 @@ textarea {
   position: relative;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: 999px;
   display: grid;
   place-items: center;
   color: var(--accent-text);
@@ -3085,7 +3120,7 @@ textarea {
 .df-loading-badge-ring {
   position: absolute;
   inset: -3px;
-  border-radius: 12px;
+  border-radius: 999px;
   border: 1.5px solid transparent;
   border-top-color: var(--accent);
   border-right-color: var(--accent-border);

@@ -317,6 +317,9 @@ async function loadAnalytics(force = false) {
   const reqId = ++state.analyticsReqSeq;
   state.analyticsLoading = true;
   state.analyticsError = null;
+  if (!state.analyticsData && state.rightMode === "analytics") {
+    rerenderActiveInspector();
+  }
   try {
     const res = await api.trajectoryAnalytics({
       days: state.analyticsDays,
@@ -1131,7 +1134,10 @@ function bindFilterChrome(container, ctx) {
     state.client = e.target.value || "";
     activeCtx.onFilterChange?.();
     renderListOnly(container, activeCtx);
-    if (state.rightMode === "analytics") void loadAnalytics(true);
+    if (state.rightMode === "analytics") {
+      state.analyticsData = null;
+      void loadAnalytics(true);
+    }
   });
 
   bindSelectFilter("#tr-signal-select", "signal", () => syncInspectorSignalPills(container));
@@ -1437,7 +1443,8 @@ function renderListOnly(container, ctx) {
 
 function renderInspectorSkeleton() {
   return `
-    <div style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+    <div class="df-loading-rail" aria-hidden="true"><span></span></div>
+    <div class="df-inspector-skeleton" role="status" aria-live="polite" aria-busy="true">
       <div class="df-skeleton" style="width:52%;height:20px"></div>
       <div class="df-skeleton" style="width:36%;height:13px"></div>
       <div class="df-inspector-stats" style="margin:0 -20px;padding:12px 20px">
@@ -1571,7 +1578,7 @@ function renderRightPane(container, ctx, previous) {
       });
       return;
     }
-    if (state.analyticsLoading && !state.analyticsData) {
+    if (!state.analyticsData && !state.analyticsError) {
       pane.innerHTML = renderMobileBackBar(t("traj.analyticsTitle")) + renderInspectorSkeleton();
       bindBackBtn();
       return;
@@ -1610,7 +1617,7 @@ function renderRightPane(container, ctx, previous) {
     return;
   }
 
-  if (state.loadingId === selectedId && !selectedDoc && !cachedErr) {
+  if (!selectedDoc && !cachedErr) {
     pane.innerHTML =
       renderMobileBackBar(selectedItem?.title || selectedId) + renderInspectorSkeleton();
     bindBackBtn();
@@ -1727,6 +1734,7 @@ function bindAnalyticsEvents(pane, container, ctx) {
       const nextDays = Number(btn.getAttribute("data-an-days") || 0);
       if (state.analyticsDays === nextDays) return;
       state.analyticsDays = nextDays;
+      state.analyticsData = null;
       void loadAnalytics(true);
     });
   });
