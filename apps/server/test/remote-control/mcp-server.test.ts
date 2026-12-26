@@ -192,4 +192,106 @@ describe("duoflow-mcp stdio server", () => {
     assert.equal(calls.length, 3);
     assert.ok(calls[2]?.startsWith("DELETE "));
   });
+
+  it("calls P0 + P1 Fast Path MCP tools (snapshot, act, batch, wait, control, inspect, readable content, navigate waitUntil)", async () => {
+    const requests: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      requests.push({ method: init?.method ?? "GET", url, body });
+      return new Response(JSON.stringify({ ok: true, url }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const callTool = (id: number, name: string, args: Record<string, unknown>) =>
+      handleJsonRpcMessage(
+        {
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name, arguments: args },
+        },
+        config,
+        mockFetch,
+      );
+
+    await callTool(10, "duoflow_snapshot_tab", { clientId: "c1", tabId: "42", viewportOnly: true });
+    await callTool(11, "duoflow_act_tab", {
+      clientId: "c1",
+      tabId: "42",
+      action: "click",
+      index: 3,
+      revision: 2,
+    });
+    await callTool(12, "duoflow_batch_tab", {
+      clientId: "c1",
+      tabId: "42",
+      revision: 2,
+      steps: [{ action: "input", idx: 1, text: "hello" }],
+    });
+    await callTool(13, "duoflow_wait_tab", {
+      clientId: "c1",
+      tabId: "42",
+      selector: ".loaded",
+      state: "visible",
+    });
+    await callTool(14, "duoflow_control_tab", {
+      clientId: "c1",
+      tabId: "42",
+      action: "reload",
+      bypassCache: true,
+      waitUntil: "load",
+    });
+    await callTool(15, "duoflow_inspect_tab", {
+      clientId: "c1",
+      tabId: "42",
+      kind: "network",
+      statusRange: "4xx-5xx",
+    });
+    await callTool(16, "duoflow_inspect_tab", {
+      clientId: "c1",
+      tabId: "42",
+      kind: "console",
+      level: "error",
+      limit: 20,
+    });
+    await callTool(17, "duoflow_navigate_tab", {
+      clientId: "c1",
+      tabId: "42",
+      url: "https://example.com/docs",
+      waitUntil: "domcontentloaded",
+    });
+    await callTool(18, "duoflow_read_tab_content", {
+      clientId: "c1",
+      tabId: "42",
+      mode: "readable",
+      scope: "article",
+    });
+
+    assert.deepEqual(
+      requests.map((r) => `${r.method} ${r.url.replace(config.baseUrl, "")}`),
+      [
+        "POST /remote-control/clients/c1/tabs/42/snapshot",
+        "POST /remote-control/clients/c1/tabs/42/act",
+        "POST /remote-control/clients/c1/tabs/42/batch",
+        "POST /remote-control/clients/c1/tabs/42/wait",
+        "POST /remote-control/clients/c1/tabs/42/history",
+        "POST /remote-control/clients/c1/tabs/42/network",
+        "POST /remote-control/clients/c1/tabs/42/console",
+        "POST /remote-control/clients/c1/tabs/42/navigate",
+        "POST /remote-control/clients/c1/tabs/42/content",
+      ],
+    );
+    assert.deepEqual(requests[0]?.body, { viewportOnly: true });
+    assert.deepEqual(requests[1]?.body, { action: "click", index: 3, revision: 2 });
+    assert.deepEqual(requests[5]?.body, { statusRange: "4xx-5xx" });
+    assert.deepEqual(requests[6]?.body, { level: "error", limit: 20 });
+    assert.deepEqual(requests[7]?.body, {
+      url: "https://example.com/docs",
+      waitUntil: "domcontentloaded",
+    });
+    assert.deepEqual(requests[8]?.body, { mode: "readable", scope: "article" });
+  });
 });

@@ -1779,4 +1779,448 @@ describe("RemoteControlCoordinator", () => {
       database.close();
     }
   });
+
+  it("handles P0 + P1 Fast Path tab RPCs (snapshot, act, wait, batch, history, network, console, navigate+waitUntil, content readable)", async () => {
+    const database = new DuoFlowDatabase(`remote-fast-path-${crypto.randomUUID()}`);
+    const documents = new DocumentRegistry();
+    documents.registerNew({
+      tabId: 42,
+      frameId: 0,
+      documentId: "doc-42",
+      url: "https://example.com/app",
+      registeredAt: 1,
+    });
+    const executedCommands: Array<{ tabId: number; command: Record<string, unknown> }> = [];
+    const historyCalls: Array<{
+      tabId: number;
+      action: string;
+      options?: { bypassCache?: boolean };
+    }> = [];
+    const consoleCalls: Array<{ tabId: number; options: Record<string, unknown> }> = [];
+    let waitCheckCalls = 0;
+
+    const coordinator = new RemoteControlCoordinator({
+      extensionId: "ext-fp",
+      database,
+      documents,
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+      remoteTasks: new RemoteControlTaskRepository(database),
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async () => undefined,
+        transition: async () => ({}) as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => ({}) as never,
+      tabs: {
+        create: async () => ({ id: 43 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "App", url: "https://example.com/app" }),
+        queryActive: async () => [{ id: 42 }],
+        update: async () => undefined,
+        executePageCommand: async (tabId, command) => {
+          executedCommands.push({ tabId, command });
+          if (command.type === "snapshot") {
+            return {
+              url: "https://example.com/app",
+              title: "App",
+              revision: 3,
+              nodes: [
+                { index: 1, role: "textbox", name: "Search" },
+                { index: 2, role: "button", name: "Submit" },
+                { index: 3, role: "link", name: "Help" },
+              ],
+              outline: "App > Search",
+            };
+          }
+          if (command.type === "waitFor") {
+            return { matched: true, state: command.state, elapsed: 45 };
+          }
+          if (command.type === "wait") {
+            return { waited: command.milliseconds };
+          }
+          if (command.type === "batchActions") {
+            return {
+              completedCount: 2,
+              totalSteps: 2,
+              steps: [
+                { index: 0, ok: true },
+                { index: 1, ok: true },
+              ],
+            };
+          }
+          if (command.type === "networkLog") {
+            return { entries: [{ id: "net-1", url: "https://api.example.com/data", status: 200 }] };
+          }
+          if (command.type === "extractReadableContent") {
+            return {
+              title: "Article Title",
+              url: "https://example.com/app",
+              scope: command.scope,
+              resolvedScope: "article",
+              markdownBody: "# Article Title\n\n" + "A".repeat(1200),
+              plainTextBody: "Article Title " + "B".repeat(1200),
+              charCount: 1214,
+            };
+          }
+          return { clicked: true };
+        },
+        waitForTabLoad: async (_tabId, _waitUntil, _timeoutMs) => ({
+          loaded: true,
+          url: "https://example.com/loaded",
+          title: "Loaded Page",
+          elapsed: 120,
+        }),
+        historyAction: async (tabId, action, options) => {
+          historyCalls.push({ tabId, action, ...(options ? { options } : {}) });
+          return { url: "https://example.com/history", title: "History" };
+        },
+        readConsoleLogs: async (tabId, options) => {
+          consoleCalls.push({ tabId, options });
+          if (options.clear) return { logs: [], cleared: true };
+          return {
+            logs: [{ level: "error", text: "Uncaught ReferenceError", timestamp: 100 }],
+          };
+        },
+        checkWaitCondition: async (_tabId, cond) => {
+          waitCheckCalls += 1;
+          return {
+            matched: waitCheckCalls >= 2 && cond.text === "Ready",
+            url: "https://example.com/app",
+          };
+        },
+      },
+      createConversationRepository: () => ({ get: async () => undefined }) as never,
+    });
+
+    const invoke = (method: string, params: Record<string, unknown>) =>
+      (
+        coordinator as unknown as {
+          handleClientRpc(
+            method: string,
+            params: Record<string, unknown>,
+          ): Promise<Record<string, unknown>>;
+        }
+      ).handleClientRpc(method, params);
+
+    try {
+      // 1. tabs.snapshot with maxNodes clipping + includeOutline: false
+      const snap = await invoke("tabs.snapshot", {
+        tabId: "42",
+        viewportOnly: true,
+        maxNodes: 2,
+        includeOutline: false,
+      });
+      expect(snap.tabId).toBe("42");
+      expect(snap.revision).toBe(3);
+      expect((snap.nodes as unknown[]).length).toBe(2);
+      expect(snap.truncated).toBe(true);
+      expect(snap.outline).toBeUndefined();
+
+      // 2. tabs.act click (default commitApproved=false) & allowCommit=true & input
+      await invoke("tabs.act", { tabId: "42", action: "click", index: 2, revision: 3 });
+      expect(executedCommands.at(-1)?.command).toMatchObject({
+        type: "click",
+        index: 2,
+        revision: 3,
+        commitApproved: false,
+      });
+      await invoke("tabs.act", {
+        tabId: "42",
+        action: "click",
+        index: 2,
+        allowCommit: true,
+        modifiers: ["ctrl"],
+      });
+      expect(executedCommands.at(-1)?.command).toMatchObject({
+        type: "click",
+        index: 2,
+        modifiers: ["ctrl"],
+        commitApproved: true,
+      });
+      await invoke("tabs.act", { tabId: "42", action: "input", index: 1, value: "duoflow" });
+      expect(executedCommands.at(-1)?.command).toEqual({
+        type: "input",
+        index: 1,
+        value: "duoflow",
+      });
+      await invoke("tabs.act", { tabId: "42", action: "scroll", direction: "down", y: 500 });
+      expect(executedCommands.at(-1)?.command).toMatchObject({
+        type: "scroll",
+        direction: "down",
+        y: 500,
+      });
+
+      // 3. tabs.wait (selector, text polling, load, ms)
+      const wSel = await invoke("tabs.wait", {
+        tabId: "42",
+        selector: ".done",
+        state: "visible",
+        timeoutMs: 2000,
+      });
+      expect(wSel).toMatchObject({
+        tabId: "42",
+        condition: "selector",
+        matched: true,
+        elapsed: 45,
+      });
+
+      const wText = await invoke("tabs.wait", {
+        tabId: "42",
+        text: "Ready",
+        timeoutMs: 2000,
+        pollMs: 50,
+      });
+      expect(wText).toMatchObject({ tabId: "42", condition: "text", matched: true });
+      expect(waitCheckCalls).toBe(2);
+
+      const wLoad = await invoke("tabs.wait", { tabId: "42", load: "load", timeoutMs: 2000 });
+      expect(wLoad).toMatchObject({
+        tabId: "42",
+        condition: "load",
+        state: "load",
+        matched: true,
+        url: "https://example.com/loaded",
+      });
+
+      const wMs = await invoke("tabs.wait", { tabId: "42", ms: 10 });
+      expect(wMs).toMatchObject({ tabId: "42", condition: "delay", matched: true });
+
+      // 4. tabs.batch passes allowSensitive: false & commitApproved: false by default
+      const batchRes = await invoke("tabs.batch", {
+        tabId: "42",
+        revision: 3,
+        steps: [
+          { action: "input", idx: 1, text: "hello" },
+          { action: "click", idx: 2 },
+        ],
+      });
+      expect(batchRes).toMatchObject({ tabId: "42", completedCount: 2 });
+      expect(executedCommands.at(-1)?.command).toMatchObject({
+        type: "batchActions",
+        revision: 3,
+        commitApproved: false,
+        allowSensitive: false,
+      });
+
+      // 5. tabs.history reload with bypassCache + waitUntil
+      const histRes = await invoke("tabs.history", {
+        tabId: "42",
+        action: "reload",
+        bypassCache: true,
+        waitUntil: "load",
+      });
+      expect(histRes).toMatchObject({
+        tabId: "42",
+        action: "reload",
+        url: "https://example.com/loaded",
+        loaded: true,
+      });
+      expect(historyCalls[0]).toEqual({
+        tabId: 42,
+        action: "reload",
+        options: { bypassCache: true },
+      });
+
+      // 6. tabs.network snapshot
+      const netRes = await invoke("tabs.network", {
+        tabId: "42",
+        action: "snapshot",
+        urlIncludes: "api.example.com",
+        statusRange: "2xx",
+        limit: 10,
+      });
+      expect(netRes).toMatchObject({ tabId: "42", action: "snapshot" });
+      expect(executedCommands.at(-1)?.command).toMatchObject({
+        type: "networkLog",
+        action: "snapshot",
+        urlIncludes: "api.example.com",
+        statusRange: "2xx",
+        limit: 10,
+      });
+
+      // 7. tabs.console read & clear
+      const consoleRes = await invoke("tabs.console", { tabId: "42", level: "error", limit: 20 });
+      expect(consoleRes).toMatchObject({ tabId: "42", total: 1 });
+      expect(consoleCalls[0]).toEqual({
+        tabId: 42,
+        options: { level: "error", limit: 20, clear: false },
+      });
+      const consoleCleared = await invoke("tabs.console", { tabId: "42", clear: true });
+      expect(consoleCleared).toMatchObject({ tabId: "42", total: 0, cleared: true });
+
+      // 8. tabs.navigate with waitUntil
+      const navRes = await invoke("tabs.navigate", {
+        tabId: "42",
+        url: "https://example.com/next",
+        waitUntil: "domcontentloaded",
+      });
+      expect(navRes).toMatchObject({
+        navigated: true,
+        tabId: "42",
+        url: "https://example.com/loaded",
+        loaded: true,
+      });
+
+      // 9. tabs.content with mode='readable'
+      const readableRes = await invoke("tabs.content", {
+        tabId: "42",
+        mode: "readable",
+        maxChars: 500,
+      });
+      expect(readableRes).toMatchObject({
+        tabId: "42",
+        mode: "readable",
+        title: "Article Title",
+        truncated: true,
+      });
+      expect((readableRes.markdown as string).length).toBe(500);
+      expect(executedCommands.at(-1)?.command).toMatchObject({
+        type: "extractReadableContent",
+        scope: "article",
+        embedImages: false,
+        maxPendingImages: 0,
+      });
+    } finally {
+      database.close();
+    }
+  });
+
+  it("enforces excludedSitePatterns, read_only executionMode, and TAB_BUSY guards on Fast Path RPCs", async () => {
+    const database = new DuoFlowDatabase(`remote-fast-path-guards-${crypto.randomUUID()}`);
+    const documents = new DocumentRegistry();
+    documents.registerNew({
+      tabId: 10,
+      frameId: 0,
+      documentId: "doc-bank",
+      url: "https://bank.secret.example/account",
+      registeredAt: 1,
+    });
+    documents.registerNew({
+      tabId: 11,
+      frameId: 0,
+      documentId: "doc-normal",
+      url: "https://docs.example.com/guide",
+      registeredAt: 1,
+    });
+
+    let currentSettings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      agent: {
+        executionMode: "read_only",
+        excludedSitePatterns: ["*.secret.example"],
+      },
+    });
+
+    const coordinator = new RemoteControlCoordinator({
+      extensionId: "ext-guard",
+      database,
+      documents,
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () => currentSettings,
+      remoteTasks: new RemoteControlTaskRepository(database),
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async () => undefined,
+        transition: async () => ({}) as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => ({}) as never,
+      tabs: {
+        create: async () => ({ id: 12 }),
+        remove: async () => undefined,
+        get: async (id) => ({
+          title: id === 10 ? "Bank" : "Docs",
+          url: id === 10 ? "https://bank.secret.example/account" : "https://docs.example.com/guide",
+        }),
+        queryActive: async () => [],
+        update: async () => undefined,
+        executePageCommand: async (_tabId, command) =>
+          command.type === "snapshot"
+            ? { url: "https://docs.example.com/guide", title: "Docs", revision: 1, nodes: [] }
+            : { ok: true },
+        historyAction: async () => ({ url: "https://docs.example.com/guide", title: "Docs" }),
+        readConsoleLogs: async () => ({ logs: [] }),
+      },
+      createConversationRepository: () => ({ get: async () => undefined }) as never,
+    });
+
+    const invoke = (method: string, params: Record<string, unknown>) =>
+      (
+        coordinator as unknown as {
+          handleClientRpc(
+            method: string,
+            params: Record<string, unknown>,
+          ): Promise<Record<string, unknown>>;
+        }
+      ).handleClientRpc(method, params);
+
+    try {
+      // 1. excludedSitePatterns blocks reads, writes, open, and navigate to excluded host
+      await expect(invoke("tabs.snapshot", { tabId: "10" })).rejects.toThrow("PERMISSION_DENIED");
+      await expect(
+        invoke("tabs.open", { url: "https://bank.secret.example/login" }),
+      ).rejects.toThrow("PERMISSION_DENIED");
+      await expect(
+        invoke("tabs.navigate", { tabId: "11", url: "https://bank.secret.example/transfer" }),
+      ).rejects.toThrow("PERMISSION_DENIED");
+
+      // 2. read_only blocks mutating ops on allowed tab, while allowing read-only ops
+      const okSnap = await invoke("tabs.snapshot", { tabId: "11" });
+      expect(okSnap.tabId).toBe("11");
+      const okConsole = await invoke("tabs.console", { tabId: "11", limit: 10 });
+      expect(okConsole.tabId).toBe("11");
+      await expect(invoke("tabs.act", { tabId: "11", action: "click", index: 1 })).rejects.toThrow(
+        "read_only",
+      );
+      await expect(
+        invoke("tabs.batch", { tabId: "11", steps: [{ action: "click", idx: 1 }] }),
+      ).rejects.toThrow("read_only");
+      await expect(invoke("tabs.network", { tabId: "11", action: "clear" })).rejects.toThrow(
+        "read_only",
+      );
+      await expect(invoke("tabs.console", { tabId: "11", clear: true })).rejects.toThrow(
+        "read_only",
+      );
+
+      // 3. TAB_BUSY blocks mutating ops when a run is active on tab 11, but allows activate & snapshot
+      currentSettings = SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        agent: {
+          executionMode: "guarded",
+          excludedSitePatterns: ["*.secret.example"],
+        },
+      });
+      await database.runs.put(
+        AgentRunSchema.parse({
+          id: createId("run"),
+          sessionId: createId("session"),
+          conversationId: createId("conversation"),
+          mode: "guarded",
+          status: "running",
+          target: {
+            tabId: 11,
+            frameId: 0,
+            documentId: "doc-normal",
+            url: "https://docs.example.com/guide",
+          },
+          revision: 1,
+          eventSequence: 1,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        }),
+      );
+      await expect(invoke("tabs.act", { tabId: "11", action: "click", index: 1 })).rejects.toThrow(
+        "TAB_BUSY",
+      );
+      await expect(invoke("tabs.history", { tabId: "11", action: "reload" })).rejects.toThrow(
+        "TAB_BUSY",
+      );
+      const activated = await invoke("tabs.history", { tabId: "11", action: "activate" });
+      expect(activated).toMatchObject({ tabId: "11", action: "activate" });
+    } finally {
+      database.close();
+    }
+  });
 });

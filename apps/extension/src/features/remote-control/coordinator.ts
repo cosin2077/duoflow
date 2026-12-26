@@ -3,6 +3,7 @@ import {
   ConversationIdSchema,
   isRemoteAgentTabId,
   MessageIdSchema,
+  matchesExcludedSitePattern,
   REMOTE_AGENT_TAB_ID,
   type RemoteEndpoint,
   type RemotePublicTask,
@@ -185,6 +186,29 @@ interface RemoteControlTabs {
     truncated: boolean;
   }>;
   evalExpression?(tabId: number, expression: string): Promise<{ value: unknown }>;
+  executePageCommand?(tabId: number, command: Record<string, unknown>): Promise<unknown>;
+  waitForTabLoad?(
+    tabId: number,
+    waitUntil: "domcontentloaded" | "load",
+    timeoutMs: number,
+  ): Promise<{ loaded: boolean; url?: string; title?: string; elapsed: number }>;
+  historyAction?(
+    tabId: number,
+    action: "back" | "forward" | "reload" | "activate",
+    options?: { bypassCache?: boolean },
+  ): Promise<{ url?: string; title?: string }>;
+  readConsoleLogs?(
+    tabId: number,
+    options: {
+      level?: "error" | "warn" | "info" | "log";
+      limit: number;
+      clear?: boolean;
+    },
+  ): Promise<{ logs: Array<Record<string, unknown>>; cleared?: boolean }>;
+  checkWaitCondition?(
+    tabId: number,
+    condition: { text?: string; textGone?: string; urlIncludes?: string },
+  ): Promise<{ matched: boolean; url: string }>;
 }
 
 interface RemoteControlCoordinatorOptions {
@@ -1459,6 +1483,8 @@ export class RemoteControlCoordinator {
     if (method === "tabs.open") {
       const rawUrl = typeof params.url === "string" ? params.url.trim() : "";
       const url = assertRemoteHttpUrl(rawUrl);
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(undefined, snapshot, url.href);
       const active = params.active === true;
       const created = await this.options.tabs.create({ url: url.href, active });
       if (typeof created.id !== "number") {
@@ -1467,48 +1493,50 @@ export class RemoteControlCoordinator {
       return { tabId: String(created.id), url: url.href, active };
     }
     if (method === "tabs.close") {
-      const tabId = Number(params.tabId);
-      if (!Number.isInteger(tabId) || tabId <= 0) {
-        throw new Error("Invalid tabId");
-      }
+      const tabId = this.parsePositiveTabId(params.tabId);
       if (params.force !== true) {
-        const latestOnTab = await this.latestRunForTab(tabId);
-        if (
-          latestOnTab &&
-          !["created", "completed", "failed", "aborted"].includes(latestOnTab.status)
-        ) {
-          throw new Error("TAB_BUSY: Target tab currently has an active running conversation");
-        }
+        await this.assertTabNotBusy(tabId);
       }
       await this.options.tabs.remove(tabId);
       this.removeTab(tabId);
       return { closed: true, tabId: String(tabId) };
     }
     if (method === "tabs.navigate") {
-      const tabId = Number(params.tabId);
-      if (!Number.isInteger(tabId) || tabId <= 0) {
-        throw new Error("Invalid tabId");
-      }
+      const tabId = this.parsePositiveTabId(params.tabId);
       const rawUrl = typeof params.url === "string" ? params.url.trim() : "";
       const url = assertRemoteHttpUrl(rawUrl);
-      const latestOnTab = await this.latestRunForTab(tabId);
-      if (
-        latestOnTab &&
-        !["created", "completed", "failed", "aborted"].includes(latestOnTab.status)
-      ) {
-        throw new Error("TAB_BUSY: Target tab currently has an active running conversation");
-      }
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot, url.href);
+      await this.assertTabNotBusy(tabId);
       if (!this.options.tabs.update) {
         throw new Error("Tab navigation is not available in this runtime");
       }
+      const waitUntil =
+        params.waitUntil === "domcontentloaded" || params.waitUntil === "load"
+          ? params.waitUntil
+          : "none";
+      const timeoutMs =
+        typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
+          ? Math.min(30_000, Math.max(500, Math.floor(params.timeoutMs)))
+          : 15_000;
       await this.options.tabs.update(tabId, { url: url.href });
+      if (waitUntil !== "none" && this.options.tabs.waitForTabLoad) {
+        const waited = await this.options.tabs.waitForTabLoad(tabId, waitUntil, timeoutMs);
+        return {
+          navigated: true,
+          tabId: String(tabId),
+          url: waited.url ?? url.href,
+          ...(waited.title ? { title: waited.title } : {}),
+          loaded: waited.loaded,
+          elapsed: waited.elapsed,
+        };
+      }
       return { navigated: true, tabId: String(tabId), url: url.href };
     }
     if (method === "tabs.screenshot") {
-      const tabId = Number(params.tabId);
-      if (!Number.isInteger(tabId) || tabId <= 0) {
-        throw new Error("Invalid tabId");
-      }
+      const tabId = this.parsePositiveTabId(params.tabId);
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
       if (!this.options.tabs.capture) {
         throw new Error("Tab screenshot is not available in this runtime");
       }
@@ -1526,25 +1554,83 @@ export class RemoteControlCoordinator {
       };
     }
     if (method === "tabs.content") {
-      const tabId = Number(params.tabId);
-      if (!Number.isInteger(tabId) || tabId <= 0) {
-        throw new Error("Invalid tabId");
-      }
-      if (!this.options.tabs.extractContent) {
-        throw new Error("Tab content extraction is not available in this runtime");
-      }
+      const tabId = this.parsePositiveTabId(params.tabId);
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
       const selector =
         typeof params.selector === "string" && params.selector.trim()
           ? params.selector.trim().slice(0, 500)
           : undefined;
-      const maxItems =
-        typeof params.maxItems === "number" && Number.isFinite(params.maxItems)
-          ? Math.min(100, Math.max(1, Math.floor(params.maxItems)))
-          : 20;
       const maxChars =
         typeof params.maxChars === "number" && Number.isFinite(params.maxChars)
           ? Math.min(120_000, Math.max(500, Math.floor(params.maxChars)))
           : 40_000;
+      if (params.mode === "readable") {
+        if (!this.options.tabs.executePageCommand) {
+          throw new Error("Readable content extraction is not available in this runtime");
+        }
+        const scope =
+          params.scope === "article" ||
+          params.scope === "page" ||
+          params.scope === "selection" ||
+          params.scope === "selector" ||
+          params.scope === "element"
+            ? params.scope
+            : selector
+              ? "selector"
+              : "article";
+        const index = this.parseOptionalPositiveInt(params.index);
+        const revision = this.parseOptionalPositiveInt(params.revision);
+        const readable = (await this.options.tabs.executePageCommand(tabId, {
+          type: "extractReadableContent",
+          scope,
+          ...(selector ? { selector } : {}),
+          ...(index !== undefined ? { index } : {}),
+          ...(revision !== undefined ? { revision } : {}),
+          embedImages: false,
+          maxPendingImages: 0,
+        })) as {
+          title?: string;
+          url?: string;
+          siteName?: string;
+          author?: string;
+          publishedTime?: string;
+          excerpt?: string;
+          lang?: string;
+          scope?: string;
+          resolvedScope?: string;
+          markdownBody?: string;
+          plainTextBody?: string;
+          charCount?: number;
+        };
+        const rawMarkdown = typeof readable.markdownBody === "string" ? readable.markdownBody : "";
+        const rawText = typeof readable.plainTextBody === "string" ? readable.plainTextBody : "";
+        const truncated = rawMarkdown.length > maxChars || rawText.length > maxChars;
+        return {
+          tabId: String(tabId),
+          mode: "readable",
+          url: readable.url ?? "",
+          title: readable.title ?? "",
+          ...(readable.siteName ? { siteName: readable.siteName } : {}),
+          ...(readable.author ? { author: readable.author } : {}),
+          ...(readable.publishedTime ? { publishedTime: readable.publishedTime } : {}),
+          ...(readable.excerpt ? { excerpt: readable.excerpt } : {}),
+          ...(readable.lang ? { lang: readable.lang } : {}),
+          scope: readable.scope ?? scope,
+          ...(readable.resolvedScope ? { resolvedScope: readable.resolvedScope } : {}),
+          markdown: rawMarkdown.slice(0, maxChars),
+          text: rawText.slice(0, maxChars),
+          charCount: readable.charCount ?? rawText.length,
+          truncated,
+        };
+      }
+      if (!this.options.tabs.extractContent) {
+        throw new Error("Tab content extraction is not available in this runtime");
+      }
+      const maxItems =
+        typeof params.maxItems === "number" && Number.isFinite(params.maxItems)
+          ? Math.min(100, Math.max(1, Math.floor(params.maxItems)))
+          : 20;
       const includeLinks = params.includeLinks !== false;
       const includeAria = params.includeAria !== false;
       const scrollBy =
@@ -1559,18 +1645,17 @@ export class RemoteControlCoordinator {
         includeAria,
         ...(scrollBy !== undefined ? { scrollBy } : {}),
       });
-      return { tabId: String(tabId), ...extracted };
+      return { tabId: String(tabId), mode: "text", ...extracted };
     }
     if (method === "tabs.eval") {
-      const tabId = Number(params.tabId);
-      if (!Number.isInteger(tabId) || tabId <= 0) {
-        throw new Error("Invalid tabId");
-      }
+      const tabId = this.parsePositiveTabId(params.tabId);
       const expression = typeof params.expression === "string" ? params.expression.trim() : "";
       if (!expression || expression.length > 16_000) {
         throw new Error("Expression must be 1-16000 characters");
       }
       const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
+      this.assertWritableExecutionMode(snapshot);
       if (!snapshot.permissions.enhancedControl.enabled) {
         throw new Error("PERMISSION_DENIED: tabs.eval requires enhancedControl permission");
       }
@@ -1579,6 +1664,392 @@ export class RemoteControlCoordinator {
       }
       const evaluated = await this.options.tabs.evalExpression(tabId, expression);
       return { tabId: String(tabId), value: evaluated.value };
+    }
+    if (method === "tabs.snapshot") {
+      const tabId = this.parsePositiveTabId(params.tabId);
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
+      if (!this.options.tabs.executePageCommand) {
+        throw new Error("Tab snapshot is not available in this runtime");
+      }
+      const viewportOnly = params.viewportOnly === true;
+      const selector =
+        typeof params.selector === "string" && params.selector.trim()
+          ? params.selector.trim().slice(0, 4_000)
+          : undefined;
+      const maxNodes =
+        typeof params.maxNodes === "number" && Number.isFinite(params.maxNodes)
+          ? Math.min(250, Math.max(1, Math.floor(params.maxNodes)))
+          : 250;
+      const includeOutline = params.includeOutline !== false;
+      const raw = (await this.options.tabs.executePageCommand(tabId, {
+        type: "snapshot",
+        ...(viewportOnly ? { viewportOnly: true } : {}),
+        ...(selector ? { selector } : {}),
+      })) as Record<string, unknown>;
+      const nodes = Array.isArray(raw.nodes) ? raw.nodes : [];
+      const clippedNodes = nodes.length > maxNodes ? nodes.slice(0, maxNodes) : nodes;
+      const result: Record<string, unknown> = {
+        ...raw,
+        tabId: String(tabId),
+        nodes: clippedNodes,
+        ...(nodes.length > maxNodes ? { truncated: true } : {}),
+      };
+      if (!includeOutline) {
+        delete result.outline;
+      }
+      return result;
+    }
+    if (method === "tabs.act") {
+      const tabId = this.parsePositiveTabId(params.tabId);
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
+      this.assertWritableExecutionMode(snapshot);
+      await this.assertTabNotBusy(tabId);
+      if (!this.options.tabs.executePageCommand) {
+        throw new Error("Tab actions are not available in this runtime");
+      }
+      const action = typeof params.action === "string" ? params.action : "";
+      const allowCommit = params.allowCommit === true;
+      const command = this.buildFastPathActCommand(action, params, allowCommit);
+      const outcome = await this.options.tabs.executePageCommand(tabId, command);
+      return {
+        tabId: String(tabId),
+        action,
+        result: outcome ?? { ok: true },
+      };
+    }
+    if (method === "tabs.wait") {
+      const tabId = this.parsePositiveTabId(params.tabId);
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
+      const timeoutMs =
+        typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
+          ? Math.min(30_000, Math.max(0, Math.floor(params.timeoutMs)))
+          : 10_000;
+      const pollMs =
+        typeof params.pollMs === "number" && Number.isFinite(params.pollMs)
+          ? Math.min(2_000, Math.max(50, Math.floor(params.pollMs)))
+          : 150;
+      const load =
+        params.load === "domcontentloaded" || params.load === "load" ? params.load : undefined;
+      const selector =
+        typeof params.selector === "string" && params.selector.trim()
+          ? params.selector.trim().slice(0, 4_000)
+          : undefined;
+      const text =
+        typeof params.text === "string" && params.text.trim()
+          ? params.text.trim().slice(0, 1_000)
+          : undefined;
+      const textGone =
+        typeof params.textGone === "string" && params.textGone.trim()
+          ? params.textGone.trim().slice(0, 1_000)
+          : undefined;
+      const urlIncludes =
+        typeof params.urlIncludes === "string" && params.urlIncludes.trim()
+          ? params.urlIncludes.trim().slice(0, 1_000)
+          : undefined;
+      const ms =
+        typeof params.ms === "number" && Number.isFinite(params.ms)
+          ? Math.min(30_000, Math.max(0, Math.floor(params.ms)))
+          : undefined;
+
+      if (load) {
+        if (!this.options.tabs.waitForTabLoad) {
+          throw new Error("Tab load waiting is not available in this runtime");
+        }
+        const waited = await this.options.tabs.waitForTabLoad(tabId, load, timeoutMs);
+        return {
+          tabId: String(tabId),
+          condition: "load",
+          state: load,
+          matched: waited.loaded,
+          elapsed: waited.elapsed,
+          ...(waited.url ? { url: waited.url } : {}),
+        };
+      }
+      if (selector) {
+        if (!this.options.tabs.executePageCommand) {
+          throw new Error("Tab waitFor is not available in this runtime");
+        }
+        const state =
+          params.state === "present" ||
+          params.state === "gone" ||
+          params.state === "visible" ||
+          params.state === "hidden" ||
+          params.state === "clickable"
+            ? params.state
+            : "visible";
+        const waited = (await this.options.tabs.executePageCommand(tabId, {
+          type: "waitFor",
+          selector,
+          state,
+          timeout: timeoutMs,
+          poll: pollMs,
+        })) as { matched?: boolean; state?: string; elapsed?: number };
+        return {
+          tabId: String(tabId),
+          condition: "selector",
+          selector,
+          state: waited.state ?? state,
+          matched: waited.matched === true,
+          elapsed: waited.elapsed ?? 0,
+        };
+      }
+      if (text || textGone || urlIncludes) {
+        if (!this.options.tabs.checkWaitCondition) {
+          throw new Error("Tab condition waiting is not available in this runtime");
+        }
+        const started = Date.now();
+        let lastUrl = "";
+        let matched = false;
+        while (true) {
+          const check = await this.options.tabs.checkWaitCondition(tabId, {
+            ...(text ? { text } : {}),
+            ...(textGone ? { textGone } : {}),
+            ...(urlIncludes ? { urlIncludes } : {}),
+          });
+          lastUrl = check.url;
+          if (check.matched) {
+            matched = true;
+            break;
+          }
+          const remaining = timeoutMs - (Date.now() - started);
+          if (remaining <= 0) break;
+          await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, remaining)));
+        }
+        return {
+          tabId: String(tabId),
+          condition: text ? "text" : textGone ? "textGone" : "urlIncludes",
+          matched,
+          elapsed: Date.now() - started,
+          ...(lastUrl ? { url: lastUrl } : {}),
+        };
+      }
+      if (ms !== undefined) {
+        const started = Date.now();
+        if (this.options.tabs.executePageCommand) {
+          await this.options.tabs.executePageCommand(tabId, { type: "wait", milliseconds: ms });
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, ms));
+        }
+        return {
+          tabId: String(tabId),
+          condition: "delay",
+          matched: true,
+          elapsed: Date.now() - started,
+        };
+      }
+      throw new Error(
+        "tabs.wait requires one of: selector, text, textGone, urlIncludes, load, or ms",
+      );
+    }
+    if (method === "tabs.batch") {
+      const tabId = this.parsePositiveTabId(params.tabId);
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
+      this.assertWritableExecutionMode(snapshot);
+      await this.assertTabNotBusy(tabId);
+      if (!this.options.tabs.executePageCommand) {
+        throw new Error("Tab batch actions are not available in this runtime");
+      }
+      if (!Array.isArray(params.steps) || params.steps.length === 0 || params.steps.length > 16) {
+        throw new Error("tabs.batch requires 1-16 steps");
+      }
+      const revision = this.parseOptionalPositiveInt(params.revision);
+      const onError = params.onError === "skip" ? "skip" : "abort";
+      const stopOnUrlChange = params.stopOnUrlChange !== false;
+      const settleMs =
+        typeof params.settleMs === "number" && Number.isFinite(params.settleMs)
+          ? Math.min(2_000, Math.max(0, Math.floor(params.settleMs)))
+          : 320;
+      const allowCommit = params.allowCommit === true;
+      const outcome = (await this.options.tabs.executePageCommand(tabId, {
+        type: "batchActions",
+        ...(revision !== undefined ? { revision } : {}),
+        steps: params.steps,
+        onError,
+        stopOnUrlChange,
+        settleMs,
+        commitApproved: allowCommit,
+        allowSensitive: false,
+      })) as Record<string, unknown>;
+      return {
+        tabId: String(tabId),
+        ...outcome,
+      };
+    }
+    if (method === "tabs.history") {
+      const tabId = this.parsePositiveTabId(params.tabId);
+      const action =
+        params.action === "back" ||
+        params.action === "forward" ||
+        params.action === "reload" ||
+        params.action === "activate"
+          ? params.action
+          : undefined;
+      if (!action) {
+        throw new Error("tabs.history action must be one of: back, forward, reload, activate");
+      }
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
+      if (action !== "activate") {
+        await this.assertTabNotBusy(tabId);
+      }
+      if (!this.options.tabs.historyAction) {
+        throw new Error("Tab history control is not available in this runtime");
+      }
+      const bypassCache = params.bypassCache === true;
+      const waitUntil =
+        params.waitUntil === "domcontentloaded" || params.waitUntil === "load"
+          ? params.waitUntil
+          : "none";
+      const timeoutMs =
+        typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
+          ? Math.min(30_000, Math.max(500, Math.floor(params.timeoutMs)))
+          : 15_000;
+      const info = await this.options.tabs.historyAction(tabId, action, { bypassCache });
+      if (action !== "activate" && waitUntil !== "none" && this.options.tabs.waitForTabLoad) {
+        const waited = await this.options.tabs.waitForTabLoad(tabId, waitUntil, timeoutMs);
+        return {
+          tabId: String(tabId),
+          action,
+          ...(waited.url || info.url ? { url: waited.url ?? info.url } : {}),
+          ...(waited.title || info.title ? { title: waited.title ?? info.title } : {}),
+          loaded: waited.loaded,
+          elapsed: waited.elapsed,
+        };
+      }
+      return {
+        tabId: String(tabId),
+        action,
+        ...(info.url ? { url: info.url } : {}),
+        ...(info.title ? { title: info.title } : {}),
+      };
+    }
+    if (method === "tabs.network") {
+      const tabId = this.parsePositiveTabId(params.tabId);
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
+      const action =
+        params.action === "inspect" || params.action === "clear" ? params.action : "snapshot";
+      if (action === "clear") {
+        this.assertWritableExecutionMode(snapshot);
+      }
+      if (!this.options.tabs.executePageCommand) {
+        throw new Error("Tab network log is not available in this runtime");
+      }
+      const limit =
+        typeof params.limit === "number" && Number.isFinite(params.limit)
+          ? Math.min(100, Math.max(1, Math.floor(params.limit)))
+          : 30;
+      const command: Record<string, unknown> = {
+        type: "networkLog",
+        action,
+        limit,
+      };
+      if (
+        params.entryType === "resource" ||
+        params.entryType === "fetch" ||
+        params.entryType === "xhr" ||
+        params.entryType === "ws" ||
+        params.entryType === "sse" ||
+        params.entryType === "click" ||
+        params.entryType === "dom"
+      ) {
+        command.entryType = params.entryType;
+      }
+      if (typeof params.urlIncludes === "string" && params.urlIncludes.trim()) {
+        command.urlIncludes = params.urlIncludes.trim().slice(0, 500);
+      }
+      if (typeof params.method === "string" && params.method.trim()) {
+        command.method = params.method.trim().slice(0, 20);
+      }
+      if (
+        params.statusRange === "2xx" ||
+        params.statusRange === "3xx" ||
+        params.statusRange === "4xx" ||
+        params.statusRange === "5xx" ||
+        params.statusRange === "4xx-5xx"
+      ) {
+        command.statusRange = params.statusRange;
+      }
+      if (
+        typeof params.sinceMs === "number" &&
+        Number.isFinite(params.sinceMs) &&
+        params.sinceMs >= 1
+      ) {
+        command.sinceMs = Math.min(86_400_000, Math.floor(params.sinceMs));
+      }
+      if (typeof params.hasJsonBody === "boolean") {
+        command.hasJsonBody = params.hasJsonBody;
+      }
+      if (typeof params.networkId === "string" && params.networkId.trim()) {
+        command.networkId = params.networkId.trim().slice(0, 160);
+      }
+      if (typeof params.jsonPath === "string" && params.jsonPath.trim()) {
+        command.jsonPath = params.jsonPath.trim().slice(0, 200);
+      }
+      if (Array.isArray(params.fields)) {
+        const cleanFields = params.fields
+          .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+          .slice(0, 24)
+          .map((item) => item.trim().slice(0, 100));
+        if (cleanFields.length > 0) command.fields = cleanFields;
+      }
+      if (
+        typeof params.sampleLimit === "number" &&
+        Number.isFinite(params.sampleLimit) &&
+        params.sampleLimit >= 1
+      ) {
+        command.sampleLimit = Math.min(20, Math.floor(params.sampleLimit));
+      }
+      if (typeof params.includeFullProjected === "boolean") {
+        command.includeFullProjected = params.includeFullProjected;
+      }
+      const outcome = (await this.options.tabs.executePageCommand(tabId, command)) as Record<
+        string,
+        unknown
+      >;
+      return {
+        tabId: String(tabId),
+        action,
+        ...outcome,
+      };
+    }
+    if (method === "tabs.console") {
+      const tabId = this.parsePositiveTabId(params.tabId);
+      const snapshot = await this.options.loadSettings();
+      await this.assertTabAllowedByPolicy(tabId, snapshot);
+      const clear = params.clear === true;
+      if (clear) {
+        this.assertWritableExecutionMode(snapshot);
+      }
+      if (!this.options.tabs.readConsoleLogs) {
+        throw new Error("Tab console logs are not available in this runtime");
+      }
+      const level =
+        params.level === "error" ||
+        params.level === "warn" ||
+        params.level === "info" ||
+        params.level === "log"
+          ? params.level
+          : undefined;
+      const limit =
+        typeof params.limit === "number" && Number.isFinite(params.limit)
+          ? Math.min(200, Math.max(1, Math.floor(params.limit)))
+          : 50;
+      const result = await this.options.tabs.readConsoleLogs(tabId, {
+        ...(level ? { level } : {}),
+        limit,
+        clear,
+      });
+      return {
+        tabId: String(tabId),
+        logs: result.logs,
+        total: result.logs.length,
+        ...(result.cleared ? { cleared: true } : {}),
+      };
     }
     if (method !== "conversations.get") {
       throw new Error(`Unsupported RPC method: ${String(method)}`);
@@ -2031,6 +2502,253 @@ export class RemoteControlCoordinator {
         // Each durable event is retried independently on the next alarm.
       }
     }
+  }
+
+  private parsePositiveTabId(value: unknown): number {
+    const tabId = Number(value);
+    if (!Number.isInteger(tabId) || tabId <= 0) {
+      throw new Error("Invalid tabId");
+    }
+    return tabId;
+  }
+
+  private parseOptionalPositiveInt(value: unknown): number | undefined {
+    if (value === undefined || value === null) return undefined;
+    const num = Number(value);
+    if (!Number.isInteger(num) || num <= 0) {
+      throw new Error("Expected positive integer");
+    }
+    return num;
+  }
+
+  private parseModifiers(value: unknown): Array<"shift" | "ctrl" | "alt" | "meta"> {
+    if (!Array.isArray(value)) return [];
+    const allowed = new Set(["shift", "ctrl", "alt", "meta"]);
+    return value
+      .filter(
+        (item): item is "shift" | "ctrl" | "alt" | "meta" =>
+          typeof item === "string" && allowed.has(item),
+      )
+      .slice(0, 4);
+  }
+
+  private async assertTabAllowedByPolicy(
+    tabId: number | undefined,
+    snapshot: SettingsSnapshot,
+    explicitUrl?: string,
+  ): Promise<void> {
+    const patterns = snapshot.agent.excludedSitePatterns;
+    if (!patterns || patterns.length === 0) return;
+    if (explicitUrl && matchesExcludedSitePattern(explicitUrl, patterns)) {
+      throw new Error("PERMISSION_DENIED: Target site is excluded by extension policy");
+    }
+    if (tabId === undefined) return;
+    let currentUrl = this.options.documents.get(tabId, 0)?.url;
+    if (!currentUrl) {
+      try {
+        currentUrl = (await this.options.tabs.get(tabId)).url;
+      } catch {
+        currentUrl = undefined;
+      }
+    }
+    if (currentUrl && matchesExcludedSitePattern(currentUrl, patterns)) {
+      throw new Error("PERMISSION_DENIED: Target site is excluded by extension policy");
+    }
+  }
+
+  private assertWritableExecutionMode(snapshot: SettingsSnapshot): void {
+    if (snapshot.agent.executionMode === "read_only") {
+      throw new Error("PERMISSION_DENIED: Extension is in read_only execution mode");
+    }
+  }
+
+  private async assertTabNotBusy(tabId: number): Promise<void> {
+    const latestOnTab = await this.latestRunForTab(tabId);
+    if (
+      latestOnTab &&
+      !["created", "completed", "failed", "aborted"].includes(latestOnTab.status)
+    ) {
+      throw new Error("TAB_BUSY: Target tab currently has an active running conversation");
+    }
+  }
+
+  private buildFastPathActCommand(
+    action: string,
+    params: Record<string, unknown>,
+    allowCommit: boolean,
+  ): Record<string, unknown> {
+    const revision = this.parseOptionalPositiveInt(params.revision);
+    if (action === "click") {
+      const index = this.parseOptionalPositiveInt(params.index);
+      if (index === undefined) throw new Error("tabs.act click requires positive integer index");
+      const button =
+        params.button === "right" || params.button === "middle" ? params.button : "left";
+      const clickCount =
+        typeof params.clickCount === "number" && Number.isFinite(params.clickCount)
+          ? Math.min(3, Math.max(1, Math.floor(params.clickCount)))
+          : 1;
+      return {
+        type: "click",
+        index,
+        ...(revision !== undefined ? { revision } : {}),
+        button,
+        clickCount,
+        modifiers: this.parseModifiers(params.modifiers),
+        commitApproved: allowCommit,
+      };
+    }
+    if (action === "clickAt") {
+      if (typeof params.x !== "number" || !Number.isFinite(params.x)) {
+        throw new Error("tabs.act clickAt requires finite x coordinate");
+      }
+      if (typeof params.y !== "number" || !Number.isFinite(params.y)) {
+        throw new Error("tabs.act clickAt requires finite y coordinate");
+      }
+      const space =
+        params.space === "document" || params.space === "element" || params.space === "normalized"
+          ? params.space
+          : "viewport";
+      const button =
+        params.button === "right" || params.button === "middle" ? params.button : "left";
+      const clickCount =
+        typeof params.clickCount === "number" && Number.isFinite(params.clickCount)
+          ? Math.min(3, Math.max(1, Math.floor(params.clickCount)))
+          : 1;
+      return {
+        type: "clickAt",
+        x: params.x,
+        y: params.y,
+        space,
+        ...(typeof params.originX === "number" && Number.isFinite(params.originX)
+          ? { originX: params.originX }
+          : {}),
+        ...(typeof params.originY === "number" && Number.isFinite(params.originY)
+          ? { originY: params.originY }
+          : {}),
+        button,
+        clickCount,
+        modifiers: this.parseModifiers(params.modifiers),
+      };
+    }
+    if (action === "input") {
+      if (typeof params.value !== "string") {
+        throw new Error("tabs.act input requires string value");
+      }
+      const index = this.parseOptionalPositiveInt(params.index);
+      const mode =
+        params.mode === "append" ? "append" : params.mode === "replace" ? "replace" : undefined;
+      return {
+        type: "input",
+        ...(index !== undefined ? { index } : {}),
+        ...(revision !== undefined ? { revision } : {}),
+        value: params.value.slice(0, 200_000),
+        ...(mode ? { mode } : {}),
+      };
+    }
+    if (action === "pressKey") {
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      if (!key || key.length > 64) {
+        throw new Error("tabs.act pressKey requires key (1-64 chars)");
+      }
+      const index = this.parseOptionalPositiveInt(params.index);
+      return {
+        type: "pressKey",
+        ...(index !== undefined ? { index } : {}),
+        ...(revision !== undefined ? { revision } : {}),
+        key,
+        modifiers: this.parseModifiers(params.modifiers),
+        commitApproved: allowCommit,
+      };
+    }
+    if (action === "selectOption") {
+      const index = this.parseOptionalPositiveInt(params.index);
+      if (index === undefined) {
+        throw new Error("tabs.act selectOption requires positive integer index");
+      }
+      if (!Array.isArray(params.values) || params.values.length === 0) {
+        throw new Error("tabs.act selectOption requires non-empty values array");
+      }
+      const values = params.values
+        .filter((item): item is string => typeof item === "string")
+        .slice(0, 100);
+      if (values.length === 0) {
+        throw new Error("tabs.act selectOption values must be strings");
+      }
+      return {
+        type: "selectOption",
+        index,
+        ...(revision !== undefined ? { revision } : {}),
+        values,
+      };
+    }
+    if (action === "check") {
+      const index = this.parseOptionalPositiveInt(params.index);
+      if (index === undefined) throw new Error("tabs.act check requires positive integer index");
+      return {
+        type: "check",
+        index,
+        ...(revision !== undefined ? { revision } : {}),
+        ...(typeof params.checked === "boolean" ? { checked: params.checked } : {}),
+      };
+    }
+    if (action === "hover") {
+      const index = this.parseOptionalPositiveInt(params.index);
+      if (index === undefined) throw new Error("tabs.act hover requires positive integer index");
+      return {
+        type: "hover",
+        index,
+        ...(revision !== undefined ? { revision } : {}),
+      };
+    }
+    if (action === "hoverAt") {
+      if (typeof params.x !== "number" || !Number.isFinite(params.x)) {
+        throw new Error("tabs.act hoverAt requires finite x coordinate");
+      }
+      if (typeof params.y !== "number" || !Number.isFinite(params.y)) {
+        throw new Error("tabs.act hoverAt requires finite y coordinate");
+      }
+      const space =
+        params.space === "document" || params.space === "element" || params.space === "normalized"
+          ? params.space
+          : "viewport";
+      return {
+        type: "hoverAt",
+        x: params.x,
+        y: params.y,
+        space,
+        ...(typeof params.originX === "number" && Number.isFinite(params.originX)
+          ? { originX: params.originX }
+          : {}),
+        ...(typeof params.originY === "number" && Number.isFinite(params.originY)
+          ? { originY: params.originY }
+          : {}),
+      };
+    }
+    if (action === "scroll") {
+      const index = this.parseOptionalPositiveInt(params.index);
+      const direction =
+        params.direction === "up" ||
+        params.direction === "down" ||
+        params.direction === "left" ||
+        params.direction === "right" ||
+        params.direction === "top" ||
+        params.direction === "bottom"
+          ? params.direction
+          : undefined;
+      const x = typeof params.x === "number" && Number.isFinite(params.x) ? params.x : 0;
+      const y = typeof params.y === "number" && Number.isFinite(params.y) ? params.y : 0;
+      return {
+        type: "scroll",
+        ...(index !== undefined ? { index } : {}),
+        ...(revision !== undefined ? { revision } : {}),
+        ...(direction ? { direction } : {}),
+        x,
+        y,
+      };
+    }
+    throw new Error(
+      `Unsupported tabs.act action: ${action || "(empty)"}. Supported: click, clickAt, input, pressKey, selectOption, check, hover, hoverAt, scroll`,
+    );
   }
 
   private async deliverTerminal(pending: RemoteOutboxRecord): Promise<void> {

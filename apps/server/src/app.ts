@@ -503,9 +503,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     clientId: string,
     method: Parameters<typeof wsGateway.callClientRpc>[2],
     params: Record<string, unknown>,
+    timeoutMs?: number,
   ) => {
     await getTenant(request).remote.checkRpc(clientId);
-    return wsGateway.callClientRpc(getUser(request).username, clientId, method, params);
+    return wsGateway.callClientRpc(getUser(request).username, clientId, method, params, timeoutMs);
   };
 
   const metricsUsers = authConfig.users.slice(0, METRICS_MAX_TENANTS);

@@ -1025,6 +1025,8 @@ export const BatchActionsCommandSchema = z
     settleMs: z.number().int().min(0).max(2_000).default(320),
     /** Set by background only when policy approved commit steps inside the batch. */
     commitApproved: z.boolean().optional(),
+    /** Defaults to true for agent batches; Fast Path passes false to keep password inputs protected. */
+    allowSensitive: z.boolean().optional(),
   })
   .strict();
 

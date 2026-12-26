@@ -175,13 +175,16 @@ export const DUOFLOW_MCP_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "duoflow_navigate_tab",
-    description: "Fast Path: navigate an existing idle tab to a new HTTP(S) URL.",
+    description:
+      "Fast Path: navigate an existing idle tab to a new HTTP(S) URL, optionally waiting for domcontentloaded/load without invoking the extension LLM.",
     inputSchema: {
       type: "object",
       properties: {
         clientId: { type: "string" },
         tabId: { type: "string" },
         url: { type: "string" },
+        waitUntil: { type: "string", enum: ["none", "domcontentloaded", "load"] },
+        timeoutMs: { type: "integer" },
       },
       required: ["clientId", "tabId", "url"],
       additionalProperties: false,
@@ -205,22 +208,207 @@ export const DUOFLOW_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "duoflow_read_tab_content",
     description:
-      "Fast Path: extract page text or structured CSS-selector items (text + links + aria-labels) in <1s without invoking the extension LLM.",
+      "Fast Path: extract page text, CSS-selector items, or clean readable Markdown (mode='readable') in <1s without invoking the extension LLM.",
     inputSchema: {
       type: "object",
       properties: {
         clientId: { type: "string" },
         tabId: { type: "string" },
+        mode: {
+          type: "string",
+          enum: ["text", "readable"],
+          description: "text (default) or readable (clean article/page Markdown extraction).",
+        },
+        scope: {
+          type: "string",
+          enum: ["article", "page", "selection", "selector", "element"],
+          description: "Used when mode='readable'. Defaults to 'article'.",
+        },
         selector: {
           type: "string",
           description: 'Optional CSS selector, e.g. article[data-testid="tweet"].',
         },
+        index: {
+          type: "integer",
+          description: "Optional snapshot element index (for mode='readable', scope='element').",
+        },
+        revision: { type: "integer" },
         maxItems: { type: "integer" },
         maxChars: { type: "integer" },
         includeLinks: { type: "boolean" },
         includeAria: { type: "boolean" },
+        scrollBy: { type: "number" },
       },
       required: ["clientId", "tabId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_snapshot_tab",
+    description:
+      "Fast Path (Recommended before acting): capture a structured DOM snapshot with interactive element indices (index + revision), outline, and alerts in <200ms without invoking the extension LLM.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        viewportOnly: { type: "boolean" },
+        selector: { type: "string" },
+        maxNodes: { type: "integer" },
+        includeOutline: { type: "boolean" },
+      },
+      required: ["clientId", "tabId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_act_tab",
+    description:
+      "Fast Path: perform a direct atomic browser action (click, clickAt, input, pressKey, selectOption, check, hover, hoverAt, scroll) using snapshot index/revision without invoking the extension LLM. Prefer this over duoflow_run_task for deterministic UI steps.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        action: {
+          type: "string",
+          enum: [
+            "click",
+            "clickAt",
+            "input",
+            "pressKey",
+            "selectOption",
+            "check",
+            "hover",
+            "hoverAt",
+            "scroll",
+          ],
+        },
+        index: { type: "integer" },
+        revision: { type: "integer" },
+        value: { type: "string" },
+        mode: { type: "string", enum: ["replace", "append"] },
+        key: { type: "string" },
+        values: { type: "array", items: { type: "string" } },
+        checked: { type: "boolean" },
+        button: { type: "string", enum: ["left", "right", "middle"] },
+        clickCount: { type: "integer" },
+        modifiers: {
+          type: "array",
+          items: { type: "string", enum: ["shift", "ctrl", "alt", "meta"] },
+        },
+        direction: { type: "string", enum: ["up", "down", "left", "right", "top", "bottom"] },
+        x: { type: "number" },
+        y: { type: "number" },
+        space: { type: "string", enum: ["viewport", "document", "element", "normalized"] },
+        originX: { type: "number" },
+        originY: { type: "number" },
+        allowCommit: {
+          type: "boolean",
+          description:
+            "Set true to explicitly authorize submit/send/delete commit actions (default false).",
+        },
+      },
+      required: ["clientId", "tabId", "action"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_batch_tab",
+    description:
+      "Fast Path: execute 1-16 page actions (input, select, check, click, pressKey, hover, scroll, wait, waitFor, waitNetwork) in a single round-trip without invoking the extension LLM.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        revision: { type: "integer" },
+        steps: {
+          type: "array",
+          items: { type: "object" },
+          description:
+            "Ordered list of 1-16 batch steps (e.g. { action: 'input', idx: 3, text: 'hello' }).",
+        },
+        onError: { type: "string", enum: ["abort", "skip"] },
+        stopOnUrlChange: { type: "boolean" },
+        settleMs: { type: "integer" },
+        allowCommit: { type: "boolean" },
+      },
+      required: ["clientId", "tabId", "steps"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_wait_tab",
+    description:
+      "Fast Path: wait deterministically for a CSS selector state, page text, textGone, URL substring, page load, or fixed delay without polling from the caller.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        selector: { type: "string" },
+        state: { type: "string", enum: ["present", "visible", "hidden", "gone", "clickable"] },
+        text: { type: "string" },
+        textGone: { type: "string" },
+        urlIncludes: { type: "string" },
+        load: { type: "string", enum: ["domcontentloaded", "load"] },
+        ms: { type: "integer" },
+        timeoutMs: { type: "integer" },
+        pollMs: { type: "integer" },
+      },
+      required: ["clientId", "tabId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_control_tab",
+    description:
+      "Fast Path: control tab history and focus (back, forward, reload, activate) with optional waitUntil.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        action: { type: "string", enum: ["back", "forward", "reload", "activate"] },
+        bypassCache: { type: "boolean" },
+        waitUntil: { type: "string", enum: ["none", "domcontentloaded", "load"] },
+        timeoutMs: { type: "integer" },
+      },
+      required: ["clientId", "tabId", "action"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "duoflow_inspect_tab",
+    description:
+      "Fast Path: inspect observed page network requests (kind='network') or captured console logs (kind='console') directly without invoking the extension LLM.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientId: { type: "string" },
+        tabId: { type: "string" },
+        kind: { type: "string", enum: ["network", "console"] },
+        action: { type: "string", enum: ["snapshot", "inspect", "clear"] },
+        entryType: {
+          type: "string",
+          enum: ["resource", "fetch", "xhr", "ws", "sse", "click", "dom"],
+        },
+        urlIncludes: { type: "string" },
+        method: { type: "string" },
+        statusRange: { type: "string", enum: ["2xx", "3xx", "4xx", "5xx", "4xx-5xx"] },
+        sinceMs: { type: "integer" },
+        hasJsonBody: { type: "boolean" },
+        networkId: { type: "string" },
+        jsonPath: { type: "string" },
+        fields: { type: "array", items: { type: "string" } },
+        sampleLimit: { type: "integer" },
+        includeFullProjected: { type: "boolean" },
+        level: { type: "string", enum: ["all", "error", "warn", "info", "log"] },
+        limit: { type: "integer" },
+        clear: { type: "boolean" },
+      },
+      required: ["clientId", "tabId", "kind"],
       additionalProperties: false,
     },
   },
@@ -524,7 +712,11 @@ export async function executeMcpTool(
         `/remote-control/clients/${clientId}/tabs/${tabId}/navigate`,
         {
           method: "POST",
-          body: JSON.stringify({ url: String(args.url ?? "") }),
+          body: JSON.stringify({
+            url: String(args.url ?? ""),
+            ...(args.waitUntil ? { waitUntil: String(args.waitUntil) } : {}),
+            ...(typeof args.timeoutMs === "number" ? { timeoutMs: args.timeoutMs } : {}),
+          }),
         },
         fetchImpl,
       );
@@ -556,12 +748,117 @@ export async function executeMcpTool(
         {
           method: "POST",
           body: JSON.stringify({
+            ...(args.mode ? { mode: String(args.mode) } : {}),
+            ...(args.scope ? { scope: String(args.scope) } : {}),
             ...(args.selector ? { selector: String(args.selector) } : {}),
+            ...(typeof args.index === "number" ? { index: args.index } : {}),
+            ...(typeof args.revision === "number" ? { revision: args.revision } : {}),
             ...(typeof args.maxItems === "number" ? { maxItems: args.maxItems } : {}),
             ...(typeof args.maxChars === "number" ? { maxChars: args.maxChars } : {}),
             ...(typeof args.includeLinks === "boolean" ? { includeLinks: args.includeLinks } : {}),
             ...(typeof args.includeAria === "boolean" ? { includeAria: args.includeAria } : {}),
+            ...(typeof args.scrollBy === "number" ? { scrollBy: args.scrollBy } : {}),
           }),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_snapshot_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/snapshot`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            ...(typeof args.viewportOnly === "boolean" ? { viewportOnly: args.viewportOnly } : {}),
+            ...(args.selector ? { selector: String(args.selector) } : {}),
+            ...(typeof args.maxNodes === "number" ? { maxNodes: args.maxNodes } : {}),
+            ...(typeof args.includeOutline === "boolean"
+              ? { includeOutline: args.includeOutline }
+              : {}),
+          }),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_act_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      const { clientId: _c, tabId: _t, ...payload } = args;
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/act`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_batch_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      const { clientId: _c, tabId: _t, ...payload } = args;
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/batch`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_wait_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      const { clientId: _c, tabId: _t, ...payload } = args;
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/wait`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_control_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      const { clientId: _c, tabId: _t, ...payload } = args;
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/history`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+        fetchImpl,
+      );
+    }
+
+    case "duoflow_inspect_tab": {
+      const clientId = encodeURIComponent(String(args.clientId ?? ""));
+      const tabId = encodeURIComponent(String(args.tabId ?? ""));
+      const kind = String(args.kind ?? "");
+      if (kind !== "network" && kind !== "console") {
+        throw new Error("duoflow_inspect_tab requires kind='network' or 'console'");
+      }
+      const { clientId: _c, tabId: _t, kind: _k, ...payload } = args;
+      return apiJson(
+        config,
+        `/remote-control/clients/${clientId}/tabs/${tabId}/${kind}`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
         },
         fetchImpl,
       );

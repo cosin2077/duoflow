@@ -45,6 +45,7 @@ export interface RouteContext {
     clientId: string,
     method: RemoteWsRpcMethod,
     params: Record<string, unknown>,
+    timeoutMs?: number,
   ) => Promise<Record<string, unknown>>;
   readonly tenantFor: (user: AuthUser) => TenantModules;
   readonly metrics: MetricsRegistry;

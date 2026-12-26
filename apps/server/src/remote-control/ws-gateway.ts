@@ -164,7 +164,14 @@ export type RemoteWsRpcMethod =
   | "tabs.navigate"
   | "tabs.screenshot"
   | "tabs.content"
-  | "tabs.eval";
+  | "tabs.eval"
+  | "tabs.snapshot"
+  | "tabs.act"
+  | "tabs.wait"
+  | "tabs.batch"
+  | "tabs.history"
+  | "tabs.network"
+  | "tabs.console";
 
 export interface RemoteWsGateway {
   issueTicket(user: AuthUser): { ticket: string; expiresAt: number };

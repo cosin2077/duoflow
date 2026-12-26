@@ -274,7 +274,13 @@ export async function registerRemoteControlRoutes(
     .object({ url: z.string().max(8192).optional(), active: z.boolean().optional() })
     .strict()
     .optional();
-  const FastPathNavigateBodySchema = z.object({ url: z.string().max(8192).optional() }).strict();
+  const FastPathNavigateBodySchema = z
+    .object({
+      url: z.string().max(8192).optional(),
+      waitUntil: z.enum(["none", "domcontentloaded", "load"]).optional(),
+      timeoutMs: z.number().int().min(500).max(30_000).optional(),
+    })
+    .strict();
   const FastPathScreenshotBodySchema = z
     .object({
       format: z.enum(["jpeg", "png"]).optional(),
@@ -284,7 +290,11 @@ export async function registerRemoteControlRoutes(
     .optional();
   const FastPathContentBodySchema = z
     .object({
+      mode: z.enum(["text", "readable"]).optional(),
+      scope: z.enum(["article", "page", "selection", "selector", "element"]).optional(),
       selector: z.string().max(1000).optional(),
+      index: z.number().int().positive().optional(),
+      revision: z.number().int().positive().optional(),
       maxItems: z.number().int().min(1).max(2000).optional(),
       maxChars: z.number().int().min(100).max(500_000).optional(),
       includeLinks: z.boolean().optional(),
@@ -296,8 +306,261 @@ export async function registerRemoteControlRoutes(
   const FastPathEvalBodySchema = z
     .object({ expression: z.string().max(64_000).optional() })
     .strict();
+  const FastPathModifierSchema = z.enum(["shift", "ctrl", "alt", "meta"]);
+  const FastPathSnapshotBodySchema = z
+    .object({
+      viewportOnly: z.boolean().optional(),
+      selector: z.string().trim().min(1).max(4_000).optional(),
+      maxNodes: z.number().int().min(1).max(250).optional(),
+      includeOutline: z.boolean().optional(),
+    })
+    .strict()
+    .optional();
+  const FastPathActBodySchema = z.discriminatedUnion("action", [
+    z
+      .object({
+        action: z.literal("click"),
+        index: z.number().int().positive(),
+        revision: z.number().int().positive().optional(),
+        button: z.enum(["left", "right", "middle"]).optional(),
+        clickCount: z.number().int().min(1).max(3).optional(),
+        modifiers: z.array(FastPathModifierSchema).max(4).optional(),
+        allowCommit: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("clickAt"),
+        x: z.number().finite(),
+        y: z.number().finite(),
+        space: z.enum(["viewport", "document", "element", "normalized"]).optional(),
+        originX: z.number().finite().optional(),
+        originY: z.number().finite().optional(),
+        button: z.enum(["left", "right", "middle"]).optional(),
+        clickCount: z.number().int().min(1).max(3).optional(),
+        modifiers: z.array(FastPathModifierSchema).max(4).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("input"),
+        index: z.number().int().positive().optional(),
+        revision: z.number().int().positive().optional(),
+        value: z.string().max(200_000),
+        mode: z.enum(["replace", "append"]).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("pressKey"),
+        index: z.number().int().positive().optional(),
+        revision: z.number().int().positive().optional(),
+        key: z.string().min(1).max(64),
+        modifiers: z.array(FastPathModifierSchema).max(4).optional(),
+        allowCommit: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("selectOption"),
+        index: z.number().int().positive(),
+        revision: z.number().int().positive().optional(),
+        values: z.array(z.string()).min(1).max(100),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("check"),
+        index: z.number().int().positive(),
+        revision: z.number().int().positive().optional(),
+        checked: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("hover"),
+        index: z.number().int().positive(),
+        revision: z.number().int().positive().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("hoverAt"),
+        x: z.number().finite(),
+        y: z.number().finite(),
+        space: z.enum(["viewport", "document", "element", "normalized"]).optional(),
+        originX: z.number().finite().optional(),
+        originY: z.number().finite().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("scroll"),
+        index: z.number().int().positive().optional(),
+        revision: z.number().int().positive().optional(),
+        direction: z.enum(["up", "down", "left", "right", "top", "bottom"]).optional(),
+        x: z.number().finite().optional(),
+        y: z.number().finite().optional(),
+      })
+      .strict(),
+  ]);
+  const FastPathWaitBodySchema = z
+    .object({
+      selector: z.string().trim().min(1).max(4_000).optional(),
+      state: z.enum(["present", "visible", "hidden", "gone", "clickable"]).optional(),
+      text: z.string().trim().min(1).max(1_000).optional(),
+      textGone: z.string().trim().min(1).max(1_000).optional(),
+      urlIncludes: z.string().trim().min(1).max(1_000).optional(),
+      load: z.enum(["domcontentloaded", "load"]).optional(),
+      ms: z.number().int().min(0).max(30_000).optional(),
+      timeoutMs: z.number().int().min(0).max(30_000).optional(),
+      pollMs: z.number().int().min(50).max(2_000).optional(),
+    })
+    .strict()
+    .refine(
+      (body) =>
+        body.selector !== undefined ||
+        body.text !== undefined ||
+        body.textGone !== undefined ||
+        body.urlIncludes !== undefined ||
+        body.load !== undefined ||
+        body.ms !== undefined,
+      "At least one wait condition (selector, text, textGone, urlIncludes, load, or ms) is required",
+    );
+  const FastPathBatchStepSchema = z.discriminatedUnion("action", [
+    z
+      .object({
+        action: z.literal("input"),
+        idx: z.number().int().positive().optional(),
+        revision: z.number().int().positive().optional(),
+        text: z.string().max(200_000),
+        mode: z.enum(["replace", "append"]).optional(),
+        expectValue: z.string().max(500).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("select"),
+        idx: z.number().int().positive(),
+        revision: z.number().int().positive().optional(),
+        values: z.array(z.string()).min(1).max(100),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("check"),
+        idx: z.number().int().positive(),
+        revision: z.number().int().positive().optional(),
+        checked: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("click"),
+        idx: z.number().int().positive(),
+        revision: z.number().int().positive().optional(),
+        button: z.enum(["left", "right", "middle"]).optional(),
+        clickCount: z.number().int().min(1).max(3).optional(),
+        modifiers: z.array(FastPathModifierSchema).max(4).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("pressKey"),
+        idx: z.number().int().positive().optional(),
+        revision: z.number().int().positive().optional(),
+        key: z.string().min(1).max(64),
+        modifiers: z.array(FastPathModifierSchema).max(4).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("hover"),
+        idx: z.number().int().positive(),
+        revision: z.number().int().positive().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("scroll"),
+        idx: z.number().int().positive().optional(),
+        revision: z.number().int().positive().optional(),
+        direction: z.enum(["up", "down", "top", "bottom"]).optional(),
+        x: z.number().finite().optional(),
+        y: z.number().finite().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("wait"),
+        ms: z.number().int().min(0).max(5_000).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("waitFor"),
+        selector: z.string().min(1).max(4_000),
+        state: z.enum(["present", "visible", "hidden", "gone", "clickable"]).optional(),
+        timeoutMs: z.number().int().min(0).max(15_000).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("waitNetwork"),
+        urlIncludes: z.string().min(1).max(500).optional(),
+        method: z.string().min(1).max(20).optional(),
+        statusMin: z.number().int().min(100).max(599).optional(),
+        statusMax: z.number().int().min(100).max(599).optional(),
+        timeoutMs: z.number().int().min(0).max(15_000).optional(),
+      })
+      .strict(),
+  ]);
+  const FastPathBatchBodySchema = z
+    .object({
+      revision: z.number().int().positive().optional(),
+      steps: z.array(FastPathBatchStepSchema).min(1).max(16),
+      onError: z.enum(["abort", "skip"]).optional(),
+      stopOnUrlChange: z.boolean().optional(),
+      settleMs: z.number().int().min(0).max(2_000).optional(),
+      allowCommit: z.boolean().optional(),
+    })
+    .strict();
+  const FastPathHistoryBodySchema = z
+    .object({
+      action: z.enum(["back", "forward", "reload", "activate"]),
+      bypassCache: z.boolean().optional(),
+      waitUntil: z.enum(["none", "domcontentloaded", "load"]).optional(),
+      timeoutMs: z.number().int().min(500).max(30_000).optional(),
+    })
+    .strict();
+  const FastPathNetworkBodySchema = z
+    .object({
+      action: z.enum(["snapshot", "inspect", "clear"]).optional(),
+      entryType: z.enum(["resource", "fetch", "xhr", "ws", "sse", "click", "dom"]).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+      urlIncludes: z.string().min(1).max(500).optional(),
+      method: z.string().min(1).max(20).optional(),
+      statusRange: z.enum(["2xx", "3xx", "4xx", "5xx", "4xx-5xx"]).optional(),
+      sinceMs: z.number().int().min(1).max(86_400_000).optional(),
+      hasJsonBody: z.boolean().optional(),
+      networkId: z.string().min(1).max(160).optional(),
+      jsonPath: z.string().min(1).max(200).optional(),
+      fields: z.array(z.string().min(1).max(100)).max(24).optional(),
+      sampleLimit: z.number().int().min(1).max(20).optional(),
+      includeFullProjected: z.boolean().optional(),
+    })
+    .strict()
+    .optional();
+  const FastPathConsoleBodySchema = z
+    .object({
+      level: z.enum(["all", "error", "warn", "info", "log"]).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      clear: z.boolean().optional(),
+    })
+    .strict()
+    .optional();
 
-  // Fast Path atomic tab RPCs (bypass extension LLM for sub-second read/screenshot/lifecycle ops)
+  // Fast Path atomic tab RPCs (bypass extension LLM for sub-second read/interact/inspect/lifecycle ops)
   api.post(
     `${apiMount}/remote-control/clients/:clientId/tabs`,
     {
@@ -341,10 +604,22 @@ export async function registerRemoteControlRoutes(
     async (request) => {
       const { clientId, tabId } = request.params;
       const body = request.body;
-      const data = await context.callRemoteClientRpc(request, clientId, "tabs.navigate", {
-        tabId,
-        url: body.url ?? "",
-      });
+      const rpcTimeoutMs =
+        body.waitUntil && body.waitUntil !== "none"
+          ? Math.min(40_000, (body.timeoutMs ?? 15_000) + 5_000)
+          : undefined;
+      const data = await context.callRemoteClientRpc(
+        request,
+        clientId,
+        "tabs.navigate",
+        {
+          tabId,
+          url: body.url ?? "",
+          ...(body.waitUntil ? { waitUntil: body.waitUntil } : {}),
+          ...(typeof body.timeoutMs === "number" ? { timeoutMs: body.timeoutMs } : {}),
+        },
+        rpcTimeoutMs,
+      );
       return { ...data, ok: true };
     },
   );
@@ -376,7 +651,11 @@ export async function registerRemoteControlRoutes(
       const body = request.body ?? {};
       const data = await context.callRemoteClientRpc(request, clientId, "tabs.content", {
         tabId,
+        ...(body.mode ? { mode: body.mode } : {}),
+        ...(body.scope ? { scope: body.scope } : {}),
         ...(body.selector ? { selector: body.selector } : {}),
+        ...(typeof body.index === "number" ? { index: body.index } : {}),
+        ...(typeof body.revision === "number" ? { revision: body.revision } : {}),
         ...(typeof body.maxItems === "number" ? { maxItems: body.maxItems } : {}),
         ...(typeof body.maxChars === "number" ? { maxChars: body.maxChars } : {}),
         ...(typeof body.includeLinks === "boolean" ? { includeLinks: body.includeLinks } : {}),
@@ -398,6 +677,137 @@ export async function registerRemoteControlRoutes(
       const data = await context.callRemoteClientRpc(request, clientId, "tabs.eval", {
         tabId,
         expression: body.expression ?? "",
+      });
+      return { ...data, ok: true };
+    },
+  );
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/tabs/:tabId/snapshot`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: FastPathTabParamsSchema, body: FastPathSnapshotBodySchema },
+    },
+    async (request) => {
+      const { clientId, tabId } = request.params;
+      const body = request.body ?? {};
+      const data = await context.callRemoteClientRpc(request, clientId, "tabs.snapshot", {
+        tabId,
+        ...(typeof body.viewportOnly === "boolean" ? { viewportOnly: body.viewportOnly } : {}),
+        ...(body.selector ? { selector: body.selector } : {}),
+        ...(typeof body.maxNodes === "number" ? { maxNodes: body.maxNodes } : {}),
+        ...(typeof body.includeOutline === "boolean"
+          ? { includeOutline: body.includeOutline }
+          : {}),
+      });
+      return { ...data, ok: true };
+    },
+  );
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/tabs/:tabId/act`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: FastPathTabParamsSchema, body: FastPathActBodySchema },
+    },
+    async (request) => {
+      const { clientId, tabId } = request.params;
+      const data = await context.callRemoteClientRpc(request, clientId, "tabs.act", {
+        tabId,
+        ...request.body,
+      });
+      return { ...data, ok: true };
+    },
+  );
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/tabs/:tabId/wait`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: FastPathTabParamsSchema, body: FastPathWaitBodySchema },
+    },
+    async (request) => {
+      const { clientId, tabId } = request.params;
+      const body = request.body;
+      const budgetMs = body.ms ?? body.timeoutMs ?? 10_000;
+      const rpcTimeoutMs = Math.min(40_000, Math.max(10_000, budgetMs + 5_000));
+      const data = await context.callRemoteClientRpc(
+        request,
+        clientId,
+        "tabs.wait",
+        { tabId, ...body },
+        rpcTimeoutMs,
+      );
+      return { ...data, ok: true };
+    },
+  );
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/tabs/:tabId/batch`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: FastPathTabParamsSchema, body: FastPathBatchBodySchema },
+    },
+    async (request) => {
+      const { clientId, tabId } = request.params;
+      const body = request.body;
+      const data = await context.callRemoteClientRpc(
+        request,
+        clientId,
+        "tabs.batch",
+        { tabId, ...body },
+        45_000,
+      );
+      return { ...data, ok: true };
+    },
+  );
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/tabs/:tabId/history`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: FastPathTabParamsSchema, body: FastPathHistoryBodySchema },
+    },
+    async (request) => {
+      const { clientId, tabId } = request.params;
+      const body = request.body;
+      const rpcTimeoutMs =
+        body.waitUntil && body.waitUntil !== "none"
+          ? Math.min(40_000, (body.timeoutMs ?? 15_000) + 5_000)
+          : undefined;
+      const data = await context.callRemoteClientRpc(
+        request,
+        clientId,
+        "tabs.history",
+        { tabId, ...body },
+        rpcTimeoutMs,
+      );
+      return { ...data, ok: true };
+    },
+  );
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/tabs/:tabId/network`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: FastPathTabParamsSchema, body: FastPathNetworkBodySchema },
+    },
+    async (request) => {
+      const { clientId, tabId } = request.params;
+      const body = request.body ?? {};
+      const data = await context.callRemoteClientRpc(request, clientId, "tabs.network", {
+        tabId,
+        ...body,
+      });
+      return { ...data, ok: true };
+    },
+  );
+  api.post(
+    `${apiMount}/remote-control/clients/:clientId/tabs/:tabId/console`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: FastPathTabParamsSchema, body: FastPathConsoleBodySchema },
+    },
+    async (request) => {
+      const { clientId, tabId } = request.params;
+      const body = request.body ?? {};
+      const data = await context.callRemoteClientRpc(request, clientId, "tabs.console", {
+        tabId,
+        ...body,
       });
       return { ...data, ok: true };
     },

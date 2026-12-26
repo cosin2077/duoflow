@@ -80,7 +80,7 @@ export async function runBatchActions(
             ...(stepRevision === undefined ? {} : { revision: stepRevision }),
             value: step.text,
             ...(step.mode === undefined ? {} : { mode: step.mode }),
-            allowSensitive: true,
+            allowSensitive: command.allowSensitive ?? true,
           });
           let label: string | undefined;
           let readback: { value: string; length: number } | undefined;
@@ -230,7 +230,7 @@ export async function runBatchActions(
           steps.push({ index, action: "scroll", ok: true });
         } else if (step.action === "wait") {
           sawSettlingAction = true;
-          await host.execute({ type: "wait", ms: step.ms }, operationSignal);
+          await host.execute({ type: "wait", milliseconds: step.ms }, operationSignal);
           steps.push({ index, action: "wait", ok: true, elapsed: step.ms });
         } else if (step.action === "waitFor") {
           const waited = (await host.execute(

@@ -447,6 +447,13 @@ export const RemoteWsRpcMethodSchema = z.enum([
   "tabs.screenshot",
   "tabs.content",
   "tabs.eval",
+  "tabs.snapshot",
+  "tabs.act",
+  "tabs.wait",
+  "tabs.batch",
+  "tabs.history",
+  "tabs.network",
+  "tabs.console",
 ]);
 export type RemoteWsRpcMethod = z.infer<typeof RemoteWsRpcMethodSchema>;
 

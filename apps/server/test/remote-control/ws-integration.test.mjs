@@ -359,6 +359,175 @@ test("Remote Control WS 通过 ws-ticket 鉴权、实时派发任务并回传 re
   assert.equal(deleteConvRes.status, 200);
   assert.equal((await deleteConvRes.json()).deleted, true);
 
+  // 验证 P0 + P1 Fast Path Tab RPC 路由：snapshot / act / wait / batch / history / network / console / navigate(waitUntil) / content(readable)
+  const snapPromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/tabs/101/snapshot`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ viewportOnly: true, maxNodes: 50 }),
+  });
+  const snapRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(snapRpc.method, "tabs.snapshot");
+  assert.equal(snapRpc.params.tabId, "101");
+  assert.equal(snapRpc.params.viewportOnly, true);
+  assert.equal(snapRpc.params.maxNodes, 50);
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: snapRpc.requestId,
+      ok: true,
+      data: { tabId: "101", revision: 2, nodes: [{ index: 1, role: "button", name: "Go" }] },
+    }),
+  );
+  const snapRes = await snapPromise;
+  assert.equal(snapRes.status, 200);
+  assert.equal((await snapRes.json()).revision, 2);
+
+  const actPromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/tabs/101/act`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ action: "click", index: 1, revision: 2 }),
+  });
+  const actRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(actRpc.method, "tabs.act");
+  assert.equal(actRpc.params.action, "click");
+  assert.equal(actRpc.params.index, 1);
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: actRpc.requestId,
+      ok: true,
+      data: { tabId: "101", action: "click", result: { verified: true } },
+    }),
+  );
+  assert.equal((await actPromise).status, 200);
+
+  const waitPromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/tabs/101/wait`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ selector: ".ready", state: "visible", timeoutMs: 3000 }),
+  });
+  const waitRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(waitRpc.method, "tabs.wait");
+  assert.equal(waitRpc.params.selector, ".ready");
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: waitRpc.requestId,
+      ok: true,
+      data: { tabId: "101", condition: "selector", matched: true, elapsed: 40 },
+    }),
+  );
+  assert.equal((await (await waitPromise).json()).matched, true);
+
+  // 空 wait 条件应被 Zod 直接拦截返回 400
+  const invalidWaitRes = await fetch(
+    `${baseUrl}/remote-control/clients/client-ws-1/tabs/101/wait`,
+    {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ timeoutMs: 1000 }),
+    },
+  );
+  assert.equal(invalidWaitRes.status, 400);
+
+  const batchPromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/tabs/101/batch`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({
+      revision: 2,
+      steps: [
+        { action: "input", idx: 1, text: "abc" },
+        { action: "click", idx: 2 },
+      ],
+    }),
+  });
+  const batchRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(batchRpc.method, "tabs.batch");
+  assert.equal(batchRpc.params.steps.length, 2);
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: batchRpc.requestId,
+      ok: true,
+      data: { tabId: "101", completedCount: 2 },
+    }),
+  );
+  assert.equal((await (await batchPromise).json()).completedCount, 2);
+
+  const histPromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/tabs/101/history`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ action: "reload", bypassCache: true, waitUntil: "load" }),
+  });
+  const histRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(histRpc.method, "tabs.history");
+  assert.equal(histRpc.params.action, "reload");
+  assert.equal(histRpc.params.bypassCache, true);
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: histRpc.requestId,
+      ok: true,
+      data: { tabId: "101", action: "reload", loaded: true },
+    }),
+  );
+  assert.equal((await (await histPromise).json()).loaded, true);
+
+  const netPromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/tabs/101/network`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ action: "snapshot", statusRange: "4xx-5xx", limit: 10 }),
+  });
+  const netRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(netRpc.method, "tabs.network");
+  assert.equal(netRpc.params.statusRange, "4xx-5xx");
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: netRpc.requestId,
+      ok: true,
+      data: { tabId: "101", action: "snapshot", entries: [] },
+    }),
+  );
+  assert.equal((await netPromise).status, 200);
+
+  const consolePromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/tabs/101/console`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ level: "error", limit: 25 }),
+  });
+  const consoleRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(consoleRpc.method, "tabs.console");
+  assert.equal(consoleRpc.params.level, "error");
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: consoleRpc.requestId,
+      ok: true,
+      data: { tabId: "101", logs: [], total: 0 },
+    }),
+  );
+  assert.equal((await (await consolePromise).json()).total, 0);
+
+  const readablePromise = fetch(`${baseUrl}/remote-control/clients/client-ws-1/tabs/101/content`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ mode: "readable", scope: "article", maxChars: 8000 }),
+  });
+  const readableRpc = await queue.next((m) => m.type === "rpc.call");
+  assert.equal(readableRpc.method, "tabs.content");
+  assert.equal(readableRpc.params.mode, "readable");
+  assert.equal(readableRpc.params.scope, "article");
+  ws.send(
+    JSON.stringify({
+      type: "rpc.result",
+      requestId: readableRpc.requestId,
+      ok: true,
+      data: { tabId: "101", mode: "readable", title: "Doc", markdown: "# Doc" },
+    }),
+  );
+  assert.equal((await (await readablePromise).json()).markdown, "# Doc");
+
   // 验证 client.hello 全量快照替换：重连/重新 hello 后，已关闭的旧 Tab (101) 立即被清理
   ws.send(
     JSON.stringify({

@@ -204,6 +204,7 @@ import {
   installNativeHttpObserver,
   NativeHttpObserver,
 } from "../src/features/page-control/native-http-observer";
+import { type PageCommand, PageCommandSchema } from "../src/features/page-control/types";
 import { registerPageSourceRoutes } from "../src/features/page-source/routes";
 import { createChromePageSourceWorkspace } from "../src/features/page-source/source";
 import {
@@ -1314,6 +1315,19 @@ export default defineBackground(() => {
         .catch(() => undefined);
     },
   });
+  let fastPathPageCommandSender:
+    | ((target: PageTarget, command: PageCommand) => Promise<unknown>)
+    | undefined;
+  let fastPathConsoleReader:
+    | ((
+        tabId: number,
+        options: {
+          level?: "error" | "warn" | "info" | "log";
+          limit: number;
+          clear?: boolean;
+        },
+      ) => Promise<{ logs: Array<Record<string, unknown>>; cleared?: boolean }>)
+    | undefined;
   remoteControlCoordinator = new RemoteControlCoordinator({
     database,
     documents,
@@ -1473,6 +1487,141 @@ export default defineBackground(() => {
         const first = results[0];
         if (first?.error) throw new Error(first.error);
         return { value: first?.result ?? null };
+      },
+      executePageCommand: async (tabId, command) => {
+        if (!fastPathPageCommandSender) {
+          throw new Error("Page command sender is not ready yet");
+        }
+        let binding = documents.get(tabId, 0);
+        if (!binding) {
+          const tab = await chrome.tabs.get(tabId);
+          if (!tab.url || !/^https?:\/\//iu.test(tab.url)) {
+            throw new Error("Target tab does not have an injectable HTTP(S) document");
+          }
+          binding = await recoverRegisteredDocument({ tabId, frameId: 0, url: tab.url });
+        }
+        if (!binding) {
+          throw new Error("Target tab content script is not ready");
+        }
+        const parsed = PageCommandSchema.parse(command);
+        return fastPathPageCommandSender(pageTargetFromDocument(binding), parsed);
+      },
+      waitForTabLoad: async (tabId, waitUntil, timeoutMs) => {
+        const started = Date.now();
+        return new Promise((resolve) => {
+          let settled = false;
+          let sawNavigationStart = false;
+          let graceTimer: ReturnType<typeof setTimeout> | undefined;
+          const finish = async (loaded: boolean) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (graceTimer) clearTimeout(graceTimer);
+            chrome.tabs.onUpdated.removeListener(onUpdated);
+            chrome.webNavigation?.onDOMContentLoaded?.removeListener(onDomContentLoaded);
+            chrome.webNavigation?.onCompleted?.removeListener(onCompleted);
+            let url: string | undefined;
+            let title: string | undefined;
+            try {
+              const tab = await chrome.tabs.get(tabId);
+              url = tab.url;
+              title = tab.title;
+            } catch {
+              // Tab may have closed while waiting.
+            }
+            resolve({
+              loaded,
+              ...(url ? { url } : {}),
+              ...(title ? { title } : {}),
+              elapsed: Date.now() - started,
+            });
+          };
+          const onUpdated = (updatedTabId: number, changeInfo: { status?: string }) => {
+            if (updatedTabId !== tabId) return;
+            if (changeInfo.status === "loading") {
+              sawNavigationStart = true;
+            } else if (changeInfo.status === "complete") {
+              void finish(true);
+            }
+          };
+          const onDomContentLoaded = (details: { tabId: number; frameId: number }) => {
+            if (
+              details.tabId === tabId &&
+              details.frameId === 0 &&
+              waitUntil === "domcontentloaded"
+            ) {
+              void finish(true);
+            }
+          };
+          const onCompleted = (details: { tabId: number; frameId: number }) => {
+            if (details.tabId === tabId && details.frameId === 0) {
+              void finish(true);
+            }
+          };
+          const timer = setTimeout(() => {
+            void finish(false);
+          }, timeoutMs);
+          chrome.tabs.onUpdated.addListener(onUpdated);
+          chrome.webNavigation?.onDOMContentLoaded?.addListener(onDomContentLoaded);
+          chrome.webNavigation?.onCompleted?.addListener(onCompleted);
+          graceTimer = setTimeout(
+            () => {
+              if (settled || sawNavigationStart) return;
+              void chrome.tabs
+                .get(tabId)
+                .then((tab) => {
+                  if (!settled && !sawNavigationStart && tab.status === "complete") {
+                    void finish(true);
+                  }
+                })
+                .catch(() => undefined);
+            },
+            Math.min(300, timeoutMs),
+          );
+        });
+      },
+      historyAction: async (tabId, action, options) => {
+        if (action === "back") {
+          await chrome.tabs.goBack(tabId);
+        } else if (action === "forward") {
+          await chrome.tabs.goForward(tabId);
+        } else if (action === "reload") {
+          await chrome.tabs.reload(tabId, { bypassCache: options?.bypassCache === true });
+        } else {
+          await chrome.tabs.update(tabId, { active: true });
+          const tab = await chrome.tabs.get(tabId);
+          if (typeof tab.windowId === "number") {
+            await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+          }
+        }
+        const tab = await chrome.tabs.get(tabId);
+        return {
+          ...(tab.url ? { url: tab.url } : {}),
+          ...(tab.title ? { title: tab.title } : {}),
+        };
+      },
+      readConsoleLogs: async (tabId, options) => {
+        if (!fastPathConsoleReader) {
+          throw new Error("Console log reader is not ready yet");
+        }
+        return fastPathConsoleReader(tabId, options);
+      },
+      checkWaitCondition: async (tabId, condition) => {
+        const results = await chrome.scripting.executeScript({
+          target: { tabId },
+          args: [condition],
+          func: (cond: { text?: string; textGone?: string; urlIncludes?: string }) => {
+            const url = location.href;
+            const bodyText = document.body?.innerText ?? "";
+            const urlOk = cond.urlIncludes ? url.includes(cond.urlIncludes) : true;
+            const textOk = cond.text ? bodyText.includes(cond.text) : true;
+            const textGoneOk = cond.textGone ? !bodyText.includes(cond.textGone) : true;
+            return { matched: urlOk && textOk && textGoneOk, url };
+          },
+        });
+        const first = results[0]?.result;
+        if (!first) return { matched: false, url: "" };
+        return first;
       },
       clearOpeningTaskId: async (tabId, taskId) => {
         await chrome.scripting.executeScript({
@@ -1689,6 +1838,20 @@ export default defineBackground(() => {
     pdfLoader,
     (documentId) => syntheticPdfDocumentIds.has(documentId),
   );
+  fastPathPageCommandSender = (target, command) => pageCommandSender(target, command);
+  fastPathConsoleReader = async (tabId, options) => {
+    if (options.clear) {
+      await executePageConsoleCommand(tabId, "clear", pageConsoleCommands).catch(() => undefined);
+      cdp.clearConsoleLogs(tabId);
+      return { logs: [], cleared: true };
+    }
+    await executePageConsoleCommand(tabId, "flush", pageConsoleCommands).catch(() => undefined);
+    const logs = cdp.consoleLogs(tabId, {
+      ...(options.level ? { level: options.level } : {}),
+      limit: options.limit,
+    });
+    return { logs: logs as unknown as Array<Record<string, unknown>> };
+  };
   const visionPluginRegistry = createVisionPluginRegistry();
   visionPluginRegistry.register(openDiveVisionPlugin);
   fileSystem = new FileSystemService(database, {
