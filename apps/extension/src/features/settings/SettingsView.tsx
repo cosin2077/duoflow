@@ -313,6 +313,12 @@ export function SettingsView({
         block: initialElementId ? "center" : "start",
         behavior: "instant",
       });
+      if (initialElementId === "wa-duplex-vision-config") {
+        const keyInput = target.querySelector<HTMLInputElement>("#wa-duplex-model-api-key");
+        if (keyInput && !keyInput.value.trim()) {
+          keyInput.focus({ preventScroll: true });
+        }
+      }
     }
   }, [
     initialCategory,

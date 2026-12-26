@@ -1404,6 +1404,9 @@ export const en = {
   "live.pageUnavailable":
     "Live mode requires a regular web page; switch to a web tab and try again",
   "live.buttonAriaNeedConfig": "Start Live (configure Google Gemini API Key first)",
+  "live.buttonAriaUnsupportedModel":
+    "Start Live (selected model is unsupported; click to open settings)",
+  "live.buttonAriaDisabled": "Start Live (Live video stream model is disabled; click to enable)",
   "live.errorMissingApiKey": "Live mode requires a Google Gemini API Key",
   "live.errorUnsupportedModel": "Selected Live model does not support Gemini Live Interactions API",
   "live.errorDisabled": "Live video stream model is disabled",

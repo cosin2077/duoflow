@@ -208,6 +208,7 @@ export interface ChatShellProps {
   onToggleLive?: (() => void) | undefined;
   liveStatus?: ComposerProps["liveStatus"];
   liveConfigured?: boolean | undefined;
+  liveReadinessReason?: ComposerProps["liveReadinessReason"];
   onTestRunSkill?:
     | ((skill: import("../skill-recording/SkillDraftCard").SkillDraftCardData) => void)
     | undefined;
@@ -397,6 +398,7 @@ export function ChatShell({
   onToggleLive,
   liveStatus,
   liveConfigured,
+  liveReadinessReason,
   onTestRunSkill,
   onPublishSkill,
   onRepairSkill,
@@ -1698,6 +1700,7 @@ export function ChatShell({
                   onToggleLive={onToggleLive}
                   liveStatus={liveStatus}
                   liveConfigured={liveConfigured}
+                  liveReadinessReason={liveReadinessReason}
                   onLoadArtifact={onLoadArtifact}
                   permission={permission}
                   modelControl={modelControl}

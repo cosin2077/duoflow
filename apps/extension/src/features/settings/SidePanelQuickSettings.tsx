@@ -105,11 +105,10 @@ export function SidePanelQuickSettings({
     settings.providers.profiles,
     { requiresTextQueries: false },
   );
-  const liveVideoEffective = duplexValidation.valid && liveVideoEnabled;
-  const quickDuplexVisionDesc = !duplexValidation.valid
-    ? t("settings.quick.liveUnconfigured")
-    : !liveVideoEnabled
-      ? t("settings.quick.liveDisabled")
+  const quickDuplexVisionDesc = !liveVideoEnabled
+    ? t("settings.quick.liveDisabled")
+    : !duplexValidation.valid
+      ? t("settings.quick.liveUnconfigured")
       : t("settings.quick.liveReady", { model: duplexResolved.model });
 
   const toggleLiveVideoEnabled = (enabled: boolean) => {
@@ -295,8 +294,8 @@ export function SidePanelQuickSettings({
             id="wa-quick-live-video-enabled"
             label={t("settings.quick.duplexVision")}
             description={quickDuplexVisionDesc}
-            checked={liveVideoEffective}
-            disabled={!settingsLoaded || !duplexValidation.valid}
+            checked={liveVideoEnabled}
+            disabled={!settingsLoaded}
             onChange={toggleLiveVideoEnabled}
           />
           <SettingsRow

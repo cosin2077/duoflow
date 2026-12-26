@@ -28,7 +28,10 @@ export function RunErrorBar({
   const settingsHandler = isLiveSettings ? (onOpenLiveSettings ?? onOpenSettings) : onOpenSettings;
   const showSettings = settingsHandler !== undefined && presented.settingsRelated;
   return (
-    <div className="wa-agent-error has-card" role="alert">
+    <div
+      className={`wa-agent-error has-card${isLiveSettings ? " is-setup-guide" : ""}`}
+      role="alert"
+    >
       <div className="wa-error-card">
         <strong>{presented.summary}</strong>
         <button
@@ -43,7 +46,11 @@ export function RunErrorBar({
         {showSettings || showDetail ? (
           <div className="wa-error-actions">
             {showSettings ? (
-              <button type="button" onClick={settingsHandler}>
+              <button
+                type="button"
+                className={isLiveSettings ? "wa-error-action-primary" : undefined}
+                onClick={settingsHandler}
+              >
                 {isLiveSettings
                   ? t("chat.errorOpenLiveSettings")
                   : t("chat.errorOpenModelSettings")}

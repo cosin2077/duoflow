@@ -1323,6 +1323,8 @@ export const zhCN = {
   "live.barStop": "停止 Live",
   "live.pageUnavailable": "当前页面不支持开启 Live，请切换到普通网页后再试",
   "live.buttonAriaNeedConfig": "开启 Live（需先配置 Google Gemini API Key）",
+  "live.buttonAriaUnsupportedModel": "开启 Live（当前所选模型不受支持，点击查看设置）",
+  "live.buttonAriaDisabled": "开启 Live（实时视频流模型已关闭，点击前往开启）",
   "live.errorMissingApiKey": "Live 模式尚未配置 Google Gemini API Key",
   "live.errorUnsupportedModel": "Live 模式当前所选模型不受支持",
   "live.errorDisabled": "实时视频流模型已关闭",

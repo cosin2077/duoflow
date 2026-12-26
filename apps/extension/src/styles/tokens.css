@@ -190,6 +190,10 @@
 .wa-agent-error.has-card {
   padding: 0;
 }
+.wa-agent-error.is-setup-guide {
+  border-color: color-mix(in srgb, var(--wa-warning) 36%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-warning) 7%, var(--wa-paper-raised));
+}
 .wa-approval-prompt {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr);
@@ -7100,6 +7104,9 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-error-card > strong {
   color: var(--wa-error-ink);
   font-weight: 650;
+}
+.wa-agent-error.is-setup-guide .wa-error-card > strong {
+  color: var(--wa-ink);
 }
 .wa-error-card.is-historical > strong {
   color: color-mix(in srgb, var(--wa-error-ink) 78%, var(--wa-ink-soft));

@@ -2849,7 +2849,7 @@
   border-color: #dce4ef !important;
 }
 .wa-chat-shell .wa-composer-toolbar :is(button, label):focus-visible,
-.wa-chat-shell .wa-composer-toolbar :is(button, label):focus-within {
+.wa-chat-shell .wa-composer-toolbar label:has(:focus-visible) {
   outline: none;
   box-shadow: none;
   background: var(--wa-accent-soft);
@@ -3420,9 +3420,27 @@
   .wa-chat-shell.is-sidepanel
     .wa-composer
     .wa-composer-card
-    .wa-composer-live-btn:not(.is-active)
-    span {
+    .wa-composer-live-btn:not(.is-live-active)
+    .wa-composer-live-label {
     display: none;
+  }
+  .wa-chat-shell.is-sidepanel
+    .wa-composer
+    .wa-composer-card
+    .wa-composer-live-btn.is-unconfigured:not(.is-live-active) {
+    width: var(--wa-size-tool);
+    min-width: var(--wa-size-tool);
+    justify-content: center;
+    padding: 0;
+  }
+  .wa-chat-shell.is-sidepanel
+    .wa-composer
+    .wa-composer-card
+    .wa-composer-live-btn.is-unconfigured:not(.is-live-active)
+    .wa-composer-live-setup-dot {
+    position: absolute;
+    top: 7px;
+    right: 6px;
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control {
     flex: 0 1 auto;
@@ -3515,6 +3533,7 @@
 
 /* Manual Live toggle button in Composer toolbar (replaces hidden Teach Me button). */
 .wa-composer-live-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
@@ -3535,6 +3554,16 @@
     background-color 140ms ease,
     color 140ms ease,
     border-color 140ms ease;
+}
+.wa-composer-live-btn.is-unconfigured {
+  color: var(--wa-ink-faint);
+}
+.wa-composer-live-btn.is-unconfigured .wa-composer-live-setup-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--wa-warning-ink, var(--wa-warning));
 }
 .wa-composer-live-btn:hover:not(:disabled) {
   background: var(--wa-fill);

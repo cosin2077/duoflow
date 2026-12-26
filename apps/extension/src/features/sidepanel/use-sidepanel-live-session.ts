@@ -532,6 +532,16 @@ export function useSidePanelLiveSession({
     return t("live.errorMissingApiKey");
   }, [liveReadinessReason, t]);
 
+  useEffect(() => {
+    if (liveConfigured !== true) return;
+    const staleSetupMessages = new Set([
+      t("live.errorMissingApiKey"),
+      t("live.errorUnsupportedModel"),
+      t("live.errorDisabled"),
+    ]);
+    setError((current) => (current && staleSetupMessages.has(current) ? undefined : current));
+  }, [liveConfigured, setError, t]);
+
   const handleToggleLive = useCallback(() => {
     void (async () => {
       const currentLive = liveStateRef.current;
@@ -564,7 +574,8 @@ export function useSidePanelLiveSession({
 
       if (liveConfigured === false) {
         setPageNotice();
-        setError(liveUnconfiguredErrorMessage());
+        const message = liveUnconfiguredErrorMessage();
+        setError((current) => (current === message ? undefined : message));
         return;
       }
 

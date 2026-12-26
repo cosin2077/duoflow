@@ -1887,6 +1887,7 @@ export function SidePanelChat({
         onToggleLive={liveVideoEnabled || isManualLiveEngaged ? handleToggleLive : undefined}
         liveStatus={isManualLiveEngaged ? liveState.status : "idle"}
         liveConfigured={liveConfigured}
+        liveReadinessReason={liveReadinessReason}
         liveHandoffCardStates={liveHandoffCardStates}
         onAcceptLiveHandoff={handleAcceptLiveHandoff}
         onDeclineLiveHandoff={handleDeclineLiveHandoff}

@@ -131,6 +131,7 @@ export interface ComposerProps {
   onToggleLive?: (() => void) | undefined;
   liveStatus?: "idle" | "connecting" | "active" | "stopping" | "error" | undefined;
   liveConfigured?: boolean | undefined;
+  liveReadinessReason?: "disabled" | "missing_api_key" | "unsupported_model" | undefined;
   pageUnavailable?: boolean | undefined;
   /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
@@ -176,6 +177,7 @@ function ComposerSession({
   onToggleLive,
   liveStatus = "idle",
   liveConfigured,
+  liveReadinessReason,
   pageUnavailable = false,
   variant = "page",
 }: ComposerProps) {
@@ -1104,37 +1106,52 @@ function ComposerSession({
               onError={(message) => setNotice(message)}
             />
           ) : null}
-          {onToggleLive ? (
-            <button
-              type="button"
-              className={`wa-composer-live-btn${liveActive || liveConnecting ? " is-live-active" : ""}`}
-              data-live-status={liveStatus}
-              title={
-                liveActive || liveConnecting
-                  ? t("live.buttonAriaStop")
-                  : liveConfigured === false
-                    ? t("live.buttonAriaNeedConfig")
-                    : t("live.buttonAriaStart")
-              }
-              aria-label={
-                liveActive || liveConnecting
-                  ? t("live.buttonAriaStop")
-                  : liveConfigured === false
-                    ? t("live.buttonAriaNeedConfig")
-                    : t("live.buttonAriaStart")
-              }
-              aria-pressed={liveActive || liveConnecting}
-              disabled={disabled || liveStopping || compacting || (!liveEngaged && active)}
-              onClick={() => onToggleLive()}
-            >
-              {liveConnecting || liveStopping ? (
-                <LoaderCircle size={14} className="wa-spin" aria-hidden="true" />
-              ) : (
-                <Radio size={14} aria-hidden="true" />
-              )}
-              <span>{liveConnecting ? t("live.buttonConnecting") : t("live.button")}</span>
-            </button>
-          ) : null}
+          {onToggleLive
+            ? (() => {
+                const liveNeedsConfig = !liveEngaged && liveConfigured === false;
+                const liveButtonLabel =
+                  liveActive || liveConnecting
+                    ? t("live.buttonAriaStop")
+                    : liveNeedsConfig
+                      ? liveReadinessReason === "unsupported_model"
+                        ? t("live.buttonAriaUnsupportedModel")
+                        : liveReadinessReason === "disabled"
+                          ? t("live.buttonAriaDisabled")
+                          : t("live.buttonAriaNeedConfig")
+                      : t("live.buttonAriaStart");
+                return (
+                  <button
+                    type="button"
+                    className={`wa-composer-live-btn${liveActive || liveConnecting ? " is-live-active" : ""}${liveNeedsConfig ? " is-unconfigured" : ""}`}
+                    data-live-status={liveStatus}
+                    data-live-configured={
+                      liveConfigured === false
+                        ? "false"
+                        : liveConfigured === true
+                          ? "true"
+                          : "unknown"
+                    }
+                    title={liveButtonLabel}
+                    aria-label={liveButtonLabel}
+                    aria-pressed={liveNeedsConfig ? undefined : liveActive || liveConnecting}
+                    disabled={disabled || liveStopping || compacting || (!liveEngaged && active)}
+                    onClick={() => onToggleLive()}
+                  >
+                    {liveConnecting || liveStopping ? (
+                      <LoaderCircle size={14} className="wa-spin" aria-hidden="true" />
+                    ) : (
+                      <Radio size={14} aria-hidden="true" />
+                    )}
+                    <span className="wa-composer-live-label">
+                      {liveConnecting ? t("live.buttonConnecting") : t("live.button")}
+                    </span>
+                    {liveNeedsConfig ? (
+                      <span className="wa-composer-live-setup-dot" aria-hidden="true" />
+                    ) : null}
+                  </button>
+                );
+              })()
+            : null}
           <div className={`wa-composer-permission${active || liveEngaged ? " is-running" : ""}`}>
             <ConversationPermission
               {...activePermission}

@@ -3272,49 +3272,86 @@ describe("SidePanelChat P1 agent-centric flows", () => {
 
   it("prompts immediately with Live settings shortcut without connecting when Live API key is not configured", async () => {
     const user = userEvent.setup();
+    const sharedProps = props();
     const startLive = vi.fn();
+    const sharedAgentSource = source({ startLive });
     const onOpenSettings = vi.fn();
-    render(
+    let configured = false;
+    const readinessSource = {
+      async load() {
+        return {
+          status: { providerConfigured: true },
+          liveVideoEnabled: true,
+          liveConfigured: configured,
+          liveReadinessReason: configured ? undefined : ("missing_api_key" as const),
+        };
+      },
+    };
+    const { rerender } = render(
       <SidePanelChat
-        {...props()}
-        agentSource={source({ startLive })}
+        {...sharedProps}
+        agentSource={sharedAgentSource}
         onOpenSettings={onOpenSettings}
-        readinessSource={{
-          async load() {
-            return {
-              status: { providerConfigured: true },
-              liveVideoEnabled: true,
-              liveConfigured: false,
-              liveReadinessReason: "missing_api_key",
-            };
-          },
-        }}
+        readinessRevision={0}
+        readinessSource={readinessSource}
       />,
     );
 
     const liveButton = await screen.findByRole("button", {
       name: "开启 Live（需先配置 Google Gemini API Key）",
     });
+    expect(liveButton).toHaveClass("is-unconfigured");
+    expect(liveButton).toHaveAttribute("data-live-configured", "false");
+    expect(liveButton).not.toHaveAttribute("aria-pressed");
+    expect(liveButton.querySelector(".wa-composer-live-setup-dot")).not.toBeNull();
+
     await user.click(liveButton);
 
     expect(startLive).not.toHaveBeenCalled();
     expect(liveButton).toHaveAttribute("data-live-status", "idle");
     const alert = await screen.findByRole("alert");
+    expect(alert).toHaveClass("is-setup-guide");
     expect(alert).toHaveTextContent("Live 模式尚未配置 Google Gemini API Key");
     expect(alert).not.toHaveTextContent("尚未配置模型");
 
     const openLiveBtn = within(alert).getByRole("button", { name: "打开 Live 设置" });
+    expect(openLiveBtn).toHaveClass("wa-error-action-primary");
     await user.click(openLiveBtn);
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
 
-    // Dismissing and clicking Live again immediately re-shows the prompt
-    await user.click(within(alert).getByRole("button", { name: "关闭错误提示" }));
+    // Clicking the unconfigured Live button while the setup guide is open toggles it closed cleanly
+    await user.click(liveButton);
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+
+    // Clicking again re-opens the prompt; dismissing via close button also allows re-showing
+    await user.click(liveButton);
+    const reopened = await screen.findByRole("alert");
+    await user.click(within(reopened).getByRole("button", { name: "关闭错误提示" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     await user.click(liveButton);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Live 模式尚未配置 Google Gemini API Key",
     );
     expect(startLive).not.toHaveBeenCalled();
+
+    // Once Live becomes configured, the stale setup prompt auto-dismisses and the dot disappears
+    configured = true;
+    rerender(
+      <SidePanelChat
+        {...sharedProps}
+        agentSource={sharedAgentSource}
+        onOpenSettings={onOpenSettings}
+        readinessRevision={1}
+        readinessSource={readinessSource}
+      />,
+    );
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    const readyLiveButton = await screen.findByRole("button", {
+      name: "手动开启 Gemini Live 实时看屏会话（默认关麦）",
+    });
+    expect(readyLiveButton).not.toHaveClass("is-unconfigured");
+    expect(readyLiveButton).toHaveAttribute("data-live-configured", "true");
+    expect(readyLiveButton.querySelector(".wa-composer-live-setup-dot")).toBeNull();
   });
 
   it("flushes debounced unsent draft on unmount and restores it across Side Panel reopen and extension disable/enable", async () => {
