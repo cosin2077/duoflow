@@ -156,4 +156,147 @@ describe("ManagedWebSocket", () => {
       vi.useRealTimers();
     }
   });
+
+  it("preserves exponential backoff, reports errors, and uses close code 4002 when onOpen fails", async () => {
+    vi.useFakeTimers();
+    try {
+      const sockets: FakeWebSocket[] = [];
+      const errors: string[] = [];
+      let resolveCalls = 0;
+
+      const managed = new ManagedWebSocket({
+        resolveUrl: async () => {
+          resolveCalls += 1;
+          return { ok: true, url: `wss://example.test/ws?n=${resolveCalls}` };
+        },
+        createWebSocket: () => {
+          const ws = new FakeWebSocket();
+          sockets.push(ws);
+          queueMicrotask(() => ws.open());
+          return ws;
+        },
+        random: () => 0.5, // jitterFactor = 1.0
+        onOpen: async () => {
+          throw new Error("No tab with id: 42");
+        },
+        onConnectError: (error) => {
+          errors.push(error instanceof Error ? error.message : String(error));
+        },
+        onMessage: () => undefined,
+      });
+
+      expect(await managed.ensureConnected()).toBe(false);
+      expect(resolveCalls).toBe(1);
+      expect(sockets[0]?.closedWith?.code).toBe(4002);
+      expect(errors).toEqual(["No tab with id: 42"]);
+
+      managed.scheduleReconnect();
+
+      // 1st retry after 1s -> fails -> next delay must be 2s (NOT reset to 1s!)
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(resolveCalls).toBe(2);
+      expect(sockets[1]?.closedWith?.code).toBe(4002);
+
+      // After 1.5s, 2nd retry must NOT have fired yet
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(resolveCalls).toBe(2);
+
+      // At 2s total, 2nd retry fires -> next delay must be 4s
+      await vi.advanceTimersByTimeAsync(500);
+      expect(resolveCalls).toBe(3);
+
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect(resolveCalls).toBe(3);
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(resolveCalls).toBe(4);
+      expect(errors).toHaveLength(4);
+
+      managed.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps escalating backoff on rapid post-open disconnects and resets only after stable duration", async () => {
+    vi.useFakeTimers();
+    try {
+      const sockets: FakeWebSocket[] = [];
+      let attempts = 0;
+
+      const managed = new ManagedWebSocket({
+        resolveUrl: async () => {
+          attempts += 1;
+          return { ok: true, url: "wss://example.test/ws" };
+        },
+        createWebSocket: () => {
+          const ws = new FakeWebSocket();
+          sockets.push(ws);
+          queueMicrotask(() => ws.open());
+          return ws;
+        },
+        random: () => 0.5, // jitterFactor = 1.0
+        stableConnectionMs: 10_000,
+        heartbeatMs: 30_000,
+        onMessage: () => undefined,
+      });
+
+      expect(await managed.ensureConnected()).toBe(true);
+      expect(attempts).toBe(1);
+
+      // Drops after 500ms (< 10s stable threshold) -> backoff 1s
+      await vi.advanceTimersByTimeAsync(500);
+      sockets[0]?.close(1006, "Abnormal closure");
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(attempts).toBe(2);
+
+      // Drops again after 500ms (< 10s) -> backoff escalates to 2s
+      await vi.advanceTimersByTimeAsync(500);
+      sockets[1]?.close(1006, "Abnormal closure");
+
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(attempts).toBe(2);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(attempts).toBe(3);
+
+      // Stays open for >= 10s -> backoff resets to 0, so next disconnect retries in 1s
+      await vi.advanceTimersByTimeAsync(10_000);
+      sockets[2]?.close(1006, "Later drop");
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(attempts).toBe(4);
+
+      managed.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails fast when socket closes during initial connect handshake without firing error", async () => {
+    vi.useFakeTimers();
+    try {
+      const errors: string[] = [];
+      const managed = new ManagedWebSocket({
+        resolveUrl: async () => ({ ok: true, url: "wss://example.test/ws" }),
+        createWebSocket: () => {
+          const ws = new FakeWebSocket();
+          queueMicrotask(() => ws.close(1006, "Proxy rejected"));
+          return ws;
+        },
+        requestTimeoutMs: 8_000,
+        onConnectError: (error) => {
+          errors.push(error instanceof Error ? error.message : String(error));
+        },
+        onMessage: () => undefined,
+      });
+
+      const connected = await managed.ensureConnected();
+      expect(connected).toBe(false);
+      expect(errors[0]).toContain("WebSocket closed during connect (1006: Proxy rejected)");
+      managed.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

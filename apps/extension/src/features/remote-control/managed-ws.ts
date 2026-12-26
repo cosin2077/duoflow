@@ -27,10 +27,12 @@ export interface ManagedWebSocketOptions {
   readonly pongTimeoutMs?: number;
   readonly requestTimeoutMs?: number;
   readonly maxReconnectDelayMs?: number;
+  readonly stableConnectionMs?: number;
   readonly random?: () => number;
   readonly onOpen?: (context: { isReconnect: boolean }) => Promise<void> | void;
   readonly onMessage: (raw: string) => void;
   readonly onClose?: (code: number | undefined, reason: string) => void;
+  readonly onConnectError?: (error: unknown) => void;
   readonly onFatalError?: (reason: string) => void;
 }
 
@@ -39,8 +41,10 @@ const DEFAULT_HEARTBEAT_MS = 18_000;
 const DEFAULT_PONG_TIMEOUT_MS = 10_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 8_000;
 const DEFAULT_MAX_RECONNECT_DELAY_MS = 60_000;
+const DEFAULT_STABLE_CONNECTION_MS = 10_000;
 const CLOSE_CODE_REPLACED = 4000;
 const CLOSE_CODE_HEARTBEAT_TIMEOUT = 4001;
+const CLOSE_CODE_HANDSHAKE_FAILED = 4002;
 
 /**
  * Reusable MV3-friendly WebSocket transport with:
@@ -67,6 +71,7 @@ export class ManagedWebSocket {
   private connectingPromise: Promise<boolean> | undefined;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private pongTimer: ReturnType<typeof setTimeout> | undefined;
+  private stableTimer: ReturnType<typeof setTimeout> | undefined;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private reconnectFailures = 0;
   private heartbeatMs: number;
@@ -100,13 +105,31 @@ export class ManagedWebSocket {
     if (this.state === "stopped" || this.lifecycle.signal.aborted) return false;
     if (this.isOpen()) return true;
     if (this.connectingPromise) return this.connectingPromise;
+    const hadScheduledReconnect = this.reconnectTimer !== undefined;
+    if (this.reconnectTimer !== undefined) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = undefined;
+    }
     const attemptEpoch = ++this.epoch;
     this.state = "connecting";
-    this.connectingPromise = this.connect(attemptEpoch).finally(() => {
-      if (this.epoch === attemptEpoch) {
-        this.connectingPromise = undefined;
-      }
-    });
+    this.connectingPromise = this.connect(attemptEpoch)
+      .then((connected) => {
+        if (
+          !connected &&
+          hadScheduledReconnect &&
+          this.epoch === attemptEpoch &&
+          this.state !== "stopped" &&
+          !this.lifecycle.signal.aborted
+        ) {
+          this.scheduleReconnect();
+        }
+        return connected;
+      })
+      .finally(() => {
+        if (this.epoch === attemptEpoch) {
+          this.connectingPromise = undefined;
+        }
+      });
     return this.connectingPromise;
   }
 
@@ -239,6 +262,9 @@ export class ManagedWebSocket {
           return false;
         }
         this.state = "idle";
+        if (resolved.reason) {
+          this.options.onConnectError?.(new Error(resolved.reason));
+        }
         return false;
       }
 
@@ -256,13 +282,26 @@ export class ManagedWebSocket {
           cleanup();
           reject(new Error("WebSocket connect failed"));
         };
+        const onClose = (event: unknown) => {
+          cleanup();
+          const closeEvent = event as { code?: unknown; reason?: unknown } | undefined;
+          const code = typeof closeEvent?.code === "number" ? closeEvent.code : undefined;
+          const reason = typeof closeEvent?.reason === "string" ? closeEvent.reason : "";
+          reject(
+            new Error(
+              `WebSocket closed during connect (${code ?? "unknown"}${reason ? `: ${reason}` : ""})`,
+            ),
+          );
+        };
         const cleanup = () => {
           clearTimeout(timer);
           ws?.removeEventListener("open", onOpen);
           ws?.removeEventListener("error", onError);
+          ws?.removeEventListener("close", onClose);
         };
         ws?.addEventListener("open", onOpen);
         ws?.addEventListener("error", onError);
+        ws?.addEventListener("close", onClose);
       });
 
       if (this.epoch !== attemptEpoch || this.lifecycle.signal.aborted) {
@@ -276,28 +315,35 @@ export class ManagedWebSocket {
 
       this.socket = ws;
       this.state = "open";
-      this.reconnectFailures = 0;
       const isReconnect = this.hasConnectedOnce;
-      this.hasConnectedOnce = true;
       this.attachSocketListeners(ws, attemptEpoch);
-      this.startHeartbeat();
 
       await this.options.onOpen?.({ isReconnect });
-      return this.epoch === attemptEpoch && this.isOpen();
-    } catch {
+      if (this.epoch !== attemptEpoch || !this.isOpen()) {
+        return false;
+      }
+      this.hasConnectedOnce = true;
+      this.startHeartbeat();
+      this.armStableConnectionReset(attemptEpoch);
+      return true;
+    } catch (error) {
+      this.options.onConnectError?.(error);
       if (ws && this.socket === ws) {
         this.socket = undefined;
       }
       if (ws) {
         try {
-          ws.close(1000, "Handshake failed");
+          ws.close(CLOSE_CODE_HANDSHAKE_FAILED, "Handshake failed");
         } catch {
           // Ignore cleanup close errors.
         }
       }
       if (this.epoch === attemptEpoch && this.state !== "stopped") {
         this.state = "idle";
-        this.clearTimers();
+        this.clearConnectionTimers();
+        this.rejectAllPending(
+          error instanceof Error ? error : new Error("WebSocket handshake failed"),
+        );
       }
       return false;
     }
@@ -370,7 +416,25 @@ export class ManagedWebSocket {
     }, timeoutMs);
   }
 
-  private clearTimers(): void {
+  private armStableConnectionReset(attemptEpoch: number): void {
+    if (this.stableTimer !== undefined) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = undefined;
+    }
+    const stableMs = Math.max(0, this.options.stableConnectionMs ?? DEFAULT_STABLE_CONNECTION_MS);
+    if (stableMs === 0) {
+      this.reconnectFailures = 0;
+      return;
+    }
+    this.stableTimer = setTimeout(() => {
+      this.stableTimer = undefined;
+      if (this.epoch === attemptEpoch && this.isOpen()) {
+        this.reconnectFailures = 0;
+      }
+    }, stableMs);
+  }
+
+  private clearConnectionTimers(): void {
     if (this.heartbeatTimer !== undefined) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = undefined;
@@ -379,6 +443,14 @@ export class ManagedWebSocket {
       clearTimeout(this.pongTimer);
       this.pongTimer = undefined;
     }
+    if (this.stableTimer !== undefined) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = undefined;
+    }
+  }
+
+  private clearTimers(): void {
+    this.clearConnectionTimers();
     if (this.reconnectTimer !== undefined) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = undefined;

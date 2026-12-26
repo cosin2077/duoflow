@@ -390,4 +390,85 @@ describe("RemoteControlWsClient", () => {
     expect(ws.sent.some((m) => m.type === "task.accept")).toBe(false);
     client.stop();
   });
+
+  it("skips malformed endpoints and caps client.hello to 100 endpoints while preserving __agent__", async () => {
+    const ws = new MockWebSocket();
+    const connectErrors: string[] = [];
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/remote-control/ws-ticket")) {
+        return new Response(
+          JSON.stringify({ ok: true, ticket: "wst_cap", expiresAt: Date.now() + 30_000 }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const malformed = {
+      ...makeEndpoint("bad"),
+      tab: { ...makeEndpoint("bad").tab, url: "x".repeat(5_000) },
+    };
+    const manyTabs = Array.from({ length: 105 }, (_, i) => makeEndpoint(String(i + 1)));
+    const agentEndpoint: RemoteEndpoint = {
+      ...makeEndpoint("__agent__"),
+      documentId: "agent:ext:client-1",
+      capabilities: ["direct-chat", "a2a-context"],
+      tab: {
+        tabId: "__agent__",
+        host: "",
+        url: "",
+        title: "Agent",
+        state: "idle",
+        activeConvId: "",
+        recentConversations: [],
+      },
+    };
+
+    const client = new RemoteControlWsClient({
+      clientId: "ext:client-1",
+      settings: async () => SETTINGS,
+      endpoints: async () => [malformed, ...manyTabs, agentEndpoint],
+      persistClaim: async () => undefined,
+      prepareTarget: async () => ({ tabId: "1", convId: "conv-1" }),
+      openTarget: async () => undefined,
+      openingTaskId: () => "",
+      clearOpeningTaskId: async () => undefined,
+      commitAcceptance: async () => undefined,
+      discardPrepared: async () => undefined,
+      allocateSequence: async () => 1,
+      execute: async () => undefined,
+      onConnectError: (error) => {
+        connectErrors.push(error instanceof Error ? error.message : String(error));
+      },
+      fetch: fetchMock as unknown as typeof fetch,
+      createWebSocket: () => {
+        queueMicrotask(() => ws.open());
+        return ws;
+      },
+    });
+
+    const startPromise = client.start();
+    await vi.waitFor(() => {
+      expect(ws.sent.some((m) => m.type === "client.hello")).toBe(true);
+    });
+    const hello = ws.sent.find((m) => m.type === "client.hello") as {
+      requestId?: string;
+      endpoints?: RemoteEndpoint[];
+    };
+    ws.emitMessage({
+      type: "ack",
+      requestId: hello?.requestId,
+      ok: true,
+      data: { clientId: "ext:client-1", count: hello?.endpoints?.length ?? 0 },
+    });
+    await startPromise;
+
+    expect(connectErrors.some((msg) => msg.includes("Skipped invalid remote endpoint (bad)"))).toBe(
+      true,
+    );
+    expect(hello.endpoints).toHaveLength(100);
+    expect(hello.endpoints?.some((ep) => ep.tab.tabId === "__agent__")).toBe(true);
+    expect(hello.endpoints?.some((ep) => ep.tab.tabId === "bad")).toBe(false);
+    client.stop();
+  });
 });

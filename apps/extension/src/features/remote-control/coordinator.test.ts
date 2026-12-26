@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import {
   AgentRunSchema,
   createId,
+  RemoteEndpointSchema,
   RemoteEventRequestSchema,
   type RemoteTask,
   RemoteTaskSchema,
@@ -1524,9 +1525,7 @@ describe("RemoteControlCoordinator", () => {
     });
 
     const internal = coordinator as unknown as {
-      buildEndpoints(
-        clientId: string,
-      ): Promise<
+      buildEndpoints(clientId: string): Promise<
         Array<{
           tab: { tabId: string };
           capabilities?: string[];
@@ -1630,6 +1629,152 @@ describe("RemoteControlCoordinator", () => {
       });
       expect(rpcCreated.tabId).toBe("__agent__");
       expect((rpcCreated.conversation as { origin: string }).origin).toBe("remote");
+    } finally {
+      database.close();
+    }
+  });
+
+  it("isolates stale tabs, truncates overlong fields, and caps buildEndpoints at 100 including __agent__", async () => {
+    const database = new DuoFlowDatabase(`test-remote-build-endpoints-${Date.now()}`);
+    const documents = new DocumentRegistry();
+    const diagnostics: Array<{ stage: string; message: string }> = [];
+    const now = Date.now();
+
+    // Register 105 tabs, including a stale tab (404), an invalid URL tab (1), and an overlong URL/title tab (2)
+    documents.registerNew({
+      tabId: 404,
+      frameId: 0,
+      documentId: "doc-stale",
+      url: "https://stale.example.test/",
+      registeredAt: now + 500,
+    });
+    documents.registerNew({
+      tabId: 1,
+      frameId: 0,
+      documentId: "doc-invalid-url",
+      url: "not a valid url",
+      registeredAt: now + 400,
+    });
+    documents.registerNew({
+      tabId: 2,
+      frameId: 0,
+      documentId: "doc-overlong",
+      url: `https://long.example.test/${"a".repeat(5_000)}`,
+      registeredAt: now + 300,
+    });
+    for (let i = 10; i < 112; i += 1) {
+      documents.registerNew({
+        tabId: i,
+        frameId: 0,
+        documentId: `doc-${i}`,
+        url: `https://site-${i}.example.test/page`,
+        registeredAt: now + i,
+      });
+    }
+
+    const longConvId = createId("conversation");
+    await database.conversations.put({
+      id: longConvId,
+      title: "T".repeat(600),
+      messageIds: [],
+      createdAt: now,
+      updatedAt: now,
+      revision: 1,
+    });
+    await database.runs.put(
+      AgentRunSchema.parse({
+        id: createId("run"),
+        sessionId: createId("session"),
+        conversationId: longConvId,
+        target: {
+          tabId: 2,
+          frameId: 0,
+          documentId: "doc-overlong",
+          url: "https://long.example.test/",
+          navigationEpoch: 1,
+        },
+        status: "running",
+        mode: "guarded",
+        source: "user",
+        createdAt: now,
+        updatedAt: now,
+        revision: 1,
+        eventSequence: 0,
+      }),
+    );
+
+    const coordinator = new RemoteControlCoordinator({
+      extensionId: "ext-resilient",
+      database,
+      documents,
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () => {
+        const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+        return {
+          ...snapshot,
+          permissions: {
+            ...snapshot.permissions,
+            remoteControl: {
+              ...snapshot.permissions.remoteControl,
+              clientName: "C".repeat(350),
+            },
+          },
+        };
+      },
+      remoteTasks: new RemoteControlTaskRepository(database),
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async (id) => database.runs.get(id),
+        transition: async () => ({}) as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => ({}) as never,
+      tabs: {
+        create: async () => ({ id: 999 }),
+        remove: async () => undefined,
+        get: async (tabId) => {
+          if (tabId === 404) throw new Error("No tab with id: 404.");
+          if (tabId === 2) return { title: "X".repeat(1_500) };
+          return { title: `Tab ${tabId}` };
+        },
+        queryActive: async () => [],
+      },
+      createConversationRepository: () => ({ get: async () => undefined }) as never,
+      reportDiagnostic: (stage, error) => {
+        diagnostics.push({
+          stage,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      },
+    });
+
+    const internal = coordinator as unknown as {
+      buildEndpoints(clientId: string): Promise<Array<unknown>>;
+    };
+
+    try {
+      const endpoints = await internal.buildEndpoints("ext-resilient:c1");
+      // Stale tab 404 was skipped and pruned from DocumentRegistry
+      expect(documents.get(404, 0)).toBeUndefined();
+      expect(diagnostics.some((d) => d.stage === "remote-control:build-endpoint")).toBe(true);
+
+      // Total endpoints never exceed server max(100) and always include __agent__
+      expect(endpoints.length).toBeLessThanOrEqual(100);
+      const parsed = endpoints.map((ep) => RemoteEndpointSchema.parse(ep));
+      expect(parsed.some((ep) => ep.tab.tabId === "__agent__")).toBe(true);
+      expect(parsed.some((ep) => ep.tab.tabId === "404")).toBe(false);
+
+      // Tab 2 (active run + overlong URL/title/conversation title) was preserved and truncated cleanly
+      const tab2 = parsed.find((ep) => ep.tab.tabId === "2");
+      expect(tab2).toBeDefined();
+      expect(tab2?.clientName.length).toBe(200);
+      expect(tab2?.tab.url.length).toBe(4_096);
+      expect(tab2?.tab.title.length).toBe(1_000);
+      expect(tab2?.tab.recentConversations[0]?.title.length).toBe(300);
+
+      // Tab 1 (invalid URL) did not throw
+      const tab1 = parsed.find((ep) => ep.tab.tabId === "1");
+      expect(tab1?.tab.host).toBe("");
     } finally {
       database.close();
     }

@@ -1,4 +1,5 @@
 import {
+  isRemoteAgentTabId,
   type RemoteEndpoint,
   RemoteEndpointSchema,
   RemotePublicTaskSchema,
@@ -23,6 +24,7 @@ type EventType = "running" | "completed" | "failed" | "cancelled" | "uncertain";
 
 const MAX_SEEN_TASKS = 500;
 const REQUEST_TIMEOUT_MS = 8_000;
+const MAX_HELLO_ENDPOINTS = 100;
 
 function withoutOpeningMarker(endpoint: RemoteEndpoint): RemoteEndpoint {
   try {
@@ -81,8 +83,10 @@ export interface RemoteControlWsClientOptions extends RemoteControlClientOptions
   readonly clientName?: () => Promise<string>;
   readonly heartbeatMs?: number;
   readonly pongTimeoutMs?: number;
+  readonly stableConnectionMs?: number;
   readonly random?: () => number;
   readonly onReconnect?: () => Promise<void> | void;
+  readonly onConnectError?: (error: unknown) => void;
   readonly onFatalAuthError?: (reason: string) => void;
   readonly handleRpc?: (
     method: RemoteWsRpcMethod,
@@ -113,14 +117,15 @@ export class RemoteControlWsClient {
       ...(options.createWebSocket ? { createWebSocket: options.createWebSocket } : {}),
       ...(options.heartbeatMs !== undefined ? { heartbeatMs: options.heartbeatMs } : {}),
       ...(options.pongTimeoutMs !== undefined ? { pongTimeoutMs: options.pongTimeoutMs } : {}),
+      ...(options.stableConnectionMs !== undefined
+        ? { stableConnectionMs: options.stableConnectionMs }
+        : {}),
       ...(options.requestTimeoutMs !== undefined
         ? { requestTimeoutMs: options.requestTimeoutMs }
         : {}),
       ...(options.random ? { random: options.random } : {}),
       onOpen: async ({ isReconnect }) => {
-        const endpoints = (await this.options.endpoints()).map((input) =>
-          RemoteEndpointSchema.parse(input),
-        );
+        const endpoints = this.parseHelloEndpoints(await this.options.endpoints());
         await this.sendHello(endpoints);
         await this.handoffOpeningEndpoints(endpoints);
         if (isReconnect) {
@@ -130,6 +135,7 @@ export class RemoteControlWsClient {
       onMessage: (raw) => {
         void this.handleServerMessage(raw);
       },
+      ...(options.onConnectError ? { onConnectError: options.onConnectError } : {}),
       ...(options.onFatalAuthError ? { onFatalError: options.onFatalAuthError } : {}),
     });
   }
@@ -164,15 +170,14 @@ export class RemoteControlWsClient {
     const settings = await this.options.settings();
     if (!settings.url) return;
     if (this.transport.isOpen()) {
-      const endpoints = (await this.options.endpoints()).map((input) =>
-        RemoteEndpointSchema.parse(input),
-      );
+      const endpoints = this.parseHelloEndpoints(await this.options.endpoints());
       await this.sendHello(endpoints);
       await this.handoffOpeningEndpoints(endpoints);
       return;
     }
     const connected = await this.transport.ensureConnected();
     if (!connected && !this.isStopped()) {
+      this.transport.scheduleReconnect();
       await this.httpFallback.pull();
     }
   }
@@ -370,13 +375,43 @@ export class RemoteControlWsClient {
       };
     }
     if (!ticketRes.ok) {
-      return { ok: false as const, fatal: false };
+      return {
+        ok: false as const,
+        fatal: false,
+        reason: `Remote Control ws-ticket failed (HTTP ${ticketRes.status})`,
+      };
     }
     const { ticket } = RemoteWsTicketResponseSchema.parse(await ticketRes.json());
     const wsUrl = new URL(serverApiUrl(settings.url, "/remote-control/ws"));
     wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
     wsUrl.searchParams.set("ticket", ticket);
     return { ok: true as const, url: wsUrl.href };
+  }
+
+  private parseHelloEndpoints(rawEndpoints: RemoteEndpoint[]): RemoteEndpoint[] {
+    const valid: RemoteEndpoint[] = [];
+    for (const input of rawEndpoints) {
+      const parsed = RemoteEndpointSchema.safeParse(input);
+      if (parsed.success) {
+        valid.push(parsed.data);
+      } else {
+        const tabId =
+          input && typeof input === "object" && "tab" in input
+            ? String((input as { tab?: { tabId?: unknown } }).tab?.tabId ?? "unknown")
+            : "unknown";
+        const issue = parsed.error.issues[0]?.message ?? "invalid endpoint";
+        this.options.onConnectError?.(
+          new Error(`Skipped invalid remote endpoint (${tabId}): ${issue}`),
+        );
+      }
+    }
+    if (valid.length <= MAX_HELLO_ENDPOINTS) {
+      return valid;
+    }
+    const agentEndpoints = valid.filter((ep) => isRemoteAgentTabId(ep.tab.tabId));
+    const tabEndpoints = valid.filter((ep) => !isRemoteAgentTabId(ep.tab.tabId));
+    const tabLimit = Math.max(0, MAX_HELLO_ENDPOINTS - agentEndpoints.length);
+    return [...tabEndpoints.slice(0, tabLimit), ...agentEndpoints].slice(0, MAX_HELLO_ENDPOINTS);
   }
 
   private async sendHello(endpoints: RemoteEndpoint[]): Promise<void> {

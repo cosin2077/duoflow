@@ -46,6 +46,53 @@ import { RemoteControlWsClient } from "./ws-client";
 
 type RemoteTerminalType = "completed" | "failed" | "cancelled";
 
+const MAX_REMOTE_ENDPOINTS = 100;
+const MAX_REMOTE_CLIENT_NAME_CHARS = 200;
+const MAX_REMOTE_HOST_CHARS = 512;
+const MAX_REMOTE_URL_CHARS = 4_096;
+const MAX_REMOTE_TITLE_CHARS = 1_000;
+const MAX_REMOTE_CONVERSATION_TITLE_CHARS = 300;
+const MAX_REMOTE_STATE_CHARS = 32;
+const MAX_REMOTE_CONV_ID_CHARS = 200;
+
+function truncateText(value: string, maxChars: number): string {
+  return value.length <= maxChars ? value : value.slice(0, maxChars);
+}
+
+function safeHostFromUrl(rawUrl: string): string {
+  try {
+    return truncateText(new URL(rawUrl).host.toLowerCase(), MAX_REMOTE_HOST_CHARS);
+  } catch {
+    return "";
+  }
+}
+
+function isMissingTabError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /no tab with id/i.test(message) || /tab.*not found/i.test(message);
+}
+
+function isActiveRunStatus(status: string): boolean {
+  return !["created", "completed", "failed", "aborted"].includes(status);
+}
+
+function sanitizeConversationSummaries(
+  conversations: Array<{ id: string; title: string; updatedAt: number } | undefined>,
+) {
+  return conversations.flatMap((conversation) => {
+    if (conversation === undefined) return [];
+    const id = conversation.id.trim();
+    if (!id || id.length > MAX_REMOTE_CONV_ID_CHARS) return [];
+    return [
+      {
+        id,
+        title: truncateText(conversation.title ?? "", MAX_REMOTE_CONVERSATION_TITLE_CHARS),
+        updatedAt: Math.max(0, Math.trunc(Number(conversation.updatedAt) || 0)),
+      },
+    ];
+  });
+}
+
 /**
  * 远程任务里的 URL 一律先过这一道：只放行不带凭据的 HTTP(S)。
  * 导航授权与建标签页两条入口共用，避免策略分叉（file:// 的 origin 都是 "null"，
@@ -606,9 +653,14 @@ export class RemoteControlCoordinator {
     );
     const conversations = await this.options.database.conversations.bulkGet(conversationIds);
     const latest = sorted[0];
+    const safeClientName = truncateText(clientName, MAX_REMOTE_CLIENT_NAME_CHARS);
+    const state =
+      latest && !["completed", "failed", "aborted"].includes(latest.status)
+        ? latest.status
+        : "idle";
     return {
       clientId,
-      clientName,
+      clientName: safeClientName,
       documentId: binding.chromeDocumentId ?? binding.documentId,
       a2aVersion: "1.0",
       documentSequence: await getRemoteDocumentSequence(
@@ -618,25 +670,12 @@ export class RemoteControlCoordinator {
       ),
       tab: {
         tabId: String(binding.tabId),
-        host: new URL(binding.url).host.toLowerCase(),
-        url: binding.url,
-        title: tab.title ?? "",
-        state:
-          latest && !["completed", "failed", "aborted"].includes(latest.status)
-            ? latest.status
-            : "idle",
-        activeConvId: latest?.conversationId ?? "",
-        recentConversations: conversations.flatMap((conversation) =>
-          conversation === undefined
-            ? []
-            : [
-                {
-                  id: conversation.id,
-                  title: conversation.title,
-                  updatedAt: conversation.updatedAt,
-                },
-              ],
-        ),
+        host: safeHostFromUrl(binding.url),
+        url: truncateText(binding.url, MAX_REMOTE_URL_CHARS),
+        title: truncateText(tab.title ?? "", MAX_REMOTE_TITLE_CHARS),
+        state: truncateText(state, MAX_REMOTE_STATE_CHARS),
+        activeConvId: truncateText(latest?.conversationId ?? "", MAX_REMOTE_CONV_ID_CHARS),
+        recentConversations: sanitizeConversationSummaries(conversations),
       },
     };
   }
@@ -652,12 +691,20 @@ export class RemoteControlCoordinator {
       this.options.loadSettings(),
     ]);
     const tabRuns = allRuns.filter((run) => run.target?.tabId === tabId);
-    return this.buildEndpointFromBinding(
-      clientId,
-      snapshot.permissions.remoteControl.clientName,
-      binding,
-      tabRuns,
-    );
+    try {
+      return await this.buildEndpointFromBinding(
+        clientId,
+        snapshot.permissions.remoteControl.clientName,
+        binding,
+        tabRuns,
+      );
+    } catch (error) {
+      if (isMissingTabError(error)) {
+        this.options.documents.removeTab(tabId);
+      }
+      this.report("remote-control:build-endpoint", error);
+      return undefined;
+    }
   }
 
   private async buildAgentEndpoint(
@@ -672,13 +719,11 @@ export class RemoteControlCoordinator {
       ...new Set(tablessRuns.map(({ conversationId }) => conversationId)),
     ].slice(0, 20);
     const conversations = await this.options.database.conversations.bulkGet(conversationIds);
-    const activeRun = tablessRuns.find(
-      (run) => !["created", "completed", "failed", "aborted"].includes(run.status),
-    );
+    const activeRun = tablessRuns.find((run) => isActiveRunStatus(run.status));
     const latest = activeRun ?? tablessRuns[0];
     return {
       clientId,
-      clientName,
+      clientName: truncateText(clientName, MAX_REMOTE_CLIENT_NAME_CHARS),
       documentId: `agent:${clientId}`,
       a2aVersion: "1.0",
       capabilities: ["direct-chat", "a2a-context"],
@@ -688,19 +733,9 @@ export class RemoteControlCoordinator {
         host: "",
         url: "",
         title: "Agent",
-        state: activeRun ? activeRun.status : "idle",
-        activeConvId: latest?.conversationId ?? "",
-        recentConversations: conversations.flatMap((conversation) =>
-          conversation === undefined
-            ? []
-            : [
-                {
-                  id: conversation.id,
-                  title: conversation.title,
-                  updatedAt: conversation.updatedAt,
-                },
-              ],
-        ),
+        state: truncateText(activeRun ? activeRun.status : "idle", MAX_REMOTE_STATE_CHARS),
+        activeConvId: truncateText(latest?.conversationId ?? "", MAX_REMOTE_CONV_ID_CHARS),
+        recentConversations: sanitizeConversationSummaries(conversations),
       },
     };
   }
@@ -723,18 +758,47 @@ export class RemoteControlCoordinator {
       }
       list.push(run);
     }
+    const maxTabEndpoints = MAX_REMOTE_ENDPOINTS - 1;
+    const prioritizedBindings =
+      unique.length <= maxTabEndpoints
+        ? unique
+        : [...unique]
+            .sort((left, right) => {
+              const leftRuns = runsByTab.get(left.tabId) ?? [];
+              const rightRuns = runsByTab.get(right.tabId) ?? [];
+              const leftActive = leftRuns.some((run) => isActiveRunStatus(run.status)) ? 1 : 0;
+              const rightActive = rightRuns.some((run) => isActiveRunStatus(run.status)) ? 1 : 0;
+              if (leftActive !== rightActive) return rightActive - leftActive;
+              const leftLatest = leftRuns.reduce((max, run) => Math.max(max, run.updatedAt), 0);
+              const rightLatest = rightRuns.reduce((max, run) => Math.max(max, run.updatedAt), 0);
+              if (leftLatest !== rightLatest) return rightLatest - leftLatest;
+              return right.registeredAt - left.registeredAt;
+            })
+            .slice(0, maxTabEndpoints);
+
     const clientName = snapshot.permissions.remoteControl.clientName;
-    const [agentEndpoint, ...tabEndpoints] = await Promise.all([
+    const [agentEndpoint, ...rawTabEndpoints] = await Promise.all([
       this.buildAgentEndpoint(clientId, clientName, allRuns),
-      ...unique.map((binding) =>
-        this.buildEndpointFromBinding(
-          clientId,
-          clientName,
-          binding,
-          runsByTab.get(binding.tabId) ?? [],
-        ),
-      ),
+      ...prioritizedBindings.map(async (binding) => {
+        try {
+          return await this.buildEndpointFromBinding(
+            clientId,
+            clientName,
+            binding,
+            runsByTab.get(binding.tabId) ?? [],
+          );
+        } catch (error) {
+          if (isMissingTabError(error)) {
+            this.options.documents.removeTab(binding.tabId);
+          }
+          this.report("remote-control:build-endpoint", error);
+          return undefined;
+        }
+      }),
     ]);
+    const tabEndpoints = rawTabEndpoints.filter(
+      (endpoint): endpoint is RemoteEndpoint => endpoint !== undefined,
+    );
     return [...tabEndpoints, agentEndpoint];
   }
 
@@ -1180,6 +1244,10 @@ export class RemoteControlCoordinator {
       new RemoteControlWsClient({
         ...options,
         onReconnect: () => this.replayOutbox(),
+        onConnectError: (error) => {
+          console.warn("[duoflow:remote-control] ws connect/handshake failed:", error);
+          this.report("remote-control:ws-connect", error);
+        },
         onFatalAuthError: (reason) => this.report("remote-control:auth-failed", new Error(reason)),
         handleRpc: (method, params) => this.handleClientRpc(method, params),
       })
