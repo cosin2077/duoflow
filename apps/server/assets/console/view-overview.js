@@ -50,6 +50,7 @@ function computeOverviewData(ctx) {
   const server = ov.server || { version: "", uptime: 0, capabilities: [] };
   const configSync = ov.configSync || { found: false, historyCount: 0 };
   const archives = ov.archives || { count: 0 };
+  const evals = ov.evals || { totalRuns: 0, suiteCount: 0, latestBySuite: [] };
   const totalTasks = Object.values(remote.statusCounts || {}).reduce(
     (sum, n) => sum + Number(n || 0),
     0,
@@ -90,6 +91,7 @@ function computeOverviewData(ctx) {
     server,
     configSync,
     archives,
+    evals,
     totalTasks,
     runningTasks,
     finishedTasks,
@@ -203,6 +205,46 @@ function renderCapabilitiesMarkup(capabilities) {
   return caps
     .map((cap) => `<span class="df-cap-chip">${icon("cpu")}<span>${esc(cap)}</span></span>`)
     .join("");
+}
+
+function renderEvalsSnapshotMarkup(evals) {
+  const suites = Array.isArray(evals?.latestBySuite) ? evals.latestBySuite : [];
+  if (suites.length === 0) return "";
+  return `
+    <div class="df-ov-evals-grid">
+      ${suites
+        .slice(0, 6)
+        .map((s) => {
+          const rate =
+            s.blocked > 0 && s.reachablePassRate !== null ? s.reachablePassRate : s.passRate;
+          const pct = `${(Number(rate || 0) * 100).toFixed(1)}%`;
+          const tone =
+            rate >= 0.85 ? "df-pill-green" : rate >= 0.65 ? "df-pill-amber" : "df-pill-red";
+          return `
+            <button type="button" class="df-ov-eval-tile" data-open-eval-suite="${esc(s.suite)}">
+              <div class="df-ov-eval-tile-head">
+                <span class="truncate"><strong>${esc(s.suite)}</strong></span>
+                <span class="df-pill ${tone} mono">${esc(pct)}</span>
+              </div>
+              <div class="df-ov-eval-tile-meta muted mono">
+                <span>${s.extensionVersion ? `v${esc(s.extensionVersion)}` : esc(s.label || s.runId)}</span>
+                <span>${s.passed}/${s.total}${s.blocked ? ` (${s.blocked} blk)` : ""}</span>
+              </div>
+            </button>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+function bindEvalTiles(root, navigate) {
+  root.querySelectorAll("[data-open-eval-suite]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const suite = btn.getAttribute("data-open-eval-suite") || "";
+      navigate("evals", { evalSuite: suite, evalTab: "scoreboard", evalRunId: "" });
+    });
+  });
 }
 
 function bindA2aStrip(root) {
@@ -359,6 +401,16 @@ function patchOverviewInPlace(container, ctx) {
   if (trajBody && !trajBody.contains(document.activeElement)) {
     trajBody.innerHTML = renderTrajCardBody((ctx.trajectories || []).slice(0, 8), locale, false);
     bindTrajRows(trajBody, ctx.navigate);
+  }
+  const evalsCard = container.querySelector("#ov-evals-card");
+  const evalsBody = container.querySelector("#ov-evals-body");
+  if (evalsCard && evalsBody && !evalsBody.contains(document.activeElement)) {
+    const hasEvals = (d.evals?.latestBySuite?.length || 0) > 0;
+    evalsCard.style.display = hasEvals ? "" : "none";
+    if (hasEvals) {
+      evalsBody.innerHTML = renderEvalsSnapshotMarkup(d.evals);
+      bindEvalTiles(evalsBody, ctx.navigate);
+    }
   }
 }
 
@@ -548,6 +600,11 @@ export function renderOverviewView(container, ctx, opts = {}) {
             <span>${esc(t("overview.quickTraj"))}</span>
             ${icon("arrowRight")}
           </button>
+          <button type="button" class="df-btn df-btn-sm df-btn-nav-arrow" data-goto="evals">
+            ${icon("evals")}
+            <span>${esc(t("overview.quickEvals"))}</span>
+            ${icon("arrowRight")}
+          </button>
         </div>
       </section>
 
@@ -673,6 +730,23 @@ export function renderOverviewView(container, ctx, opts = {}) {
         </div>
       </div>
 
+      <div class="df-card df-card-tight df-enter-card" id="ov-evals-card" style="--stagger:6.5;${(d.evals?.latestBySuite?.length || 0) > 0 ? "" : "display:none"}">
+        <div class="df-card-header">
+          <div class="df-card-title">
+            <span class="df-card-icon df-tone-accent" aria-hidden="true">${icon("evals")}</span>
+            <span>${esc(t("overview.evalsTitle"))}</span>
+            <span class="df-nav-badge">${formatNumber(d.evals?.totalRuns || 0)}</span>
+          </div>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-nav-arrow" data-goto="evals">
+            <span>${esc(t("overview.openEvals"))}</span>
+            ${icon("arrowRight")}
+          </button>
+        </div>
+        <div id="ov-evals-body">
+          ${renderEvalsSnapshotMarkup(d.evals)}
+        </div>
+      </div>
+
       <div class="df-card df-card-tight df-enter-card" style="--stagger:7">
         <div class="df-card-header">
           <div class="df-card-title">
@@ -729,5 +803,6 @@ export function renderOverviewView(container, ctx, opts = {}) {
   });
   bindFleetRows(container, navigate);
   bindTrajRows(container, navigate);
+  bindEvalTiles(container, navigate);
   bindA2aStrip(container);
 }

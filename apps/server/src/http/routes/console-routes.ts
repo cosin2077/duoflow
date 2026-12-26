@@ -8,6 +8,7 @@ import { AppError, isNodeError } from "../../shared/errors.js";
 import { ArchiveRepository } from "../../storage/archive-repository.js";
 import { SERVER_VERSION } from "../../version.js";
 import type { RouteContext, TenantModules } from "../route-context.js";
+import { summarizeEvalsForOverview } from "./eval-routes.js";
 import {
   computeTrajectoryAnalytics,
   loadHydratedTrajectoryItems,
@@ -38,6 +39,7 @@ const STATIC_ASSET_TYPES: Readonly<Record<string, string>> = {
   "view-trajectories.js": "application/javascript; charset=utf-8",
   "traj-diagnostics.js": "application/javascript; charset=utf-8",
   "traj-analytics.js": "application/javascript; charset=utf-8",
+  "view-evals.js": "application/javascript; charset=utf-8",
   "view-sync.js": "application/javascript; charset=utf-8",
   "admin-logo.svg": "image/svg+xml; charset=utf-8",
   "admin-favicon.svg": "image/svg+xml; charset=utf-8",
@@ -717,6 +719,13 @@ export async function registerConsoleRoutes(
       .catch(() => ({ snapshots: [] as Array<{ createdAt?: number }> }));
     const archiveSnapshots = archiveResult.snapshots;
 
+    const evalsSummary = await summarizeEvalsForOverview(tenant.paths.base).catch(() => ({
+      totalRuns: 0,
+      suiteCount: 0,
+      latestUploadedAt: null,
+      latestBySuite: [],
+    }));
+
     const vpsReady = context.config.vpsEnabled && context.vpsJudge.available;
     const a2aOrigin = context.config.a2aOrigin || null;
     const a2aEnabled = Boolean(a2aOrigin);
@@ -732,6 +741,7 @@ export async function registerConsoleRoutes(
       "archive_v5",
       "config_sync",
       "trajectories",
+      "evals",
       ...(context.driveAuthBroker ? ["drive_auth_managed"] : []),
       ...(vpsReady ? ["vps"] : []),
     ];
@@ -791,6 +801,7 @@ export async function registerConsoleRoutes(
         count: archiveSnapshots.length,
         latestCreatedAt: archiveSnapshots[0]?.createdAt ?? null,
       },
+      evals: evalsSummary,
     };
   });
 

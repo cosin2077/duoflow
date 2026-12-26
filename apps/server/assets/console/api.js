@@ -267,4 +267,37 @@ export const api = {
     ),
   deleteArchiveSnapshot: (id) =>
     apiRequest(`/backups/snapshots/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  // Evals Visualization
+  listEvalRuns: (params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.suite) qs.set("suite", params.suite);
+    if (params.model) qs.set("model", params.model);
+    if (params.extensionVersion) qs.set("extensionVersion", params.extensionVersion);
+    if (params.verdict) qs.set("verdict", params.verdict);
+    if (params.limit) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs}` : "";
+    return apiRequest(`/console/evals/runs${suffix}`);
+  },
+  getEvalRun: (runId) => apiRequest(`/console/evals/runs/${encodeURIComponent(runId)}`),
+  compareEvalRuns: (baseId, headId) =>
+    apiRequest(
+      `/console/evals/compare?base=${encodeURIComponent(baseId)}&head=${encodeURIComponent(headId)}`,
+    ),
+  getEvalMatrix: (suite, params = {}) => {
+    const qs = new URLSearchParams();
+    qs.set("suite", suite);
+    if (params.limit) qs.set("limit", String(params.limit));
+    if (params.model) qs.set("model", params.model);
+    return apiRequest(`/console/evals/matrix?${qs}`);
+  },
+  patchEvalRun: (runId, body) =>
+    apiRequest(`/console/evals/runs/${encodeURIComponent(runId)}`, {
+      method: "PATCH",
+      body,
+    }),
+  deleteEvalRun: (runId) =>
+    apiRequest(`/console/evals/runs/${encodeURIComponent(runId)}`, {
+      method: "DELETE",
+    }),
 };

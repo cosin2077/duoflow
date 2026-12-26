@@ -17,6 +17,7 @@ import { registerArchiveRoutes } from "./http/routes/archive-routes.js";
 import { registerConfigSyncRoutes } from "./http/routes/config-sync-routes.js";
 import { registerConsoleRoutes } from "./http/routes/console-routes.js";
 import { registerDriveAuthRoutes } from "./http/routes/drive-auth-routes.js";
+import { registerEvalRoutes } from "./http/routes/eval-routes.js";
 import { registerFetchFileRoutes } from "./http/routes/fetch-file-routes.js";
 import { registerHealthRoutes } from "./http/routes/health-routes.js";
 import { registerRemoteControlRoutes } from "./http/routes/remote-control-routes.js";
@@ -616,6 +617,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await registerArchiveRoutes(app, routeContext);
   await registerConfigSyncRoutes(app, routeContext);
   await registerTrajectoryRoutes(app, routeContext);
+  await registerEvalRoutes(app, routeContext);
   if (driveAuthBroker) await registerDriveAuthRoutes(app, routeContext);
   await registerTtsRoutes(app, routeContext);
   await registerVpsRoutes(app, routeContext);

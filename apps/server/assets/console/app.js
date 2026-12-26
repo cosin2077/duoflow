@@ -19,6 +19,13 @@ import {
   showToast,
 } from "./utils.js";
 import { renderCollaboration } from "./view-collaboration.js";
+import {
+  getEvalRouteState,
+  loadEvalsData,
+  renderEvalsView,
+  resetEvalsState,
+  setEvalRouteState,
+} from "./view-evals.js";
 import { renderOverviewView } from "./view-overview.js";
 import {
   closeRemoteStream,
@@ -247,6 +254,18 @@ function parseHashRoute() {
       },
     };
   }
+  if (first === "evals") {
+    const decodedSuite = parts[1] ? safeDecode(parts[1]) : "";
+    return {
+      view: "evals",
+      recognized: !(parts[1] && decodedSuite === null),
+      evalRoute: {
+        suite: decodedSuite || "",
+        tab: params.get("tab") || "scoreboard",
+        runId: params.get("run") || "",
+      },
+    };
+  }
   if (first === "sync") return { view: "sync", recognized: true };
   return { view: "overview", recognized: false };
 }
@@ -276,6 +295,14 @@ function syncHashFromState(replace = false) {
     if (f.signal) qs.set("signal", f.signal);
     const qstr = qs.toString();
     nextHash = qstr ? `${base}?${qstr}` : base;
+  } else if (store.view === "evals") {
+    const ev = getEvalRouteState();
+    const base = ev.suite ? `#/evals/${encodeURIComponent(ev.suite)}` : "#/evals";
+    const qs = new URLSearchParams();
+    if (ev.tab && ev.tab !== "scoreboard") qs.set("tab", ev.tab);
+    if (ev.runId) qs.set("run", ev.runId);
+    const qstr = qs.toString();
+    nextHash = qstr ? `${base}?${qstr}` : base;
   } else if (store.view === "sync") {
     nextHash = "#/sync";
   }
@@ -297,6 +324,9 @@ window.addEventListener("hashchange", () => {
   if (route.view === "trajectories") {
     selectTrajectoryId(route.trajectoryId || null);
     if (route.filters) setTrajectoryFilters(route.filters);
+  }
+  if (route.view === "evals" && route.evalRoute) {
+    setEvalRouteState(route.evalRoute);
   }
   navigate(route.view, { fromHash: true, taskScope: route.taskScope });
   if (
@@ -370,6 +400,7 @@ function computeDataSignature(overview, clients, trajectories) {
       cs: overview?.configSync?.updatedAt,
       csh: overview?.configSync?.historyCount,
       ar: overview?.archives?.count,
+      ev: overview?.evals,
       ver: overview?.server?.version,
       caps: overview?.server?.capabilities,
       c: (clients || []).map((c) => [
@@ -604,6 +635,13 @@ function navigate(nextView, opts = {}) {
 
   if (opts.clientId) selectRemoteClient(opts.clientId);
   if (opts.trajectoryId) selectTrajectoryId(opts.trajectoryId);
+  if (opts.evalSuite !== undefined || opts.evalTab !== undefined || opts.evalRunId !== undefined) {
+    setEvalRouteState({
+      ...(opts.evalSuite !== undefined ? { suite: opts.evalSuite } : {}),
+      ...(opts.evalTab !== undefined ? { tab: opts.evalTab } : {}),
+      ...(opts.evalRunId !== undefined ? { runId: opts.evalRunId } : {}),
+    });
+  }
   if (opts.client !== undefined) {
     selectTrajectoryId(null);
     setTrajectoryFilters({ client: opts.client || "" });
@@ -645,6 +683,7 @@ function resetAuthenticatedSessionState({ loginError = "", loginErrorKey = "" } 
   setCsrfToken("");
   resetRemoteState();
   resetTrajectoriesState();
+  resetEvalsState();
   resetSyncState();
   store.auth = { ...(store.auth || {}), authenticated: false };
   store.overview = null;
@@ -812,6 +851,9 @@ function mountLoginShell(opts = {}) {
       if (initialRoute.view === "trajectories") {
         selectTrajectoryId(initialRoute.trajectoryId || null);
         if (initialRoute.filters) setTrajectoryFilters(initialRoute.filters);
+      }
+      if (initialRoute.view === "evals" && initialRoute.evalRoute) {
+        setEvalRouteState(initialRoute.evalRoute);
       }
       syncHashFromState(true);
       startPolling();
@@ -1008,6 +1050,7 @@ function viewTitle(view) {
   if (["tasks", "agents", "collaboration", "access"].includes(view)) return t("nav." + view);
   if (view === "remote") return t("nav.remote");
   if (view === "trajectories") return t("nav.trajectories");
+  if (view === "evals") return t("nav.evals");
   if (view === "sync") return t("nav.sync");
   return t("nav.overview");
 }
@@ -1087,6 +1130,11 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
             ${icon("trajectories")}
             <span>${esc(t("nav.trajectories"))}</span>
             <span class="df-nav-badge" id="df-badge-traj">0</span>
+          </button>
+          <button type="button" class="df-nav-item ${store.view === "evals" ? "is-active" : ""}" ${store.view === "evals" ? 'aria-current="page"' : ""} data-nav="evals">
+            ${icon("evals")}
+            <span>${esc(t("nav.evals"))}</span>
+            <span class="df-nav-badge" id="df-badge-evals">0</span>
           </button>
           <button type="button" class="df-nav-item ${store.view === "sync" ? "is-active" : ""}" ${store.view === "sync" ? 'aria-current="page"' : ""} data-nav="sync">
             ${icon("sync")}
@@ -1208,6 +1256,19 @@ function bindShellEvents() {
   appEl.querySelector("#df-refresh-btn")?.addEventListener("click", () => {
     void refreshLiveData(true);
     if (store.view === "sync") void loadSyncData(undefined, { force: true });
+    if (store.view === "evals") {
+      const root = document.getElementById("df-view-root");
+      if (root)
+        void loadEvalsData(
+          root,
+          {
+            navigate,
+            refreshSilently: () => refreshLiveData(false),
+            onEvalRouteChange: () => syncHashFromState(true),
+          },
+          { force: true },
+        );
+    }
   });
 
   appEl.querySelector("#df-toggle-theme")?.addEventListener("click", () => {
@@ -1273,6 +1334,10 @@ function patchShellBadges() {
   const trajBadge = document.getElementById("df-badge-traj");
   if (trajBadge) {
     trajBadge.textContent = String(trajTotal);
+  }
+  const evalsBadge = document.getElementById("df-badge-evals");
+  if (evalsBadge) {
+    evalsBadge.textContent = String(store.overview?.evals?.totalRuns ?? 0);
   }
   const liveDot = document.getElementById("df-live-dot");
   if (liveDot) {
@@ -1383,6 +1448,7 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
     },
     onSelectClient: () => syncHashFromState(true),
     onSelectTrajectory: () => syncHashFromState(true),
+    onEvalRouteChange: () => syncHashFromState(true),
     onFilterChange: () => syncHashFromState(true),
   };
 
@@ -1406,6 +1472,7 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
     void renderCollaboration(content, ctx, store.view, store.traceId, isPoll);
   else if (store.view === "remote") renderRemoteView(content, ctx, { isPoll });
   else if (store.view === "trajectories") renderTrajectoriesView(content, ctx, { isPoll });
+  else if (store.view === "evals") renderEvalsView(content, ctx, { isPoll });
   else renderSyncView(content, ctx, { isPoll });
 }
 
@@ -1456,6 +1523,13 @@ function buildCommandItems() {
       label: t("nav.trajectories"),
       keys: ["G", "T"],
       run: () => navigate("trajectories"),
+    },
+    {
+      group: t("cmd.groupNav"),
+      iconName: "evals",
+      label: t("nav.evals"),
+      keys: ["G", "E"],
+      run: () => navigate("evals"),
     },
     {
       group: t("cmd.groupNav"),
@@ -1774,6 +1848,7 @@ function openShortcutsModal() {
     [t("shortcuts.goOverview"), ["G", "O"], " "],
     [t("shortcuts.goRemote"), ["G", "R"], " "],
     [t("shortcuts.goTraj"), ["G", "T"], " "],
+    [t("shortcuts.goEvals"), ["G", "E"], " "],
     [t("shortcuts.goSync"), ["G", "S"], " "],
     [t("shortcuts.refresh"), ["R"], " "],
     [t("shortcuts.search"), ["/"], " "],
@@ -1859,7 +1934,7 @@ function closeShortcutsModal(restoreFocus = true, keepFocusAnchor = false) {
 function showChordHint() {
   const pill = document.getElementById("df-chord-pill");
   if (!pill) return;
-  pill.innerHTML = `<span>${esc(t("shortcuts.chordPrompt"))}</span> <kbd class="df-kbd">O</kbd> <kbd class="df-kbd">R</kbd> <kbd class="df-kbd">T</kbd> <kbd class="df-kbd">S</kbd>`;
+  pill.innerHTML = `<span>${esc(t("shortcuts.chordPrompt"))}</span> <kbd class="df-kbd">O</kbd> <kbd class="df-kbd">R</kbd> <kbd class="df-kbd">T</kbd> <kbd class="df-kbd">E</kbd> <kbd class="df-kbd">S</kbd>`;
   pill.classList.add("is-visible");
   clearTimeout(chordTimer);
   chordTimer = setTimeout(() => {
@@ -1944,6 +2019,11 @@ window.addEventListener("keydown", (e) => {
       navigate("trajectories");
       return;
     }
+    if (key === "e") {
+      e.preventDefault();
+      navigate("evals");
+      return;
+    }
     if (key === "s") {
       e.preventDefault();
       navigate("sync");
@@ -2013,6 +2093,9 @@ async function boot() {
       if (initialRoute.view === "trajectories") {
         selectTrajectoryId(initialRoute.trajectoryId || null);
         if (initialRoute.filters) setTrajectoryFilters(initialRoute.filters);
+      }
+      if (initialRoute.view === "evals" && initialRoute.evalRoute) {
+        setEvalRouteState(initialRoute.evalRoute);
       }
       syncHashFromState(true);
       startPolling();
