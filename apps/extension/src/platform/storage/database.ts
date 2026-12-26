@@ -567,6 +567,9 @@ export class DuoFlowDatabase extends Dexie {
       name: "message-generation",
       level: -2,
       create(core) {
+        if (!core.schema.tables.some((table) => table.name === "messageGeneration")) {
+          return core;
+        }
         return {
           transaction(stores, mode, options) {
             return core.transaction(

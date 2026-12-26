@@ -17,6 +17,9 @@ export function installConversationOrder(db: Dexie) {
     level: -3,
     name: "conversation-order",
     create(core) {
+      if (!core.schema.tables.some((table) => table.name === "conversationOrder")) {
+        return core;
+      }
       const orders = core.table("conversationOrder");
       const cache = new Map<string, Order>();
       function remember(order: Order) {

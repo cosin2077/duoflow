@@ -35,6 +35,100 @@ describe("database schema", () => {
       "[conversationId+seq]",
     );
   });
+
+  it("upgrades an existing v1 database to v3 without failing dbcore middleware initialization", async () => {
+    const name = `web-assist-v1-upgrade-${crypto.randomUUID()}`;
+    const legacyConversationId = createId("conversation");
+    const legacyMessageId = createId("message");
+    const legacyConversation = ConversationSchema.parse({
+      id: legacyConversationId,
+      title: "Legacy v1 chat",
+      createdAt: 100,
+      updatedAt: 200,
+      revision: 1,
+      messageIds: [legacyMessageId],
+    });
+    const legacyMessage = CanonicalMessageSchema.parse({
+      id: legacyMessageId,
+      conversationId: legacyConversationId,
+      role: "assistant",
+      content: "hello from v1",
+      createdAt: 150,
+      updatedAt: 150,
+    });
+
+    // Seed a raw IndexedDB v1 (Dexie verno 1 => IDB version 10) matching pre-v0.101.16 profiles.
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open(name, 10);
+      req.onupgradeneeded = () => {
+        const raw = req.result;
+        const convStore = raw.createObjectStore("conversations", { keyPath: "id" });
+        convStore.createIndex("updatedAt", "updatedAt");
+        const msgStore = raw.createObjectStore("messages", { keyPath: "id" });
+        msgStore.createIndex("conversationId", "conversationId");
+        msgStore.createIndex("createdAt", "createdAt");
+        raw.createObjectStore("runs", { keyPath: "id" });
+        raw.createObjectStore("remoteTasks", { keyPath: "id" });
+        raw.createObjectStore("remoteOutbox", { keyPath: "id" });
+        raw.createObjectStore("runtimeEvents", { keyPath: "id" });
+        raw.createObjectStore("globalState", { keyPath: "key" });
+      };
+      req.onsuccess = () => {
+        const raw = req.result;
+        const tx = raw.transaction(["conversations", "messages"], "readwrite");
+        tx.objectStore("conversations").put(legacyConversation);
+        tx.objectStore("messages").put(legacyMessage);
+        tx.oncomplete = () => {
+          raw.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          raw.close();
+          reject(tx.error);
+        };
+      };
+      req.onerror = () => reject(req.error);
+    });
+
+    const database = new DuoFlowDatabase(name);
+    databases.push(database);
+    await database.open();
+
+    expect(database.verno).toBe(3);
+    expect(database.tables.map(({ name: tableName }) => tableName)).toEqual(
+      expect.arrayContaining(["conversationOrder", "messageGeneration", "textBlobs"]),
+    );
+
+    const repo = new ConversationRepository(database);
+    const loaded = await repo.get(legacyConversationId);
+    expect(loaded?.conversation.title).toBe("Legacy v1 chat");
+    expect(loaded?.messages.map((m) => m.content)).toEqual(["hello from v1"]);
+
+    // Verify both v3 dbcore middlewares are active after upgrading from v1.
+    const largeMessageIds = Array.from({ length: 300 }, () => createId("message"));
+    const largeConversation = ConversationSchema.parse({
+      id: createId("conversation"),
+      title: "Post-upgrade split order",
+      createdAt: 300,
+      updatedAt: 400,
+      revision: 1,
+      messageIds: largeMessageIds,
+    });
+    await database.conversations.put(largeConversation);
+    const splitOrder = await database.table("conversationOrder").get(largeConversation.id);
+    expect(splitOrder?.ids).toEqual(largeMessageIds);
+    expect((await database.conversations.get(largeConversation.id))?.messageIds).toEqual(
+      largeMessageIds,
+    );
+
+    await database.messages.put({
+      ...legacyMessage,
+      content: "updated after upgrade",
+      updatedAt: 500,
+    });
+    const generation = await database.table("messageGeneration").get("current");
+    expect(typeof generation?.token).toBe("string");
+  });
 });
 
 it("joins legacy and split rows, reuses unchanged order and isolates aborted or concurrent edits", async () => {
