@@ -69,8 +69,20 @@ import {
   ConversationAutomationRepository,
   ConversationLeaseRepository,
   ConversationRepository,
+  parseStoredCanonicalMessage,
   ToolCallRepository,
 } from "../../platform/storage/repositories";
+import {
+  cachePreparedTextBlobs,
+  hydrateStoredMessages,
+  hydrateStoredToolCall,
+  persistPreparedTextBlobsInTx,
+  prepareStoredMessage,
+  STORED_MESSAGE_SCHEMA_VERSION,
+  type StoredMessageRecord,
+  type StoredToolCallRecord,
+  stripToolCallStorageFields,
+} from "../../platform/storage/text-blobs";
 import { BROWSER_TABS_CLOSE_TOOL_NAME } from "../browser-control/tools";
 import { isPdfViewerUrl } from "../pdf/url";
 import { pageIdentity } from "../sidepanel/target-identity";
@@ -664,8 +676,9 @@ export class AgentWorkflow {
     researchMode?: boolean,
     remoteChannel?: "a2a",
   ): Promise<AgentSessionSnapshot> {
-    const snapshot = await this.requireSnapshot(runId);
-    return this.conversationLease.run(snapshot.conversation.id, () =>
+    const run = await this.options.supervisor.getRun(runId);
+    if (!run) throw domainError("NOT_FOUND", "Run not found");
+    return this.conversationLease.run(run.conversationId, () =>
       this.continueDraftLocked(
         runId,
         prompt,
@@ -735,18 +748,36 @@ export class AgentWorkflow {
   ): Promise<CanonicalMessage> {
     const sourceRun = await this.options.supervisor.getRun(sourceRunId);
     if (!sourceRun) throw domainError("NOT_FOUND", "Source Run not found");
-    return this.conversationLease.run(sourceRun.conversationId, () =>
-      this.options.database.transaction(
+    return this.conversationLease.run(sourceRun.conversationId, async () => {
+      const now = this.now();
+      const candidate = CanonicalMessageSchema.parse({
+        id: messageId,
+        conversationId: sourceRun.conversationId,
+        role: "user",
+        kind: "background-tab-outcome",
+        content,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const prepared = await prepareStoredMessage(candidate, { now });
+      let wroteBlobs = false;
+      const result = await this.options.database.transaction(
         "rw",
-        [this.options.database.conversations, this.options.database.messages],
+        [
+          this.options.database.conversations,
+          this.options.database.messages,
+          this.options.database.textBlobs,
+        ],
         async () => {
           const conversation = await this.options.database.conversations.get(
             sourceRun.conversationId,
           );
           if (!conversation) throw domainError("NOT_FOUND", "Source conversation not found");
-          const existing = await this.options.database.messages.get(messageId);
+          const existing = (await this.options.database.messages.get(messageId)) as
+            | StoredMessageRecord
+            | undefined;
           if (existing) {
-            const parsed = CanonicalMessageSchema.parse(existing);
+            const parsed = parseStoredCanonicalMessage(existing);
             if (
               parsed.conversationId !== conversation.id ||
               !conversation.messageIds.includes(parsed.id)
@@ -755,29 +786,36 @@ export class AgentWorkflow {
             }
             return parsed;
           }
-          const now = this.now();
-          const message = CanonicalMessageSchema.parse({
-            id: messageId,
-            conversationId: conversation.id,
-            role: "user",
-            kind: "background-tab-outcome",
-            content,
-            createdAt: now,
-            updatedAt: now,
-          });
-          await this.options.database.messages.add(message);
+          const tailRow = (await this.options.database.messages
+            .where("[conversationId+seq]")
+            .between([conversation.id, 0], [conversation.id, Number.MAX_SAFE_INTEGER])
+            .reverse()
+            .first()) as StoredMessageRecord | undefined;
+          const nextSeq = Math.max(tailRow?.seq ?? 0, conversation.messageIds.length) + 1;
+          if (prepared.blobs.length > 0) {
+            await persistPreparedTextBlobsInTx(this.options.database, prepared.blobs);
+            wroteBlobs = true;
+          }
+          await this.options.database.messages.add({
+            ...prepared.record,
+            seq: nextSeq,
+          } as StoredMessageRecord);
           await this.options.database.conversations.put(
             ConversationSchema.parse({
               ...conversation,
-              messageIds: [...conversation.messageIds, message.id],
+              messageIds: [...conversation.messageIds, candidate.id],
               revision: conversation.revision + 1,
               updatedAt: now,
             }),
           );
-          return message;
+          return candidate;
         },
-      ),
-    );
+      );
+      if (wroteBlobs && prepared.blobs.length > 0) {
+        cachePreparedTextBlobs(prepared.blobs);
+      }
+      return result;
+    });
   }
 
   private async continueDraftLocked(
@@ -792,18 +830,17 @@ export class AgentWorkflow {
     interaction?: CanonicalMessage,
     remoteChannel?: "a2a",
   ): Promise<AgentSessionSnapshot> {
-    const initialSnapshot = await this.requireSnapshot(runId);
+    const requestedRun = await this.options.supervisor.getRun(runId);
+    if (!requestedRun) throw domainError("NOT_FOUND", "Run not found");
     this.assertNoActiveManualLive(
-      initialSnapshot.conversation.id,
-      targetInput?.tabId ?? initialSnapshot.run.target?.tabId,
+      requestedRun.conversationId,
+      targetInput?.tabId ?? requestedRun.target?.tabId,
     );
-    const conversationRuns = await this.listConversationRuns(initialSnapshot.conversation.id);
+    const conversationRuns = await this.listConversationRuns(requestedRun.conversationId);
     const canonicalRun =
-      pickCanonicalConversationRun(conversationRuns, initialSnapshot.conversation.id) ??
-      initialSnapshot.run;
+      pickCanonicalConversationRun(conversationRuns, requestedRun.conversationId) ?? requestedRun;
     const effectiveRunId = canonicalRun.id;
-    const snapshot =
-      effectiveRunId === runId ? initialSnapshot : await this.requireSnapshot(effectiveRunId);
+    const snapshot = await this.requireSnapshot(effectiveRunId);
     const isDraft = snapshot.run.status === "created" && !this.active.has(effectiveRunId);
     const isTerminal = terminalStatuses.has(snapshot.run.status);
     if (!isDraft && !isTerminal) {
@@ -940,11 +977,25 @@ export class AgentWorkflow {
     if (!isDraft && !runSeed) {
       throw domainError("INTERNAL", "Continuation Run seed is missing");
     }
+    // Prepare the new user message (and any expired pending userInput notices) OUTSIDE the
+    // write transaction so async SHA-256 / gzip externalization never interrupts IDB commits,
+    // then persist textBlobs atomically in the SAME rw transaction as message + conversation.
+    const preparedNewMessage = await prepareStoredMessage(message, { now });
+    const expiredChangedMessages: CanonicalMessage[] = [];
+    if (!interaction) {
+      for (let i = 0; i < snapshot.messages.length; i += 1) {
+        if (messages[i] !== snapshot.messages[i]) {
+          expiredChangedMessages.push(messages[i]!);
+        }
+      }
+    }
+    let persistedConversation = conversation;
     const run = await this.options.database.transaction(
       "rw",
       [
         this.options.database.conversations,
         this.options.database.messages,
+        this.options.database.textBlobs,
         this.options.database.runs,
         this.options.database.runEvents,
         this.options.database.queuedInstructions,
@@ -970,11 +1021,15 @@ export class AgentWorkflow {
             );
           }
         }
+        const rowsToPut: StoredMessageRecord[] = [];
         if (interaction?.userInput) {
-          const stored = await this.options.database.messages.get(interaction.id);
+          const stored = (await this.options.database.messages.get(interaction.id)) as
+            | StoredMessageRecord
+            | undefined;
           const input = stored?.userInput;
           const authority = this.durableConversationLease.authority(conversation.id);
           if (
+            !stored ||
             input?.status !== "submitted" ||
             input.revision !== interaction.userInput.revision ||
             input.resumedRunId ||
@@ -983,8 +1038,8 @@ export class AgentWorkflow {
           )
             throw domainError("REVISION_CONFLICT", "答案已接纳或会话权限已变化");
           const index = messages.findIndex((m) => m.id === interaction.id);
-          messages[index] = CanonicalMessageSchema.parse({
-            ...stored,
+          const updatedInteraction = CanonicalMessageSchema.parse({
+            ...parseStoredCanonicalMessage(stored),
             userInput: {
               ...input,
               answerMessageId: message.id,
@@ -992,8 +1047,90 @@ export class AgentWorkflow {
               revision: input.revision + 1,
             },
           });
+          messages[index] = updatedInteraction;
+          rowsToPut.push({
+            ...updatedInteraction,
+            ...(stored.seq === undefined ? {} : { seq: stored.seq }),
+            ...(stored._contentBlob === undefined
+              ? {}
+              : { content: stored.content, _contentBlob: stored._contentBlob }),
+            ...(stored._toolResultBlob === undefined || updatedInteraction.toolResult === undefined
+              ? {}
+              : {
+                  toolResult: {
+                    ...updatedInteraction.toolResult,
+                    result: stored.toolResult?.result ?? updatedInteraction.toolResult.result,
+                  },
+                  _toolResultBlob: stored._toolResultBlob,
+                }),
+            _v: STORED_MESSAGE_SCHEMA_VERSION,
+          });
         }
-        await this.conversations.save(conversation, messages);
+        for (const expired of expiredChangedMessages) {
+          const existingExpired = (await this.options.database.messages.get(expired.id)) as
+            | StoredMessageRecord
+            | undefined;
+          rowsToPut.push({
+            ...expired,
+            ...(existingExpired?.seq === undefined ? {} : { seq: existingExpired.seq }),
+            ...(existingExpired?._contentBlob === undefined
+              ? {}
+              : { content: existingExpired.content, _contentBlob: existingExpired._contentBlob }),
+            ...(existingExpired?._toolResultBlob === undefined || expired.toolResult === undefined
+              ? {}
+              : {
+                  toolResult: {
+                    ...expired.toolResult,
+                    result: existingExpired.toolResult?.result ?? expired.toolResult.result,
+                  },
+                  _toolResultBlob: existingExpired._toolResultBlob,
+                }),
+            _v: STORED_MESSAGE_SCHEMA_VERSION,
+          });
+        }
+        const storedConversationRaw = await this.options.database.conversations.get(
+          conversation.id,
+        );
+        const currentConversation =
+          storedConversationRaw === undefined
+            ? undefined
+            : ConversationSchema.parse(storedConversationRaw);
+        const tailRow = (await this.options.database.messages
+          .where("[conversationId+seq]")
+          .between([conversation.id, 0], [conversation.id, Number.MAX_SAFE_INTEGER])
+          .reverse()
+          .first()) as StoredMessageRecord | undefined;
+        const nextSeq = Math.max(tailRow?.seq ?? 0, snapshot.conversation.messageIds.length) + 1;
+        rowsToPut.push({
+          ...preparedNewMessage.record,
+          seq: nextSeq,
+        });
+        const agentStatus =
+          currentConversation?.agentStatus === undefined
+            ? conversation.agentStatus
+            : conversation.agentStatus === undefined ||
+                currentConversation.agentStatus.revision >= conversation.agentStatus.revision
+              ? currentConversation.agentStatus
+              : conversation.agentStatus;
+        const latestUserMessageAt = Math.max(
+          conversation.lastUserMessageAt ?? 0,
+          currentConversation?.lastUserMessageAt ?? 0,
+          message.role === "user" && message.kind === undefined
+            ? Math.max(message.updatedAt ?? 0, message.createdAt ?? 0)
+            : 0,
+        );
+        persistedConversation = ConversationSchema.parse({
+          ...conversation,
+          revision: Math.max(conversation.revision, (currentConversation?.revision ?? 0) + 1),
+          updatedAt: Math.max(conversation.updatedAt, currentConversation?.updatedAt ?? 0),
+          ...(latestUserMessageAt > 0 ? { lastUserMessageAt: latestUserMessageAt } : {}),
+          ...(agentStatus === undefined ? {} : { agentStatus }),
+        });
+        if (preparedNewMessage.blobs.length > 0) {
+          await persistPreparedTextBlobsInTx(this.options.database, preparedNewMessage.blobs);
+        }
+        await this.options.database.messages.bulkPut(rowsToPut);
+        await this.options.database.conversations.put(persistedConversation);
         return isDraft
           ? this.options.supervisor.transitionWith(
               effectiveRunId,
@@ -1016,7 +1153,10 @@ export class AgentWorkflow {
           : this.options.supervisor.createRun(runSeed);
       },
     );
-    const started = { run, conversation, messages };
+    if (preparedNewMessage.blobs.length > 0) {
+      cachePreparedTextBlobs(preparedNewMessage.blobs);
+    }
+    const started = { run, conversation: persistedConversation, messages };
     if (interaction) await this.durableConversationLease.release(conversation.id);
     const pageTransitionMessages: CanonicalMessage[] = [];
     if (changedPage && savedTarget !== undefined) {
@@ -1577,13 +1717,29 @@ export class AgentWorkflow {
     };
   }
 
+  async getRunHeader(runId: AgentRun["id"], canonical = false) {
+    const run = await this.options.supervisor.getRun(runId);
+    if (!run) return undefined;
+    const conversation = await this.conversations.getHeader(run.conversationId);
+    if (!conversation) return undefined;
+    return {
+      conversation,
+      run: canonical
+        ? ((await this.resolveCanonicalRunForConversation(run.conversationId, run)) ?? run)
+        : run,
+    };
+  }
+
   async getSnapshot(
     runId: AgentRun["id"],
     includeUsageContext = false,
+    contextOnly = false,
   ): Promise<AgentSessionSnapshot | undefined> {
     const run = await this.options.supervisor.getRun(runId);
     if (!run) return undefined;
-    const aggregate = await this.conversations.get(run.conversationId);
+    const aggregate = contextOnly
+      ? await this.conversations.loadActiveWindow(run.conversationId)
+      : await this.conversations.get(run.conversationId);
     if (!aggregate) throw domainError("INTERNAL", "Run conversation is missing");
     let usageContext = aggregate.conversation.stats?.usageContext;
     if (includeUsageContext && (!this.active.has(runId) || terminalStatuses.has(run.status))) {
@@ -1658,7 +1814,12 @@ export class AgentWorkflow {
         usageContext = undefined;
       }
     }
-    return { run, ...aggregate, ...(usageContext ? { usageContext } : {}) };
+    return {
+      run,
+      conversation: aggregate.conversation,
+      messages: aggregate.messages,
+      ...(usageContext ? { usageContext } : {}),
+    };
   }
 
   private async listConversationRuns(conversationId: Conversation["id"]): Promise<AgentRun[]> {
@@ -1698,16 +1859,17 @@ export class AgentWorkflow {
   async getCanonicalSnapshot(
     runId: AgentRun["id"],
     includeUsageContext = false,
+    contextOnly = false,
   ): Promise<AgentSessionSnapshot | undefined> {
     const run = await this.options.supervisor.getRun(runId);
     if (!run) return undefined;
     const canonical =
       (await this.resolveCanonicalRunForConversation(run.conversationId, run)) ?? run;
     if (canonical.id !== run.id && shouldPreferConversationRun(canonical, run)) {
-      const upgraded = await this.getSnapshot(canonical.id, includeUsageContext);
+      const upgraded = await this.getSnapshot(canonical.id, includeUsageContext, contextOnly);
       if (upgraded) return upgraded;
     }
-    return this.getSnapshot(runId, includeUsageContext);
+    return this.getSnapshot(runId, includeUsageContext, contextOnly);
   }
 
   async buildConversationRequestPreview(conversationIdInput: string): Promise<{
@@ -1720,7 +1882,7 @@ export class AgentWorkflow {
     messageCount: number;
   }> {
     const conversationId = ConversationIdSchema.parse(conversationIdInput);
-    const aggregate = await this.conversations.get(conversationId);
+    const aggregate = await this.conversations.loadActiveWindow(conversationId);
     if (!aggregate) throw domainError("NOT_FOUND", "当前会话不存在");
     const runs = await this.options.database.runs
       .where("conversationId")
@@ -1920,7 +2082,9 @@ export class AgentWorkflow {
   }
 
   async listQueuedInstructions(runId: AgentRun["id"]): Promise<QueuedInstruction[]> {
-    return this.queue.listPending((await this.requireSnapshot(runId)).conversation.id);
+    const run = await this.options.supervisor.getRun(runId);
+    if (!run) throw domainError("NOT_FOUND", "Run not found");
+    return this.queue.listPending(run.conversationId);
   }
 
   async enqueueInstruction(
@@ -2424,20 +2588,62 @@ export class AgentWorkflow {
           await this.options.supervisor.setActivity(runId, "stopping", "正在结束当前任务");
           await this.options.supervisor.transition(runId, "aborted", request);
           aborted = true;
-          const aggregate = await this.conversations.get(run.conversationId);
-          if (
-            aggregate?.messages.some(
-              (m) => m.userInput && ["pending", "filling"].includes(m.userInput.status),
-            )
-          ) {
-            await this.conversations.save(
-              ConversationSchema.parse({
-                ...aggregate.conversation,
-                revision: aggregate.conversation.revision + 1,
-                updatedAt: this.now(),
-              }),
-              expireUserInputMessages(aggregate.messages),
-            );
+          const storedConv = await this.options.database.conversations.get(run.conversationId);
+          if (storedConv) {
+            const conv = ConversationSchema.parse(storedConv);
+            const expiredRows: StoredMessageRecord[] = [];
+            const pending = (await this.options.database.messages
+              .where("[conversationId+userInput.status]")
+              .anyOf([
+                [run.conversationId, "pending"],
+                [run.conversationId, "filling"],
+              ])
+              .toArray()) as StoredMessageRecord[];
+            for (const row of pending) {
+              if (!conv.messageIds.includes(row.id)) continue;
+              if (
+                row.userInput &&
+                ["pending", "filling"].includes(row.userInput.status) &&
+                !row.userInput.resumedRunId
+              ) {
+                const canonical = parseStoredCanonicalMessage(row);
+                const expired = CanonicalMessageSchema.parse({
+                  ...canonical,
+                  userInput: {
+                    ...row.userInput,
+                    status: "expired",
+                    revision: row.userInput.revision + 1,
+                  },
+                });
+                expiredRows.push({
+                  ...expired,
+                  ...(row.seq === undefined ? {} : { seq: row.seq }),
+                  ...(row._v === undefined ? {} : { _v: row._v }),
+                  ...(row._contentBlob === undefined
+                    ? {}
+                    : { content: row.content, _contentBlob: row._contentBlob }),
+                  ...(row._toolResultBlob === undefined || expired.toolResult === undefined
+                    ? {}
+                    : {
+                        toolResult: {
+                          ...expired.toolResult,
+                          result: row.toolResult?.result ?? expired.toolResult.result,
+                        },
+                        _toolResultBlob: row._toolResultBlob,
+                      }),
+                });
+              }
+            }
+            if (expiredRows.length > 0) {
+              await this.options.database.messages.bulkPut(expiredRows);
+              await this.options.database.conversations.put(
+                ConversationSchema.parse({
+                  ...conv,
+                  revision: conv.revision + 1,
+                  updatedAt: this.now(),
+                }),
+              );
+            }
           }
         },
       );
@@ -2491,9 +2697,12 @@ export class AgentWorkflow {
    * render the step instead of waiting on a run that will not continue.
    */
   private async settleInterruptedToolCalls(run: AgentRun): Promise<void> {
-    const stored = await this.options.database.toolCalls.where("runId").equals(run.id).toArray();
+    const stored = (await this.options.database.toolCalls
+      .where("runId")
+      .equals(run.id)
+      .toArray()) as StoredToolCallRecord[];
     const interrupted = stored
-      .map((call) => ToolCallSchema.parse(call))
+      .map((call) => ToolCallSchema.parse(stripToolCallStorageFields(call)))
       .filter((call) => interruptedToolCallStatuses.has(call.status));
     if (interrupted.length === 0) return;
     const keys = new Set(interrupted.map((call) => call.idempotencyKey));
@@ -2509,38 +2718,79 @@ export class AgentWorkflow {
         for (const { id } of interrupted) {
           // Re-read inside the transaction: a dispatch that finished between the read above and
           // this write must keep its real outcome instead of being reported as unverified.
-          const current = await this.options.database.toolCalls.get(id);
+          const current = (await this.options.database.toolCalls.get(id)) as
+            | StoredToolCallRecord
+            | undefined;
           if (!current) continue;
-          const call = ToolCallSchema.parse(current);
+          const call = ToolCallSchema.parse(stripToolCallStorageFields(current));
           if (!interruptedToolCallStatuses.has(call.status)) continue;
-          await this.toolCalls.save(
-            ToolCallSchema.parse({ ...call, status: "uncertain", updatedAt }),
-          );
+          const uncertain = ToolCallSchema.parse({ ...call, status: "uncertain", updatedAt });
+          await this.options.database.toolCalls.put({
+            ...uncertain,
+            ...(current._v === undefined ? {} : { _v: current._v }),
+            ...(current._observationBlob === undefined
+              ? {}
+              : {
+                  observation: current.observation,
+                  _observationBlob: current._observationBlob,
+                }),
+          } as StoredToolCallRecord);
         }
-        const aggregate = await this.conversations.get(run.conversationId);
-        if (!aggregate) return;
-        let changed = false;
-        // The trace copy stays as it was: the UI now reads a stopped step as unexecuted
-        // (never dispatched) or unverified (dispatched) on its own. It only needs the run outcome
-        // that an approval pause never wrote.
-        const messages = aggregate.messages.map((message) => {
-          if (
-            message.role !== "assistant" ||
-            message.runOutcome !== undefined ||
-            !message.toolCalls?.some((call) => keys.has(call.id))
-          )
-            return message;
-          changed = true;
-          return CanonicalMessageSchema.parse({ ...message, runOutcome: "aborted", updatedAt });
-        });
-        if (!changed) return;
-        await this.conversations.save(
+        const storedConv = await this.options.database.conversations.get(run.conversationId);
+        if (!storedConv) return;
+        const conv = ConversationSchema.parse(storedConv);
+        const remainingKeys = new Set(keys);
+        const updatedRows: StoredMessageRecord[] = [];
+        const chunkSize = 32;
+        for (
+          let end = conv.messageIds.length;
+          end > 0 && remainingKeys.size > 0;
+          end -= chunkSize
+        ) {
+          const start = Math.max(0, end - chunkSize);
+          const slice = (await this.options.database.messages.bulkGet(
+            conv.messageIds.slice(start, end),
+          )) as Array<StoredMessageRecord | undefined>;
+          for (let idx = slice.length - 1; idx >= 0 && remainingKeys.size > 0; idx -= 1) {
+            const row = slice[idx];
+            if (!row || row.role !== "assistant" || !row.toolCalls?.length) continue;
+            const matched = row.toolCalls.filter((call) => remainingKeys.has(call.id));
+            if (matched.length === 0) continue;
+            for (const call of matched) remainingKeys.delete(call.id);
+            if (row.runOutcome !== undefined) continue;
+            const canonical = parseStoredCanonicalMessage(row);
+            const settledMsg = CanonicalMessageSchema.parse({
+              ...canonical,
+              runOutcome: "aborted",
+              updatedAt,
+            });
+            updatedRows.push({
+              ...settledMsg,
+              ...(row.seq === undefined ? {} : { seq: row.seq }),
+              ...(row._v === undefined ? {} : { _v: row._v }),
+              ...(row._contentBlob === undefined
+                ? {}
+                : { content: row.content, _contentBlob: row._contentBlob }),
+              ...(row._toolResultBlob === undefined || settledMsg.toolResult === undefined
+                ? {}
+                : {
+                    toolResult: {
+                      ...settledMsg.toolResult,
+                      result: row.toolResult?.result ?? settledMsg.toolResult.result,
+                    },
+                    _toolResultBlob: row._toolResultBlob,
+                  }),
+            });
+          }
+        }
+        if (updatedRows.length === 0) return;
+        await this.options.database.messages.bulkPut(updatedRows);
+        await this.options.database.conversations.put(
           ConversationSchema.parse({
-            ...aggregate.conversation,
-            revision: aggregate.conversation.revision + 1,
+            ...conv,
+            revision: conv.revision + 1,
             updatedAt,
           }),
-          messages,
         );
       },
     );
@@ -2784,25 +3034,24 @@ export class AgentWorkflow {
       messages = [...next];
     };
     await this.conversationLease.run(conversationId, async () => {
-      const current = await this.conversations.get(conversationId);
-      if (!current) throw domainError("NOT_FOUND", "Run conversation is missing");
-      conversation = current.conversation;
-      setMessages(current.messages);
+      const storedHeader = await this.options.database.conversations.get(conversationId);
+      if (!storedHeader) throw domainError("NOT_FOUND", "Run conversation is missing");
+      const latestHeader = ConversationSchema.parse(storedHeader);
+      if (latestHeader.revision !== conversation.revision) {
+        const current = await this.conversations.loadActiveWindow(conversationId);
+        if (!current) throw domainError("NOT_FOUND", "Run conversation is missing");
+        conversation = current.conversation;
+        setMessages(current.messages);
+      } else {
+        conversation = latestHeader;
+      }
       if (conversation.sharedStoreDirectoryBaseline !== undefined) return;
       const siteOrigin = conversation.siteOrigin ?? conversationSiteOrigin(initial.run.target?.url);
-      const scopedConversation = {
-        ...conversation,
-        ...(siteOrigin === undefined ? {} : { siteOrigin }),
-      };
       const sharedBaseline = await this.sharedStore.captureDirectoryBaseline({
         ...(siteOrigin === undefined ? {} : { siteOrigin }),
         ...(conversation.sharedTaskId === undefined
           ? {}
           : { sharedTaskId: conversation.sharedTaskId }),
-      });
-      const next = ConversationSchema.parse({
-        ...scopedConversation,
-        sharedStoreDirectoryBaseline: sharedBaseline,
       });
       if (conversation.ephemeralTask !== true) {
         if (!(await this.verifyOrRecoverConversationLease(conversationId))) {
@@ -2810,17 +3059,34 @@ export class AgentWorkflow {
         }
         const authority = this.durableConversationLease.authority(conversationId);
         if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
-        await this.conversations.save(next, messages, { lease: authority });
+        const patched = await this.conversations.patchConversation(
+          conversationId,
+          (currentConversation) => ({
+            ...currentConversation,
+            ...(siteOrigin === undefined ? {} : { siteOrigin }),
+            sharedStoreDirectoryBaseline: sharedBaseline,
+          }),
+          { lease: authority, bumpRevision: false },
+        );
+        if (patched) conversation = patched;
+      } else {
+        conversation = ConversationSchema.parse({
+          ...conversation,
+          ...(siteOrigin === undefined ? {} : { siteOrigin }),
+          sharedStoreDirectoryBaseline: sharedBaseline,
+        });
       }
-      conversation = next;
     });
     const initialAssistantMessageIds = new Set(
       messages.filter(({ role }) => role === "assistant").map(({ id }) => id),
     );
     const researchMode = initial.run.researchMode === true;
     const maxTurns = researchMode ? 60 : RUNTIME_TURN_SAFETY_LIMIT;
-    const saveMessage = async (message: CanonicalMessage) => {
+    let lastStreamingPersistAt = Number.NEGATIVE_INFINITY;
+    let lastStreamingMessageId: CanonicalMessage["id"] | undefined;
+    const saveMessage = async (message: CanonicalMessage): Promise<boolean> => {
       const storedMessage = this.options.toolCallProtection?.sanitizeMessage(message) ?? message;
+      let persisted = true;
       await this.conversationLease.run(initial.conversation.id, async () => {
         if (!(await this.verifyOrRecoverConversationLease(conversationId))) {
           throw domainError("INTERNAL", "Conversation lease authority is invalid");
@@ -2828,42 +3094,75 @@ export class AgentWorkflow {
         const authority = this.durableConversationLease.authority(conversationId);
         if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
         if (storedMessage.status === "streaming") {
-          conversation = await this.conversations.upsertStreamingMessage(
-            initial.conversation.id,
-            storedMessage,
-            this.now(),
-            { lease: authority },
-          );
           const existingIndex = messages.findIndex(({ id }) => id === storedMessage.id);
+          const nowMs = this.now();
+          // For very long transcripts (>=500 messages), throttle intermediate streaming header
+          // checkpoints while preserving single-source-of-truth revision CAS; the initial
+          // streaming bubble and final completed message always persist immediately.
+          // UI updates travel separately. Only committed checkpoints survive worker loss.
+          const throttleMs =
+            conversation.messageIds.length >= 500
+              ? Math.min(2_000, Math.round(conversation.messageIds.length * 0.5))
+              : 0;
+          const shouldSkipIntermediatePersist =
+            throttleMs > 0 &&
+            existingIndex !== -1 &&
+            lastStreamingMessageId === storedMessage.id &&
+            nowMs - lastStreamingPersistAt < throttleMs;
+          if (!shouldSkipIntermediatePersist) {
+            conversation = await this.conversations.upsertStreamingMessage(
+              initial.conversation.id,
+              storedMessage,
+              nowMs,
+              { lease: authority },
+            );
+            lastStreamingPersistAt = nowMs;
+            lastStreamingMessageId = storedMessage.id;
+          } else {
+            persisted = false;
+          }
+          this.options.onAssistantProgress?.(initial.run.id, storedMessage);
           const nextMessages = [...messages];
           if (existingIndex === -1) nextMessages.push(storedMessage);
           else nextMessages[existingIndex] = storedMessage;
           setMessages(nextMessages);
           return;
         }
-        const current = await this.conversations.get(initial.conversation.id);
-        if (!current) throw domainError("INTERNAL", "Run conversation is missing");
-        const existingIndex = current.messages.findIndex(({ id }) => id === storedMessage.id);
-        const nextMessages = [...current.messages];
+        const nextMessages = [...messages];
         if (
           storedMessage.role === "user" &&
           storedMessage.kind !== "background-tab-outcome" &&
-          (storedMessage.taskCycleId ?? storedMessage.id) !== currentTaskCycleId(current.messages)
+          (storedMessage.taskCycleId ?? storedMessage.id) !== currentTaskCycleId(nextMessages) &&
+          nextMessages.some(
+            (m) => m.userInput !== undefined && ["pending", "filling"].includes(m.userInput.status),
+          )
         ) {
-          nextMessages.splice(0, nextMessages.length, ...expireUserInputMessages(nextMessages));
+          const expired = expireUserInputMessages(nextMessages);
+          for (let i = 0; i < expired.length; i += 1) {
+            if (expired[i] !== nextMessages[i]) {
+              await this.conversations.upsertMessage(initial.conversation.id, expired[i]!, {
+                updatedAt: this.now(),
+                lease: authority,
+              });
+            }
+          }
+          nextMessages.splice(0, nextMessages.length, ...expired);
         }
+        const updatedAt = this.now();
+        conversation = await this.conversations.upsertMessage(
+          initial.conversation.id,
+          storedMessage,
+          {
+            updatedAt,
+            lease: authority,
+          },
+        );
+        const existingIndex = nextMessages.findIndex(({ id }) => id === storedMessage.id);
         if (existingIndex === -1) nextMessages.push(storedMessage);
         else nextMessages[existingIndex] = storedMessage;
-        const updatedAt = this.now();
-        conversation = ConversationSchema.parse({
-          ...current.conversation,
-          messageIds: nextMessages.map(({ id }) => id),
-          updatedAt,
-          revision: current.conversation.revision + 1,
-        });
         setMessages(nextMessages);
-        await this.conversations.save(conversation, nextMessages, { lease: authority });
       });
+      return persisted;
     };
     const updateAssistantToolCallStatus = async (
       toolCallId: string,
@@ -2876,12 +3175,20 @@ export class AgentWorkflow {
         }
         const authority = this.durableConversationLease.authority(conversationId);
         if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
-        const aggregate = await this.conversations.get(conversationId);
-        if (!aggregate) throw domainError("INTERNAL", "Run conversation is missing");
-        const assistant = aggregate.messages.findLast(
+        let assistant = messages.findLast(
           (message) =>
             message.role === "assistant" && message.toolCalls?.some(({ id }) => id === toolCallId),
         );
+        if (!assistant) {
+          const aggregate = await this.conversations.loadActiveWindow(conversationId);
+          if (!aggregate) throw domainError("INTERNAL", "Run conversation is missing");
+          setMessages(aggregate.messages);
+          assistant = aggregate.messages.findLast(
+            (message) =>
+              message.role === "assistant" &&
+              message.toolCalls?.some(({ id }) => id === toolCallId),
+          );
+        }
         if (!assistant?.toolCalls) {
           return;
         }
@@ -2893,32 +3200,36 @@ export class AgentWorkflow {
               (trace?.targetName !== undefined && call.targetName !== trace.targetName)),
         );
         if (!hasChanges) return;
-        const updatedAssistant = CanonicalMessageSchema.parse({
-          ...assistant,
-          toolCalls: assistant.toolCalls.map((call) =>
-            call.id === toolCallId
-              ? {
-                  ...call,
-                  status,
-                  ...(trace?.durationMs === undefined ? {} : { durationMs: trace.durationMs }),
-                  ...(trace?.targetName === undefined ? {} : { targetName: trace.targetName }),
-                }
-              : call,
-          ),
-          updatedAt: this.now(),
-        });
-        const nextMessages = aggregate.messages.map((message) =>
-          message.id === assistant.id ? updatedAssistant : message,
-        );
         const updatedAt = this.now();
-        conversation = ConversationSchema.parse({
-          ...aggregate.conversation,
-          messageIds: nextMessages.map(({ id }) => id),
-          updatedAt,
-          revision: aggregate.conversation.revision + 1,
-        });
-        setMessages(nextMessages);
-        await this.conversations.save(conversation, nextMessages, { lease: authority });
+        const patched = await this.conversations.patchMessage(
+          conversationId,
+          assistant.id,
+          (currentAssistant) => {
+            if (!currentAssistant.toolCalls) return null;
+            return CanonicalMessageSchema.parse({
+              ...currentAssistant,
+              toolCalls: currentAssistant.toolCalls.map((call) =>
+                call.id === toolCallId
+                  ? {
+                      ...call,
+                      status,
+                      ...(trace?.durationMs === undefined ? {} : { durationMs: trace.durationMs }),
+                      ...(trace?.targetName === undefined ? {} : { targetName: trace.targetName }),
+                    }
+                  : call,
+              ),
+              updatedAt,
+            });
+          },
+          { updatedAt, lease: authority },
+        );
+        if (!patched) return;
+        conversation = patched.conversation;
+        setMessages(
+          messages.map((message) =>
+            message.id === patched.message.id ? patched.message : message,
+          ),
+        );
       });
     };
     const finalizeLatestAssistant = async (
@@ -2974,72 +3285,78 @@ export class AgentWorkflow {
         }
         const authority = this.durableConversationLease.authority(conversationId);
         if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
-        const current = await this.conversations.get(conversationId);
-        if (!current) throw domainError("INTERNAL", "Run conversation is missing");
         const timestamp = this.now();
         const usage = update.usage;
-        const latestCalibration = current.conversation.stats?.contextCalibrationByModel ?? {};
-        const task = taskUsageFor(current.conversation, current.messages);
-        const nextTask = task
-          ? update.requestStarted
-            ? beginTaskRequest(task)
-            : update.accumulateWhilePending && usage && task.pending
-              ? accumulatePendingTaskUsage(task, usage, update.latencyMs)
-              : settleTaskRequest(task, usage, update.latencyMs)
-          : undefined;
-        const nextCalibration =
-          usage && (usage.inputTokens ?? 0) > 0 && update.estimatedPromptTokens > 0
-            ? recordContextCalibration(
-                latestCalibration,
-                provider.profile,
-                Math.floor(usage.inputTokens ?? 0),
-                Math.floor(update.estimatedPromptTokens),
-                timestamp,
-              )
-            : ContextCalibrationMapSchema.parse(latestCalibration);
-        conversation = ConversationSchema.parse({
-          ...current.conversation,
-          stats: {
-            ...current.conversation.stats,
-            ...(nextTask ? { taskUsage: nextTask } : {}),
-            ...(update.requestStarted || usage?.inputTokens !== undefined
-              ? {
-                  usageContext: {
-                    tokens: update.requestStarted
-                      ? Math.ceil(
-                          update.estimatedPromptTokens *
-                            resolveConversationContextCalibrationFactor(
-                              current.conversation,
-                              provider.profile,
-                            ),
-                        )
-                      : (usage?.inputTokens ?? null),
-                    estimated: update.requestStarted === true,
-                    contextWindow:
-                      update.contextWindow ??
-                      current.conversation.stats?.usageContext?.contextWindow ??
-                      resolveProviderContextWindow(provider.profile),
-                  },
-                }
-              : {}),
-            turns: (current.conversation.stats?.turns ?? 0) + (update.requestStarted ? 0 : 1),
-            totalTokens:
-              (current.conversation.stats?.totalTokens ?? 0) +
-              Math.max(0, Math.floor(usage?.totalTokens ?? 0)),
-            ...(usage?.inputTokens === undefined
-              ? {}
-              : { lastPromptTokens: Math.max(0, Math.floor(usage.inputTokens)) }),
-            ...(update.requestStarted
-              ? {}
-              : { lastLatencyMs: Math.max(0, Math.floor(update.latencyMs)) }),
-            ...(Object.keys(nextCalibration).length === 0
-              ? {}
-              : { contextCalibrationByModel: nextCalibration }),
+        let nextCalibration = contextCalibrationByModel;
+        const patched = await this.conversations.patchConversation(
+          conversationId,
+          (currentConversation) => {
+            const latestCalibration = currentConversation.stats?.contextCalibrationByModel ?? {};
+            const task = taskUsageFor(currentConversation, messages);
+            const nextTask = task
+              ? update.requestStarted
+                ? beginTaskRequest(task)
+                : update.accumulateWhilePending && usage && task.pending
+                  ? accumulatePendingTaskUsage(task, usage, update.latencyMs)
+                  : settleTaskRequest(task, usage, update.latencyMs)
+              : undefined;
+            nextCalibration =
+              usage && (usage.inputTokens ?? 0) > 0 && update.estimatedPromptTokens > 0
+                ? recordContextCalibration(
+                    latestCalibration,
+                    provider.profile,
+                    Math.floor(usage.inputTokens ?? 0),
+                    Math.floor(update.estimatedPromptTokens),
+                    timestamp,
+                  )
+                : ContextCalibrationMapSchema.parse(latestCalibration);
+            return ConversationSchema.parse({
+              ...currentConversation,
+              stats: {
+                ...currentConversation.stats,
+                ...(nextTask ? { taskUsage: nextTask } : {}),
+                ...(update.requestStarted || usage?.inputTokens !== undefined
+                  ? {
+                      usageContext: {
+                        tokens: update.requestStarted
+                          ? Math.ceil(
+                              update.estimatedPromptTokens *
+                                resolveConversationContextCalibrationFactor(
+                                  currentConversation,
+                                  provider.profile,
+                                ),
+                            )
+                          : (usage?.inputTokens ?? null),
+                        estimated: update.requestStarted === true,
+                        contextWindow:
+                          update.contextWindow ??
+                          currentConversation.stats?.usageContext?.contextWindow ??
+                          resolveProviderContextWindow(provider.profile),
+                      },
+                    }
+                  : {}),
+                turns: (currentConversation.stats?.turns ?? 0) + (update.requestStarted ? 0 : 1),
+                totalTokens:
+                  (currentConversation.stats?.totalTokens ?? 0) +
+                  Math.max(0, Math.floor(usage?.totalTokens ?? 0)),
+                ...(usage?.inputTokens === undefined
+                  ? {}
+                  : { lastPromptTokens: Math.max(0, Math.floor(usage.inputTokens)) }),
+                ...(update.requestStarted
+                  ? {}
+                  : { lastLatencyMs: Math.max(0, Math.floor(update.latencyMs)) }),
+                ...(Object.keys(nextCalibration).length === 0
+                  ? {}
+                  : { contextCalibrationByModel: nextCalibration }),
+              },
+              updatedAt: timestamp,
+              revision: currentConversation.revision + 1,
+            });
           },
-          updatedAt: timestamp,
-          revision: current.conversation.revision + 1,
-        });
-        await this.conversations.save(conversation, current.messages, { lease: authority });
+          { lease: authority },
+        );
+        if (!patched) throw domainError("INTERNAL", "Run conversation is missing");
+        conversation = patched;
         contextCalibrationByModel = nextCalibration;
       });
     };
@@ -3053,47 +3370,56 @@ export class AgentWorkflow {
         }
         const authority = this.durableConversationLease.authority(conversationId);
         if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
-        const current = await this.conversations.get(conversationId);
-        if (!current) throw domainError("INTERNAL", "Run conversation is missing");
         const timestamp = this.now();
-        const currentMap = current.conversation.stats?.contextCalibrationByModel ?? {};
         const previousFactor = getContextCalibrationFactor();
-        const providerPromptTokens = parseContextWindowUsage(error)?.promptTokens;
-        const nextMap =
-          providerPromptTokens !== undefined && providerPromptTokens > 0
-            ? recordContextCalibration(
-                currentMap,
-                provider.profile,
-                providerPromptTokens,
-                estimatedPromptTokens,
-                timestamp,
-              )
-            : recordContextOverflowCalibration(
-                currentMap,
-                provider.profile,
-                estimatedPromptTokens,
-                resolveProviderContextWindow(provider.profile),
-                resolveProviderMaxOutputTokens(
-                  resolveProviderContextWindow(provider.profile),
-                  provider.profile.maxOutputTokens,
-                ),
-                timestamp,
-              );
-        const nextFactor =
-          nextMap[contextCalibrationModelKey(provider.profile)]?.factor ?? previousFactor;
-        if (nextFactor <= previousFactor) return previousFactor;
-        conversation = ConversationSchema.parse({
-          ...current.conversation,
-          stats: {
-            ...(current.conversation.stats ?? { turns: 0, totalTokens: 0 }),
-            contextCalibrationByModel: nextMap,
+        let resolvedFactor = previousFactor;
+        let nextCalibration = contextCalibrationByModel;
+        const patched = await this.conversations.patchConversation(
+          conversationId,
+          (currentConversation) => {
+            const currentMap = currentConversation.stats?.contextCalibrationByModel ?? {};
+            const providerPromptTokens = parseContextWindowUsage(error)?.promptTokens;
+            const nextMap =
+              providerPromptTokens !== undefined && providerPromptTokens > 0
+                ? recordContextCalibration(
+                    currentMap,
+                    provider.profile,
+                    providerPromptTokens,
+                    estimatedPromptTokens,
+                    timestamp,
+                  )
+                : recordContextOverflowCalibration(
+                    currentMap,
+                    provider.profile,
+                    estimatedPromptTokens,
+                    resolveProviderContextWindow(provider.profile),
+                    resolveProviderMaxOutputTokens(
+                      resolveProviderContextWindow(provider.profile),
+                      provider.profile.maxOutputTokens,
+                    ),
+                    timestamp,
+                  );
+            const nextFactor =
+              nextMap[contextCalibrationModelKey(provider.profile)]?.factor ?? previousFactor;
+            if (nextFactor <= previousFactor) return null;
+            resolvedFactor = nextFactor;
+            nextCalibration = nextMap;
+            return ConversationSchema.parse({
+              ...currentConversation,
+              stats: {
+                ...(currentConversation.stats ?? { turns: 0, totalTokens: 0 }),
+                contextCalibrationByModel: nextMap,
+              },
+              updatedAt: timestamp,
+              revision: currentConversation.revision + 1,
+            });
           },
-          updatedAt: timestamp,
-          revision: current.conversation.revision + 1,
-        });
-        await this.conversations.save(conversation, current.messages, { lease: authority });
-        contextCalibrationByModel = nextMap;
-        return nextFactor;
+          { lease: authority },
+        );
+        if (!patched) throw domainError("INTERNAL", "Run conversation is missing");
+        conversation = patched;
+        contextCalibrationByModel = nextCalibration;
+        return resolvedFactor;
       });
     const currentRun = async () => {
       const current = await this.options.supervisor.getRun(initial.run.id);
@@ -3495,9 +3821,12 @@ export class AgentWorkflow {
             ["pending", "filling"].includes(m.userInput.status),
         );
         if (pendingInteraction?.userInput && !active.steering.hasPending()) {
-          const call = await this.options.database.toolCalls.get(
+          const rawCall = (await this.options.database.toolCalls.get(
             ToolCallIdSchema.parse(pendingInteraction.userInput.id),
-          );
+          )) as StoredToolCallRecord | undefined;
+          const call = rawCall
+            ? await hydrateStoredToolCall(this.options.database, rawCall)
+            : undefined;
           if (
             call &&
             call.runId === initial.run.id &&
@@ -3665,17 +3994,41 @@ export class AgentWorkflow {
           ...(this.options.recoverModelInput === undefined
             ? {}
             : {
-                recoverModelInput: (error, input, context) =>
-                  this.options.recoverModelInput?.(error, input, {
+                recoverModelInput: async (error, input, context) => {
+                  const recovered = await (this.options.recoverModelInput?.(error, input, {
                     ...context,
                     profile: provider.profile,
                     sessionId: conversationId,
-                  }) ?? Promise.resolve(undefined),
+                  }) ?? Promise.resolve(undefined));
+                  if (recovered !== undefined) {
+                    const attachmentIds = messages
+                      .filter(
+                        (message) =>
+                          message.artifactIds.length > 0 || message.modelArtifactIds.length > 0,
+                      )
+                      .map((message) => message.id);
+                    if (attachmentIds.length > 0) {
+                      const rawRows = (await this.options.database.messages.bulkGet(
+                        attachmentIds,
+                      )) as Array<StoredMessageRecord | undefined>;
+                      const hydrated = await hydrateStoredMessages(
+                        this.options.database,
+                        rawRows.filter((row): row is StoredMessageRecord => row !== undefined),
+                      );
+                      const byId = new Map(hydrated.map((m) => [m.id, m]));
+                      setMessages(messages.map((m) => byId.get(m.id) ?? m));
+                    }
+                  }
+                  return recovered;
+                },
               }),
           getAgentStatus: async ({ iteration, toolCalls }) => {
             await prepareProviderRequest();
             const current = await currentRun();
-            const aggregate = await this.conversations.get(conversationId);
+            const storedHeader = await this.options.database.conversations.get(conversationId);
+            const aggregate = storedHeader
+              ? { conversation: ConversationSchema.parse(storedHeader), messages }
+              : undefined;
             return this.projectAgentStatus(current, aggregate, iteration, toolCalls, maxTurns);
           },
           dispatcher,
@@ -4143,14 +4496,15 @@ export class AgentWorkflow {
         persist: async () => {
           const authority = this.durableConversationLease.authority(conversationId);
           if (!authority) return false;
-          const aggregate = await this.conversations.get(conversationId);
-          if (!aggregate) return false;
-          const task = aggregate.conversation.stats?.taskUsage;
-          const settledConversation = task?.pending
-            ? ConversationSchema.parse({
-                ...aggregate.conversation,
+          const settled = await this.conversations.patchConversation(
+            conversationId,
+            (currentConversation) => {
+              const task = currentConversation.stats?.taskUsage;
+              if (!task?.pending) return null;
+              return ConversationSchema.parse({
+                ...currentConversation,
                 stats: {
-                  ...aggregate.conversation.stats,
+                  ...currentConversation.stats,
                   taskUsage: {
                     ...task,
                     pending: false,
@@ -4158,15 +4512,14 @@ export class AgentWorkflow {
                     lastLatencyMs: null,
                   },
                 },
-                revision: aggregate.conversation.revision + 1,
+                revision: currentConversation.revision + 1,
                 updatedAt: this.now(),
-              })
-            : aggregate.conversation;
-          await this.conversations.save(settledConversation, aggregate.messages, {
-            lease: authority,
-          });
-          conversation = settledConversation;
-          setMessages(aggregate.messages);
+              });
+            },
+            { lease: authority, bumpRevision: false, alwaysPersist: true },
+          );
+          if (!settled) return false;
+          conversation = settled;
           return true;
         },
         flush: () => true,
@@ -4240,10 +4593,13 @@ export class AgentWorkflow {
     signal: AbortSignal,
   ): Promise<void> {
     if (signal.aborted) return;
-    const aggregate = await this.conversations.get(initial.conversation.id);
-    if (!aggregate) return;
-    const firstUser = aggregate.messages.find((message) => message.role === "user");
-    const firstAssistant = aggregate.messages.find(
+    const headPage = await this.conversations.loadMessagePage(initial.conversation.id, {
+      beforeSeq: 11,
+      limit: 10,
+    });
+    if (headPage.messages.length === 0) return;
+    const firstUser = headPage.messages.find((message) => message.role === "user");
+    const firstAssistant = headPage.messages.find(
       (message) =>
         message.role === "assistant" &&
         (message.content.trim().length > 0 ||
@@ -4339,30 +4695,33 @@ export class AgentWorkflow {
     if (!title || signal.aborted) return;
     const saved = await this.conversationLease.run(initial.conversation.id, async () => {
       if (signal.aborted) return false;
-      const current = await this.conversations.get(initial.conversation.id);
-      if (
-        signal.aborted ||
-        !current ||
-        normalizeConversationTitleSource(
-          current.conversation.titleSource,
-          current.conversation.title,
-        ) !== "default"
-      )
-        return false;
       const authority = this.durableConversationLease.authority(initial.conversation.id);
       if (!authority) return false;
-      await this.conversations.save(
-        ConversationSchema.parse({
-          ...current.conversation,
-          title,
-          titleSource: "auto",
-          updatedAt: this.now(),
-          revision: current.conversation.revision + 1,
-        }),
-        current.messages,
+      let didUpdate = false;
+      await this.conversations.patchConversation(
+        initial.conversation.id,
+        (currentConversation) => {
+          if (
+            signal.aborted ||
+            normalizeConversationTitleSource(
+              currentConversation.titleSource,
+              currentConversation.title,
+            ) !== "default"
+          ) {
+            return null;
+          }
+          didUpdate = true;
+          return ConversationSchema.parse({
+            ...currentConversation,
+            title,
+            titleSource: "auto",
+            updatedAt: this.now(),
+            revision: currentConversation.revision + 1,
+          });
+        },
         { lease: authority },
       );
-      return true;
+      return didUpdate;
     });
     // Notify open surfaces while the current run is waiting on a tool or another model turn.
     // A concurrently completed/paused run already sends its own terminal update.
@@ -4525,7 +4884,7 @@ export class AgentWorkflow {
   private async checkpoint(
     runId: AgentRun["id"],
     checkpoint: AgentCheckpoint,
-    saveMessage: (message: CanonicalMessage) => Promise<void>,
+    saveMessage: (message: CanonicalMessage) => Promise<boolean | void>,
     updateConversationUsage: (update: ConversationUsageUpdate) => Promise<void>,
     updateAssistantToolCallStatus: (
       toolCallId: string,
@@ -4551,8 +4910,10 @@ export class AgentWorkflow {
         });
         return;
       case "steering": {
-        const current = await this.requireSnapshot(runId);
-        const cycle = currentTaskCycleId(current.messages);
+        const currentRun = await this.options.supervisor.getRun(runId);
+        if (!currentRun) throw domainError("NOT_FOUND", "Run not found");
+        const activeWindow = await this.conversations.loadActiveWindow(currentRun.conversationId);
+        const cycle = activeWindow ? currentTaskCycleId(activeWindow.messages) : undefined;
         await saveMessage(
           CanonicalMessageSchema.parse({
             ...checkpoint.message,
@@ -4567,12 +4928,16 @@ export class AgentWorkflow {
         }
         return;
       }
-      case "assistant-stream":
-        await saveMessage(checkpoint.message);
-        await this.options.supervisor.notifyTranscriptUpdated(runId, {
-          messageId: checkpoint.message.id,
-        });
+      case "assistant-stream": {
+        const persisted = await saveMessage(checkpoint.message);
+        if (persisted !== false) {
+          await this.options.supervisor.notifyTranscriptUpdated(runId, {
+            streamingCheckpoint: true,
+            messageId: checkpoint.message.id,
+          });
+        }
         return;
+      }
       case "assistant": {
         await saveMessage(
           CanonicalMessageSchema.parse({

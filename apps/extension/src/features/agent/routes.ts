@@ -9,6 +9,7 @@ import {
   AgentRpcQueueItemParamsSchema,
   AgentRpcQueueReorderParamsSchema,
   AgentRpcQueueUpdateParamsSchema,
+  AgentRpcReadParamsSchema,
   AgentRpcRenameParamsSchema,
   AgentRpcResolveApprovalParamsSchema,
   AgentRpcResolveRecoveryParamsSchema,
@@ -34,6 +35,7 @@ import {
   UserInputCommandSchema,
 } from "@duoflow/contracts";
 import { z } from "zod";
+import { projectHistoryForDisplay } from "../chat/history-display";
 import { isPdfViewerUrl } from "../pdf/url";
 import { isTrustedExtensionPage } from "../settings/access";
 import { pageIdentity } from "../sidepanel/target-identity";
@@ -148,6 +150,10 @@ interface AgentRouteWorkflow {
   compact(runId: AgentRun["id"], mode?: "normal" | "super"): Promise<AgentSessionSnapshot>;
   retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   dismissTaskError(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  getRunHeader?(
+    runId: AgentRun["id"],
+    canonical?: boolean,
+  ): Promise<Pick<AgentSessionSnapshot, "run" | "conversation"> | undefined>;
   getSnapshot(
     runId: AgentRun["id"],
     includeUsageContext?: boolean,
@@ -155,6 +161,7 @@ interface AgentRouteWorkflow {
   getCanonicalSnapshot?(
     runId: AgentRun["id"],
     includeUsageContext?: boolean,
+    contextOnly?: boolean,
   ): Promise<AgentSessionSnapshot | undefined>;
   startTrajectoryRecording?(runId: AgentRun["id"]): Promise<boolean>;
   recoveryPending(runId: AgentRun["id"]): Promise<boolean>;
@@ -1020,6 +1027,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
         case "agent.start": {
           const {
+            contextOnly,
             prompt,
             runId,
             artifactIds,
@@ -1048,7 +1056,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             }
           }
           if (runId !== undefined) {
-            const snapshot = await workflow.getSnapshot(runId);
+            const snapshot = workflow.getRunHeader
+              ? await workflow.getRunHeader(runId)
+              : await workflow.getSnapshot(runId);
             if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
             const savedTabId = snapshot.run.target?.tabId;
             const unboundHistory =
@@ -1080,7 +1090,13 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               : environment === undefined
                 ? workflow.continueDraft(runId, prompt, target, artifactIds)
                 : workflow.continueDraft(runId, prompt, target, artifactIds, environment);
-            return success(request, await continuation);
+            const started = await continuation;
+            return success(
+              request,
+              contextOnly && trustedPage
+                ? { ...started, messages: projectHistoryForDisplay(started.messages, "context") }
+                : started,
+            );
           }
           if (conversationId !== undefined) await workflow.resumeAutomation(conversationId);
           return success(
@@ -1231,7 +1247,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                     .object({ runId: RunIdSchema, pinned: z.boolean() })
                     .strict()
                     .parse(request.params)
-                : RunSchema.parse(request.params);
+                : request.method === "agent.history.get"
+                  ? AgentRpcReadParamsSchema.parse(request.params)
+                  : RunSchema.parse(request.params);
           if (request.method === "agent.history.delete") {
             let deleteSnapshot: AgentSessionSnapshot | undefined;
             try {
@@ -1247,7 +1265,11 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           }
           const snapshot =
             request.method === "agent.history.get" && workflow.getCanonicalSnapshot
-              ? await workflow.getCanonicalSnapshot(runId)
+              ? await workflow.getCanonicalSnapshot(
+                  runId,
+                  false,
+                  AgentRpcReadParamsSchema.parse(request.params).contextOnly,
+                )
               : await workflow.getSnapshot(runId);
           if (request.method === "agent.history.get")
             return success(
@@ -1335,9 +1357,11 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
         case "agent.recovery.get": {
           const { runId } = RunSchema.parse(request.params);
-          const snapshot = workflow.getCanonicalSnapshot
-            ? await workflow.getCanonicalSnapshot(runId)
-            : await workflow.getSnapshot(runId);
+          const snapshot = workflow.getRunHeader
+            ? await workflow.getRunHeader(runId, true)
+            : workflow.getCanonicalSnapshot
+              ? await workflow.getCanonicalSnapshot(runId)
+              : await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
@@ -1457,7 +1481,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                                 request.method === "agent.message.dismiss-notice"
                               ? MessageActionSchema.parse(request.params)
                               : RunSchema.parse(request.params);
-          const snapshot = await workflow.getSnapshot(parsedRun.runId);
+          const snapshot = workflow.getRunHeader
+            ? await workflow.getRunHeader(parsedRun.runId)
+            : await workflow.getSnapshot(parsedRun.runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           const nonTrustedTarget = trustedPage ? undefined : await resolveOptionalTarget();
           if (!trustedPage && snapshot.run.target?.tabId !== nonTrustedTarget?.tabId) {
@@ -1585,25 +1611,49 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.queue.steer":
         case "agent.queue.run": {
           const runId =
-            request.method === "agent.compact"
-              ? CompactSchema.parse(request.params).runId
-              : request.method === "agent.steer"
-                ? SteerSchema.parse(request.params).runId
-                : request.method === "agent.queue.add"
-                  ? QueueInstructionSchema.parse(request.params).runId
-                  : request.method === "agent.queue.update"
-                    ? QueueUpdateSchema.parse(request.params).runId
-                    : request.method === "agent.queue.reorder"
-                      ? QueueReorderSchema.parse(request.params).runId
-                      : request.method === "agent.queue.remove" ||
-                          request.method === "agent.queue.steer"
-                        ? QueueItemSchema.parse(request.params).runId
-                        : request.method === "agent.queue.run"
-                          ? QueueRunSchema.parse(request.params).runId
-                          : RunSchema.parse(request.params).runId;
+            request.method === "agent.get"
+              ? AgentRpcReadParamsSchema.parse(request.params).runId
+              : request.method === "agent.compact"
+                ? CompactSchema.parse(request.params).runId
+                : request.method === "agent.steer"
+                  ? SteerSchema.parse(request.params).runId
+                  : request.method === "agent.queue.add"
+                    ? QueueInstructionSchema.parse(request.params).runId
+                    : request.method === "agent.queue.update"
+                      ? QueueUpdateSchema.parse(request.params).runId
+                      : request.method === "agent.queue.reorder"
+                        ? QueueReorderSchema.parse(request.params).runId
+                        : request.method === "agent.queue.remove" ||
+                            request.method === "agent.queue.steer"
+                          ? QueueItemSchema.parse(request.params).runId
+                          : request.method === "agent.queue.run"
+                            ? QueueRunSchema.parse(request.params).runId
+                            : RunSchema.parse(request.params).runId;
+          if (
+            workflow.getRunHeader &&
+            (request.method === "agent.queue.list" || request.method === "agent.stop")
+          ) {
+            const original = trustedPage ? undefined : await workflow.getRunHeader(runId);
+            if (!trustedPage && !original) throw domainError("NOT_FOUND", "Run not found");
+            if (!trustedPage && original?.run.target?.tabId !== requireTab(sender))
+              throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+            const head = await workflow.getRunHeader(runId, true);
+            if (!head) throw domainError("NOT_FOUND", "Run not found");
+            if (!trustedPage && head.run.target?.tabId !== requireTab(sender))
+              throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+            if (request.method === "agent.stop") {
+              await workflow.stop(head.run.id, { kind: "user", code: "USER_STOPPED" });
+              return success(request, { stopped: true });
+            }
+            return success(request, await workflow.listQueuedInstructions(head.run.id));
+          }
           if (request.method === "agent.get" && trustedPage) {
             const current = workflow.getCanonicalSnapshot
-              ? await workflow.getCanonicalSnapshot(runId, true)
+              ? await workflow.getCanonicalSnapshot(
+                  runId,
+                  true,
+                  AgentRpcReadParamsSchema.parse(request.params).contextOnly,
+                )
               : await workflow.getSnapshot(runId, true);
             if (!current) throw domainError("NOT_FOUND", "Run not found");
             return success(request, current);

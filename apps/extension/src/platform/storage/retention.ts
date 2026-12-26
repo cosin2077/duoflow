@@ -1,5 +1,45 @@
 import type { RunEvent } from "@duoflow/contracts";
 import type { DuoFlowDatabase } from "./database";
+import { gcUnreferencedTextBlobs, pruneColdTextBlobs } from "./text-blobs";
+
+export { gcUnreferencedTextBlobs, pruneColdTextBlobs };
+
+export interface StorageFootprintSummary {
+  conversationsCount: number;
+  messagesCount: number;
+  textBlobsCount: number;
+  textBlobsCompressedBytes: number;
+  textBlobsLogicalBytes: number;
+  trajectoryTracesCount: number;
+  trajectoryBytes: number;
+}
+
+export async function inspectStorageFootprint(
+  database: DuoFlowDatabase,
+): Promise<StorageFootprintSummary> {
+  const [conversationsCount, messagesCount, textBlobs, traces] = await Promise.all([
+    database.conversations.count(),
+    database.messages.count(),
+    database.textBlobs.toArray(),
+    database.trajectoryTraces.toArray(),
+  ]);
+  let textBlobsCompressedBytes = 0;
+  let textBlobsLogicalBytes = 0;
+  for (const item of textBlobs) {
+    textBlobsCompressedBytes += item.data?.byteLength || item.bytes;
+    textBlobsLogicalBytes += item.bytes;
+  }
+  const trajectoryBytes = traces.reduce((sum, trace) => sum + (trace.bytes || 0), 0);
+  return {
+    conversationsCount,
+    messagesCount,
+    textBlobsCount: textBlobs.length,
+    textBlobsCompressedBytes,
+    textBlobsLogicalBytes,
+    trajectoryTracesCount: traces.length,
+    trajectoryBytes,
+  };
+}
 
 export interface DatabaseRetentionOptions {
   /** Maximum number of `runtimeEvents` rows retained (newest kept). */

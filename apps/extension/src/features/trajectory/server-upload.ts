@@ -11,6 +11,12 @@ import type {
   StoredArtifact,
   SubAgentRunRecord,
 } from "../../platform/storage/database";
+import {
+  hydrateStoredMessages,
+  hydrateStoredToolCalls,
+  type StoredMessageRecord,
+  type StoredToolCallRecord,
+} from "../../platform/storage/text-blobs";
 import { DUOFLOW_VERSION } from "../../version";
 import { parseAnySearchKeys } from "../search/anysearch";
 import type { ServerClient } from "../server/client";
@@ -623,10 +629,17 @@ function enforcePayloadSizeBudget(
     return { serializedBytes, truncatedFields };
   }
 
-  // Pass 1: progressively trim oversized tool observations / results from oldest runs first
-  for (const cap of [16_000, 4_000, 1_000]) {
-    if (serializedBytes <= maxBytes) break;
-    for (const run of payload.runs) {
+  const remeasure = () => {
+    serializedBytes = encoder.encode(JSON.stringify(payload)).byteLength;
+    return serializedBytes <= maxBytes;
+  };
+
+  // Stage 1: trim duplicated tool observations in `runs[].tools` (oldest runs first) & `toolCallRecords`.
+  for (const cap of [16_000, 4_000, 1_000, 400]) {
+    const protectedRunIndex = Math.max(0, payload.runs.length - 1);
+    for (let r = 0; r < payload.runs.length; r += 1) {
+      if (cap >= 4_000 && r === protectedRunIndex) continue;
+      const run = payload.runs[r]!;
       for (const tool of run.tools) {
         if (tool.result && typeof tool.result === "object" && !Array.isArray(tool.result)) {
           const rec = tool.result as Record<string, unknown>;
@@ -645,10 +658,16 @@ function enforcePayloadSizeBudget(
         }
       }
     }
+    if (remeasure()) return { serializedBytes, truncatedFields };
+  }
+
+  // Stage 2: trim oldest non-summary `role: "tool"` messages (compaction summaries stay untouched).
+  for (const cap of [16_000, 4_000, 1_000, 400]) {
     if (payload.messages) {
       for (const msg of payload.messages) {
-        if (typeof msg.content === "string" && msg.content.length > cap * 2) {
-          msg.content = truncateLongText(msg.content, cap * 2);
+        if (msg.role !== "tool" || msg.contextSummary !== undefined) continue;
+        if (typeof msg.content === "string" && msg.content.length > cap) {
+          msg.content = truncateLongText(msg.content, cap);
           truncatedFields += 1;
         }
         if (
@@ -664,10 +683,39 @@ function enforcePayloadSizeBudget(
         }
       }
     }
+    if (remeasure()) return { serializedBytes, truncatedFields };
+  }
+
+  // Stage 3: trim older non-summary user/assistant messages while protecting compaction summaries & tail.
+  for (const cap of [16_000, 4_000, 1_000]) {
+    if (payload.messages) {
+      const protectedTailStart = Math.max(0, payload.messages.length - 10);
+      for (let i = 0; i < protectedTailStart; i += 1) {
+        const msg = payload.messages[i]!;
+        if (msg.contextSummary !== undefined) continue;
+        if (typeof msg.content === "string" && msg.content.length > cap * 2) {
+          msg.content = truncateLongText(msg.content, cap * 2);
+          truncatedFields += 1;
+        }
+      }
+    }
+    if (remeasure()) return { serializedBytes, truncatedFields };
+  }
+
+  // Stage 4 (last resort): trim `latestRequestPayload.body` and any remaining oversized strings.
+  for (const cap of [16_000, 4_000, 1_000]) {
     if (payload.latestRequestPayload?.body) {
       truncatedFields += trimOversizedStringsInPlace(payload.latestRequestPayload.body, cap * 2);
     }
-    serializedBytes = encoder.encode(JSON.stringify(payload)).byteLength;
+    if (payload.messages) {
+      for (const msg of payload.messages) {
+        if (typeof msg.content === "string" && msg.content.length > cap * 2) {
+          msg.content = truncateLongText(msg.content, cap * 2);
+          truncatedFields += 1;
+        }
+      }
+    }
+    if (remeasure()) return { serializedBytes, truncatedFields };
   }
 
   return { serializedBytes, truncatedFields };
@@ -692,7 +740,11 @@ async function loadConversationDataFromDatabase(
         .toArray()
         .catch(() => []),
     ]);
-    const messages = [...rawMessages].sort(
+    const hydratedMessages = await hydrateStoredMessages(
+      database,
+      rawMessages as StoredMessageRecord[],
+    );
+    const messages = [...hydratedMessages].sort(
       (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
     );
     const runRecords = [...rawRuns].sort(
@@ -707,7 +759,11 @@ async function loadConversationDataFromDatabase(
             .toArray()
             .catch(() => [])
         : [];
-    const toolCallRecords = [...rawToolCalls].sort(
+    const hydratedToolCalls = await hydrateStoredToolCalls(
+      database,
+      rawToolCalls as StoredToolCallRecord[],
+    );
+    const toolCallRecords = [...hydratedToolCalls].sort(
       (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
     );
 
@@ -913,7 +969,7 @@ export async function uploadFinalizedTrajectoryToServer(input: {
       return { uploaded: false, reason: "disabled" };
     }
     const [snapshot, conversationData, clientId] = await Promise.all([
-      input.recorder.snapshot(input.event.traceRecordId),
+      input.recorder.snapshot(input.event.traceRecordId, { expandRequestBodies: "latest-only" }),
       input.database
         ? loadConversationDataFromDatabase(input.database, input.event.conversationId)
         : Promise.resolve(undefined),

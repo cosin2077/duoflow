@@ -198,7 +198,11 @@ function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined
 }
 
 /** Bind a side-panel task to its selected tab independently of browsing focus. Pass `null` for explicitly unbound Side Panel RPCs. */
-export function createChromeAgentSource(targetTabId?: number | null): AgentSource {
+export function createChromeAgentSource(
+  targetTabId?: number | null,
+  contextOnly = false,
+): AgentSource {
+  const projection = contextOnly ? { contextOnly: true } : {};
   const client = () => createChromeRpcClient(targetTabId);
   const listSnapshots = async (method: "agent.list" | "agent.history.list") => {
     const entries = z.array(z.unknown()).parse(await client().call(method, {}));
@@ -341,7 +345,9 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
         .parse(await client().call("agent.history.search", { query }));
     },
     async getHistory(runId) {
-      return parseOptionalSnapshot(await client().call("agent.history.get", { runId }));
+      return parseOptionalSnapshot(
+        await client().call("agent.history.get", { runId, ...projection }),
+      );
     },
     async renameHistory(runId, title) {
       return AgentSessionSnapshotSchema.parse(
@@ -367,6 +373,7 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
     async start(prompt, draftRunId, artifactIds = [], environment, conversationId, pageBinding) {
       return AgentSessionSnapshotSchema.parse(
         await client().call("agent.start", {
+          ...projection,
           prompt,
           ...(draftRunId === undefined ? {} : { runId: draftRunId }),
           artifactIds,
@@ -441,7 +448,7 @@ export function createChromeAgentSource(targetTabId?: number | null): AgentSourc
       );
     },
     async get(runId) {
-      return parseOptionalSnapshot(await client().call("agent.get", { runId }));
+      return parseOptionalSnapshot(await client().call("agent.get", { runId, ...projection }));
     },
     async recoveryPending(runId) {
       return z.boolean().parse(await client().call("agent.recovery.get", { runId }));

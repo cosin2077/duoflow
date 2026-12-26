@@ -387,20 +387,20 @@ export async function decideAutoSteeringRun(
   ) {
     return undefined;
   }
-  const initialConversation = await conversations.get(run.conversationId);
+  const initialConversation = await conversations.getHeader(run.conversationId);
   if (!initialConversation) return undefined;
-  if (agentTaskPauseReason(initialConversation.conversation, messages)) return undefined;
+  if (agentTaskPauseReason(initialConversation, messages)) return undefined;
   const customPrompt = String(
-    initialConversation.conversation.autoSteerPrompt ?? settings.autoSteerPrompt,
+    initialConversation.autoSteerPrompt ?? settings.autoSteerPrompt,
   ).trim();
-  const initialMessageIds = initialConversation.conversation.messageIds.join("\u0000");
+  const initialMessageIds = initialConversation.messageIds.join("\u0000");
   const initialLocalMessages = messages
     .map(({ id, updatedAt }) => `${id}:${updatedAt}`)
     .join("\u0000");
   let contextInvalidationReported = false;
   const contextInvalidationReason = async (): Promise<string | undefined> => {
     const [currentConversation, currentRun, queued, currentSettings, frozen] = await Promise.all([
-      conversations.get(run.conversationId),
+      conversations.getHeader(run.conversationId),
       options.supervisor.getRun(run.id),
       queue.listPending(run.conversationId),
       options.loadAgentSettings?.(),
@@ -408,8 +408,8 @@ export async function decideAutoSteeringRun(
     ]);
     if (
       !currentConversation ||
-      currentConversation.conversation.revision !== initialConversation.conversation.revision ||
-      currentConversation.conversation.messageIds.join("\u0000") !== initialMessageIds ||
+      currentConversation.revision !== initialConversation.revision ||
+      currentConversation.messageIds.join("\u0000") !== initialMessageIds ||
       messages.map(({ id, updatedAt }) => `${id}:${updatedAt}`).join("\u0000") !==
         initialLocalMessages
     ) {

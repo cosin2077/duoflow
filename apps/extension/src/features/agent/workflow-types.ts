@@ -126,6 +126,7 @@ export interface StartAgentInput {
 }
 
 export interface AgentWorkflowOptions {
+  onAssistantProgress?(runId: AgentRun["id"], message: CanonicalMessage): void;
   readPdf?: import("../pdf/attachment").PdfReader;
   resolveDiscoveredTool?(
     input: Record<string, unknown>,

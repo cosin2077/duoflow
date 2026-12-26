@@ -386,6 +386,8 @@ export const ConversationSchema = z
     updatedAt: TimestampSchema,
     lastUserMessageAt: TimestampSchema.optional(),
     pinnedAt: TimestampSchema.optional(),
+    /** Sequence anchor of the latest compaction summary for O(1) active-window reads. */
+    activeStartSeq: z.number().int().positive().optional(),
     revision: z.number().int().nonnegative(),
     ephemeralTask: z.boolean().optional(),
     autoSteerPrompt: z.string().trim().max(4_000).optional(),

@@ -31,6 +31,11 @@ import {
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import type { ConversationRepository } from "../../platform/storage/repositories";
 import {
+  gcUnreferencedTextBlobs,
+  hydrateStoredMessages,
+  type StoredMessageRecord,
+} from "../../platform/storage/text-blobs";
+import {
   type ConversationLeaseCoordinator,
   classifyConversationLeaseFailure,
 } from "../supervisor/conversation-lease";
@@ -274,11 +279,17 @@ export class WorkflowConversationManager {
         continue;
       }
       if (conversation.messageIds.length === 0) continue;
-      const storedMessages = await this.host.options.database.messages.bulkGet(
+      const storedMessages = (await this.host.options.database.messages.bulkGet(
         conversation.messageIds,
+      )) as Array<StoredMessageRecord | undefined>;
+      const hydratedMessages = await hydrateStoredMessages(
+        this.host.options.database,
+        storedMessages.filter(
+          (message): message is StoredMessageRecord =>
+            message !== undefined && (message.role === "user" || message.role === "assistant"),
+        ),
       );
-      for (const message of storedMessages) {
-        if (!message || (message.role !== "user" && message.role !== "assistant")) continue;
+      for (const message of hydratedMessages) {
         const text = message.content.replace(/\s+/gu, " ").trim();
         const matchIndex = text.toLocaleLowerCase().indexOf(query);
         if (matchIndex < 0) continue;
@@ -363,10 +374,18 @@ export class WorkflowConversationManager {
     return task;
   }
 
+  private async requireHeader(runId: AgentRun["id"]) {
+    const run = await this.host.options.supervisor.getRun(runId);
+    if (!run) throw domainError("NOT_FOUND", "Run not found");
+    const conversation = await this.host.conversations.getHeader(run.conversationId);
+    if (!conversation) throw domainError("NOT_FOUND", "Conversation not found");
+    return { run, conversation };
+  }
+
   async getAutoSteeringPrompt(
     runId: AgentRun["id"],
   ): Promise<{ text: string; source: "session" | "global" | "builtin" }> {
-    const snapshot = await this.host.requireSnapshot(runId);
+    const snapshot = await this.requireHeader(runId);
     const settings = AgentBehaviorSettingsSchema.parse(
       (await this.host.options.loadAgentSettings?.()) ?? defaultAgentSettings,
     );
@@ -407,7 +426,7 @@ export class WorkflowConversationManager {
   async getConversationModel(
     runId: AgentRun["id"],
   ): Promise<{ model: string; defaultModel: string; source: "session" | "default" }> {
-    const snapshot = await this.host.requireSnapshot(runId);
+    const snapshot = await this.requireHeader(runId);
     const profile = await this.host.options.loadProviderProfile(
       undefined,
       snapshot.run.target?.url,
@@ -836,6 +855,7 @@ export class WorkflowConversationManager {
         [
           this.host.options.database.conversations,
           this.host.options.database.messages,
+          this.host.options.database.textBlobs,
           this.host.options.database.runs,
           this.host.options.database.runEvents,
           this.host.options.database.conversationLeases,
@@ -1201,6 +1221,11 @@ export class WorkflowConversationManager {
           safeErrorMessage(error, "Research anchor page cleanup failed"),
         );
       }
+    }
+    try {
+      await gcUnreferencedTextBlobs(this.host.options.database);
+    } catch {
+      // Best-effort text blob GC after conversation deletion.
     }
   }
 

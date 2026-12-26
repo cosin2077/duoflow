@@ -499,9 +499,17 @@ export class WorkflowCompactionManager {
         ...(workspaceFilesAnchor.length ? { workspaceFilesAnchor } : {}),
       });
       const summaryRequestBudget = Math.floor(contextWindow * 0.8);
+      const profileOutputCeiling =
+        typeof profile.maxOutputTokens === "number" && profile.maxOutputTokens > 0
+          ? Math.min(profile.maxOutputTokens, 16_384)
+          : contextSummaryOutputLimit(mode);
       const maxOutputTokens = Math.max(
         1,
-        Math.min(contextSummaryOutputLimit(mode), contextWindow - summaryRequestBudget),
+        Math.min(
+          Math.max(contextSummaryOutputLimit(mode), profileOutputCeiling),
+          profile.maxOutputTokens ?? Number.POSITIVE_INFINITY,
+          contextWindow - summaryRequestBudget,
+        ),
       );
       const contextCalibration = snapshot.conversation.stats?.contextCalibrationByModel ?? {};
       let calibrationFactor = resolveConversationContextCalibrationFactor(
@@ -547,6 +555,7 @@ export class WorkflowCompactionManager {
               ...(agentStatusAnchor === undefined ? {} : { agentStatusAnchor }),
               ...(workspaceFilesAnchor.length > 0 ? { workspaceFilesAnchor } : {}),
             },
+            maxOutputTokens,
           );
           const sharedMessages: ModelMessage[] = [
             ...sharedPrefix.messages,
@@ -564,6 +573,7 @@ export class WorkflowCompactionManager {
           let sharedUsage: UsageCounters | undefined;
           let sharedCacheReadTokens: number | null = null;
           let sharedFinished = false;
+          let sharedFinishReason: string | undefined;
           let attemptedToolCall = false;
           let sharedFailure: unknown;
           const sharedStream = provider
@@ -595,7 +605,10 @@ export class WorkflowCompactionManager {
                 sharedUsage = usageCounters(event);
                 sharedCacheReadTokens = event.cacheReadTokens ?? null;
               }
-              if (event.type === "finish") sharedFinished = isNormalModelCompletion(event.reason);
+              if (event.type === "finish") {
+                sharedFinishReason = event.reason;
+                sharedFinished = isNormalModelCompletion(event.reason);
+              }
             }
           } catch (error) {
             sharedFailure = error;
@@ -648,6 +661,10 @@ export class WorkflowCompactionManager {
             break;
           }
           if (!sharedFinished) {
+            if (sharedAttempt === 0 && sharedFinishReason === "length") {
+              sharedRetryInstruction = true;
+              continue;
+            }
             this.host.recordTrajectory(
               snapshot.run.id,
               "context.compaction_shared_prefix_fallback",
@@ -726,6 +743,7 @@ export class WorkflowCompactionManager {
             mode,
             retryInstruction,
             userHistory.overflow,
+            maxOutputTokens,
           );
           const estimateRequest = (fragment: string) => {
             const historyEnvelope = stringifyUntrustedEnvelope(
@@ -977,8 +995,8 @@ export class WorkflowCompactionManager {
       const summaryBoundary = through;
       compacted = await this.host.conversationLease.run(snapshot.conversation.id, async () => {
         signal.throwIfAborted();
-        const current = await this.host.requireSnapshot(snapshot.run.id);
-        if (current.conversation.revision !== snapshot.conversation.revision) {
+        const currentHeader = await this.host.conversations.getHeader(snapshot.conversation.id);
+        if (!currentHeader || currentHeader.revision !== snapshot.conversation.revision) {
           throw domainError("REVISION_CONFLICT", "The conversation changed during compaction");
         }
         const now = this.host.now();
@@ -1000,7 +1018,7 @@ export class WorkflowCompactionManager {
                     .find((message) => message.role === "user" && message.status === "complete")
                     ?.id ?? null),
             sourceLastMessageId:
-              current.messages.findLast(isCompactionContent)?.id ?? summaryBoundary.id,
+              snapshot.messages.findLast(isCompactionContent)?.id ?? summaryBoundary.id,
             historyProjectionBudget,
             originalMessageCount: boundedMessages.filter(isCompactionContent).length,
             estimatedTokens: totalEstimatedPromptTokens,
@@ -1016,9 +1034,9 @@ export class WorkflowCompactionManager {
           createdAt: now,
           updatedAt: now,
         });
-        const messages = [...current.messages, summaryMessage];
+        const messages = [...snapshot.messages, summaryMessage];
         const latestCalibration = {
-          ...(current.conversation.stats?.contextCalibrationByModel ?? {}),
+          ...(currentHeader.stats?.contextCalibrationByModel ?? {}),
           ...(overflowCalibration ?? {}),
         };
         const nextCalibration =
@@ -1031,14 +1049,12 @@ export class WorkflowCompactionManager {
                 now,
               )
             : ContextCalibrationMapSchema.parse(latestCalibration);
-        const conversation = ConversationSchema.parse({
-          ...current.conversation,
-          messageIds: messages.map(({ id }) => id),
+        const patchStats = (current: typeof currentHeader) => ({
           stats: {
-            ...current.conversation.stats,
-            turns: (current.conversation.stats?.turns ?? 0) + 1,
+            ...current.stats,
+            turns: (current.stats?.turns ?? 0) + 1,
             totalTokens:
-              (current.conversation.stats?.totalTokens ?? 0) +
+              (current.stats?.totalTokens ?? 0) +
               Math.max(0, Math.floor(summaryUsage?.totalTokens ?? 0)),
             ...(summaryUsage?.inputTokens === undefined
               ? {}
@@ -1048,20 +1064,37 @@ export class WorkflowCompactionManager {
               ? {}
               : { contextCalibrationByModel: nextCalibration }),
           },
-          updatedAt: now,
-          revision: current.conversation.revision + 1,
         });
+        let conversation: typeof currentHeader;
         if (this.host.active.has(snapshot.run.id)) {
           if (!(await this.host.verifyOrRecoverConversationLease(snapshot.conversation.id))) {
             throw domainError("INTERNAL", "Conversation lease authority is invalid");
           }
           const lease = this.host.durableConversationLease.authority(snapshot.conversation.id);
           if (!lease) throw domainError("INTERNAL", "Conversation lease authority is missing");
-          await this.host.conversations.save(conversation, messages, { lease });
+          conversation = await this.host.conversations.upsertMessage(
+            snapshot.conversation.id,
+            summaryMessage,
+            {
+              updatedAt: now,
+              expectedRevision: snapshot.conversation.revision,
+              lease,
+              patchConversation: patchStats,
+            },
+          );
         } else {
-          await this.host.conversations.save(conversation, messages);
+          conversation = await this.host.conversations.upsertMessage(
+            snapshot.conversation.id,
+            summaryMessage,
+            {
+              updatedAt: now,
+              expectedRevision: snapshot.conversation.revision,
+              patchConversation: patchStats,
+            },
+          );
         }
-        return { run: current.run, conversation, messages };
+        const currentRun = await this.host.options.supervisor.getRun(snapshot.run.id);
+        return { run: currentRun ?? snapshot.run, conversation, messages };
       });
     } finally {
       await this.host.options.supervisor.setActivity(snapshot.run.id, "idle");
@@ -1103,6 +1136,11 @@ export class WorkflowCompactionManager {
     runId: AgentRun["id"],
     runningSignal?: AbortSignal,
   ): Promise<AgentSessionSnapshot | undefined> {
+    // Called both before each provider request and during settlement. Most turns have
+    // no pending compaction. Only hydrate the transcript for an actual request, then
+    // recheck the request against the snapshot in case another writer consumed it.
+    const run = await this.host.options.supervisor.getRun(runId);
+    if (!run?.compactionRequestedThroughMessageId) return undefined;
     const snapshot = await this.host.getSnapshot(runId);
     const requested = snapshot?.run.compactionRequestedThroughMessageId;
     if (
@@ -1199,21 +1237,24 @@ export class WorkflowCompactionManager {
         updatedAt: this.host.now(),
       });
       await this.host.conversationLease.run(snapshot.conversation.id, async () => {
-        const current = await this.host.requireSnapshot(runId);
-        const messages = [...current.messages, notice];
-        const conversation = ConversationSchema.parse({
-          ...current.conversation,
-          messageIds: messages.map((message) => message.id),
-          revision: current.conversation.revision + 1,
-          updatedAt: this.host.now(),
-        });
         if (runningSignal) {
           if (!(await this.host.verifyOrRecoverConversationLease(snapshot.conversation.id)))
             throw error;
           const lease = this.host.durableConversationLease.authority(snapshot.conversation.id);
           if (!lease) throw error;
-          await this.host.conversations.save(conversation, messages, { lease });
+          await this.host.conversations.upsertMessage(snapshot.conversation.id, notice, {
+            updatedAt: this.host.now(),
+            lease,
+          });
         } else {
+          const current = await this.host.requireSnapshot(runId);
+          const messages = [...current.messages, notice];
+          const conversation = ConversationSchema.parse({
+            ...current.conversation,
+            messageIds: messages.map((message) => message.id),
+            revision: current.conversation.revision + 1,
+            updatedAt: this.host.now(),
+          });
           try {
             await this.host.conversations.save(conversation, messages, {
               expectedRevision: current.conversation.revision,

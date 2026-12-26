@@ -1,6 +1,6 @@
 {
   "name": "@duoflow/extension",
-  "version": "0.101.15",
+  "version": "0.101.16",
   "private": true,
   "type": "module",
   "description": "DuoFlow Chrome Manifest V3 extension",
@@ -14,6 +14,7 @@
     "pretest:e2e": "pnpm --filter @duoflow/server build && pnpm run build",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "perf:client": "node scripts/client-perf.mjs",
     "typecheck": "wxt prepare && tsc --noEmit",
     "e2e:server": "tsx scripts/server-e2e.mts"
   },

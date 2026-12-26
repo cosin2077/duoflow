@@ -17,6 +17,7 @@ import {
 
 import Dexie from "dexie";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
+import { hydrateStoredMessages, type StoredMessageRecord } from "../../platform/storage/text-blobs";
 
 export const MEMORY_SCOPE_MAX_CHARS = 32_000;
 export const MEMORY_SUMMARY_INPUT_MAX_CHARS = 16_000;
@@ -777,23 +778,27 @@ export class MemoryService {
       this.database.messages.orderBy("createdAt").reverse().limit(maxMessages).toArray(),
     ]);
     const convById = new Map(conversations.map((conv) => [conv.id, conv]));
-    const result: RawMessageForRecall[] = [];
-    for (const msg of messages) {
-      if (msg.role !== "user" && msg.role !== "assistant") continue;
-      if (msg.kind === "notice" || msg.contextSummary !== undefined) continue;
-      if (msg.status !== undefined && msg.status !== "complete") continue;
+    const candidateRows = (messages as StoredMessageRecord[]).filter((msg) => {
+      if (msg.role !== "user" && msg.role !== "assistant") return false;
+      if (msg.kind === "notice" || msg.contextSummary !== undefined) return false;
+      if (msg.status !== undefined && msg.status !== "complete") return false;
       if (options?.excludeConversationId && msg.conversationId === options.excludeConversationId) {
-        continue;
+        return false;
       }
       const conv = convById.get(msg.conversationId);
-      if (conv?.ephemeralTask === true) continue;
+      return conv?.ephemeralTask !== true;
+    });
+    const hydrated = await hydrateStoredMessages(this.database, candidateRows);
+    const result: RawMessageForRecall[] = [];
+    for (const msg of hydrated) {
+      const conv = convById.get(msg.conversationId);
       const content = msg.content.trim();
       if (!content) continue;
       result.push({
         id: msg.id,
         conversationId: msg.conversationId,
         conversationTitle: conv?.title,
-        role: msg.role,
+        role: msg.role as "user" | "assistant",
         content: content.slice(0, 1_200),
         createdAt: msg.createdAt,
         site: conv?.siteOrigin,

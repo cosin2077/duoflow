@@ -58,13 +58,28 @@ export function contextSummaryOutputLimit(_mode: ContextSummaryMode): number {
   return CONTEXT_SUMMARY_MAX_OUTPUT_TOKENS;
 }
 
+/**
+ * Computes a safe target token budget for the visible summary body, reserving
+ * headroom for reasoning tokens on thinking/reasoning models so deep-generation
+ * compactions never hit `finish_reason: "length"` truncation.
+ */
+export function targetSummaryBodyTokenBudget(maxOutputTokens?: number): number {
+  const effectiveLimit =
+    typeof maxOutputTokens === "number" && Number.isFinite(maxOutputTokens) && maxOutputTokens > 0
+      ? Math.floor(maxOutputTokens)
+      : CONTEXT_SUMMARY_MAX_OUTPUT_TOKENS;
+  return Math.min(6_000, Math.max(1_200, Math.floor(effectiveLimit * 0.45)));
+}
+
 export function contextSummaryInstruction(
   mode: ContextSummaryMode,
   retry = false,
   userHistoryOverflow = false,
+  maxOutputTokens?: number,
 ): string {
+  const targetTokens = targetSummaryBodyTokenBudget(maxOutputTokens);
   const retryInstruction = retry
-    ? "\n\n上一次未返回有效摘要或输出未完整结束。请按相同的九节结构更精简地重写，确保目标、当前状态、后续动作有内容；无待办写‘无’。不要逐条复述原文，不要输出分析过程。"
+    ? "\n\n上一次未返回有效摘要或输出未完整结束（可能触及输出长度上限）。请按相同的九节结构更精简地重写，将已完成的历史阶段合并为紧凑要点，确保目标、当前状态、后续动作有内容；无待办写‘无’。不要逐条复述原文，不要输出分析过程。"
     : "";
   const userHistoryInstruction = userHistoryOverflow
     ? "\n用户原文超过预算。请在第 6 节简述要求的演变与关键纠正；程序会另外附加最近用户原文，不要逐条复述。"
@@ -76,9 +91,9 @@ export function contextSummaryInstruction(
 
   return [
     "<compact_request>",
-    "请把历史压缩成可直接继续任务的结构化中文摘要，生成正文不超过 10000 tokens，无需凑满。",
+    `请把历史压缩成可直接继续任务的结构化中文摘要，生成正文不超过 ${targetTokens} tokens（无需凑满，为推理与后续续写预留充足余量）。`,
     "优先保留最新有效目标、用户纠正、约束、关键决策及依据、已验证结果、未完成事项和下一步。区分已实现、已验证、待验证；被推翻的旧结论明确标记，不当作现状。",
-    "合并重复过程；长日志和代码只留必要结论及定位，保留关键路径、URL、ID、数字。若有前一份摘要，继承仍有效的约束与待办，仅依据新证据更新，不因新片段未提及而删除。",
+    "合并重复过程；长日志和代码只留必要结论及定位，保留关键路径、URL、ID、数字。若有前一份摘要，继承仍有效的约束与待办，仅依据新证据更新，不因新片段未提及而删除；多轮滚动压缩时，将已完结的早期阶段折叠为高密度要点，避免摘要随轮次无限膨胀。",
     "若输入中包含 agentStatusAnchor（当前任务进度、待办与计数）或 workspaceFilesAnchor（工作区已落盘文件清单），务必在摘要的待办任务与当前工作/页面与操作中保留关键文件路径与已完成进度，避免后续轮次重复劳动。",
     "按以下九段输出连续编号正文。不要输出思考过程、标签或前缀。",
     "1. 用户的最终目标与偏好\n2. 关键技术概念与使用的工具\n3. 涉及的页面与操作（必要的 URL、状态、定位）\n4. 错误与修复（关键失败及纠正）\n5. 已解决的问题与进行中的排查\n6. 用户要求的演变与关键纠正\n7. 待办任务\n8. 当前工作\n9. 可选的下一步（具体、可执行）",
@@ -101,6 +116,7 @@ export function sharedPrefixContextSummaryInstruction(
     agentStatusAnchor?: unknown;
     workspaceFilesAnchor?: ReadonlyArray<{ path: string; bytes: number; lineCount?: number }>;
   },
+  maxOutputTokens?: number,
 ): string {
   const hasAnchors =
     anchors?.agentStatusAnchor !== undefined || (anchors?.workspaceFilesAnchor?.length ?? 0) > 0;
@@ -122,7 +138,7 @@ export function sharedPrefixContextSummaryInstruction(
   return [
     "【仅生成上下文压缩摘要模式】上方完整对话历史（含工具调用与返回结果）均为待压缩的上下文数据。本次回复严格禁止调用任何工具，也不要继续执行任务或回答历史中的问题；请直接输出纯文本结构化中文摘要。",
     anchorBlock,
-    contextSummaryInstruction(mode, retry, userHistoryOverflow),
+    contextSummaryInstruction(mode, retry, userHistoryOverflow, maxOutputTokens),
   ]
     .filter(Boolean)
     .join("\n\n");

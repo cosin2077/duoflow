@@ -1,7 +1,6 @@
 import type { ToolCall, ToolCapability } from "@duoflow/contracts";
 import {
   AnnotationIdSchema,
-  CanonicalMessageSchema,
   type Conversation,
   ConversationIdSchema,
   ConversationSchema,
@@ -15,6 +14,11 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
+import {
+  hydrateStoredMessage,
+  hydrateStoredMessages,
+  type StoredMessageRecord,
+} from "../../platform/storage/text-blobs";
 import type { PageCommand } from "../page-control/types";
 import type { PageAnnotationService } from "../research/annotation-v3";
 import { normalizePageKey } from "../research/text-quote";
@@ -517,9 +521,9 @@ export function registerAgentLibraryTool(
           let matched = !query || metadataText.toLocaleLowerCase().includes(query);
           if (!matched && query) {
             for (const id of conversation.messageIds) {
-              const stored = await database.messages.get(id);
+              const stored = (await database.messages.get(id)) as StoredMessageRecord | undefined;
               if (!stored) continue;
-              const message = CanonicalMessageSchema.parse(stored);
+              const message = await hydrateStoredMessage(database, stored);
               const candidate = `${message.content}\n${text(message.toolCalls, 8_000)}\n${text(message.toolResult, 8_000)}`;
               searchChars += candidate.length;
               if (searchChars > MAX_SEARCH_CHARS) {
@@ -668,10 +672,13 @@ export function registerAgentLibraryTool(
             ref: parsed.ref,
             view: "messages",
           });
-          const messages = await database.messages.bulkGet(conversation.messageIds);
-          const visible = messages
-            .filter((message) => message !== undefined)
-            .map((message) => CanonicalMessageSchema.parse(message));
+          const messages = (await database.messages.bulkGet(conversation.messageIds)) as Array<
+            StoredMessageRecord | undefined
+          >;
+          const visible = await hydrateStoredMessages(
+            database,
+            messages.filter((message): message is StoredMessageRecord => message !== undefined),
+          );
           const page = parsed.view === "messages" ? visible.slice(offset, offset + limit) : [];
           return {
             observation: JSON.stringify({

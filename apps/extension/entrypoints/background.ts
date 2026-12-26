@@ -315,6 +315,10 @@ import {
   openDiveVisionPlugin,
 } from "../src/features/vision-stream";
 import { safeErrorMessage } from "../src/platform/logging/safe-error";
+import {
+  ASSISTANT_PROGRESS_PORT,
+  encodeProgress,
+} from "../src/platform/messaging/assistant-progress";
 import { createBackgroundMessageHandler } from "../src/platform/messaging/background-handler";
 import { createRpcClient } from "../src/platform/messaging/client";
 import {
@@ -1256,11 +1260,18 @@ export default defineBackground(() => {
     getResult: async (runId) => {
       const run = await (await supervisor).getRun(runId);
       if (!run) return "";
-      const messages = await database.messages
-        .where("conversationId")
-        .equals(run.conversationId)
-        .sortBy("createdAt");
-      return messages.findLast((message) => message.role === "assistant")?.content ?? "";
+      const conversationRepo = new ConversationRepository(database);
+      let beforeSeq: number | undefined;
+      for (;;) {
+        const page = await conversationRepo.loadMessagePage(run.conversationId, {
+          ...(beforeSeq === undefined ? {} : { beforeSeq }),
+          limit: 20,
+        });
+        const assistant = page.messages.findLast((message) => message.role === "assistant");
+        if (assistant) return assistant.content;
+        if (!page.hasMore || page.oldestSeq === null) return "";
+        beforeSeq = page.oldestSeq;
+      }
     },
     deleteChildConversation: async (runId) => {
       const agent = await workflow;
@@ -3366,6 +3377,10 @@ export default defineBackground(() => {
     dispatch: (call, context) => toolDispatcher.dispatch(call, context),
     save: (call) => database.toolCalls.put(call),
   });
+  const progressPorts = new Map<
+    chrome.runtime.Port,
+    { id: string; previous?: import("@duoflow/contracts").CanonicalMessage }
+  >();
   const manualLivePorts = new Set<chrome.runtime.Port>();
   let latestManualLivePreview: string | undefined;
   const broadcastManualLivePort = (payload: Record<string, unknown>) => {
@@ -3380,6 +3395,17 @@ export default defineBackground(() => {
   workflow = Promise.all([supervisor, trajectoryRecorder]).then(
     ([ready, recorder]) =>
       new AgentWorkflow({
+        onAssistantProgress(runId, message) {
+          for (const [port, stream] of progressPorts) {
+            if (stream.id !== runId) continue;
+            try {
+              port.postMessage({ runId, ...encodeProgress(message, stream.previous) });
+              stream.previous = message;
+            } catch {
+              progressPorts.delete(port);
+            }
+          }
+        },
         readPdf,
         database,
         supervisor: ready,
@@ -6319,6 +6345,24 @@ export default defineBackground(() => {
     tabCloseListeners.delete(tabId);
   });
   chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === ASSISTANT_PROGRESS_PORT) {
+      const sender = port.sender;
+      if (
+        !sender ||
+        !isTrustedExtensionPage(sender, chrome.runtime.id) ||
+        (sender.frameId ?? 0) !== 0 ||
+        new URL(sender.url!).pathname !== "/sidepanel.html"
+      ) {
+        port.disconnect();
+        return;
+      }
+      port.onMessage.addListener((value: unknown) => {
+        if (typeof value === "string" && value.startsWith("run_"))
+          progressPorts.set(port, { id: value });
+      });
+      port.onDisconnect.addListener(() => progressPorts.delete(port));
+      return;
+    }
     if (port.name === MANUAL_LIVE_PORT) {
       if (port.sender?.id !== chrome.runtime.id || (port.sender.frameId ?? 0) !== 0) {
         port.disconnect();
@@ -6417,7 +6461,20 @@ export default defineBackground(() => {
         void supervisor
           .then((ready) => {
             if (!active) return;
-            unsubscribe = ready.subscribeSnapshots((run, event) => listener(run, event.type));
+            unsubscribe = ready.subscribeSnapshots((run, event) => {
+              // Only suppress redundant reads for a panel already receiving live text.
+              if (
+                event.type === "transcript_updated" &&
+                event.payload.streamingCheckpoint === true &&
+                port.sender?.documentId &&
+                [...progressPorts].some(
+                  ([subscriber, { id }]) =>
+                    subscriber.sender?.documentId === port.sender?.documentId && id === run.id,
+                )
+              )
+                return;
+              listener(run, event.type);
+            });
           })
           .catch(() => undefined);
         return () => {

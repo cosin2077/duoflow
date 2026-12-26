@@ -1,6 +1,7 @@
 import {
   type AgentRun,
   type AgentSessionSnapshot,
+  type CanonicalMessage,
   type ConversationDraft,
   type ConversationId,
   createId,
@@ -19,6 +20,10 @@ import {
 } from "react";
 import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import {
+  ASSISTANT_PROGRESS_PORT,
+  decodeProgress,
+} from "../../platform/messaging/assistant-progress";
 import { setRpcTargetTab } from "../../platform/messaging/client";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
@@ -207,12 +212,6 @@ export function SidePanelChat({
     Boolean(tab.url) &&
     extensionPage === undefined &&
     unavailablePageHint(tab.url) === undefined;
-  const source = useMemo(
-    () =>
-      agentSource ??
-      (hasChrome ? createChromeAgentSource(tabReadable ? tab?.id : null) : undefined),
-    [agentSource, hasChrome, tab?.id, tabReadable],
-  );
   const browsedTabId = browsedTab?.id;
   const browsedTabUrl = browsedTab?.url;
   const browsedTabReadable = Boolean(browsedTabUrl) && !unavailablePageHint(browsedTabUrl);
@@ -237,6 +236,14 @@ export function SidePanelChat({
     readinessRevision,
     request,
   });
+  const source = useMemo(
+    () =>
+      agentSource ??
+      (hasChrome
+        ? createChromeAgentSource(tabReadable ? tab?.id : null, historyDisplayMode === "context")
+        : undefined),
+    [agentSource, hasChrome, tab?.id, tabReadable, historyDisplayMode],
+  );
   const {
     contextReferences,
     setContextReferences,
@@ -271,8 +278,10 @@ export function SidePanelChat({
     [agentSource, hasChrome, browsedTabId, browsedTabReadable],
   );
   const historySource = useMemo(
-    () => agentSource ?? (hasChrome ? createChromeAgentSource(null) : undefined),
-    [agentSource, hasChrome],
+    () =>
+      agentSource ??
+      (hasChrome ? createChromeAgentSource(null, historyDisplayMode === "context") : undefined),
+    [agentSource, hasChrome, historyDisplayMode],
   );
   const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
   const drafts = draftSource ?? chromeConversationDraftSource;
@@ -289,10 +298,36 @@ export function SidePanelChat({
   const [draftConversationId, setDraftConversationId] = useState(newConversationId);
   const draftIdRef = useRef(draftConversationId);
   draftIdRef.current = draftConversationId;
-  const messages = useMemo(
+  const [progress, setProgress] = useState<{ runId: string; message: CanonicalMessage }>();
+  const displayed = useMemo(
     () => projectHistoryForDisplay(session?.messages ?? [], historyDisplayMode),
     [session?.messages, historyDisplayMode],
   );
+  const messages = useMemo(() => {
+    if (
+      !progress ||
+      !session ||
+      session.run.id !== progress.runId ||
+      !["running", "waiting_model"].includes(session.run.status) ||
+      progress.message.conversationId !== session.conversation.id
+    )
+      return displayed;
+    const i = displayed.findLastIndex((m) => m.id === progress.message.id);
+    if (i < 0)
+      return session.conversation.messageIds.includes(progress.message.id)
+        ? displayed
+        : [...displayed, progress.message];
+    const current = displayed[i];
+    if (
+      !current ||
+      current.status !== "streaming" ||
+      current.updatedAt > progress.message.updatedAt
+    )
+      return displayed;
+    const next = displayed.slice();
+    next[i] = progress.message;
+    return next;
+  }, [displayed, session, progress]);
   const {
     history,
     setHistory,
@@ -409,6 +444,39 @@ export function SidePanelChat({
 
   const runId = session?.run.id;
   const runStatus = session?.run.status;
+  useEffect(() => {
+    setProgress(undefined);
+    if (
+      !hasChrome ||
+      !chrome.runtime?.connect ||
+      !runId ||
+      !runStatus ||
+      !["running", "waiting_model"].includes(runStatus)
+    )
+      return;
+    const port = chrome.runtime.connect({ name: ASSISTANT_PROGRESS_PORT });
+    let previous: CanonicalMessage | undefined;
+    let active = true;
+    port.onMessage.addListener((frame) => {
+      if (!active || frame?.runId !== runId || sessionRef.current?.run.id !== runId) return;
+      const message = decodeProgress(frame, previous);
+      if (!message || message.conversationId !== sessionRef.current.conversation.id) {
+        previous = undefined;
+        port.postMessage(runId);
+        return;
+      }
+      previous = message;
+      setProgress({ runId, message });
+    });
+    port.onDisconnect.addListener(() => {
+      if (active) setProgress(undefined);
+    });
+    port.postMessage(runId);
+    return () => {
+      active = false;
+      port.disconnect();
+    };
+  }, [hasChrome, runId, runStatus]);
   const runActivityPhase = session?.run.activity?.phase;
   const pendingApprovalId = pendingApproval?.id;
   const [recoveryRunId, setRecoveryRunId] = useState<AgentRun["id"]>();

@@ -45,8 +45,13 @@ export type AgentTaskTitleEntry = z.infer<typeof AgentTaskTitleEntrySchema>;
 export const AgentRpcEmptyParamsSchema = z.object({}).strict();
 export const AgentRpcRunParamsSchema = z.object({ runId: RunIdSchema }).strict();
 
+export const AgentRpcReadParamsSchema = AgentRpcRunParamsSchema.extend({
+  contextOnly: z.boolean().optional(),
+});
+
 export const AgentRpcStartParamsSchema = z
   .object({
+    contextOnly: z.boolean().optional(),
     prompt: z.string().trim().min(1).max(100_000),
     runId: RunIdSchema.optional(),
     conversationId: ConversationIdSchema.optional(),
@@ -161,7 +166,7 @@ export const AgentRpcResolveRecoveryParamsSchema = z
 
 export const AGENT_RPC_PARAM_SCHEMAS = {
   "agent.start": AgentRpcStartParamsSchema,
-  "agent.get": AgentRpcRunParamsSchema,
+  "agent.get": AgentRpcReadParamsSchema,
   "agent.current": AgentRpcEmptyParamsSchema,
   "agent.list": AgentRpcEmptyParamsSchema,
   "agent.stop": AgentRpcRunParamsSchema,
@@ -189,7 +194,7 @@ export const AGENT_RPC_PARAM_SCHEMAS = {
   "agent.queue.steer": AgentRpcQueueItemParamsSchema,
   "agent.queue.run": AgentRpcRunParamsSchema,
   "agent.history.list": AgentRpcEmptyParamsSchema,
-  "agent.history.get": AgentRpcRunParamsSchema,
+  "agent.history.get": AgentRpcReadParamsSchema,
   "agent.history.rename": AgentRpcRenameParamsSchema,
   "agent.history.delete": AgentRpcRunParamsSchema,
   "agent.task-titles": AgentRpcEmptyParamsSchema,

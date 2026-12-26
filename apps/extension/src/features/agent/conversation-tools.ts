@@ -1,6 +1,5 @@
 import {
   AgentBehaviorSettingsSchema,
-  CanonicalMessageSchema,
   type Conversation,
   ConversationIdSchema,
   ConversationSchema,
@@ -9,7 +8,7 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
-import { parseStoredCanonicalMessage } from "../../platform/storage/repositories";
+import { hydrateStoredMessages, type StoredMessageRecord } from "../../platform/storage/text-blobs";
 import type { ArtifactService } from "../artifacts/service";
 import type { ToolRegistry } from "../tools/registry";
 import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
@@ -132,11 +131,18 @@ export function registerConversationTools(
             continue;
           }
 
-          const storedMessages = await database.messages.bulkGet(conversation.messageIds);
-          const matchedMessage = storedMessages
-            .filter((message) => message !== undefined)
-            .map((message) => parseStoredCanonicalMessage(message))
-            .find((message) => message.content.toLocaleLowerCase().includes(normalizedQuery));
+          const storedMessages = (await database.messages.bulkGet(
+            conversation.messageIds,
+          )) as Array<StoredMessageRecord | undefined>;
+          const hydratedMessages = await hydrateStoredMessages(
+            database,
+            storedMessages.filter(
+              (message): message is StoredMessageRecord => message !== undefined,
+            ),
+          );
+          const matchedMessage = hydratedMessages.find((message) =>
+            message.content.toLocaleLowerCase().includes(normalizedQuery),
+          );
           if (matchedMessage === undefined) continue;
           results.push({
             conversationId: conversation.id,
@@ -177,27 +183,30 @@ export function registerConversationTools(
           throw domainError("NOT_FOUND", "Conversation not found");
         }
         const candidateIds = conversation.messageIds.slice(-maxMessages);
-        const storedMessages = await database.messages.bulkGet(candidateIds);
+        const storedMessages = (await database.messages.bulkGet(candidateIds)) as Array<
+          StoredMessageRecord | undefined
+        >;
+        const hydratedMessages = await hydrateStoredMessages(
+          database,
+          storedMessages.filter((message): message is StoredMessageRecord => message !== undefined),
+        );
         let remainingChars = maxChars;
         let contentTruncated = false;
-        const messages = storedMessages
-          .filter((message) => message !== undefined)
-          .map((message) => parseStoredCanonicalMessage(message))
-          .map((message) => {
-            const content = message.content.slice(0, remainingChars);
-            if (content.length < message.content.length) contentTruncated = true;
-            remainingChars -= content.length;
-            return {
-              id: message.id,
-              role: message.role,
-              content,
-              ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
-              ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
-              ...(message.toolResult === undefined ? {} : { toolResult: message.toolResult }),
-              status: message.status,
-              createdAt: message.createdAt,
-            };
-          });
+        const messages = hydratedMessages.map((message) => {
+          const content = message.content.slice(0, remainingChars);
+          if (content.length < message.content.length) contentTruncated = true;
+          remainingChars -= content.length;
+          return {
+            id: message.id,
+            role: message.role,
+            content,
+            ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
+            ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
+            ...(message.toolResult === undefined ? {} : { toolResult: message.toolResult }),
+            status: message.status,
+            createdAt: message.createdAt,
+          };
+        });
 
         return {
           observation: JSON.stringify({

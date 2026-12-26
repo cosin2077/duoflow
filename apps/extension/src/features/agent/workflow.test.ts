@@ -11140,6 +11140,7 @@ describe("AgentWorkflow", () => {
     const repository = (workflow as unknown as { conversations: ConversationRepository })
       .conversations;
     const save = repository.save.bind(repository);
+    const patchConversation = repository.patchConversation.bind(repository);
     let failTerminalSave = true;
     repository.save = async (...args: Parameters<ConversationRepository["save"]>) => {
       const conversation = ConversationSchema.parse(args[0]);
@@ -11149,6 +11150,17 @@ describe("AgentWorkflow", () => {
       );
       if (failTerminalSave && terminal && options?.lease) throw new Error("quota full");
       return save(...args);
+    };
+    repository.patchConversation = async (
+      ...args: Parameters<ConversationRepository["patchConversation"]>
+    ) => {
+      const conversationId = args[0];
+      const options = args[2];
+      const terminal = (await supervisor.listRuns()).find(
+        (run) => run.conversationId === conversationId && run.status === "completed",
+      );
+      if (failTerminalSave && terminal && options?.lease) throw new Error("quota full");
+      return patchConversation(...args);
     };
 
     const started = await workflow.start({ prompt: "执行任务", target: target() });

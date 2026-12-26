@@ -677,6 +677,25 @@ export class LatestRequestError extends Error {
   override name = "LatestRequestError";
 }
 
+export interface TrajectorySnapshotOptions {
+  /**
+   * Controls how `model.http_request` bodies stored in `input_refs_v1` are expanded:
+   * - `"all"` (default): expands every HTTP request body (subject to the 256 MiB expansion budget).
+   * - `"latest-only"`: expands only the most recent HTTP request body while keeping earlier requests
+   *   in compact `input_refs_v1` form so `buildTrajectoryReport` can compute full `contextStats`
+   *   and `latestRequestPayload` without ever hitting the 256 MiB expansion budget on 200+ turn runs.
+   * - `"none"`: leaves all HTTP request bodies in `input_refs_v1` form.
+   */
+  expandRequestBodies?: "all" | "latest-only" | "none";
+}
+
+class MissingSkippedPayloadsError extends Error {
+  constructor(readonly missingIds: readonly string[]) {
+    super("missing_skipped_payload");
+    this.name = "MissingSkippedPayloadsError";
+  }
+}
+
 export class TrajectoryRecorder {
   private settings: SettingsSnapshot;
   private readonly contexts = new Map<string, TrajectoryContext>();
@@ -1194,12 +1213,37 @@ export class TrajectoryRecorder {
         missing: safe.missing,
         redacted: safe.redacted,
       };
-      const packed = await Promise.all(payloadRecords.map(packTrajectoryPayload));
+      // Check IndexedDB primary keys (authoritative across instances, deletions, and rollbacks)
+      // to avoid re-gzipping already-persisted payloads while NEVER relying on stale in-memory state.
+      const existingIds =
+        payloadRecords.length > 0
+          ? new Set(
+              (await this.database.trajectoryPayloads
+                .where("id")
+                .anyOf(payloadRecords.map((payload) => payload.id))
+                .primaryKeys()) as string[],
+            )
+          : new Set<string>();
+      const packedById = new Map<string, TrajectoryPayloadRecord>();
+      const initialToPack = payloadRecords.filter((payload) => !existingIds.has(payload.id));
+      for (const record of await Promise.all(initialToPack.map(packTrajectoryPayload))) {
+        packedById.set(record.id, record);
+      }
       for (let attempt = 0; ; attempt++) {
         try {
-          await this.persistEvent(context, event, packed);
+          await this.persistEvent(context, event, payloadRecords, packedById);
           break;
         } catch (error) {
+          if (error instanceof MissingSkippedPayloadsError && attempt < 2) {
+            const missingSet = new Set(error.missingIds);
+            const missingRecords = payloadRecords.filter(
+              (payload) => missingSet.has(payload.id) && !packedById.has(payload.id),
+            );
+            for (const record of await Promise.all(missingRecords.map(packTrajectoryPayload))) {
+              packedById.set(record.id, record);
+            }
+            continue;
+          }
           const name = error instanceof Error ? error.name : "";
           if (
             attempt >= 2 ||
@@ -1450,7 +1494,10 @@ export class TrajectoryRecorder {
     }
   }
 
-  async snapshots(traceRecordIds: readonly string[]): Promise<TrajectorySnapshot[]> {
+  async snapshots(
+    traceRecordIds: readonly string[],
+    options?: TrajectorySnapshotOptions,
+  ): Promise<TrajectorySnapshot[]> {
     await this.flush();
     return this.database.transaction(
       "r",
@@ -1458,17 +1505,23 @@ export class TrajectoryRecorder {
       this.database.trajectoryEvents,
       this.database.trajectoryPayloads,
       this.database.globalState,
-      () => Promise.all(traceRecordIds.map((id) => this.readSnapshot(id))),
+      () => Promise.all(traceRecordIds.map((id) => this.readSnapshot(id, options))),
     );
   }
 
-  async snapshot(traceRecordId: string): Promise<TrajectorySnapshot> {
-    const snapshot = (await this.snapshots([traceRecordId]))[0];
+  async snapshot(
+    traceRecordId: string,
+    options?: TrajectorySnapshotOptions,
+  ): Promise<TrajectorySnapshot> {
+    const snapshot = (await this.snapshots([traceRecordId], options))[0];
     if (!snapshot) throw new Error("执行轨迹不存在");
     return snapshot;
   }
 
-  private async readSnapshot(traceRecordId: string): Promise<TrajectorySnapshot> {
+  private async readSnapshot(
+    traceRecordId: string,
+    options?: TrajectorySnapshotOptions,
+  ): Promise<TrajectorySnapshot> {
     const trace = await this.database.trajectoryTraces.get(traceRecordId);
     if (!trace) throw new Error("执行轨迹不存在");
     const [events, storedPayloads, outcomeRows] = await Promise.all([
@@ -1512,40 +1565,49 @@ export class TrajectoryRecorder {
     const taskOutcomes = [...outcomesByEvaluation.values()];
     const active = trace.activeRuns.some((run) => run.leaseUntil > this.now());
     const payloadByHash = new Map(payloads.map((row) => [row.hash, row.text]));
-    const definitions = inputDefinitions(payloadByHash);
+    const expandMode = options?.expandRequestBodies ?? "all";
+    const latestHttpRequestIndex =
+      expandMode === "latest-only"
+        ? events.findLastIndex((event) => event.type === "model.http_request")
+        : -1;
+    const definitions =
+      expandMode === "none" ? new Map<string, InputDefinition>() : inputDefinitions(payloadByHash);
     let expandedRequestBytes = 0;
-    for (const event of events)
-      if (event.type === "model.http_request") {
-        const value = decodeTrajectoryValue(event.data, payloadByHash);
-        if (
-          !value ||
-          typeof value !== "object" ||
-          !("body" in value) ||
-          !isEncodedRequestBody(value.body)
-        )
-          continue;
-        try {
-          const body = JSON.stringify(
-            await Dexie.waitFor(expandRequestBody(value.body, (id) => definitions.get(id))),
-          );
-          expandedRequestBytes += utf8Size(body);
-          if (expandedRequestBytes > 256 * 1024 * 1024) throw Error("recording_expansion_budget");
-          event.data = { ...value, body };
-        } catch (error) {
-          event.data = {
-            ...value,
-            body: {
-              $missing: true,
-              reason:
-                error instanceof Error && error.message === "recording_expansion_budget"
-                  ? "export_expansion_budget"
-                  : "recording_input_invalid",
-            },
-            incomplete: true,
-          };
-          event.missing = true;
-        }
+    for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+      const event = events[eventIndex]!;
+      if (event.type !== "model.http_request") continue;
+      if (expandMode === "none") continue;
+      if (expandMode === "latest-only" && eventIndex !== latestHttpRequestIndex) continue;
+      const value = decodeTrajectoryValue(event.data, payloadByHash);
+      if (
+        !value ||
+        typeof value !== "object" ||
+        !("body" in value) ||
+        !isEncodedRequestBody(value.body)
+      )
+        continue;
+      try {
+        const body = JSON.stringify(
+          await Dexie.waitFor(expandRequestBody(value.body, (id) => definitions.get(id))),
+        );
+        expandedRequestBytes += utf8Size(body);
+        if (expandedRequestBytes > 256 * 1024 * 1024) throw Error("recording_expansion_budget");
+        event.data = { ...value, body };
+      } catch (error) {
+        event.data = {
+          ...value,
+          body: {
+            $missing: true,
+            reason:
+              error instanceof Error && error.message === "recording_expansion_budget"
+                ? "export_expansion_budget"
+                : "recording_input_invalid",
+          },
+          incomplete: true,
+        };
+        event.missing = true;
       }
+    }
     const truncated = events.some((event) => {
       const data = decodeTrajectoryValue(event.data, payloadByHash);
       return (
@@ -1884,7 +1946,8 @@ export class TrajectoryRecorder {
   private async persistEvent(
     context: TrajectoryContext,
     event: TrajectoryEventRecord,
-    payloads: TrajectoryPayloadRecord[],
+    payloadRecords: readonly TrajectoryPayloadRecord[],
+    packedById: ReadonlyMap<string, TrajectoryPayloadRecord>,
   ): Promise<void> {
     const eventBytes = utf8Size(safeJson(event));
     await this.database.transaction(
@@ -1897,23 +1960,37 @@ export class TrajectoryRecorder {
         const trace = await this.database.trajectoryTraces.get(context.traceRecordId);
         if (!trace) throw new Error("trajectory trace missing");
         if (await this.database.trajectoryEvents.get(event.id)) return;
-        const existingPayloads = await this.database.trajectoryPayloads.bulkGet(
-          payloads.map((payload) => payload.id),
-        );
-        for (let index = 0; index < payloads.length; index++) {
+        const existingPayloads =
+          payloadRecords.length > 0
+            ? await this.database.trajectoryPayloads.bulkGet(
+                payloadRecords.map((payload) => payload.id),
+              )
+            : [];
+        const missingSkippedIds: string[] = [];
+        const payloadsToInsert: TrajectoryPayloadRecord[] = [];
+        let newPayloadBytes = 0;
+        for (let index = 0; index < payloadRecords.length; index++) {
           const previous = existingPayloads[index],
-            payload = payloads[index];
-          if (previous && payload) {
-            const [before, after] = await Dexie.waitFor(
-              Promise.all([unpackTrajectoryPayload(previous), unpackTrajectoryPayload(payload)]),
-            );
-            if (before.text !== after.text) throw Error("recording_input_collision");
+            rawPayload = payloadRecords[index];
+          if (!rawPayload) continue;
+          if (previous) {
+            if (previous.bytes !== rawPayload.bytes) {
+              const before = await Dexie.waitFor(unpackTrajectoryPayload(previous));
+              if (before.text !== rawPayload.text) throw Error("recording_input_collision");
+            }
+          } else {
+            const packed = packedById.get(rawPayload.id);
+            if (!packed) {
+              missingSkippedIds.push(rawPayload.id);
+            } else {
+              payloadsToInsert.push(packed);
+              newPayloadBytes += packed.bytes;
+            }
           }
         }
-        const newPayloadBytes = payloads.reduce(
-          (sum, payload, index) => sum + (existingPayloads[index] ? 0 : payload.bytes),
-          0,
-        );
+        if (missingSkippedIds.length > 0) {
+          throw new MissingSkippedPayloadsError(missingSkippedIds);
+        }
         const requiredBytes = eventBytes + newPayloadBytes;
         const retentionMs = this.settings.agent.trajectoryRetentionDays * 24 * 60 * 60 * 1000;
         const maxBytes = this.settings.agent.trajectoryMaxMiB * 1024 * 1024;
@@ -1936,10 +2013,8 @@ export class TrajectoryRecorder {
           if (bucketBytes + requiredBytes <= maxBytes) break;
         }
         if (bucketBytes + requiredBytes > maxBytes) throw new Error("trajectory_storage_limit");
-        for (let index = 0; index < payloads.length; index += 1) {
-          const payload = payloads[index];
-          if (payload && !existingPayloads[index])
-            await this.database.trajectoryPayloads.put(payload);
+        if (payloadsToInsert.length > 0) {
+          await this.database.trajectoryPayloads.bulkPut(payloadsToInsert);
         }
         const counter = await this.database.globalState.get("trajectory:capture-order");
         const order = typeof counter?.value === "number" ? counter.value + 1 : 1;

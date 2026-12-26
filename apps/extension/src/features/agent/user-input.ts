@@ -18,7 +18,14 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import type { ConversationLeaseAuthority, DuoFlowDatabase } from "../../platform/storage/database";
-import { ConversationLeaseRepository } from "../../platform/storage/repositories";
+import {
+  ConversationLeaseRepository,
+  parseStoredCanonicalMessage,
+} from "../../platform/storage/repositories";
+import {
+  STORED_MESSAGE_SCHEMA_VERSION,
+  type StoredMessageRecord,
+} from "../../platform/storage/text-blobs";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { PageCommandSender } from "./page-tools";
 import { currentTaskCycleId } from "./task-usage";
@@ -157,7 +164,17 @@ export class UserInputService {
           createdAt: now,
           updatedAt: now,
         });
-        await this.db.messages.add(message);
+        const tailRow = (await this.db.messages
+          .where("[conversationId+seq]")
+          .between([conversation.id, 0], [conversation.id, Number.MAX_SAFE_INTEGER])
+          .reverse()
+          .first()) as StoredMessageRecord | undefined;
+        const nextSeq = Math.max(tailRow?.seq ?? 0, conversation.messageIds.length) + 1;
+        await this.db.messages.add({
+          ...message,
+          seq: nextSeq,
+          _v: STORED_MESSAGE_SCHEMA_VERSION,
+        } as StoredMessageRecord);
         await this.db.conversations.put(
           ConversationSchema.parse({
             ...conversation,
@@ -193,7 +210,7 @@ export class UserInputService {
       "rw",
       [this.db.messages, this.db.conversations, this.db.runs, this.db.conversationLeases],
       async () => {
-        const m = await this.db.messages.get(messageId),
+        const m = (await this.db.messages.get(messageId)) as StoredMessageRecord | undefined,
           r = m?.userInput;
         if (!m || !r) throw domainError("NOT_FOUND", "交互组件不存在");
         const conversation = await this.db.conversations.get(m.conversationId);
@@ -333,17 +350,35 @@ export class UserInputService {
           }
         }
         next.revision++;
+        const now = this.now();
+        const canonicalExisting = parseStoredCanonicalMessage(m);
         const updated = CanonicalMessageSchema.parse({
-          ...m,
+          ...canonicalExisting,
           userInput: next,
-          updatedAt: this.now(),
+          updatedAt: now,
         });
-        await this.db.messages.put(updated);
+        await this.db.messages.put({
+          ...updated,
+          ...(m.seq === undefined ? {} : { seq: m.seq }),
+          ...(m._v === undefined ? {} : { _v: m._v }),
+          ...(m._contentBlob === undefined
+            ? {}
+            : { content: m.content, _contentBlob: m._contentBlob }),
+          ...(m._toolResultBlob === undefined || updated.toolResult === undefined
+            ? {}
+            : {
+                toolResult: {
+                  ...updated.toolResult,
+                  result: m.toolResult?.result ?? updated.toolResult.result,
+                },
+                _toolResultBlob: m._toolResultBlob,
+              }),
+        } as StoredMessageRecord);
         await this.db.conversations.put(
           ConversationSchema.parse({
             ...conversation,
             revision: conversation.revision + 1,
-            updatedAt: this.now(),
+            updatedAt: now,
           }),
         );
         return updated;

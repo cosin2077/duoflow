@@ -3,6 +3,7 @@ import { domainError, type SettingsSnapshot, SettingsSnapshotSchema } from "@duo
 import type { z } from "zod";
 
 import { type DuoFlowDatabase, RestoreSnapshotRecordSchema } from "../../platform/storage/database";
+import { clearTextBlobCache } from "../../platform/storage/text-blobs";
 import { LIFECYCLE_HOOK_STORAGE_KEY } from "../agent/lifecycle-hooks";
 import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
 import type { ConfigSyncStorageArea } from "../server/config-sync";
@@ -181,6 +182,7 @@ export async function restorePortableBackupUnlocked(
     database.approvalGrants,
     database.artifacts,
     database.artifactBlobs,
+    database.textBlobs,
     database.pageAnnotations,
     database.annotationOperations,
     database.researchAnchors,
@@ -283,6 +285,7 @@ export async function restorePortableBackupUnlocked(
     await database.reflectionLogs.bulkPut(backup.records.reflectionLogs);
     await database.conversationLeases.clear();
   });
+  clearTextBlobCache();
   return backup.settings;
 }
 

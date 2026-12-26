@@ -22,6 +22,7 @@ import type {
   RemoteControlTaskRepository,
 } from "../../platform/storage/repositories";
 import { remoteControlConnectionFingerprint } from "../../platform/storage/settings";
+import { hydrateStoredMessage, type StoredMessageRecord } from "../../platform/storage/text-blobs";
 import type { AgentWorkflow } from "../agent/workflow";
 import { type BackgroundState, backgroundState } from "../runtime/background-run";
 import { cancelPersistedRun } from "../runtime/background-tab-task";
@@ -1775,8 +1776,11 @@ export class RemoteControlCoordinator {
     const parsedMessageId = MessageIdSchema.safeParse(event.payload.messageId);
     if (!parsedMessageId.success) return;
     const messageId = parsedMessageId.data;
-    const message = await this.options.database.messages.get(messageId);
-    if (message?.role !== "assistant" || typeof message.content !== "string") return;
+    const storedMessage = (await this.options.database.messages.get(messageId)) as
+      | StoredMessageRecord
+      | undefined;
+    if (storedMessage?.role !== "assistant" || typeof storedMessage.content !== "string") return;
+    const message = await hydrateStoredMessage(this.options.database, storedMessage);
     const MAX_DELTA_CHARS = 16 * 1024;
     for (const { task } of matching) {
       if (!task.executionToken) continue;

@@ -368,9 +368,115 @@ const INTERESTING_REQUEST_PARAM_KEYS = [
   "generationConfig",
 ];
 
+interface MemoizedMessageStats {
+  isSystem: boolean;
+  systemText: string | null;
+  normalizedRole: string;
+  toolName?: string;
+  chars: number;
+  imageCount: number;
+}
+
+function analyzeSingleRequestMessage(entry: unknown): MemoizedMessageStats {
+  const item = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+  const rawRole = typeof item.role === "string" ? item.role.toLowerCase() : "";
+  const itemType = typeof item.type === "string" ? item.type.toLowerCase() : "";
+  const chars = serializedChars(entry);
+  const imageCount = countImagesInValue(entry);
+
+  if (rawRole === "system" || rawRole === "developer") {
+    const text = extractTextFromContent(item.content);
+    return {
+      isSystem: true,
+      systemText: text.trim() ? text : null,
+      normalizedRole: "system",
+      chars,
+      imageCount,
+    };
+  }
+
+  let normalizedRole = "other";
+  let toolName = typeof item.name === "string" ? item.name : undefined;
+  if (rawRole === "tool" || itemType === "function_call_output") {
+    normalizedRole = "tool";
+  } else if (rawRole === "user") {
+    const contentArr = Array.isArray(item.content) ? item.content : undefined;
+    const isAnthropicToolResult =
+      contentArr !== undefined &&
+      contentArr.length > 0 &&
+      contentArr.every(
+        (block) =>
+          block &&
+          typeof block === "object" &&
+          (block as Record<string, unknown>).type === "tool_result",
+      );
+    const partsArr = Array.isArray(item.parts) ? item.parts : undefined;
+    const isGeminiToolResult =
+      partsArr !== undefined &&
+      partsArr.length > 0 &&
+      partsArr.every(
+        (part) =>
+          part &&
+          typeof part === "object" &&
+          ("functionResponse" in (part as Record<string, unknown>) ||
+            "function_response" in (part as Record<string, unknown>)),
+      );
+    normalizedRole = isAnthropicToolResult || isGeminiToolResult ? "tool" : "user";
+  } else if (rawRole === "assistant" || rawRole === "model" || itemType === "function_call") {
+    normalizedRole = "assistant";
+  }
+
+  if (!toolName && itemType === "function_call" && typeof item.name === "string") {
+    toolName = item.name;
+  }
+
+  return {
+    isSystem: false,
+    systemText: null,
+    normalizedRole,
+    ...(toolName ? { toolName } : {}),
+    chars,
+    imageCount,
+  };
+}
+
+interface EncodedBodyAnalysisCaches {
+  decodedDef: Map<string, unknown>;
+  messageStats: Map<string, MemoizedMessageStats>;
+  toolsDef: Map<
+    string,
+    {
+      normalized: { tools: unknown[]; names: string[] } | null;
+      chars: number;
+      rawChars: number;
+      hasRawValue: boolean;
+    }
+  >;
+}
+
+function lookupEncodedDef(
+  id: string,
+  payloads: ReadonlyMap<string, string>,
+  caches?: EncodedBodyAnalysisCaches,
+): unknown {
+  if (caches?.decodedDef.has(id)) return caches.decodedDef.get(id);
+  const raw = payloads.get(id);
+  if (!raw) return undefined;
+  let result: unknown;
+  try {
+    const parsed = JSON.parse(raw) as { data?: unknown };
+    result = decodeTrajectoryValue(parsed.data, payloads);
+  } catch {
+    result = undefined;
+  }
+  caches?.decodedDef.set(id, result);
+  return result;
+}
+
 function resolveEncodedRequestBody(
   rawBody: unknown,
   payloads: ReadonlyMap<string, string>,
+  caches?: EncodedBodyAnalysisCaches,
 ): unknown {
   if (typeof rawBody === "string") {
     try {
@@ -381,29 +487,179 @@ function resolveEncodedRequestBody(
   }
   if (!isEncodedRequestBody(rawBody)) return rawBody;
   const decoded: Record<string, unknown> = { ...rawBody.data };
-  const lookup = (id: string): unknown => {
-    const raw = payloads.get(id);
-    if (!raw) return undefined;
-    try {
-      const parsed = JSON.parse(raw) as { data?: unknown };
-      return decodeTrajectoryValue(parsed.data, payloads);
-    } catch {
-      return undefined;
-    }
-  };
   if (rawBody.messageField && Array.isArray(rawBody.messageIds)) {
     const resolvedMessages: unknown[] = [];
     for (const id of rawBody.messageIds) {
-      const msg = lookup(id);
+      const msg = lookupEncodedDef(id, payloads, caches);
       if (msg !== undefined) resolvedMessages.push(msg);
     }
     decoded[rawBody.messageField] = resolvedMessages;
   }
   if (rawBody.toolsId) {
-    const tools = lookup(rawBody.toolsId);
+    const tools = lookupEncodedDef(rawBody.toolsId, payloads, caches);
     if (tools !== undefined) decoded.tools = tools;
   }
   return decoded;
+}
+
+/**
+ * O(unique messages) memoized context stats extraction directly from `input_refs_v1`
+ * without expanding or re-stringifying historical request bodies on every turn.
+ */
+function extractEncodedHttpRequestContext(
+  rawBody: unknown,
+  payloads: ReadonlyMap<string, string>,
+  caches: EncodedBodyAnalysisCaches,
+): ExtractedHttpRequestContext | null {
+  if (!isEncodedRequestBody(rawBody)) return null;
+  const rec = rawBody.data;
+  const systemParts: string[] = [];
+  if (typeof rec.instructions === "string" && rec.instructions.trim()) {
+    systemParts.push(rec.instructions);
+  }
+  if (rec.system !== undefined) {
+    const s = extractTextFromContent(rec.system);
+    if (s.trim()) systemParts.push(s);
+  }
+  if (rec.systemInstruction !== undefined || rec.system_instruction !== undefined) {
+    const s = extractTextFromContent(rec.systemInstruction ?? rec.system_instruction);
+    if (s.trim()) systemParts.push(s);
+  }
+
+  const roleCounts = { system: 0, user: 0, assistant: 0, tool: 0, other: 0 };
+  let historyChars = 0;
+  let toolObservationChars = 0;
+  let imageCount = 0;
+  let allMessagesChars = 0;
+  const messageSizes: Array<{ index: number; role: string; toolName?: string; chars: number }> = [];
+  const hasEncodedMessages = Boolean(rawBody.messageField) && Array.isArray(rawBody.messageIds);
+  let messageCount = 0;
+
+  const accumulateMessageStats = (stats: MemoizedMessageStats) => {
+    const index = messageCount;
+    messageCount += 1;
+    allMessagesChars += stats.chars;
+    imageCount += stats.imageCount;
+    if (stats.isSystem) {
+      roleCounts.system += 1;
+      if (stats.systemText) systemParts.push(stats.systemText);
+      return;
+    }
+    if (stats.normalizedRole === "tool") {
+      roleCounts.tool += 1;
+      toolObservationChars += stats.chars;
+    } else if (stats.normalizedRole === "user") {
+      roleCounts.user += 1;
+      historyChars += stats.chars;
+    } else if (stats.normalizedRole === "assistant") {
+      roleCounts.assistant += 1;
+      historyChars += stats.chars;
+    } else {
+      roleCounts.other += 1;
+      historyChars += stats.chars;
+    }
+    messageSizes.push({
+      index,
+      role: stats.normalizedRole,
+      ...(stats.toolName ? { toolName: stats.toolName } : {}),
+      chars: stats.chars,
+    });
+  };
+
+  if (hasEncodedMessages) {
+    for (const id of rawBody.messageIds!) {
+      let stats = caches.messageStats.get(id);
+      if (!stats) {
+        const msg = lookupEncodedDef(id, payloads, caches);
+        if (msg === undefined) continue;
+        stats = analyzeSingleRequestMessage(msg);
+        caches.messageStats.set(id, stats);
+      }
+      accumulateMessageStats(stats);
+    }
+  } else {
+    const inlineMessages: unknown[] = Array.isArray(rec.messages)
+      ? rec.messages
+      : Array.isArray(rec.input)
+        ? rec.input
+        : Array.isArray(rec.contents)
+          ? rec.contents
+          : [];
+    for (const msg of inlineMessages) {
+      accumulateMessageStats(analyzeSingleRequestMessage(msg));
+    }
+  }
+
+  let toolDefinitions: { tools: unknown[]; names: string[] } | null = null;
+  let toolsChars = 0;
+  let encodedToolsRawChars: number | undefined;
+  if (rawBody.toolsId) {
+    let cachedTools = caches.toolsDef.get(rawBody.toolsId);
+    if (cachedTools === undefined) {
+      const rawTools = lookupEncodedDef(rawBody.toolsId, payloads, caches);
+      const normalized = normalizeToolsArray(rawTools);
+      cachedTools = {
+        normalized,
+        chars: normalized ? serializedChars(normalized.tools) : 0,
+        rawChars: rawTools === undefined ? 0 : serializedChars(rawTools),
+        hasRawValue: rawTools !== undefined,
+      };
+      caches.toolsDef.set(rawBody.toolsId, cachedTools);
+    }
+    if (cachedTools.normalized) {
+      toolDefinitions = {
+        tools: cachedTools.normalized.tools,
+        names: cachedTools.normalized.names,
+      };
+      toolsChars = cachedTools.chars;
+    }
+    if (cachedTools.hasRawValue) {
+      encodedToolsRawChars = cachedTools.rawChars;
+    }
+  } else if (rec.tools !== undefined) {
+    toolDefinitions = normalizeToolsArray(rec.tools);
+    toolsChars = toolDefinitions ? serializedChars(toolDefinitions.tools) : 0;
+  }
+
+  const systemPrompt = systemParts.length > 0 ? systemParts.join("\n\n") : null;
+  const systemChars = systemPrompt ? systemPrompt.length : 0;
+  // Reconstruct the exact JSON.stringify(expandedBody).length without building the expanded object.
+  let totalRequestChars = serializedChars(rec);
+  let hasFields = totalRequestChars > 2;
+  if (hasEncodedMessages && rawBody.messageField) {
+    const arrChars = 2 + allMessagesChars + Math.max(0, messageCount - 1);
+    totalRequestChars +=
+      (hasFields ? 1 : 0) + JSON.stringify(rawBody.messageField).length + 1 + arrChars;
+    hasFields = true;
+  }
+  if (encodedToolsRawChars !== undefined) {
+    totalRequestChars += (hasFields ? 1 : 0) + '"tools":'.length + encodedToolsRawChars;
+    hasFields = true;
+  }
+
+  const requestParams: Record<string, unknown> = {};
+  for (const key of INTERESTING_REQUEST_PARAM_KEYS) {
+    if (rec[key] !== undefined) requestParams[key] = rec[key];
+  }
+  const topHeavyMessages = messageSizes.sort((left, right) => right.chars - left.chars).slice(0, 3);
+
+  return {
+    systemPrompt,
+    toolDefinitions,
+    ...(Object.keys(requestParams).length > 0 ? { requestParams } : {}),
+    contextStats: {
+      messageCount,
+      roleCounts,
+      systemChars,
+      toolsChars,
+      historyChars,
+      toolObservationChars,
+      totalRequestChars,
+      imageCount,
+      cacheHitRatio: null,
+      topHeavyMessages,
+    },
+  };
 }
 
 function extractHttpRequestContext(body: unknown): ExtractedHttpRequestContext | null {
@@ -599,6 +855,11 @@ export function buildTrajectoryReport(
     const payloads = new Map<string, string>(
       snapshot.payloads.map((payload) => [payload.hash, payload.text]),
     );
+    const encodedCaches: EncodedBodyAnalysisCaches = {
+      decodedDef: new Map(),
+      messageStats: new Map(),
+      toolsDef: new Map(),
+    };
     const eventsByRun = new Map<string, TrajectoryEventRecord[]>();
     for (const event of snapshot.events) {
       const events = eventsByRun.get(event.runId) ?? [];
@@ -674,7 +935,11 @@ export function buildTrajectoryReport(
         return created;
       };
 
-      for (const event of events) {
+      const lastHttpRequestIndex = events.findLastIndex(
+        (event) => event.type === "model.http_request",
+      );
+      for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+        const event = events[eventIndex]!;
         const data = eventData(event, payloads);
         if (event.missing || hasMissingMarker(data)) recordingComplete = false;
         if (event.type === "model.start") {
@@ -702,8 +967,15 @@ export function buildTrajectoryReport(
           if (attempt !== null) call.attempt = attempt;
           const endpoint = sanitizeProviderEndpoint(data.url);
           if (endpoint) call.providerEndpoint = endpoint;
-          const resolvedBody = resolveEncodedRequestBody(data.body, payloads);
-          const extracted = extractHttpRequestContext(resolvedBody);
+          const isEncoded = isEncodedRequestBody(data.body);
+          const isLatestInRun = eventIndex === lastHttpRequestIndex;
+          const resolvedBody =
+            !isEncoded || isLatestInRun
+              ? resolveEncodedRequestBody(data.body, payloads, encodedCaches)
+              : null;
+          const extracted = isEncoded
+            ? extractEncodedHttpRequestContext(data.body, payloads, encodedCaches)
+            : extractHttpRequestContext(resolvedBody);
           if (extracted) {
             if (extracted.systemPrompt) {
               call.systemPromptHash = registerSystemPrompt(extracted.systemPrompt);
@@ -715,6 +987,7 @@ export function buildTrajectoryReport(
             call.contextStats = extracted.contextStats;
           }
           if (
+            isLatestInRun &&
             resolvedBody &&
             typeof resolvedBody === "object" &&
             !Array.isArray(resolvedBody) &&

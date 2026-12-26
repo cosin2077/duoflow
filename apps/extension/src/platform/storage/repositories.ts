@@ -22,6 +22,7 @@ import {
   type ToolCallId,
   ToolCallSchema,
 } from "@duoflow/contracts";
+import Dexie from "dexie";
 
 import { currentTaskCycleId } from "../../features/agent/task-usage";
 import {
@@ -38,6 +39,24 @@ import {
   type SubAgentRunRecord,
   SubAgentRunRecordSchema,
 } from "./database";
+import {
+  cachePreparedTextBlobs,
+  getCachedTextBlob,
+  hashTextSha256,
+  hydrateStoredMessage,
+  hydrateStoredMessages,
+  hydrateStoredToolCall,
+  type MessagePageResult,
+  type PreparedTextBlob,
+  persistPreparedTextBlobsInTx,
+  prepareStoredMessage,
+  prepareStoredToolCall,
+  STORED_MESSAGE_SCHEMA_VERSION,
+  type StoredMessageRecord,
+  type StoredToolCallRecord,
+  stripMessageStorageFields,
+  stripToolCallStorageFields,
+} from "./text-blobs";
 
 export class RunRepository {
   constructor(private readonly database: DuoFlowDatabase) {}
@@ -82,12 +101,205 @@ export class RunRepository {
 }
 
 export function parseStoredCanonicalMessage(raw: unknown): CanonicalMessage {
+  if (raw && typeof raw === "object") {
+    const row = raw as StoredMessageRecord;
+    const clean = stripMessageStorageFields(row);
+    if (row._v === STORED_MESSAGE_SCHEMA_VERSION) {
+      return clean;
+    }
+    return CanonicalMessageSchema.parse(clean);
+  }
   return CanonicalMessageSchema.parse(raw);
 }
 
 export interface ConversationAggregate {
   conversation: Conversation;
   messages: CanonicalMessage[];
+}
+
+export interface ConversationActiveWindow extends ConversationAggregate {
+  activeStartSeq: number;
+  totalMessageCount: number;
+  windowed: boolean;
+}
+
+export function canUseTableInCurrentTx(tableName: string): boolean {
+  const tx = Dexie.currentTransaction;
+  return tx === null || tx.storeNames.includes(tableName);
+}
+
+function storedMessageVersionKey(stored: StoredMessageRecord): string {
+  return `${stored.id}\u0000${stored.updatedAt}\u0000${stored.seq ?? ""}\u0000${stored._contentBlob?.sha256 ?? ""}\u0000${stored._toolResultBlob?.sha256 ?? ""}`;
+}
+
+function canonicalMetadataEquals(
+  stored: StoredMessageRecord,
+  next: CanonicalMessage,
+  contentAlreadyVerifiedEqual: boolean,
+  toolResultAlreadyVerifiedEqual: boolean,
+): boolean {
+  const cleanStored = stripMessageStorageFields(stored);
+  const left: Record<string, unknown> = { ...cleanStored };
+  const right: Record<string, unknown> = { ...next };
+  if (contentAlreadyVerifiedEqual) {
+    left.content = "";
+    right.content = "";
+  }
+  if (toolResultAlreadyVerifiedEqual) {
+    if (cleanStored.toolResult) left.toolResult = { ...cleanStored.toolResult, result: "" };
+    if (next.toolResult) right.toolResult = { ...next.toolResult, result: "" };
+  }
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/**
+ * Exact async comparison for pre-tx diffing: verifies externalized blob content via
+ * in-memory LRU cache or SHA-256 hash (NEVER preview-only heuristics) and exhaustively
+ * compares all canonical message metadata fields.
+ */
+async function isStoredMessageUnchangedAsync(
+  stored: StoredMessageRecord | undefined,
+  next: CanonicalMessage,
+): Promise<boolean> {
+  if (stored === undefined) return false;
+  if (
+    stored.updatedAt !== next.updatedAt ||
+    stored.status !== next.status ||
+    stored.role !== next.role ||
+    stored.collapsed !== next.collapsed
+  ) {
+    return false;
+  }
+  let contentVerified = false;
+  if (stored._contentBlob !== undefined) {
+    if (!next.content.startsWith(stored.content)) return false;
+    const cached = getCachedTextBlob(stored._contentBlob.sha256);
+    if (cached !== undefined) {
+      if (cached !== next.content) return false;
+    } else {
+      const digest = await hashTextSha256(next.content);
+      if (digest !== stored._contentBlob.sha256) return false;
+    }
+    contentVerified = true;
+  } else if (stored.content !== next.content) {
+    return false;
+  }
+
+  let toolResultVerified = false;
+  if (stored._toolResultBlob !== undefined) {
+    const incomingResult = next.toolResult?.result;
+    if (typeof incomingResult !== "string") return false;
+    if (!incomingResult.startsWith(stored.toolResult?.result ?? "")) return false;
+    const cached = getCachedTextBlob(stored._toolResultBlob.sha256);
+    if (cached !== undefined) {
+      if (cached !== incomingResult) return false;
+    } else {
+      const digest = await hashTextSha256(incomingResult);
+      if (digest !== stored._toolResultBlob.sha256) return false;
+    }
+    toolResultVerified = true;
+  } else if ((stored.toolResult?.result ?? undefined) !== (next.toolResult?.result ?? undefined)) {
+    return false;
+  }
+
+  return canonicalMetadataEquals(stored, next, contentVerified, toolResultVerified);
+}
+
+/**
+ * Exact synchronous comparison inside an active IndexedDB transaction.
+ * Never returns `true` for externalized blobs unless proven equal by `verifiedUnchangedKeys`
+ * or an exact in-memory LRU hit.
+ */
+function isStoredMessageUnchangedSync(
+  stored: StoredMessageRecord | undefined,
+  next: CanonicalMessage,
+  verifiedUnchangedKeys?: ReadonlySet<string>,
+): boolean {
+  if (stored === undefined) return false;
+  if (verifiedUnchangedKeys?.has(storedMessageVersionKey(stored))) {
+    return true;
+  }
+  if (
+    stored.updatedAt !== next.updatedAt ||
+    stored.status !== next.status ||
+    stored.role !== next.role ||
+    stored.collapsed !== next.collapsed
+  ) {
+    return false;
+  }
+  let contentVerified = false;
+  if (stored._contentBlob !== undefined) {
+    const cached = getCachedTextBlob(stored._contentBlob.sha256);
+    if (cached === undefined || cached !== next.content) return false;
+    contentVerified = true;
+  } else if (stored.content !== next.content) {
+    return false;
+  }
+
+  let toolResultVerified = false;
+  if (stored._toolResultBlob !== undefined) {
+    const incomingResult = next.toolResult?.result;
+    if (typeof incomingResult !== "string") return false;
+    const cached = getCachedTextBlob(stored._toolResultBlob.sha256);
+    if (cached === undefined || cached !== incomingResult) return false;
+    toolResultVerified = true;
+  } else if ((stored.toolResult?.result ?? undefined) !== (next.toolResult?.result ?? undefined)) {
+    return false;
+  }
+
+  return canonicalMetadataEquals(stored, next, contentVerified, toolResultVerified);
+}
+
+function isBarePersistedSystemMessage(
+  message: Pick<CanonicalMessage, "role" | "kind" | "contextSummary">,
+): boolean {
+  return (
+    message.role === "system" && message.kind !== "notice" && message.contextSummary === undefined
+  );
+}
+
+function computeSafeActiveStartSeq(
+  messageIds: readonly CanonicalMessage["id"][],
+  messages: readonly CanonicalMessage[],
+): number | undefined {
+  const summaryIdx = messages.findLastIndex((message) => message.contextSummary !== undefined);
+  if (summaryIdx <= 0) return undefined;
+  const summary = messages[summaryIdx];
+  const throughId = summary?.contextSummary?.throughMessageId;
+  if (!throughId) return undefined;
+  const throughIdx = messageIds.lastIndexOf(throughId);
+  if (throughIdx < 0) return undefined;
+  const windowStartIdx = Math.min(throughIdx, summaryIdx);
+  for (let i = 0; i < windowStartIdx; i += 1) {
+    const candidate = messages[i];
+    if (candidate && isBarePersistedSystemMessage(candidate)) {
+      return undefined;
+    }
+  }
+  return summaryIdx + 1;
+}
+
+function preserveStoredMessageEnvelope(
+  stored: StoredMessageRecord,
+  canonical: CanonicalMessage,
+): StoredMessageRecord {
+  const next: StoredMessageRecord = {
+    ...canonical,
+    ...(stored.seq === undefined ? {} : { seq: stored.seq }),
+    ...(stored._v === undefined ? {} : { _v: stored._v }),
+  };
+  if (stored._contentBlob !== undefined) {
+    next.content = stored.content;
+    next._contentBlob = stored._contentBlob;
+  }
+  if (stored._toolResultBlob !== undefined && next.toolResult) {
+    next.toolResult = {
+      ...next.toolResult,
+      result: stored.toolResult?.result ?? next.toolResult.result,
+    };
+    next._toolResultBlob = stored._toolResultBlob;
+  }
+  return next;
 }
 
 export type ConversationLeaseAcquireResult =
@@ -261,10 +473,61 @@ export class ConversationAutomationRepository {
 }
 
 export class ConversationRepository {
+  // One bounded transcript per repository. Never share mutable rows with the caller.
+  private recentRows?: {
+    id: ConversationId;
+    token: string;
+    rows: Map<string, StoredMessageRecord>;
+  };
+  private async transcriptRows(
+    conversation: Conversation,
+  ): Promise<Array<StoredMessageRecord | undefined>> {
+    const { id, messageIds } = conversation;
+    const tx = Dexie.currentTransaction?.idbtrans;
+    if (messageIds.length < 256 || !tx?.objectStoreNames.contains("messageGeneration")) {
+      return this.database.messages.bulkGet(messageIds);
+    }
+    const token = await new Dexie.Promise<string | undefined>((resolve, reject) => {
+      const req = tx.objectStore("messageGeneration").get("current");
+      req.onsuccess = () => resolve(req.result?.token);
+      req.onerror = () => reject(req.error);
+    });
+    const cached = this.recentRows;
+    if (token && cached?.id === id && cached.token === token) {
+      return messageIds.map((key) => cached.rows.get(key));
+    }
+    // A single indexed range read instead of one IDB request per historical message.
+    const all = await this.database.messages.where("conversationId").equals(id).toArray();
+    const rows = new Map<string, StoredMessageRecord>(all.map((row) => [row.id, row]));
+    // Do not stringify the whole transcript into one large temporary allocation.
+    let budget = 24 * 1024 * 1024;
+    if (
+      token &&
+      all.length <= 20000 &&
+      all.every((row) => {
+        budget -= JSON.stringify(row).length;
+        return budget >= 0;
+      })
+    ) {
+      this.recentRows = { id, token, rows };
+    }
+    return messageIds.map((key) => rows.get(key));
+  }
+
   constructor(
     private readonly database: DuoFlowDatabase,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /**
+   * Metadata-only header read directly from `database.conversations`.
+   * Avoids reading or hydrating `database.messages` (note: the stored header still carries `messageIds`).
+   */
+  async getHeader(id: ConversationId): Promise<Conversation | undefined> {
+    const storedConversation = await this.database.conversations.get(id);
+    if (storedConversation === undefined) return undefined;
+    return ConversationSchema.parse(storedConversation);
+  }
 
   async save(
     conversationInput: unknown,
@@ -272,22 +535,67 @@ export class ConversationRepository {
     options: { expectedRevision?: number; lease?: ConversationLeaseAuthority } = {},
   ): Promise<void> {
     const conversation = ConversationSchema.parse(conversationInput);
-    const messages = messageInputs.map((message) => CanonicalMessageSchema.parse(message));
-    const messageIds = new Set(messages.map((message) => message.id));
+    const parsedMessages = messageInputs.map((message) => CanonicalMessageSchema.parse(message));
+    const messageById = new Map(parsedMessages.map((message) => [message.id, message]));
 
     if (
-      messages.some((message) => message.conversationId !== conversation.id) ||
-      conversation.messageIds.length !== messageIds.size ||
-      conversation.messageIds.some((id) => !messageIds.has(id))
+      parsedMessages.some((message) => message.conversationId !== conversation.id) ||
+      conversation.messageIds.length !== messageById.size ||
+      conversation.messageIds.some((id) => !messageById.has(id))
     ) {
       throw new Error("Conversation message does not match its aggregate");
     }
 
+    const orderedMessages = conversation.messageIds.map((id) => messageById.get(id)!);
+
+    // Prepare externalized text blobs OUTSIDE the write transaction so IDB never auto-commits
+    // during async SHA-256 / CompressionStream work. Blobs are committed atomically INSIDE the
+    // main write transaction below so concurrent GC can never delete a blob before its reference.
+    const preparedById = new Map<string, StoredMessageRecord>();
+    const blobsToPersist: PreparedTextBlob[] = [];
+    const verifiedUnchangedKeys = new Set<string>();
+    const canPrepareExternally = Dexie.currentTransaction === null;
+    if (canPrepareExternally && orderedMessages.length > 0) {
+      const existingRows = (await this.database.messages.bulkGet(conversation.messageIds)) as Array<
+        StoredMessageRecord | undefined
+      >;
+      const seenHashes = new Set<string>();
+      const now = this.now();
+      for (let index = 0; index < orderedMessages.length; index += 1) {
+        const message = orderedMessages[index]!;
+        const stored = existingRows[index];
+        if (stored !== undefined && stored.conversationId !== conversation.id) {
+          throw new Error("Message ID belongs to another conversation");
+        }
+        const next =
+          stored?.collapsed === undefined || message.collapsed === stored.collapsed
+            ? message
+            : { ...message, collapsed: stored.collapsed };
+        if (stored !== undefined && (await isStoredMessageUnchangedAsync(stored, next))) {
+          verifiedUnchangedKeys.add(storedMessageVersionKey(stored));
+          if (stored.seq === index + 1) continue;
+        }
+        const prepared = await prepareStoredMessage(next, {
+          seq: index + 1,
+          now,
+        });
+        preparedById.set(message.id, prepared.record);
+        for (const blob of prepared.blobs) {
+          if (!seenHashes.has(blob.record.sha256)) {
+            seenHashes.add(blob.record.sha256);
+            blobsToPersist.push(blob);
+          }
+        }
+      }
+    }
+
+    const includeTextBlobs = canUseTableInCurrentTx("textBlobs");
     await this.database.transaction(
       "rw",
       [
         this.database.conversations,
         this.database.messages,
+        ...(includeTextBlobs ? [this.database.textBlobs] : []),
         ...(options.lease === undefined ? [] : [this.database.conversationLeases]),
       ],
       async () => {
@@ -312,28 +620,27 @@ export class ConversationRepository {
               agentStatus: _storedAgentStatus,
               revision: _storedRevision,
               updatedAt: _storedUpdatedAt,
+              activeStartSeq: _storedActiveStartSeq,
               ...storedState
             } = currentConversation;
             const {
               agentStatus: _incomingAgentStatus,
               revision: _incomingRevision,
               updatedAt: _incomingUpdatedAt,
+              activeStartSeq: _incomingActiveStartSeq,
               ...incomingState
             } = conversation;
-            const storedMessages = await this.database.messages.bulkGet(
-              messages.map(({ id }) => id),
-            );
-            const unchangedMessages = messages.every((message, index) => {
+            const storedMessages = (await this.database.messages.bulkGet(
+              conversation.messageIds,
+            )) as Array<StoredMessageRecord | undefined>;
+            const unchangedMessages = orderedMessages.every((message, index) => {
               const stored = storedMessages[index];
               if (stored === undefined) return false;
-              const canonicalStored = CanonicalMessageSchema.parse(stored);
-              const canonicalIncoming = CanonicalMessageSchema.parse({
-                ...message,
-                ...(canonicalStored.collapsed === undefined
-                  ? {}
-                  : { collapsed: canonicalStored.collapsed }),
-              });
-              return JSON.stringify(canonicalIncoming) === JSON.stringify(canonicalStored);
+              const next =
+                stored.collapsed === undefined || message.collapsed === stored.collapsed
+                  ? message
+                  : { ...message, collapsed: stored.collapsed };
+              return isStoredMessageUnchangedSync(stored, next, verifiedUnchangedKeys);
             });
             if (JSON.stringify(incomingState) === JSON.stringify(storedState) && unchangedMessages)
               return;
@@ -358,19 +665,12 @@ export class ConversationRepository {
           conversation.lastUserMessageAt ?? 0,
           currentConversation?.lastUserMessageAt ?? 0,
         );
-        for (const message of messages) {
+        for (const message of orderedMessages) {
           if (message.role === "user" && message.kind === undefined) {
             const messageTime = Math.max(message.updatedAt ?? 0, message.createdAt ?? 0);
             if (messageTime > latestUserMessageAt) latestUserMessageAt = messageTime;
           }
         }
-        const persistedConversation = ConversationSchema.parse({
-          ...conversation,
-          revision: Math.max(conversation.revision, currentConversation?.revision ?? 0),
-          updatedAt: Math.max(conversation.updatedAt, currentConversation?.updatedAt ?? 0),
-          ...(latestUserMessageAt > 0 ? { lastUserMessageAt: latestUserMessageAt } : {}),
-          ...(agentStatus === undefined ? {} : { agentStatus }),
-        });
         if (options.lease !== undefined) {
           const lease = await this.database.conversationLeases.get(conversation.id);
           if (
@@ -390,33 +690,61 @@ export class ConversationRepository {
         if (idsToDelete.length > 0) {
           await this.database.messages.bulkDelete(idsToDelete);
         }
-        const storedMessages = await this.database.messages.bulkGet(messages.map(({ id }) => id));
-        const messagesToPut: CanonicalMessage[] = [];
-        for (let index = 0; index < messages.length; index += 1) {
-          const message = messages[index];
+        const storedMessages = (await this.database.messages.bulkGet(
+          conversation.messageIds,
+        )) as Array<StoredMessageRecord | undefined>;
+        const messagesToPut: StoredMessageRecord[] = [];
+        for (let index = 0; index < orderedMessages.length; index += 1) {
+          const message = orderedMessages[index];
           if (message === undefined) continue;
           const stored = storedMessages[index];
+          if (stored !== undefined && stored.conversationId !== conversation.id) {
+            throw new Error("Message ID belongs to another conversation");
+          }
+          const seq = index + 1;
           const next =
             stored?.collapsed === undefined || message.collapsed === stored.collapsed
               ? message
               : { ...message, collapsed: stored.collapsed };
           if (
             stored !== undefined &&
-            stored.updatedAt === next.updatedAt &&
-            stored.status === next.status &&
-            stored.content === next.content &&
-            stored.reasoning === next.reasoning &&
-            stored.collapsed === next.collapsed &&
-            stored.runOutcome === next.runOutcome &&
-            stored.incompleteReason === next.incompleteReason &&
-            stored.traceError === next.traceError &&
-            (stored.toolCalls?.length ?? 0) === (next.toolCalls?.length ?? 0) &&
-            stored.artifactIds.length === next.artifactIds.length &&
-            JSON.stringify(stored) === JSON.stringify(next)
+            stored.seq === seq &&
+            isStoredMessageUnchangedSync(stored, next, verifiedUnchangedKeys)
           ) {
             continue;
           }
-          messagesToPut.push(next);
+          const prepared = includeTextBlobs ? preparedById.get(message.id) : undefined;
+          if (prepared !== undefined) {
+            messagesToPut.push({
+              ...prepared,
+              seq,
+              ...(stored?.collapsed === undefined ? {} : { collapsed: stored.collapsed }),
+            });
+          } else {
+            messagesToPut.push({
+              ...next,
+              seq,
+              _v: STORED_MESSAGE_SCHEMA_VERSION,
+            });
+          }
+        }
+        const safeActiveStartSeq = computeSafeActiveStartSeq(
+          conversation.messageIds,
+          orderedMessages,
+        );
+        const { activeStartSeq: _droppedActiveStartSeq, ...baseConversation } = conversation;
+        const persistedConversation = ConversationSchema.parse({
+          ...baseConversation,
+          revision: Math.max(conversation.revision, currentConversation?.revision ?? 0),
+          updatedAt: Math.max(conversation.updatedAt, currentConversation?.updatedAt ?? 0),
+          ...(safeActiveStartSeq !== undefined && safeActiveStartSeq > 1
+            ? { activeStartSeq: safeActiveStartSeq }
+            : {}),
+          ...(latestUserMessageAt > 0 ? { lastUserMessageAt: latestUserMessageAt } : {}),
+          ...(agentStatus === undefined ? {} : { agentStatus }),
+        });
+        if (includeTextBlobs && blobsToPersist.length > 0) {
+          await persistPreparedTextBlobsInTx(this.database, blobsToPersist);
         }
         if (messagesToPut.length > 0) {
           await this.database.messages.bulkPut(messagesToPut);
@@ -424,35 +752,33 @@ export class ConversationRepository {
         await this.database.conversations.put(persistedConversation);
       },
     );
+    if (includeTextBlobs && blobsToPersist.length > 0) {
+      cachePreparedTextBlobs(blobsToPersist);
+    }
   }
 
   /**
-   * O(1) single-message upsert for high-frequency streaming checkpoints: avoids loading,
-   * re-parsing, and diffing the entire conversation transcript every 120ms.
+   * Metadata-only update on the conversation header without reading or writing `database.messages`.
    */
-  async upsertStreamingMessage(
+  async patchConversation(
     conversationId: ConversationId,
-    messageInput: unknown,
-    updatedAt: number,
-    options: { lease?: ConversationLeaseAuthority } = {},
-  ): Promise<Conversation> {
-    const message = CanonicalMessageSchema.parse(messageInput);
-    if (message.conversationId !== conversationId) {
-      throw new Error("Streaming message does not match its conversation");
-    }
+    updater: (current: Conversation) => Conversation | null | undefined,
+    options: {
+      lease?: ConversationLeaseAuthority;
+      bumpRevision?: boolean;
+      alwaysPersist?: boolean;
+    } = {},
+  ): Promise<Conversation | undefined> {
     let persistedConversation: Conversation | undefined;
     await this.database.transaction(
       "rw",
       [
         this.database.conversations,
-        this.database.messages,
         ...(options.lease === undefined ? [] : [this.database.conversationLeases]),
       ],
       async () => {
         const storedConversation = await this.database.conversations.get(conversationId);
-        if (!storedConversation) {
-          throw domainError("INTERNAL", "Run conversation is missing");
-        }
+        if (!storedConversation) return;
         const currentConversation = ConversationSchema.parse(storedConversation);
         if (options.lease !== undefined) {
           const leaseRow = await this.database.conversationLeases.get(conversationId);
@@ -464,32 +790,242 @@ export class ConversationRepository {
             throw new Error("Conversation lease authority is stale");
           }
         }
-        const messageIds = currentConversation.messageIds.includes(message.id)
-          ? currentConversation.messageIds
-          : [...currentConversation.messageIds, message.id];
+        const updated = updater(currentConversation);
+        if (!updated) {
+          persistedConversation = currentConversation;
+          if (options.alwaysPersist === true) {
+            await this.database.conversations.put(currentConversation);
+          }
+          return;
+        }
+        const minRevision =
+          options.bumpRevision === false
+            ? currentConversation.revision
+            : currentConversation.revision + 1;
         persistedConversation = ConversationSchema.parse({
-          ...currentConversation,
-          messageIds,
-          updatedAt,
-          revision: currentConversation.revision + 1,
+          ...updated,
+          id: currentConversation.id,
+          revision: Math.max(updated.revision, minRevision),
+          updatedAt: Math.max(updated.updatedAt, currentConversation.updatedAt),
         });
-        await this.database.messages.put(message);
         await this.database.conversations.put(persistedConversation);
       },
     );
+    return persistedConversation;
+  }
+
+  /**
+   * Single-message-row append or update with atomic `textBlobs` + reference persistence,
+   * cross-conversation ID protection, monotonic `seq` assignment, and safe `activeStartSeq` tracking.
+   * Touches only the target message row (never re-reads or rewrites historical message rows),
+   * while updating `database.conversations` (`revision + 1`) as the single source of truth for CAS.
+   */
+  async upsertMessage(
+    conversationId: ConversationId,
+    messageInput: unknown,
+    options: {
+      updatedAt?: number;
+      expectedRevision?: number;
+      lease?: ConversationLeaseAuthority;
+      preserveCollapsed?: boolean;
+      patchConversation?: (current: Conversation) => Partial<Conversation> | undefined;
+    } = {},
+  ): Promise<Conversation> {
+    const message = CanonicalMessageSchema.parse(messageInput);
+    if (message.conversationId !== conversationId) {
+      throw new Error("Message does not match its conversation");
+    }
+
+    let preparedRecord: StoredMessageRecord | undefined;
+    let preparedBlobs: PreparedTextBlob[] = [];
+    if (Dexie.currentTransaction === null) {
+      const prepared = await prepareStoredMessage(message, { now: this.now() });
+      preparedRecord = prepared.record;
+      preparedBlobs = prepared.blobs;
+    }
+
+    const includeTextBlobs = canUseTableInCurrentTx("textBlobs");
+    let persistedConversation: Conversation | undefined;
+    await this.database.transaction(
+      "rw",
+      [
+        this.database.conversations,
+        this.database.messages,
+        ...(includeTextBlobs ? [this.database.textBlobs] : []),
+        ...(options.lease === undefined ? [] : [this.database.conversationLeases]),
+      ],
+      async () => {
+        const storedConversation = await this.database.conversations.get(conversationId);
+        if (!storedConversation) {
+          throw domainError("INTERNAL", "Run conversation is missing");
+        }
+        const currentConversation = ConversationSchema.parse(storedConversation);
+        if (
+          options.expectedRevision !== undefined &&
+          currentConversation.revision !== options.expectedRevision
+        ) {
+          throw domainError("REVISION_CONFLICT", "revision conflict", false, {
+            actualRevision: currentConversation.revision,
+          });
+        }
+        if (options.lease !== undefined) {
+          const leaseRow = await this.database.conversationLeases.get(conversationId);
+          if (
+            leaseRow?.owner !== options.lease.owner ||
+            leaseRow.token !== options.lease.token ||
+            leaseRow.expiresAt <= this.now()
+          ) {
+            throw new Error("Conversation lease authority is stale");
+          }
+        }
+        const storedMessage = (await this.database.messages.get(message.id)) as
+          | StoredMessageRecord
+          | undefined;
+        if (storedMessage !== undefined && storedMessage.conversationId !== conversationId) {
+          throw new Error("Message ID belongs to another conversation");
+        }
+        const existingIndex = currentConversation.messageIds.indexOf(message.id);
+        const alreadyPresent = existingIndex >= 0;
+        let seq = storedMessage?.seq;
+        if (seq === undefined) {
+          const tailRow = (await this.database.messages
+            .where("[conversationId+seq]")
+            .between([conversationId, 0], [conversationId, Number.MAX_SAFE_INTEGER])
+            .reverse()
+            .first()) as StoredMessageRecord | undefined;
+          const currentLastSeq = Math.max(tailRow?.seq ?? 0, currentConversation.messageIds.length);
+          seq = alreadyPresent ? existingIndex + 1 : currentLastSeq + 1;
+        }
+        const messageIds = alreadyPresent
+          ? currentConversation.messageIds
+          : [...currentConversation.messageIds, message.id];
+        const messagePos1Based = alreadyPresent ? existingIndex + 1 : messageIds.length;
+
+        const baseRecord: StoredMessageRecord =
+          includeTextBlobs && preparedRecord !== undefined
+            ? preparedRecord
+            : {
+                ...message,
+                _v: STORED_MESSAGE_SCHEMA_VERSION,
+              };
+        const recordToPut: StoredMessageRecord = {
+          ...baseRecord,
+          seq,
+          ...(options.preserveCollapsed !== false && storedMessage?.collapsed !== undefined
+            ? { collapsed: storedMessage.collapsed }
+            : {}),
+        };
+
+        const extraPatch = options.patchConversation?.(currentConversation) ?? {};
+        const nextUpdatedAt = Math.max(
+          options.updatedAt ?? message.updatedAt,
+          extraPatch.updatedAt ?? 0,
+          currentConversation.updatedAt,
+        );
+        let nextActiveStartSeq: number | undefined =
+          extraPatch.activeStartSeq ?? currentConversation.activeStartSeq;
+        if (isBarePersistedSystemMessage(message)) {
+          // A bare persisted system message must never be skipped by active-window reads.
+          nextActiveStartSeq = undefined;
+        } else if (message.contextSummary !== undefined && messagePos1Based > 1) {
+          const throughId = message.contextSummary.throughMessageId;
+          const throughIdx = throughId ? messageIds.lastIndexOf(throughId) : -1;
+          if (throughIdx >= 0) {
+            nextActiveStartSeq = messagePos1Based;
+          }
+        }
+        let latestUserMessageAt = Math.max(
+          extraPatch.lastUserMessageAt ?? 0,
+          currentConversation.lastUserMessageAt ?? 0,
+        );
+        if (message.role === "user" && message.kind === undefined) {
+          latestUserMessageAt = Math.max(
+            latestUserMessageAt,
+            message.updatedAt ?? 0,
+            message.createdAt ?? 0,
+          );
+        }
+
+        const { activeStartSeq: _prevActiveStartSeq, ...baseConv } = currentConversation;
+        const { activeStartSeq: _extraActiveStartSeq, ...restExtraPatch } = extraPatch;
+        persistedConversation = ConversationSchema.parse({
+          ...baseConv,
+          ...restExtraPatch,
+          messageIds,
+          ...(nextActiveStartSeq !== undefined && nextActiveStartSeq > 1
+            ? { activeStartSeq: nextActiveStartSeq }
+            : {}),
+          ...(latestUserMessageAt > 0 ? { lastUserMessageAt: latestUserMessageAt } : {}),
+          updatedAt: nextUpdatedAt,
+          revision: currentConversation.revision + 1,
+        });
+
+        if (includeTextBlobs && preparedBlobs.length > 0) {
+          await persistPreparedTextBlobsInTx(this.database, preparedBlobs);
+        }
+        await this.database.messages.put(recordToPut);
+        await this.database.conversations.put(persistedConversation);
+      },
+    );
+    if (includeTextBlobs && preparedBlobs.length > 0) {
+      cachePreparedTextBlobs(preparedBlobs);
+    }
     return persistedConversation!;
+  }
+
+  /**
+   * Single-message-row patch: loads and updates ONLY the target message row.
+   */
+  async patchMessage(
+    conversationId: ConversationId,
+    messageId: CanonicalMessage["id"],
+    updater: (current: CanonicalMessage) => CanonicalMessage | null | undefined,
+    options: { updatedAt?: number; lease?: ConversationLeaseAuthority } = {},
+  ): Promise<{ conversation: Conversation; message: CanonicalMessage } | undefined> {
+    const raw = (await this.database.messages.get(messageId)) as StoredMessageRecord | undefined;
+    if (!raw || raw.conversationId !== conversationId) return undefined;
+    const hydrated = await hydrateStoredMessage(this.database, raw);
+    const next = updater(hydrated);
+    if (!next) return undefined;
+    const validated = CanonicalMessageSchema.parse(next);
+    const conversation = await this.upsertMessage(conversationId, validated, {
+      updatedAt: options.updatedAt ?? validated.updatedAt,
+      ...(options.lease === undefined ? {} : { lease: options.lease }),
+    });
+    return { conversation, message: validated };
+  }
+
+  /**
+   * Single-message-row upsert for streaming assistant checkpoints.
+   * Delegates to `upsertMessage` with `preserveCollapsed: false` so only the streaming message row
+   * (+ atomic `textBlobs` if >=16KB) is written and `database.conversations.revision` stays the
+   * single source of truth for optimistic CAS (`expectedRevision`) and concurrent metadata edits.
+   */
+  async upsertStreamingMessage(
+    conversationId: ConversationId,
+    messageInput: unknown,
+    updatedAt: number,
+    options: { lease?: ConversationLeaseAuthority } = {},
+  ): Promise<Conversation> {
+    return this.upsertMessage(conversationId, messageInput, {
+      updatedAt,
+      preserveCollapsed: false,
+      ...(options.lease === undefined ? {} : { lease: options.lease }),
+    });
   }
 
   async setMessageCollapsed(messageId: CanonicalMessage["id"], collapsed: boolean): Promise<void> {
     await this.database.transaction("rw", this.database.messages, async () => {
-      const stored = await this.database.messages.get(messageId);
+      const stored = (await this.database.messages.get(messageId)) as
+        | StoredMessageRecord
+        | undefined;
       if (stored === undefined) throw new Error("Conversation message is missing");
-      const message = CanonicalMessageSchema.parse(stored);
+      const message = parseStoredCanonicalMessage(stored);
       // Only assistant messages persist collapsed state in the contract; ignore user messages
       // safely so we never write a record that fails CanonicalMessageSchema on read.
       if (message.role !== "assistant") return;
       const next = CanonicalMessageSchema.parse({ ...message, collapsed });
-      await this.database.messages.put(next);
+      await this.database.messages.put(preserveStoredMessageEnvelope(stored, next));
     });
   }
 
@@ -499,12 +1035,14 @@ export class ConversationRepository {
   ): Promise<boolean> {
     return this.database.transaction(
       "rw",
-      [this.database.conversations, this.database.messages],
+      this.database.conversations,
+      this.database.messages,
       async () => {
         const storedConversation = await this.database.conversations.get(conversationId);
         if (storedConversation === undefined) return false;
         const conversation = ConversationSchema.parse(storedConversation);
-        if (!conversation.messageIds.includes(messageId)) return false;
+        const removedIndex = conversation.messageIds.indexOf(messageId);
+        if (removedIndex < 0) return false;
 
         const storedMessage = await this.database.messages.get(messageId);
         if (storedMessage !== undefined) {
@@ -519,9 +1057,22 @@ export class ConversationRepository {
         }
 
         const nextMessageIds = conversation.messageIds.filter((id) => id !== messageId);
+        let nextActiveStartSeq = conversation.activeStartSeq;
+        if (nextActiveStartSeq !== undefined) {
+          if (removedIndex < nextActiveStartSeq - 1) {
+            nextActiveStartSeq -= 1;
+          }
+          if (nextActiveStartSeq <= 1 || nextActiveStartSeq > nextMessageIds.length) {
+            nextActiveStartSeq = undefined;
+          }
+        }
+        const { activeStartSeq: _prevActiveStartSeq, ...baseConv } = conversation;
         const nextConversation = ConversationSchema.parse({
-          ...conversation,
+          ...baseConv,
           messageIds: nextMessageIds,
+          ...(nextActiveStartSeq !== undefined && nextActiveStartSeq > 1
+            ? { activeStartSeq: nextActiveStartSeq }
+            : {}),
           revision: conversation.revision + 1,
         });
         await this.database.messages.delete(messageId);
@@ -531,26 +1082,199 @@ export class ConversationRepository {
     );
   }
 
-  async get(id: ConversationId): Promise<ConversationAggregate | undefined> {
-    return this.database.transaction(
+  async get(
+    id: ConversationId,
+    options: { hydrateBlobs?: boolean } = {},
+  ): Promise<ConversationAggregate | undefined> {
+    const raw = await this.database.transaction(
       "r",
-      [this.database.conversations, this.database.messages],
+      this.database.conversations,
+      this.database.messages,
       async () => {
         const storedConversation = await this.database.conversations.get(id);
         if (storedConversation === undefined) return undefined;
-
         const conversation = ConversationSchema.parse(storedConversation);
-        const storedMessages = await this.database.messages.bulkGet(conversation.messageIds);
-        const messages = storedMessages.map((message, index) => {
+        const storedMessages = await this.transcriptRows(conversation);
+        const rows: StoredMessageRecord[] = storedMessages.map((message, index) => {
           if (message === undefined) {
             throw new Error(`Conversation message is missing at index ${index}`);
           }
-          return parseStoredCanonicalMessage(message);
+          return message;
         });
 
-        return { conversation, messages };
+        return { conversation, rows };
       },
     );
+    if (raw === undefined) return undefined;
+    const messages = await hydrateStoredMessages(this.database, raw.rows, options);
+    if (raw.rows.length >= 256) {
+      // Storage envelopes are stripped shallowly. Copy nested arrays/objects only.
+      for (const message of messages) {
+        for (const [key, value] of Object.entries(message)) {
+          if (value !== null && typeof value === "object")
+            Reflect.set(
+              message,
+              key,
+              Array.isArray(value) && value.length === 0 ? [] : structuredClone(value),
+            );
+        }
+      }
+    }
+    return { conversation: raw.conversation, messages };
+  }
+
+  /**
+   * Loads only the active context window needed by `projectModelContext` without truncating
+   * history or breaking model context:
+   * - Verifies the compaction summary at `activeStartSeq` inside a single read transaction.
+   * - Includes `anchorUserId` (if before the window), `throughMessageId` itself, ALL kept
+   *   messages between `throughMessageId` and `summary`, `summary` itself, and all newer turns.
+   * - Falls back cleanly to full `get()` whenever uncompacted, mixed/legacy without verified
+   *   anchor, or if any invariant cannot be proven (e.g., bare persisted system messages).
+   */
+  async loadActiveWindow(
+    id: ConversationId,
+    options: { hydrateBlobs?: boolean } = {},
+  ): Promise<ConversationActiveWindow | undefined> {
+    const windowData = await this.database.transaction(
+      "r",
+      this.database.conversations,
+      this.database.messages,
+      async () => {
+        const storedConversation = await this.database.conversations.get(id);
+        if (storedConversation === undefined) return { found: false as const };
+        const conversation = ConversationSchema.parse(storedConversation);
+        const total = conversation.messageIds.length;
+        const summaryIdx = (conversation.activeStartSeq ?? 0) - 1;
+        if (summaryIdx <= 0 || summaryIdx >= total) {
+          return { found: true as const, fallback: true as const };
+        }
+        const summaryId = conversation.messageIds[summaryIdx];
+        if (summaryId === undefined) {
+          return { found: true as const, fallback: true as const };
+        }
+        const summaryRow = (await this.database.messages.get(summaryId)) as
+          | StoredMessageRecord
+          | undefined;
+        const throughId = summaryRow?.contextSummary?.throughMessageId;
+        if (!summaryRow?.contextSummary || !throughId) {
+          return { found: true as const, fallback: true as const };
+        }
+        const throughIdx = conversation.messageIds.lastIndexOf(throughId);
+        if (throughIdx < 0) {
+          return { found: true as const, fallback: true as const };
+        }
+        const windowStartIdx = Math.min(throughIdx, summaryIdx);
+        const prefixIds: CanonicalMessage["id"][] = [];
+        const anchorUserId = summaryRow.contextSummary.anchorUserId;
+        if (anchorUserId) {
+          const anchorIdx = conversation.messageIds.lastIndexOf(anchorUserId);
+          if (anchorIdx >= 0 && anchorIdx < windowStartIdx) {
+            prefixIds.push(anchorUserId);
+          }
+        }
+        const selectedIds = [...prefixIds, ...conversation.messageIds.slice(windowStartIdx)];
+        if (selectedIds.length >= total) {
+          return { found: true as const, fallback: true as const };
+        }
+        const rawRows = (await this.database.messages.bulkGet(selectedIds)) as Array<
+          StoredMessageRecord | undefined
+        >;
+        if (rawRows.some((row) => row === undefined)) {
+          return { found: true as const, fallback: true as const };
+        }
+        return {
+          found: true as const,
+          fallback: false as const,
+          conversation,
+          rows: rawRows as StoredMessageRecord[],
+          activeStartSeq: windowStartIdx + 1,
+          totalMessageCount: total,
+        };
+      },
+    );
+
+    if (!windowData.found) return undefined;
+    if (!windowData.fallback) {
+      const messages = await hydrateStoredMessages(this.database, windowData.rows, options);
+      return {
+        conversation: windowData.conversation,
+        messages,
+        activeStartSeq: windowData.activeStartSeq,
+        totalMessageCount: windowData.totalMessageCount,
+        windowed: windowData.rows.length < windowData.totalMessageCount,
+      };
+    }
+
+    const full = await this.get(id, options);
+    if (!full) return undefined;
+    return {
+      conversation: full.conversation,
+      messages: full.messages,
+      activeStartSeq: 1,
+      totalMessageCount: full.messages.length,
+      windowed: false,
+    };
+  }
+
+  /**
+   * Reverse cursor pagination in canonical `conversation.messageIds` order.
+   * Reads at most `limit` rows via `bulkGet(slice)` in a single `"r"` transaction so mixed
+   * legacy/imported/bare-written/reordered conversations NEVER lose or misorder messages.
+   */
+  async loadMessagePage(
+    id: ConversationId,
+    options: {
+      beforeSeq?: number;
+      beforeMessageId?: CanonicalMessage["id"];
+      limit?: number;
+      hydrateBlobs?: boolean;
+    } = {},
+  ): Promise<MessagePageResult> {
+    const limit = Math.max(1, Math.min(500, options.limit ?? 50));
+    const pageData = await this.database.transaction(
+      "r",
+      this.database.conversations,
+      this.database.messages,
+      async () => {
+        const storedConversation = await this.database.conversations.get(id);
+        if (!storedConversation) return undefined;
+        const conversation = ConversationSchema.parse(storedConversation);
+        const total = conversation.messageIds.length;
+        let endExclusive = total;
+        if (options.beforeMessageId !== undefined) {
+          const cursorIdx = conversation.messageIds.lastIndexOf(options.beforeMessageId);
+          endExclusive = cursorIdx >= 0 ? cursorIdx : 0;
+        } else if (options.beforeSeq !== undefined) {
+          endExclusive = Math.max(0, Math.min(total, options.beforeSeq - 1));
+        }
+        const start = Math.max(0, endExclusive - limit);
+        const sliceIds = conversation.messageIds.slice(start, endExclusive);
+        const rawRows = (await this.database.messages.bulkGet(sliceIds)) as Array<
+          StoredMessageRecord | undefined
+        >;
+        const existingRows = rawRows.filter((row): row is StoredMessageRecord => row !== undefined);
+        return {
+          existingRows,
+          start,
+          endExclusive,
+          hasIds: sliceIds.length > 0,
+        };
+      },
+    );
+
+    if (!pageData) {
+      return { messages: [], oldestSeq: null, newestSeq: null, hasMore: false };
+    }
+    const messages = await hydrateStoredMessages(this.database, pageData.existingRows, {
+      ...(options.hydrateBlobs === undefined ? {} : { hydrateBlobs: options.hydrateBlobs }),
+    });
+    return {
+      messages,
+      oldestSeq: pageData.hasIds ? pageData.start + 1 : null,
+      newestSeq: pageData.hasIds ? pageData.endExclusive : null,
+      hasMore: pageData.start > 0,
+    };
   }
 
   async updateAgentStatus(
@@ -565,28 +1289,39 @@ export class ConversationRepository {
     try {
       return await this.database.transaction(
         "rw",
-        [this.database.runs, this.database.conversations, this.database.messages],
+        this.database.runs,
+        this.database.conversations,
+        this.database.messages,
         async (transaction) => {
           activeTransaction = transaction;
           signal?.throwIfAborted();
           const storedRun = await this.database.runs.get(runId);
           if (storedRun === undefined) {
-            return { ok: false, code: "not_found", error: "Agent Run 不存在" };
+            return { ok: false, code: "not_found", error: "Agent Run 不存在" } as const;
           }
           const run = AgentRunSchema.parse(storedRun);
           const storedConversation = await this.database.conversations.get(run.conversationId);
           if (storedConversation === undefined) {
-            return { ok: false, code: "not_found", error: "Agent 会话不存在" };
+            return { ok: false, code: "not_found", error: "Agent 会话不存在" } as const;
           }
           const conversation = ConversationSchema.parse(storedConversation);
           const timestamp = this.now();
-          const storedMessages = await this.database.messages.bulkGet(conversation.messageIds);
-          const taskCycleId =
-            currentTaskCycleId(
-              storedMessages.filter(
-                (message): message is CanonicalMessage => message !== undefined,
-              ),
-            ) ?? "";
+          // O(1) tail scan: find the most recent user message without loading the entire transcript.
+          let taskCycleId = "";
+          const total = conversation.messageIds.length;
+          const chunkSize = 32;
+          for (let end = total; end > 0 && taskCycleId === ""; end -= chunkSize) {
+            const start = Math.max(0, end - chunkSize);
+            const sliceIds = conversation.messageIds.slice(start, end);
+            const sliceMessages = await this.database.messages.bulkGet(sliceIds);
+            const found = currentTaskCycleId(
+              sliceMessages.filter((message): message is CanonicalMessage => message !== undefined),
+            );
+            if (found) {
+              taskCycleId = found;
+              break;
+            }
+          }
           const runtimePatch =
             typeof patchInput === "object" && patchInput !== null && !Array.isArray(patchInput)
               ? {
@@ -628,41 +1363,45 @@ export class ConversationRepository {
     signal?.throwIfAborted();
     signal?.addEventListener("abort", abort, { once: true });
     try {
-      return await this.database.transaction(
+      const updatedRaw = await this.database.transaction(
         "rw",
         this.database.conversations,
         this.database.messages,
         async (transaction) => {
           activeTransaction = transaction;
           signal?.throwIfAborted();
-          const stored = await this.database.messages.get(messageId);
+          const stored = (await this.database.messages.get(messageId)) as
+            | StoredMessageRecord
+            | undefined;
           if (stored === undefined) throw new Error("Attachment message is missing");
-          const message = CanonicalMessageSchema.parse(stored);
+          const message = parseStoredCanonicalMessage(stored);
           const allowedIds = new Set([...message.artifactIds, ...message.modelArtifactIds]);
           if (Object.keys(descriptions).some((id) => !allowedIds.has(id as ArtifactId))) {
             throw new Error("Attachment description does not belong to the message");
           }
-          const conversationInput = await this.database.conversations.get(message.conversationId);
-          if (conversationInput === undefined)
+          const storedConversation = await this.database.conversations.get(message.conversationId);
+          if (storedConversation === undefined)
             throw new Error("Attachment conversation is missing");
-          const conversation = ConversationSchema.parse(conversationInput);
+          const conversation = ConversationSchema.parse(storedConversation);
           const nextMessage = CanonicalMessageSchema.parse({
             ...message,
             artifactDescriptions: { ...message.artifactDescriptions, ...descriptions },
             updatedAt,
           });
+          const nextStored = preserveStoredMessageEnvelope(stored, nextMessage);
           const nextConversation = ConversationSchema.parse({
             ...conversation,
             updatedAt,
             revision: conversation.revision + 1,
           });
           signal?.throwIfAborted();
-          await this.database.messages.put(nextMessage);
+          await this.database.messages.put(nextStored);
           await this.database.conversations.put(nextConversation);
           signal?.throwIfAborted();
-          return nextMessage;
+          return nextStored;
         },
       );
+      return hydrateStoredMessage(this.database, updatedRaw);
     } finally {
       signal?.removeEventListener("abort", abort);
     }
@@ -729,13 +1468,34 @@ export class ToolCallRepository {
 
   async save(input: unknown): Promise<ToolCall> {
     const call = ToolCallSchema.parse(input);
-    await this.database.toolCalls.put(call);
+    if (Dexie.currentTransaction === null) {
+      const prepared = await prepareStoredToolCall(call);
+      await this.database.transaction(
+        "rw",
+        [this.database.toolCalls, this.database.textBlobs],
+        async () => {
+          if (prepared.blobs.length > 0) {
+            await persistPreparedTextBlobsInTx(this.database, prepared.blobs);
+          }
+          await this.database.toolCalls.put(prepared.record);
+        },
+      );
+      if (prepared.blobs.length > 0) {
+        cachePreparedTextBlobs(prepared.blobs);
+      }
+      return call;
+    }
+    const inlineRecord: StoredToolCallRecord = {
+      ...call,
+      _v: STORED_MESSAGE_SCHEMA_VERSION,
+    };
+    await this.database.toolCalls.put(inlineRecord);
     return call;
   }
 
   async get(id: ToolCallId): Promise<ToolCall | undefined> {
-    const stored = await this.database.toolCalls.get(id);
-    return stored === undefined ? undefined : ToolCallSchema.parse(stored);
+    const stored = (await this.database.toolCalls.get(id)) as StoredToolCallRecord | undefined;
+    return stored === undefined ? undefined : hydrateStoredToolCall(this.database, stored);
   }
 
   async markUncertainWithLease(
@@ -744,7 +1504,7 @@ export class ToolCallRepository {
     authority: ConversationLeaseAuthority,
     now = Date.now(),
   ): Promise<ToolCall | undefined> {
-    return this.database.transaction(
+    const updatedRaw = await this.database.transaction(
       "rw",
       [this.database.toolCalls, this.database.conversationLeases],
       async () => {
@@ -756,17 +1516,28 @@ export class ToolCallRepository {
         ) {
           throw new Error("Conversation lease authority is stale");
         }
-        const stored = await this.database.toolCalls.get(id);
+        const stored = (await this.database.toolCalls.get(id)) as StoredToolCallRecord | undefined;
         if (!stored) return undefined;
-        const current = ToolCallSchema.parse(stored);
+        const current = ToolCallSchema.parse(stripToolCallStorageFields(stored));
         if (!["dispatched", "acknowledged", "uncertain"].includes(current.status)) {
           return undefined;
         }
         const uncertain = ToolCallSchema.parse({ ...current, status: "uncertain", updatedAt: now });
-        await this.database.toolCalls.put(uncertain);
-        return uncertain;
+        const nextStored: StoredToolCallRecord = {
+          ...uncertain,
+          ...(stored._v === undefined ? {} : { _v: stored._v }),
+          ...(stored._observationBlob === undefined
+            ? {}
+            : {
+                observation: stored.observation,
+                _observationBlob: stored._observationBlob,
+              }),
+        };
+        await this.database.toolCalls.put(nextStored);
+        return nextStored;
       },
     );
+    return updatedRaw === undefined ? undefined : hydrateStoredToolCall(this.database, updatedRaw);
   }
 }
 

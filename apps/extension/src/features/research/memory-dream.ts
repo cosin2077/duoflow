@@ -10,6 +10,7 @@ import {
 } from "@duoflow/contracts";
 import { z } from "zod";
 import type { DuoFlowDatabase } from "../../platform/storage/database";
+import { hydrateStoredMessages, type StoredMessageRecord } from "../../platform/storage/text-blobs";
 import type { MemoryService } from "./memory";
 
 export const MEMORY_DREAM_ALARM = "duoflow.memory.dream";
@@ -238,15 +239,18 @@ export class MemoryDreamService {
     const convById = new Map<string, (typeof conversations)[number]>(
       conversations.filter((conv) => conv.ephemeralTask !== true).map((conv) => [conv.id, conv]),
     );
-    const pendingByConv = new Map<string, CanonicalMessage[]>();
-    for (const msg of allMessages) {
-      if (msg.role !== "user" && msg.role !== "assistant") continue;
-      if (msg.kind === "notice" || msg.contextSummary !== undefined) continue;
-      if (msg.status !== undefined && msg.status !== "complete") continue;
-      if (msg.content.trim().length < 4) continue;
-      if (!convById.has(msg.conversationId)) continue;
+    const candidateRows = (allMessages as StoredMessageRecord[]).filter((msg) => {
+      if (msg.role !== "user" && msg.role !== "assistant") return false;
+      if (msg.kind === "notice" || msg.contextSummary !== undefined) return false;
+      if (msg.status !== undefined && msg.status !== "complete") return false;
+      if (!convById.has(msg.conversationId)) return false;
       const watermark = watermarks[msg.conversationId] ?? 0;
-      if (msg.createdAt <= watermark) continue;
+      return msg.createdAt > watermark;
+    });
+    const hydratedMessages = await hydrateStoredMessages(this.deps.database, candidateRows);
+    const pendingByConv = new Map<string, CanonicalMessage[]>();
+    for (const msg of hydratedMessages) {
+      if (msg.content.trim().length < 4) continue;
       const list = pendingByConv.get(msg.conversationId) ?? [];
       list.push(msg);
       pendingByConv.set(msg.conversationId, list);

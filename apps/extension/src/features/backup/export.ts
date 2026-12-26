@@ -6,6 +6,12 @@ import {
   withoutProviderSecrets,
   withoutSearchSecrets,
 } from "../../platform/storage/provider-secrets";
+import {
+  hydrateStoredMessages,
+  hydrateStoredToolCalls,
+  type StoredMessageRecord,
+  type StoredToolCallRecord,
+} from "../../platform/storage/text-blobs";
 import { LIFECYCLE_HOOK_STORAGE_KEY } from "../agent/lifecycle-hooks";
 import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PAGE_AUTOMATION_STORAGE_KEY } from "../agent/page-automation";
@@ -159,10 +165,16 @@ export async function createPortableBackup(
   );
   const visibleRuns = runs.filter((run) => !ephemeralConversationIds.has(run.conversationId));
   const visibleRunIds = new Set<string>(visibleRuns.map(({ id }) => id));
-  const visibleMessages = messages.filter(
-    (message) => !ephemeralConversationIds.has(message.conversationId),
+  const visibleMessages = await hydrateStoredMessages(
+    database,
+    messages.filter(
+      (message) => !ephemeralConversationIds.has(message.conversationId),
+    ) as StoredMessageRecord[],
   );
-  const visibleToolCalls = toolCalls.filter((call) => visibleRunIds.has(call.runId));
+  const visibleToolCalls = await hydrateStoredToolCalls(
+    database,
+    toolCalls.filter((call) => visibleRunIds.has(call.runId)) as StoredToolCallRecord[],
+  );
   const visibleSubAgentRuns = subAgentRuns
     .filter(({ ownerConversationId }) => !ephemeralConversationIds.has(ownerConversationId))
     .map((run) => ({

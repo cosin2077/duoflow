@@ -31,7 +31,13 @@ describe("context summary protocol", () => {
     expect(instruction).toContain("<compact_request>");
     expect(instruction).toContain("优先保留最新有效目标、用户纠正、约束");
     expect(instruction).toContain("9. 可选的下一步");
-    expect(instruction).toContain("不超过 10000 tokens");
+    expect(instruction).toContain("不超过 4500 tokens");
+    expect(contextSummaryInstruction("normal", false, false, 8_192)).toContain(
+      "不超过 3686 tokens",
+    );
+    expect(contextSummaryInstruction("normal", false, false, 16_384)).toContain(
+      "不超过 6000 tokens",
+    );
     expect(contextSummaryInstruction("normal")).toContain("独立附录");
     expect(contextSummaryInstruction("normal", false, true)).toContain("用户原文超过预算");
     expect(instruction).not.toContain("<analysis>");

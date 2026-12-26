@@ -12,7 +12,7 @@ function MessageContentParagraph({ children }: { children?: ReactNode }) {
 const ASSISTANT_MARKDOWN_COMPONENTS = { p: MessageContentParagraph };
 
 /** Streaming UI re-renders are throttled to this cadence; idle messages parse once. */
-const STREAM_CONTENT_SYNC_INTERVAL_MS = 250;
+const STREAM_CONTENT_SYNC_INTERVAL_MS = 120;
 
 export const CollapsibleAssistantContent = memo(
   function CollapsibleAssistantContent({

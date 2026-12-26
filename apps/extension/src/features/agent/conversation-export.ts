@@ -1,6 +1,5 @@
 import {
   type CanonicalMessage,
-  CanonicalMessageSchema,
   ConversationIdSchema,
   ConversationSchema,
   domainError,
@@ -9,7 +8,7 @@ import {
 import { z } from "zod";
 
 import type { DuoFlowDatabase, SubAgentRunRecord } from "../../platform/storage/database";
-import { parseStoredCanonicalMessage } from "../../platform/storage/repositories";
+import { hydrateStoredMessages, type StoredMessageRecord } from "../../platform/storage/text-blobs";
 import type { ArtifactService } from "../artifacts/service";
 import type { ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -390,7 +389,7 @@ export function registerConversationExportTool(
       args.include_attachments === undefined
         ? settings.conversationExportIncludeAttachments
         : args.include_attachments === true;
-    const { conversation, messages, running, subAgentRuns } = await database.transaction(
+    const { conversation, rawMessages, running, subAgentRuns } = await database.transaction(
       "r",
       [database.conversations, database.messages, database.runs, database.subAgentRuns],
       async () => {
@@ -398,10 +397,12 @@ export function registerConversationExportTool(
         if (!stored) throw domainError("NOT_FOUND", "找不到该对话");
         const parsed = ConversationSchema.parse(stored);
         if (parsed.ephemeralTask === true) throw domainError("NOT_FOUND", "找不到该对话");
-        const rows = await database.messages.bulkGet(parsed.messageIds);
-        const currentMessages = rows
-          .filter((row) => row !== undefined)
-          .map((row) => parseStoredCanonicalMessage(row));
+        const rows = (await database.messages.bulkGet(parsed.messageIds)) as Array<
+          StoredMessageRecord | undefined
+        >;
+        const currentRawMessages = rows.filter(
+          (row): row is StoredMessageRecord => row !== undefined,
+        );
         const runs = (await database.runs.toArray()).filter(
           (run) => run.conversationId === conversationId,
         );
@@ -414,7 +415,7 @@ export function registerConversationExportTool(
           .sortBy("startedAt");
         return {
           conversation: parsed,
-          messages: currentMessages,
+          rawMessages: currentRawMessages,
           running,
           subAgentRuns: subAgentRuns.map((run) =>
             run.status === "running" ? { ...run, status: "interrupted" as const } : run,
@@ -422,6 +423,7 @@ export function registerConversationExportTool(
         };
       },
     );
+    const messages = await hydrateStoredMessages(database, rawMessages);
     context.signal?.throwIfAborted();
     const snapshotAt = Date.now();
     const exportedSubAgentRuns = subAgentRuns.map((run) =>

@@ -31,6 +31,7 @@ import {
 } from "@duoflow/contracts";
 import Dexie, { type EntityTable, type Table } from "dexie";
 import { z } from "zod";
+import { installConversationOrder } from "./conversation-order";
 
 export const StoredArtifactSchema = z
   .object({
@@ -62,6 +63,15 @@ export const ArtifactBlobRecordSchema = z
   .strict();
 
 export type ArtifactBlobRecord = z.infer<typeof ArtifactBlobRecordSchema>;
+
+export interface TextBlobRecord {
+  sha256: string;
+  bytes: number;
+  encoding: "gzip" | "utf8";
+  data: ArrayBuffer;
+  createdAt: number;
+  lastUsedAt: number;
+}
 
 export const PendingDownloadRecordSchema = z
   .object({
@@ -447,6 +457,7 @@ export class DuoFlowDatabase extends Dexie {
   approvalGrants!: EntityTable<ApprovalGrant, "id">;
   artifacts!: EntityTable<StoredArtifact, "id">;
   artifactBlobs!: EntityTable<ArtifactBlobRecord, "sha256">;
+  textBlobs!: EntityTable<TextBlobRecord, "sha256">;
   pendingDownloads!: EntityTable<PendingDownloadRecord, "id">;
   pageAnnotations!: EntityTable<PageAnnotationRecord, "id">;
   annotationOperations!: EntityTable<PageAnnotationOperation, "operationId">;
@@ -535,6 +546,55 @@ export class DuoFlowDatabase extends Dexie {
       trajectoryPayloads: "id,traceRecordId,hash",
       pendingDownloads: "id,createdAt,downloadId",
       reflectionLogs: "id,createdAt",
+    });
+    // v2: Add ordered compound index `[conversationId+seq]` for ordered message lookups
+    // and content-addressed `textBlobs` table for cold/hot large-text separation.
+    this.version(2).stores({
+      messages: "id,conversationId,[conversationId+seq],createdAt",
+      textBlobs: "sha256,bytes,lastUsedAt",
+    });
+    this.version(3).stores({
+      conversationOrder: "id",
+      messageGeneration: "id",
+      messages:
+        "id,conversationId,[conversationId+seq],createdAt,[conversationId+userInput.status]",
+    });
+    installConversationOrder(this);
+    // Stamp even direct table writes, imports, deletes and metadata-only message edits.
+    // The marker commits/rolls back with the write, including writes from other contexts.
+    this.use({
+      stack: "dbcore",
+      name: "message-generation",
+      level: -2,
+      create(core) {
+        return {
+          transaction(stores, mode, options) {
+            return core.transaction(
+              stores.includes("messages") && !stores.includes("messageGeneration")
+                ? [...stores, "messageGeneration"]
+                : stores,
+              mode,
+              options,
+            );
+          },
+          table(name) {
+            const table = core.table(name);
+            if (name !== "messages") return table;
+            return {
+              ...table,
+              mutate(req) {
+                const tx = req.trans as IDBTransaction;
+                if (tx.objectStoreNames.contains("messageGeneration"))
+                  tx.objectStore("messageGeneration").put({
+                    id: "current",
+                    token: crypto.randomUUID(),
+                  });
+                return table.mutate(req);
+              },
+            };
+          },
+        };
+      },
     });
     // Yield immediately when another extension context initiates a schema upgrade so
     // secondary pages (Options / Side Panel / Offscreen) never deadlock IndexedDB versionchange.

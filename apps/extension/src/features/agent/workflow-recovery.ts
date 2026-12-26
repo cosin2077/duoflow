@@ -131,15 +131,20 @@ export class WorkflowRecoveryManager {
     ) {
       return false;
     }
-    const snapshot = await this.host.getSnapshot(runId);
-    if (!snapshot || terminalStatuses.has(snapshot.run.status)) return false;
-    if (snapshot.run.providerProfileId === "gemini-live-manual") return false;
-    if (await this.host.automation.isFrozen(snapshot.conversation.id)) return false;
-    if (snapshot.run.status === "paused") {
+    const run = await this.host.options.supervisor.getRun(runId);
+    if (!run || terminalStatuses.has(run.status) || run.providerProfileId === "gemini-live-manual")
+      return false;
+    if (await this.host.automation.isFrozen(run.conversationId)) return false;
+    if (run.status === "paused") {
       return (await this.host.getPendingApproval(runId)) === undefined;
     }
-    if (snapshot.run.status === "uncertain") return true;
-    return snapshot.run.status !== "created" || snapshot.messages.at(-1)?.role === "user";
+    if (run.status !== "created")
+      return !!(await this.host.conversations.getHeader(run.conversationId));
+    const tail = await this.host.conversations.loadMessagePage(run.conversationId, {
+      limit: 1,
+      hydrateBlobs: false,
+    });
+    return tail.messages.at(-1)?.role === "user";
   }
 
   async resolveRecovery(
