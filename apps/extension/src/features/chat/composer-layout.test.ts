@@ -428,8 +428,8 @@ describe("sidepanel toolbar keeps one scale across run states (source CSS, real 
         // Same toolbar rhythm: no height jump when a run starts or ends.
         expect(running.toolbarHeight).toBe(idle.toolbarHeight);
         expect(running.toolbarGap).toBe(idle.toolbarGap);
-        // The same controls keep the same box, surface and label.
-        expect(idle.attach).toMatchObject({ width: 34, height: 34 });
+        // The same controls keep the same box, surface and label (attach narrows to 28px at <=385px).
+        expect(idle.attach).toMatchObject({ width: width <= 385 ? 28 : 34, height: 34 });
         expect(running.attach).toEqual(idle.attach);
         expect(running.permission).toEqual(idle.permission);
         expect(running.permissionLabel).toEqual(idle.permissionLabel);
@@ -650,7 +650,7 @@ describe("in-page panel queue tray alignment (tokens.css only, real Chromium)", 
     });
   }
 
-  it("keeps page context docked to the composer at normal height even when hidden compact starters exist, and splits only at compact height", async () => {
+  it("keeps page context docked to the composer at both normal and compact heights while showing compact starters above the slot at compact height", async () => {
     if (!browser) throw new Error("chromium did not start");
     const markup = `
       <main class="wa-root wa-extension-shell is-chat" style="height:100vh">
@@ -658,6 +658,9 @@ describe("in-page panel queue tray alignment (tokens.css only, real Chromium)", 
           <section class="wa-sidepanel-chat" style="height:100%">
             <section class="wa-chat-shell is-sidepanel has-compact-starters" style="height:100%">
               <div class="wa-message-scroll"></div>
+              <div class="wa-compact-starters">
+                <button type="button"><span>精炼总结当前页面</span></button>
+              </div>
               <div class="wa-chat-composer-slot">
                 <div>
                   <div class="wa-r9-page-context">
@@ -666,9 +669,6 @@ describe("in-page panel queue tray alignment (tokens.css only, real Chromium)", 
                     </div>
                   </div>
                   <div class="wa-chat-composer-content">
-                    <div class="wa-compact-starters">
-                      <button type="button"><span>精炼总结当前页面</span></button>
-                    </div>
                     <form class="wa-composer">
                       <div class="wa-composer-card">
                         <div class="wa-composer-input-wrap"><textarea rows="1" placeholder="询问当前页面"></textarea></div>
@@ -695,6 +695,8 @@ describe("in-page panel queue tray alignment (tokens.css only, real Chromium)", 
           const card = document.querySelector<HTMLElement>(".wa-composer-card")!;
           return {
             startersDisplay: getComputedStyle(starters).display,
+            startersBottom: Math.round(starters.getBoundingClientRect().bottom),
+            ctxTop: Math.round(ctx.getBoundingClientRect().top),
             cardBorderTopWidth: getComputedStyle(card).borderTopWidth,
             cardTopLeftRadius: getComputedStyle(card).borderTopLeftRadius,
             ctxBottom: Math.round(ctx.getBoundingClientRect().bottom),
@@ -714,9 +716,10 @@ describe("in-page panel queue tray alignment (tokens.css only, real Chromium)", 
 
     const compact = await measure(600);
     expect(compact.startersDisplay).toBe("flex");
-    expect(compact.cardBorderTopWidth).toBe("1px");
-    expect(compact.cardTopLeftRadius).not.toBe("0px");
-    expect(compact.cardTop).toBeGreaterThan(compact.ctxBottom);
+    expect(compact.startersBottom).toBeLessThanOrEqual(compact.ctxTop);
+    expect(compact.cardBorderTopWidth).toBe("0px");
+    expect(compact.cardTopLeftRadius).toBe("0px");
+    expect(compact.cardTop).toBe(compact.ctxBottom);
   });
 });
 

@@ -316,7 +316,7 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
         });
       const idle = await layout();
       expect(idle.actionPosition).toBe("static");
-      expect(idle.actionOpacity).toBe("1");
+      expect(idle.actionOpacity).toBe("0.72");
       expect(idle.actionVisibility).toBe("visible");
 
       await page.locator(".wa-message-assistant").hover();
@@ -467,13 +467,17 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
         const after = await inner.evaluate((element) =>
           Math.round(element.getBoundingClientRect().left),
         );
-        const toggleAfter = await page
+        const toggleAfterTextLeft = await page
           .locator(".wa-message-content-toggle")
-          .evaluate(horizontalCenter);
+          .evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const paddingLeft = Number.parseFloat(getComputedStyle(element).paddingLeft) || 0;
+            return Math.round(rect.left + paddingLeft);
+          });
 
         expect(after).toBe(before);
         expect(toggleActive).toBe(toggleBefore);
-        expect(toggleAfter).toBe(toggleBefore);
+        expect(toggleAfterTextLeft).toBe(after);
       } finally {
         await page.close();
       }
