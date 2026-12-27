@@ -656,6 +656,15 @@ export const en = {
   "notifications.approval": "{product} needs your approval",
   "notifications.recovered": "{product} task resumed",
   "notifications.browserTask": "Browser task",
+  "notifications.attentionRegion": "Task attention alert",
+  "notifications.attentionFailedSingle": "Task failed",
+  "notifications.attentionUncertainSingle": "Task needs review",
+  "notifications.attentionMulti": "{count} tasks need attention",
+  "notifications.attentionView": "View",
+  "notifications.attentionViewAll": "All ({count})",
+  "notifications.attentionDismiss": "Dismiss",
+  "notifications.attentionDismissAll": "Dismiss all",
+  "notifications.attentionDismissAria": "Dismiss this alert",
 
   // Slash commands
   "slash.ariaList": "Slash commands",

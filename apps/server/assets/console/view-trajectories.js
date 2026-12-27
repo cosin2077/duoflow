@@ -13,6 +13,7 @@ import {
   buildTrajectoryInsights,
   buildWaterfallData,
   computeLineDiff,
+  detectRepeatedToolCalls,
   extractDialogueMessages,
   extractSystemPromptEntry,
   extractToolSetEntry,
@@ -136,6 +137,7 @@ const state = {
   inFlight: new Map(),
   revisions: new Map(),
   openDetails: new Set(),
+  closedDetails: new Set(),
   expandedLargeBlocks: new Map(),
   largeTextRegistry: new Map(),
   lazyDetailRenderers: new Map(),
@@ -225,6 +227,7 @@ export function resetTrajectoriesState() {
   state.inFlight.clear();
   state.revisions.clear();
   state.openDetails.clear();
+  state.closedDetails.clear();
   state.expandedLargeBlocks.clear();
   state.largeTextRegistry.clear();
   state.lazyDetailRenderers.clear();
@@ -241,6 +244,7 @@ export function selectTrajectoryId(id) {
     state.rawSearch = "";
     state.payloadSearch = "";
     state.openDetails.clear();
+    state.closedDetails.clear();
     state.expandedLargeBlocks.clear();
   }
   if (next) {
@@ -381,6 +385,7 @@ export function stepTrajectorySelection(delta) {
   state.rawSearch = "";
   state.payloadSearch = "";
   state.openDetails.clear();
+  state.closedDetails.clear();
   state.expandedLargeBlocks.clear();
   state.mobilePane = "detail";
   syncMobilePaneClass(container);
@@ -1416,6 +1421,7 @@ function renderListOnly(container, ctx) {
         state.rawSearch = "";
         state.payloadSearch = "";
         state.openDetails.clear();
+        state.closedDetails.clear();
         state.expandedLargeBlocks.clear();
       }
       state.mobilePane = "detail";
@@ -1684,8 +1690,13 @@ function renderRightPane(container, ctx, previous) {
 
   if (expanded) {
     for (const [key, isOpen] of expanded) {
-      if (isOpen) state.openDetails.add(key);
-      else state.openDetails.delete(key);
+      if (isOpen) {
+        state.openDetails.add(key);
+        state.closedDetails.delete(key);
+      } else {
+        state.openDetails.delete(key);
+        state.closedDetails.add(key);
+      }
     }
   }
 
@@ -1810,7 +1821,10 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
   const toolCalls = diag.toolCalls ?? indexItem?.toolCalls ?? 0;
   const toolFailures =
     diag.toolFailureCount ?? indexItem?.toolFailures ?? indexItem?.toolFailureCount ?? 0;
-  const repeats = diag.repeatedToolCallCount ?? indexItem?.repeatedToolCalls ?? 0;
+  const detectedRepeats = detectRepeatedToolCalls(runs);
+  const repeats = detectedRepeats.hasTools
+    ? detectedRepeats.total
+    : (diag.repeatedToolCallCount ?? indexItem?.repeatedToolCalls ?? 0);
   const durationMs =
     diag.totalDurationMs ??
     indexItem?.durationMs ??
@@ -1836,12 +1850,16 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
     (doc.taskOutcome && doc.taskOutcome !== "not_evaluated" ? doc.taskOutcome : lastRunOutcome) ||
     doc.taskOutcome ||
     "unknown";
-  const signals =
+  const rawSignals =
     Array.isArray(diag.signals) && diag.signals.length > 0
       ? diag.signals
       : Array.isArray(indexItem?.signals)
         ? indexItem.signals
         : [];
+  const signals =
+    detectedRepeats.hasTools && detectedRepeats.total === 0
+      ? rawSignals.filter((sig) => sig !== "repeated_tool_calls")
+      : rawSignals;
   const titleText = meta.title || indexItem?.title || renderedId;
   const triageStatus = indexItem?.triageStatus || "untriaged";
   const isIssueTrajectory =
@@ -2248,7 +2266,7 @@ function renderLazyDetails({
   bodyStyle = "",
   defaultOpen = false,
 }) {
-  const isOpen = defaultOpen || state.openDetails.has(key);
+  const isOpen = state.openDetails.has(key) || (defaultOpen && !state.closedDetails.has(key));
   const styleAttr = bodyStyle ? ` style="${esc(bodyStyle)}"` : "";
   const extraAttrs = attrs ? ` ${attrs}` : "";
   if (isOpen) {
@@ -2422,9 +2440,13 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
         const key = det.getAttribute("data-detail-key");
         if (det.open) {
           hydrateLazyDetails(det);
-          if (key) state.openDetails.add(key);
+          if (key) {
+            state.openDetails.add(key);
+            state.closedDetails.delete(key);
+          }
         } else if (key) {
           state.openDetails.delete(key);
+          state.closedDetails.add(key);
         }
         syncExpandAllLabel(active.pane);
       },
@@ -2459,7 +2481,10 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
             det.open = true;
             hydrateLazyDetails(det);
             const dKey = det.getAttribute("data-detail-key");
-            if (dKey) state.openDetails.add(dKey);
+            if (dKey) {
+              state.openDetails.add(dKey);
+              state.closedDetails.delete(dKey);
+            }
           }
           det.scrollIntoView({
             block: "center",
@@ -2526,9 +2551,13 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
           const key = d.getAttribute("data-detail-key");
           if (anyClosed) {
             hydrateLazyDetails(d);
-            if (key) state.openDetails.add(key);
+            if (key) {
+              state.openDetails.add(key);
+              state.closedDetails.delete(key);
+            }
           } else if (key) {
             state.openDetails.delete(key);
+            state.closedDetails.add(key);
           }
         });
         syncExpandAllLabel(activePane);
@@ -2807,7 +2836,10 @@ function revealAnchorElement(pane, selector, anchorStr = "") {
       owningDrawer.open = true;
       hydrateLazyDetails(owningDrawer);
       const dKey = owningDrawer.getAttribute("data-detail-key");
-      if (dKey) state.openDetails.add(dKey);
+      if (dKey) {
+        state.openDetails.add(dKey);
+        state.closedDetails.delete(dKey);
+      }
     }
   }
   const target = pane.querySelector(selector);
@@ -2818,7 +2850,10 @@ function revealAnchorElement(pane, selector, anchorStr = "") {
       ancestor.open = true;
       hydrateLazyDetails(ancestor);
       const key = ancestor.getAttribute("data-detail-key");
-      if (key) state.openDetails.add(key);
+      if (key) {
+        state.openDetails.add(key);
+        state.closedDetails.delete(key);
+      }
     }
     ancestor = ancestor.parentElement;
   }
@@ -2826,7 +2861,10 @@ function revealAnchorElement(pane, selector, anchorStr = "") {
     target.open = true;
     hydrateLazyDetails(target);
     const key = target.getAttribute("data-detail-key");
-    if (key) state.openDetails.add(key);
+    if (key) {
+      state.openDetails.add(key);
+      state.closedDetails.delete(key);
+    }
   }
   syncExpandAllLabel(pane);
   target.scrollIntoView({
@@ -3165,6 +3203,41 @@ function renderSubAgentCard(sub, key) {
   `;
 }
 
+export function summarizeToolResultPreview(contentText, parsedJson = null) {
+  const compact = (text, maxLen = 96) => {
+    const single = String(text || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!single) return "";
+    return single.length > maxLen ? `${single.slice(0, maxLen)}…` : single;
+  };
+  if (parsedJson && typeof parsedJson === "object" && !Array.isArray(parsedJson)) {
+    if (parsedJson.resultType === "file") {
+      const target = parsedJson.path || parsedJson.filename || "";
+      const sizeStr =
+        typeof parsedJson.bytes === "number" && Number.isFinite(parsedJson.bytes)
+          ? ` (${formatBytes(parsedJson.bytes)})`
+          : "";
+      if (target) return compact(`file: ${target}${sizeStr}`, 110);
+    }
+    if (typeof parsedJson.error === "string" && parsedJson.error.trim()) {
+      return compact(`error: ${parsedJson.error}`, 96);
+    }
+    if (
+      parsedJson.error &&
+      typeof parsedJson.error === "object" &&
+      typeof parsedJson.error.message === "string" &&
+      parsedJson.error.message.trim()
+    ) {
+      return compact(`error: ${parsedJson.error.message}`, 96);
+    }
+    if (typeof parsedJson.observation === "string" && parsedJson.observation.trim()) {
+      return compact(parsedJson.observation, 96);
+    }
+  }
+  return compact(contentText, 96);
+}
+
 function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
   const dialogueOnly = Boolean(options.dialogueOnly);
   const displayNumber = options.displayNumber ?? i + 1;
@@ -3215,13 +3288,21 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
     ((contentText.startsWith("{") && contentText.endsWith("}")) ||
       (contentText.startsWith("[") && contentText.endsWith("]")));
   let formattedToolContent = contentText;
+  let parsedToolJson = null;
   if (looksLikeJson) {
     try {
-      formattedToolContent = JSON.stringify(JSON.parse(contentText), null, 2);
+      parsedToolJson = JSON.parse(contentText);
+      formattedToolContent = JSON.stringify(parsedToolJson, null, 2);
     } catch {
       formattedToolContent = contentText;
     }
   }
+  const toolLineCount =
+    role === "tool" && formattedToolContent ? formattedToolContent.split("\n").length : 0;
+  const isBulkyToolResult =
+    role === "tool" && (formattedToolContent.length > 240 || toolLineCount > 4);
+  const toolResultPreview =
+    role === "tool" && contentText ? summarizeToolResultPreview(contentText, parsedToolJson) : "";
 
   return `
     <div class="df-msg-card">
@@ -3255,8 +3336,26 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
             : ""
         }
         ${
-          role === "tool" && (looksLikeJson || contentText.length > 280)
-            ? renderTruncatablePre(formattedToolContent, `${docKey}:msg:${i}:toolres`, 2400)
+          role === "tool" && contentText
+            ? renderLazyDetails({
+                key: `${docKey}:msg:${i}:toolres`,
+                cls: `df-details df-msg-toolres-item${isToolErr ? " is-error" : ""}`,
+                defaultOpen: isToolErr || !isBulkyToolResult,
+                summaryHtml: `
+                  ${icon("chevron")}
+                  <span class="df-pill ${isToolErr ? "df-pill-red" : "df-pill-blue"}">${esc(t("traj.toolResultOutput"))}</span>
+                  ${toolResultPreview ? `<span class="muted mono truncate" style="font-size:11px;min-width:0;flex:1">${esc(toolResultPreview)}</span>` : ""}
+                  <span class="muted mono" style="margin-left:auto;flex-shrink:0;font-size:11px">${formatNumber(formattedToolContent.length)} ${esc(t("traj.charsUnit"))}</span>
+                `,
+                renderBody: () =>
+                  looksLikeJson || contentText.length > 280
+                    ? renderTruncatablePre(
+                        formattedToolContent,
+                        `${docKey}:msg:${i}:toolres:pre`,
+                        2400,
+                      )
+                    : `<div class="df-msg-text">${esc(contentText)}</div>`,
+              })
             : contentText ||
                 (msgToolCalls.length === 0 &&
                   !reasoningText &&

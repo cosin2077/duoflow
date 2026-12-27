@@ -619,6 +619,15 @@ export const zhCN = {
   "notifications.approval": "{product} 需要你的审批",
   "notifications.recovered": "{product} 任务已恢复",
   "notifications.browserTask": "浏览器任务",
+  "notifications.attentionRegion": "异常任务提醒",
+  "notifications.attentionFailedSingle": "任务失败",
+  "notifications.attentionUncertainSingle": "任务需要确认",
+  "notifications.attentionMulti": "{count} 个任务需要查看",
+  "notifications.attentionView": "去查看",
+  "notifications.attentionViewAll": "全部 ({count})",
+  "notifications.attentionDismiss": "忽略",
+  "notifications.attentionDismissAll": "全部忽略",
+  "notifications.attentionDismissAria": "忽略此提醒",
 
   // Slash commands
   "slash.ariaList": "斜杠命令",

@@ -8,8 +8,8 @@ afterEach(() => {
 });
 
 describe("PageContentService", () => {
-  it("freezes page size in a cursor and rejects an explicit size change", () => {
-    document.body.innerHTML = "<main><p>一二三四五六七八九十</p></main>";
+  it("remembers default page size in a cursor and allows changing maxChars mid-pagination", () => {
+    document.body.innerHTML = "<main><p>一二三四五六七八九十甲乙</p></main>";
     const service = new PageContentService(
       document,
       "cursor-doc",
@@ -22,20 +22,32 @@ describe("PageContentService", () => {
       pageKey: location.href,
     });
     if (!first.ok || !first.nextCursor) throw new Error("first page missing");
-    expect(
-      service.read({
-        cursor: first.nextCursor,
-        ownerConvId: "conversation",
-        pageKey: location.href,
-        maxChars: 5,
-      }),
-    ).toMatchObject({ ok: false, code: "invalid_arguments" });
-    const second = service.read({
+    expect(first.text).toBe("一二三四");
+
+    // Omitting maxChars reuses the cursor's previous maxChars (4):
+    const secondSameSize = service.read({
       cursor: first.nextCursor,
       ownerConvId: "conversation",
       pageKey: location.href,
     });
-    expect(second).toMatchObject({ ok: true, text: "五六七八" });
+    expect(secondSameSize).toMatchObject({ ok: true, text: "五六七八" });
+
+    // Changing maxChars explicitly continues from the exact offset without duplicating or skipping:
+    const secondResized = service.read({
+      cursor: first.nextCursor,
+      ownerConvId: "conversation",
+      pageKey: location.href,
+      maxChars: 5,
+    });
+    expect(secondResized).toMatchObject({ ok: true, text: "五六七八九", complete: false });
+    if (!secondResized.ok || !secondResized.nextCursor) throw new Error("second cursor missing");
+
+    const third = service.read({
+      cursor: secondResized.nextCursor,
+      ownerConvId: "conversation",
+      pageKey: location.href,
+    });
+    expect(third).toMatchObject({ ok: true, text: "十甲乙", complete: true, nextCursor: null });
   });
   it("creates a bounded snapshot, paginates it, and resolves an exact quote", () => {
     document.body.innerHTML = `
@@ -398,11 +410,17 @@ describe("PageContentService", () => {
     if (!first.ok || !first.nextCursor) return;
     const second = service.read({
       cursor: first.nextCursor,
-      maxChars: 4,
+      maxChars: 6,
       ownerConvId: "conversation-1",
       pageKey: location.href,
     });
-    expect(second).toMatchObject({ ok: true, text: "五六七八", returnedChars: 4 });
+    expect(second).toMatchObject({
+      ok: true,
+      text: "五六七八九十",
+      returnedChars: 6,
+      complete: true,
+      nextCursor: null,
+    });
   });
 
   it("enforces delegated resource references for snapshots and text ranges", () => {

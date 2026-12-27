@@ -735,7 +735,17 @@ describe("FileSystemService", () => {
 
     await expect(
       service.execute({ action: "read", cursor: "not-a-cursor" }, context),
-    ).rejects.toMatchObject({ code: "cursor_invalid" });
+    ).rejects.toMatchObject({ code: "cursor_invalid", message: "FileSystem cursor 无效" });
+
+    await expect(
+      service.execute(
+        { action: "read", cursor: "cursor_550e8400-e29b-41d4-a716-446655440000" },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "cursor_invalid",
+      message: expect.stringContaining("get_page_text"),
+    });
   });
 
   it("按行读取时不把末尾换行计入下一行", async () => {

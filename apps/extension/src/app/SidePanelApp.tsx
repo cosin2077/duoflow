@@ -2,6 +2,7 @@ import { PRODUCT_NAME } from "@duoflow/brand";
 import type { AgentRun } from "@duoflow/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createChromeAgentSource } from "../features/agent/source";
+import { AttentionBanner } from "../features/notifications/AttentionBanner";
 import {
   dismissToast,
   SidePanelToastContext,
@@ -10,11 +11,19 @@ import {
   ToastViewport,
   upsertToast,
 } from "../features/notifications/page-toasts";
+import {
+  BADGE_ATTENTION_ITEMS_STORAGE_KEY,
+  type BadgeAttentionItem,
+} from "../features/notifications/run-notifications";
 import { subscribeSidePanelNotifications } from "../features/notifications/sidepanel-notifications";
 import { PageSourceView } from "../features/page-source/PageSourceView";
 import { RunsView, snapshotTaskTitle, visibleTaskRuns } from "../features/runs/RunsView";
 import { chromeSettingsSource, type SettingsSource } from "../features/settings/source";
-import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
+import {
+  BadgeAttentionItemsSchema,
+  chromeExtensionSource,
+  type ExtensionSource,
+} from "../features/shell/source";
 import {
   SidePanelChat,
   type SidePanelChatProps,
@@ -75,6 +84,7 @@ function SidePanelAppInner({
   const [chatRequest, setChatRequest] = useState<SidePanelChatRequest>();
   const [readinessRevision, setReadinessRevision] = useState(0);
   const [extensionEnabled, setExtensionEnabled] = useState(true);
+  const [attentionItems, setAttentionItems] = useState<BadgeAttentionItem[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const pushToast = useCallback((toast: Omit<Toast, "id"> & { id?: string }) => {
     setToasts((current) =>
@@ -118,6 +128,44 @@ function SidePanelAppInner({
       active = false;
     };
   }, [extensionSource, readinessRevision]);
+
+  useEffect(() => {
+    if (!extensionSource?.listBadgeAttention) return;
+    let active = true;
+    const refreshAttention = () => {
+      extensionSource
+        .listBadgeAttention?.()
+        .then((items) => {
+          if (active) setAttentionItems(items);
+        })
+        .catch(() => undefined);
+    };
+    refreshAttention();
+    if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+      const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+        if (area === "session" && BADGE_ATTENTION_ITEMS_STORAGE_KEY in changes) {
+          const parsed = BadgeAttentionItemsSchema.safeParse(
+            changes[BADGE_ATTENTION_ITEMS_STORAGE_KEY]?.newValue,
+          );
+          if (active) {
+            if (parsed.success) {
+              setAttentionItems(parsed.data as BadgeAttentionItem[]);
+            } else {
+              refreshAttention();
+            }
+          }
+        }
+      };
+      chrome.storage.onChanged.addListener(listener);
+      return () => {
+        active = false;
+        chrome.storage.onChanged.removeListener(listener);
+      };
+    }
+    return () => {
+      active = false;
+    };
+  }, [extensionSource]);
 
   useEffect(() => {
     const source =
@@ -203,6 +251,45 @@ function SidePanelAppInner({
                 onClear={() => setToasts([])}
                 placement="sidepanel"
               />
+            }
+            attentionSlot={
+              attentionItems.length > 0 ? (
+                <AttentionBanner
+                  items={attentionItems}
+                  onInspect={(item) => {
+                    setAttentionItems((current) =>
+                      current.filter((entry) => entry.runId !== item.runId),
+                    );
+                    void extensionSource
+                      ?.dismissBadgeAttention?.({ runId: item.runId })
+                      .then((remaining) => setAttentionItems(remaining))
+                      .catch(() => undefined);
+                    setChatRequest({
+                      kind: "focus_run",
+                      requestId: ++nextChatRequest.current,
+                      runId: item.runId,
+                    });
+                    setRequestedView("chat");
+                  }}
+                  onViewAll={() => setRequestedView("runs")}
+                  onDismiss={(item) => {
+                    setAttentionItems((current) =>
+                      current.filter((entry) => entry.runId !== item.runId),
+                    );
+                    void extensionSource
+                      ?.dismissBadgeAttention?.({ runId: item.runId })
+                      .then((remaining) => setAttentionItems(remaining))
+                      .catch(() => undefined);
+                  }}
+                  onDismissAll={() => {
+                    setAttentionItems([]);
+                    void extensionSource
+                      ?.dismissBadgeAttention?.({ all: true })
+                      .then((remaining) => setAttentionItems(remaining))
+                      .catch(() => undefined);
+                  }}
+                />
+              ) : undefined
             }
             {...((requestedView ?? intent?.view) === undefined
               ? {}

@@ -219,7 +219,9 @@ describe("RunNotificationService", () => {
 
     expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
     expect(setBadgeBackgroundColor).toHaveBeenLastCalledWith({ color: "#dc2626" });
-    expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}：有任务需要确认` });
+    expect(setTitle).toHaveBeenLastCalledWith({
+      title: `${PRODUCT_NAME}：有任务需要确认（资料整理）· 点击打开查看`,
+    });
   });
 
   it("shows the highest-priority active phase in the Chrome action title", async () => {
@@ -248,7 +250,9 @@ describe("RunNotificationService", () => {
 
     expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
     expect(setBadgeBackgroundColor).toHaveBeenLastCalledWith({ color: "#dc2626" });
-    expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}：有任务失败` });
+    expect(setTitle).toHaveBeenLastCalledWith({
+      title: `${PRODUCT_NAME}：有任务失败（资料整理）· 点击打开查看`,
+    });
   });
 
   it("suppresses completion only when its conversation is visibly open", async () => {
@@ -538,6 +542,99 @@ describe("RunNotificationService", () => {
       path: expect.objectContaining({ 16: "icons/icon-16.png", 128: "icons/icon-128.png" }),
     });
     expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
-    expect(setTitle).toHaveBeenLastCalledWith({ title: `${PRODUCT_NAME}：有任务失败` });
+    expect(setTitle).toHaveBeenLastCalledWith({
+      title: `${PRODUCT_NAME}：有任务失败（资料整理）· 点击打开查看`,
+    });
+  });
+
+  it("clears the ! badge when acknowledged by run, conversation view, or dismiss-all and re-alerts on a newer failure", async () => {
+    let persisted: Record<string, string> = {};
+    const onAttentionChange = vi.fn();
+    const setBadgeText = vi.fn(async (_details: { text: string }) => undefined);
+    const setBadgeBackgroundColor = vi.fn(async (_details: { color: string }) => undefined);
+    const setTitle = vi.fn(async (_details: { title: string }) => undefined);
+    const service = new RunNotificationService({
+      action: { setBadgeText, setBadgeBackgroundColor, setTitle },
+      notifications: { create: vi.fn(async () => "created") },
+      runtime: { getURL: (path) => `chrome-extension://test/${path}` },
+      conversationTitle: async (entry) =>
+        entry.status === "uncertain" ? "提交申请确认" : "检查费用减免",
+      settings: async () => ({ desktopNotifications: false }),
+      isTargetConversationVisible: async () => false,
+      attentionStorage: {
+        get: async () => ({ ...persisted }),
+        set: async (next) => {
+          persisted = { ...next };
+        },
+      },
+      onAttentionChange,
+    });
+
+    const failedRun = run("failed", { revision: 2 });
+    const uncertainRun = run("uncertain", { revision: 1 });
+    await service.hydrate([failedRun, uncertainRun]);
+
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
+    expect(setTitle).toHaveBeenLastCalledWith({
+      title: `${PRODUCT_NAME}：2 个任务需要查看（提交申请确认 等）· 点击打开`,
+    });
+    const items = await service.listAttentionItems();
+    expect(items.map((item) => item.runId)).toEqual([uncertainRun.id, failedRun.id]);
+
+    // Opening the failed conversation auto-acknowledges its alert while keeping uncertain visible.
+    expect(await service.acknowledgeConversations([failedRun.conversationId])).toBe(true);
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
+    expect(await service.listAttentionItems()).toHaveLength(1);
+
+    // Dismissing the remaining uncertain run clears the ! badge completely.
+    await service.acknowledgeRun(uncertainRun.id);
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+    expect(setTitle).toHaveBeenLastCalledWith({ title: PRODUCT_NAME });
+    expect(onAttentionChange).toHaveBeenLastCalledWith([]);
+
+    // Re-hydrating preserves persisted acknowledgments across worker restarts.
+    await service.hydrate([failedRun, uncertainRun]);
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+
+    // A brand-new failure in the same conversation triggers ! again.
+    const newerFailure = run("failed", {
+      conversationId: failedRun.conversationId,
+      createdAt: failedRun.createdAt + 1000,
+      updatedAt: failedRun.updatedAt + 1000,
+      revision: 1,
+    });
+    await service.handleSnapshot(newerFailure);
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
+
+    // Dismiss all clears it again.
+    await service.acknowledgeAll();
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+  });
+
+  it("does not keep stale (>24h) historical failed runs pinned on the ! badge", async () => {
+    const now = 1_800_000_000_000;
+    const setBadgeText = vi.fn(async (_details: { text: string }) => undefined);
+    const service = new RunNotificationService({
+      action: {
+        setBadgeText,
+        setBadgeBackgroundColor: vi.fn(async () => undefined),
+        setTitle: vi.fn(async () => undefined),
+      },
+      notifications: { create: vi.fn(async () => "created") },
+      runtime: { getURL: (path) => `chrome-extension://test/${path}` },
+      conversationTitle: async () => "三天前的任务",
+      settings: async () => ({ desktopNotifications: false }),
+      isTargetConversationVisible: async () => false,
+      now: () => now,
+    });
+
+    const oldFailed = run("failed", {
+      createdAt: now - 48 * 60 * 60 * 1000,
+      updatedAt: now - 48 * 60 * 60 * 1000,
+    });
+    await service.hydrate([oldFailed]);
+
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+    expect(await service.listAttentionItems()).toEqual([]);
   });
 });

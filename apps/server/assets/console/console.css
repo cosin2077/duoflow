@@ -4402,6 +4402,15 @@ textarea {
   background: var(--bg-panel);
 }
 
+.df-msg-toolres-item {
+  border-color: var(--border);
+  background: var(--bg-panel);
+}
+
+.df-msg-toolres-item.is-error {
+  border-color: color-mix(in srgb, var(--red-text) 35%, var(--border));
+}
+
 .df-run-trace-drawer {
   border-style: dashed;
   border-color: var(--border-strong);

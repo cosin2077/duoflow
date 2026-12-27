@@ -125,6 +125,11 @@ import { registerSharedStoreManagerRoutes } from "../src/features/agent/shared-s
 import { MANUAL_LIVE_PORT, MANUAL_LIVE_STATE_BROADCAST_TYPE } from "../src/features/agent/source";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
+import {
+  probeHttpContentType,
+  probeUnboundTabDocument,
+  unboundTabDomainError,
+} from "../src/features/agent/tab-document-probe";
 import { TaskOutcomeService } from "../src/features/agent/task-outcome";
 import { ToolDiscoveryService } from "../src/features/agent/tool-discovery";
 import {
@@ -179,6 +184,8 @@ import { GitHubConfigSyncService } from "../src/features/github-sync/service";
 import { ConversationVisibilityRegistry } from "../src/features/notifications/conversation-visibility";
 import { OffscreenNotificationSoundService } from "../src/features/notifications/notification-sound";
 import {
+  BADGE_ATTENTION_ACK_STORAGE_KEY,
+  BADGE_ATTENTION_ITEMS_STORAGE_KEY,
   connectRunNotifications,
   RunNotificationService,
 } from "../src/features/notifications/run-notifications";
@@ -415,23 +422,8 @@ async function captureVisibleViewport(
 const syntheticPdfDocumentIds = new Set<string>();
 
 async function isHttpPdfContentType(rawUrl: string): Promise<boolean> {
-  if (!/^https?:\/\//iu.test(rawUrl)) return false;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3_000);
-  try {
-    const response = await fetch(rawUrl, {
-      method: "HEAD",
-      credentials: "include",
-      redirect: "follow",
-      signal: controller.signal,
-    });
-    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
-    return contentType.includes("application/pdf");
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
+  const contentType = await probeHttpContentType(rawUrl);
+  return contentType.includes("application/pdf");
 }
 
 const withScreenshotUiHidden = createScreenshotUiIsolation({
@@ -2087,6 +2079,30 @@ export default defineBackground(() => {
       return conversation?.ephemeralTask !== true;
     },
     conversationTitle: async (run) => (await database.conversations.get(run.conversationId))?.title,
+    attentionStorage: {
+      async get() {
+        const stored = await chrome.storage.local
+          .get(BADGE_ATTENTION_ACK_STORAGE_KEY)
+          .catch(() => ({}));
+        const raw = (stored as Record<string, unknown>)[BADGE_ATTENTION_ACK_STORAGE_KEY];
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+        return Object.fromEntries(
+          Object.entries(raw as Record<string, unknown>).filter(
+            (entry): entry is [string, string] => typeof entry[1] === "string",
+          ),
+        );
+      },
+      async set(value) {
+        await chrome.storage.local
+          .set({ [BADGE_ATTENTION_ACK_STORAGE_KEY]: value })
+          .catch(() => undefined);
+      },
+    },
+    onAttentionChange: (items) => {
+      void chrome.storage.session
+        ?.set({ [BADGE_ATTENTION_ITEMS_STORAGE_KEY]: items })
+        .catch(() => undefined);
+    },
   });
   void pruneDatabaseEventLogs(database).catch(() => undefined);
   chrome.runtime.onInstalled.addListener((details) => {
@@ -2718,9 +2734,11 @@ export default defineBackground(() => {
       typeof tab.pendingUrl === "string" &&
       tab.pendingUrl.length > 0 &&
       binding?.url !== tab.pendingUrl;
+    let frameDocumentId: string | undefined;
     if (!binding && tab.status === "complete") {
       try {
         const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+        frameDocumentId = frame?.documentId;
         if (frame?.url && /^https?:\/\//iu.test(frame.url)) {
           await recoverRegisteredDocument({
             tabId,
@@ -2731,14 +2749,46 @@ export default defineBackground(() => {
           binding = documents.get(tabId, 0);
         }
       } catch {
-        /* Fall through to waitFor below. */
+        /* Fall through to probe / waitFor below. */
+      }
+      if (!binding) {
+        const probeOutcome = await probeUnboundTabDocument({
+          url: rawUrl,
+          probeScriptContentType: async () => {
+            try {
+              const target = frameDocumentId
+                ? { tabId, documentIds: [frameDocumentId] }
+                : { tabId, frameIds: [0] };
+              const [result] = await chrome.scripting.executeScript({
+                target,
+                func: () => (typeof document === "object" && document ? document.contentType : ""),
+              });
+              return {
+                ok: true,
+                contentType: typeof result?.result === "string" ? result.result : "",
+              };
+            } catch (error) {
+              return {
+                ok: false,
+                errorMessage: error instanceof Error ? error.message : String(error),
+              };
+            }
+          },
+          probeHttpContentType: (url) =>
+            probeHttpContentType(url, { ...(signal ? { signal } : {}) }),
+        });
+        signal?.throwIfAborted();
+        if (probeOutcome.kind !== "unknown") {
+          throw unboundTabDomainError(tabId, probeOutcome);
+        }
       }
     }
     if (!binding || pendingNewUrl) {
       const waitController = new AbortController();
       const onAbort = () => waitController.abort();
       signal?.addEventListener("abort", onAbort, { once: true });
-      const timer = setTimeout(() => waitController.abort(), 15_000);
+      const waitTimeoutMs = tab.status === "complete" && !pendingNewUrl ? 3_000 : 15_000;
+      const timer = setTimeout(() => waitController.abort(), waitTimeoutMs);
       try {
         binding = await documents.waitFor(tabId, 0, waitController.signal);
       } catch {
@@ -5646,11 +5696,24 @@ export default defineBackground(() => {
         conversationIds,
         ...(tabId === undefined ? {} : { tabId }),
       });
+      void runNotifications.acknowledgeConversations(conversationIds).catch(() => undefined);
       return reported.then(async () => {
         for (const context of activeTrajectoryRecorder?.activeContexts() ?? [])
           if (context.target?.tabId === tabId && context.captureMode === "full")
             await recordingObservers?.start(context.runId);
       });
+    },
+    listBadgeAttention: () => runNotifications.listAttentionItems(),
+    dismissBadgeAttention: async ({ runId, conversationId, all }) => {
+      if (all) return runNotifications.acknowledgeAll();
+      if (runId) {
+        const parsedRunId = RunIdSchema.safeParse(runId);
+        if (parsedRunId.success) return runNotifications.acknowledgeRun(parsedRunId.data);
+      }
+      if (conversationId) {
+        await runNotifications.acknowledgeConversations([conversationId]);
+      }
+      return runNotifications.listAttentionItems();
     },
     readFavicon: (url, sender) =>
       loadDocumentFavicon(url, sender, async (tabId, documentId) => {

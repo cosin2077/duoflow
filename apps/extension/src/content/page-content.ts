@@ -45,7 +45,7 @@ interface Snapshot {
   blocks: Block[];
   textRefs: Map<string, { block: Block; start: number; end: number; text: string }>;
   elementRefs: Map<string, { element: Element; text: string }>;
-  cursors: Map<string, { pageIndex: number; maxChars: number }>;
+  cursors: Map<string, { blockIndex: number; charOffset: number; part: number; maxChars: number }>;
   textCursors: Map<string, { textRef: string; offset: number; maxChars: number }>;
   selectionRange?: Range;
   createdAt: number;
@@ -208,11 +208,12 @@ function sentenceParts(text: string): Array<{ start: number; end: number }> {
 }
 
 function graphemeBoundaries(text: string): Set<number> {
-  const boundaries = new Set([0, text.length]);
+  const boundaries = new Set<number>([0]);
   if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
     try {
       const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
       for (const part of segmenter.segment(text)) boundaries.add(part.index);
+      boundaries.add(text.length);
       return boundaries;
     } catch {
       /* fallback below */
@@ -225,6 +226,7 @@ function graphemeBoundaries(text: string): Set<number> {
       continue;
     boundaries.add(index);
   }
+  boundaries.add(text.length);
   return boundaries;
 }
 
@@ -359,7 +361,11 @@ export class PageContentService {
       if (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > 32_000)
         throw contentError("invalid_arguments", "maxChars 必须是 1-32000 的整数");
       let snapshot: Snapshot | undefined;
-      let pageIndex = 0;
+      let startPosition: { blockIndex: number; charOffset: number; part: number } = {
+        blockIndex: 0,
+        charOffset: 0,
+        part: 1,
+      };
       if (input.elementRef) {
         const elementRef = input.elementRef;
         const candidate = [...this.snapshots.values()].find((entry) =>
@@ -434,16 +440,20 @@ export class PageContentService {
             snapshotRef: snapshot.ref,
             documentId: snapshot.documentId,
             pageKey: snapshot.pageKey,
-            blocks: [
-              {
-                id: reference.block.id,
-                textRef: ref,
-                parentBlockId: reference.block.parentBlockId,
-                kind: reference.block.kind,
-                text: reference.text.slice(0, end),
-                order: reference.block.order,
-              },
-            ],
+            ...(input.includeBlocks === false
+              ? {}
+              : {
+                  blocks: [
+                    {
+                      id: reference.block.id,
+                      textRef: ref,
+                      parentBlockId: reference.block.parentBlockId,
+                      kind: reference.block.kind,
+                      text: reference.text.slice(0, end),
+                      order: reference.block.order,
+                    },
+                  ],
+                }),
             text: reference.text.slice(0, end),
             nextCursor,
             returnedChars: end,
@@ -464,7 +474,7 @@ export class PageContentService {
           snapshotRef: snapshot.ref,
           documentId: snapshot.documentId,
           pageKey: snapshot.pageKey,
-          blocks: [publicBlock],
+          ...(input.includeBlocks === false ? {} : { blocks: [publicBlock] }),
           text: reference.text,
           nextCursor: null,
           returnedChars: reference.text.length,
@@ -485,12 +495,11 @@ export class PageContentService {
           if (textCursor) {
             snapshot = this.assertSnapshot(candidate, ownerConvId, currentPageKey);
             this.assertAuthorizedResource(textCursor.textRef, input.authorizedResourceRefs);
-            if (input.maxChars !== undefined && input.maxChars !== textCursor.maxChars)
-              throw contentError("invalid_arguments", "textRef 续页不能改变 maxChars");
+            const effectiveMaxChars = input.maxChars ?? textCursor.maxChars;
             const source = snapshot.textRefs.get(textCursor.textRef);
             if (!source) throw contentError("stale_ref", "textRef 已失效");
             const remaining = source.text.slice(textCursor.offset);
-            const end = Math.min(remaining.length, textCursor.maxChars);
+            const end = Math.min(remaining.length, effectiveMaxChars);
             const nextEnd =
               [...graphemeBoundaries(remaining)].filter((boundary) => boundary <= end).at(-1) ??
               end;
@@ -502,7 +511,7 @@ export class PageContentService {
               snapshot.textCursors.set(nextCursor, {
                 textRef: textCursor.textRef,
                 offset: textCursor.offset + actualEnd,
-                maxChars: textCursor.maxChars,
+                maxChars: effectiveMaxChars,
               });
             }
             const ref = this.putTextRef(
@@ -517,16 +526,20 @@ export class PageContentService {
               snapshotRef: snapshot.ref,
               documentId: snapshot.documentId,
               pageKey: snapshot.pageKey,
-              blocks: [
-                {
-                  id: source.block.id,
-                  textRef: ref,
-                  parentBlockId: source.block.parentBlockId,
-                  kind: source.block.kind,
-                  text,
-                  order: source.block.order,
-                },
-              ],
+              ...(input.includeBlocks === false
+                ? {}
+                : {
+                    blocks: [
+                      {
+                        id: source.block.id,
+                        textRef: ref,
+                        parentBlockId: source.block.parentBlockId,
+                        kind: source.block.kind,
+                        text,
+                        order: source.block.order,
+                      },
+                    ],
+                  }),
               text,
               nextCursor,
               returnedChars: actualEnd,
@@ -538,7 +551,7 @@ export class PageContentService {
                 excludedKinds: ["script", "style", "editable", "password", "assistant_ui"],
                 unsupportedKinds: ["iframe", "shadow_root", "canvas"],
                 truncated: nextCursor !== null,
-                maxChars: textCursor.maxChars,
+                maxChars: effectiveMaxChars,
               },
             };
           }
@@ -546,10 +559,12 @@ export class PageContentService {
           if (cursor !== undefined) {
             snapshot = this.assertSnapshot(candidate, ownerConvId, currentPageKey);
             this.assertAuthorizedResource(snapshot.ref, input.authorizedResourceRefs);
-            if (input.maxChars !== undefined && input.maxChars !== cursor.maxChars)
-              throw contentError("invalid_arguments", "分页续读不能改变maxChars");
-            pageIndex = cursor.pageIndex;
-            maxChars = cursor.maxChars;
+            startPosition = {
+              blockIndex: cursor.blockIndex,
+              charOffset: cursor.charOffset,
+              part: cursor.part,
+            };
+            maxChars = input.maxChars ?? cursor.maxChars;
             break;
           }
         }
@@ -567,13 +582,12 @@ export class PageContentService {
         }
         snapshot = this.createSnapshot(input, ownerConvId, currentPageKey);
       }
-      const pages = this.pages(snapshot, maxChars);
-      const payload = pages[pageIndex];
+      const payload = this.readPageFrom(snapshot, startPosition, maxChars);
       if (!payload) throw contentError("stale_ref", "分页 cursor 已失效");
-      const nextCursor = pageIndex + 1 < pages.length ? newRef("cursor") : null;
-      if (nextCursor) {
+      const nextCursor = payload.nextPosition ? newRef("cursor") : null;
+      if (nextCursor && payload.nextPosition) {
         this.reserveSnapshotBytes(snapshot, snapshot.estimatedBytes + 128);
-        snapshot.cursors.set(nextCursor, { pageIndex: pageIndex + 1, maxChars });
+        snapshot.cursors.set(nextCursor, { ...payload.nextPosition, maxChars });
       }
       const allText = snapshot.blocks.map((block) => block.text).join("\n\n");
       return {
@@ -857,25 +871,92 @@ export class PageContentService {
     return result;
   }
 
-  private pages(
+  private readPageFrom(
     snapshot: Snapshot,
+    start: { blockIndex: number; charOffset: number; part: number },
     maxChars: number,
-  ): Array<{ blocks: PageContentBlock[]; returnedChars: number }> {
-    const pages: Array<{ blocks: PageContentBlock[]; returnedChars: number }> = [];
-    let current: PageContentBlock[] = [];
-    let chars = 0;
-    const flush = () => {
-      if (current.length) pages.push({ blocks: current, returnedChars: chars });
-      current = [];
-      chars = 0;
+  ):
+    | {
+        blocks: PageContentBlock[];
+        returnedChars: number;
+        nextPosition: { blockIndex: number; charOffset: number; part: number } | null;
+      }
+    | undefined {
+    if (snapshot.blocks.length === 0) {
+      return start.blockIndex === 0 && start.charOffset === 0
+        ? { blocks: [], returnedChars: 0, nextPosition: null }
+        : undefined;
+    }
+    if (start.blockIndex < 0 || start.blockIndex >= snapshot.blocks.length) return undefined;
+
+    const sliceBlock = (block: Block, offset: number, part: number) => {
+      const boundaries = graphemeBoundaries(block.text);
+      let end = Math.min(block.text.length, offset + maxChars);
+      while (end > offset && !boundaries.has(end)) end -= 1;
+      if (end <= offset) end = Math.min(block.text.length, offset + maxChars);
+      const ref = this.putTextRef(snapshot, block, offset, end);
+      const remainingParts =
+        end < block.text.length ? Math.ceil((block.text.length - end) / maxChars) : 0;
+      return {
+        block: {
+          id: `${block.id}_part_${part}`,
+          textRef: ref,
+          parentBlockId: block.id,
+          kind: block.kind,
+          text: block.text.slice(offset, end),
+          order: block.order,
+          continuation: {
+            parentBlockId: block.id,
+            part,
+            totalParts: part + remainingParts,
+          },
+        } satisfies PageContentBlock,
+        end,
+      };
     };
-    for (const block of snapshot.blocks) {
-      const textRef =
-        [...snapshot.textRefs.entries()].find(([, value]) => value.block === block)?.[0] ??
-        this.putTextRef(snapshot, block, 0, block.text.length);
-      if (block.text.length <= maxChars && current.length && chars + block.text.length > maxChars)
-        flush();
+
+    let index = start.blockIndex;
+    let charOffset = start.charOffset;
+    if (charOffset > 0) {
+      const block = snapshot.blocks[index];
+      if (!block) return undefined;
+      if (charOffset < block.text.length) {
+        const sliced = sliceBlock(block, charOffset, start.part);
+        const nextPosition =
+          sliced.end < block.text.length
+            ? { blockIndex: index, charOffset: sliced.end, part: start.part + 1 }
+            : index + 1 < snapshot.blocks.length
+              ? { blockIndex: index + 1, charOffset: 0, part: 1 }
+              : null;
+        return {
+          blocks: [sliced.block],
+          returnedChars: sliced.end - charOffset,
+          nextPosition,
+        };
+      }
+      index += 1;
+      charOffset = 0;
+      if (index >= snapshot.blocks.length) return undefined;
+    }
+
+    const current: PageContentBlock[] = [];
+    let chars = 0;
+    while (index < snapshot.blocks.length) {
+      const block = snapshot.blocks[index];
+      if (!block) break;
       if (block.text.length <= maxChars) {
+        if (current.length > 0 && chars + block.text.length > maxChars) {
+          return {
+            blocks: current,
+            returnedChars: chars,
+            nextPosition: { blockIndex: index, charOffset: 0, part: 1 },
+          };
+        }
+        const textRef =
+          [...snapshot.textRefs.entries()].find(
+            ([, value]) =>
+              value.block === block && value.start === 0 && value.end === block.text.length,
+          )?.[0] ?? this.putTextRef(snapshot, block, 0, block.text.length);
         current.push({
           id: block.id,
           textRef,
@@ -885,38 +966,30 @@ export class PageContentService {
           order: block.order,
         });
         chars += block.text.length;
+        index += 1;
         continue;
       }
-      const boundaries = graphemeBoundaries(block.text);
-      let start = 0;
-      let part = 1;
-      while (start < block.text.length) {
-        let end = Math.min(block.text.length, start + maxChars);
-        while (end > start && !boundaries.has(end)) end -= 1;
-        if (end <= start) end = Math.min(block.text.length, start + maxChars);
-        if (current.length) flush();
-        const ref = this.putTextRef(snapshot, block, start, end);
-        current.push({
-          id: `${block.id}_part_${part}`,
-          textRef: ref,
-          parentBlockId: block.id,
-          kind: block.kind,
-          text: block.text.slice(start, end),
-          order: block.order,
-          continuation: {
-            parentBlockId: block.id,
-            part,
-            totalParts: Math.ceil(block.text.length / maxChars),
-          },
-        });
-        chars = end - start;
-        flush();
-        start = end;
-        part += 1;
+      if (current.length > 0) {
+        return {
+          blocks: current,
+          returnedChars: chars,
+          nextPosition: { blockIndex: index, charOffset: 0, part: 1 },
+        };
       }
+      const sliced = sliceBlock(block, 0, 1);
+      const nextPosition =
+        sliced.end < block.text.length
+          ? { blockIndex: index, charOffset: sliced.end, part: 2 }
+          : index + 1 < snapshot.blocks.length
+            ? { blockIndex: index + 1, charOffset: 0, part: 1 }
+            : null;
+      return {
+        blocks: [sliced.block],
+        returnedChars: sliced.end,
+        nextPosition,
+      };
     }
-    flush();
-    return pages.length ? pages : [{ blocks: [], returnedChars: 0 }];
+    return { blocks: current, returnedChars: chars, nextPosition: null };
   }
 
   private assertSnapshot(

@@ -18,6 +18,7 @@ export function ExtensionShell({
   chat,
   renderSettings,
   notificationSlot,
+  attentionSlot,
   onViewChange,
   extensionPaused = false,
   onResumeExtension,
@@ -29,6 +30,7 @@ export function ExtensionShell({
   clips?: ReactNode;
   chat?: ReactNode;
   notificationSlot?: ReactNode;
+  attentionSlot?: ReactNode;
   renderSettings?: (close: () => void) => ReactNode;
   onViewChange?: (view: ExtensionView) => void;
   extensionPaused?: boolean;
@@ -148,6 +150,7 @@ export function ExtensionShell({
           {notificationSlot ? (
             <div className="wa-toast-overlay-anchor">{notificationSlot}</div>
           ) : null}
+          {attentionSlot ?? null}
           {chat ? (
             <div className="wa-extension-chat" hidden={view !== "chat"}>
               {chat}

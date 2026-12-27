@@ -519,6 +519,7 @@ const DICT = {
     "traj.omittedDataUris": "已省略 Data URI",
     "traj.omittedDataUrisInfo": "已自动脱敏省略内联 Data URI（未发生体积截断）",
     "traj.toolCallsInMsg": "发起工具调用",
+    "traj.toolResultOutput": "工具结果",
     "traj.runTraceDrawer": "底层执行追踪",
     "traj.ghostCallsFolded": "已折叠旧版空占位调用",
     "traj.defsMissingIncomplete":
@@ -1370,6 +1371,7 @@ const DICT = {
     "traj.omittedDataUris": "Omitted Data URIs",
     "traj.omittedDataUrisInfo": "Sanitized inline Data URI(s) omitted (no size truncation)",
     "traj.toolCallsInMsg": "Tool Calls",
+    "traj.toolResultOutput": "Tool Result",
     "traj.runTraceDrawer": "Execution Trace",
     "traj.ghostCallsFolded": "folded empty legacy placeholder call(s)",
     "traj.defsMissingIncomplete":

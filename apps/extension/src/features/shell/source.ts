@@ -1,14 +1,15 @@
 import {
   type PageLayoutSettings,
   PageLayoutSettingsSchema,
+  RunIdSchema,
   RunModeSchema,
   ShortcutSettingsSchema,
   StarterTemplatesSchema,
 } from "@duoflow/contracts";
 import { z } from "zod";
-
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import type { BadgeAttentionItem } from "../notifications/run-notifications";
 
 const ReadinessSchema = z
   .object({
@@ -57,9 +58,30 @@ const ProviderModelsResultSchema = z
 
 export type ProviderModelsList = z.infer<typeof ProviderModelsResultSchema>;
 
+const BadgeAttentionItemSchema = z
+  .object({
+    runId: RunIdSchema,
+    conversationId: z.string().min(1),
+    status: z.enum(["failed", "uncertain"]),
+    revision: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    title: z.string().min(1),
+    summary: z.string().optional(),
+    targetLabel: z.string().optional(),
+  })
+  .strict();
+
+export const BadgeAttentionItemsSchema = z.array(BadgeAttentionItemSchema);
+
 export interface ExtensionSource {
   readiness(): Promise<ExtensionReadiness>;
   listModels?(options?: { refresh?: boolean; site?: string }): Promise<ProviderModelsList>;
+  listBadgeAttention?(): Promise<BadgeAttentionItem[]>;
+  dismissBadgeAttention?(input: {
+    runId?: string;
+    conversationId?: string;
+    all?: boolean;
+  }): Promise<BadgeAttentionItem[]>;
   openSettings(options?: {
     focus?: OptionsFocus;
     conversationId?: string;
@@ -82,6 +104,16 @@ export const chromeExtensionSource: ExtensionSource = {
         ...(options?.site ? { site: options.site } : {}),
       }),
     );
+  },
+  async listBadgeAttention() {
+    return BadgeAttentionItemsSchema.parse(
+      await createChromeRpcClient().call("extension.attention.list", {}),
+    ) as BadgeAttentionItem[];
+  },
+  async dismissBadgeAttention(input) {
+    return BadgeAttentionItemsSchema.parse(
+      await createChromeRpcClient().call("extension.attention.dismiss", input),
+    ) as BadgeAttentionItem[];
   },
   async openSettings(options) {
     await createChromeRpcClient().call("extension.open", {

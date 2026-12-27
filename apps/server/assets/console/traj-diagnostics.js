@@ -712,6 +712,85 @@ export function buildContextTrendData(doc) {
   return result;
 }
 
+const OBSERVATION_REPEAT_EXEMPT_TOOLS = new Set([
+  "page_snapshot",
+  "wait",
+  "browser_tabs_list",
+  "get_page_text",
+  "take_screenshot",
+  "network_log",
+  "console_log",
+  "press_key",
+]);
+
+function stableToolArgsJson(value) {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableToolArgsJson(item)).join(",")}]`;
+  }
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableToolArgsJson(value[k])}`).join(",")}}`;
+}
+
+/**
+ * Detect genuine repeated / looping tool calls while avoiding false positives from:
+ * - Normal observation/wait calls spaced across state changes (e.g. `page_snapshot({})`, `wait`)
+ * - Unrecorded `arguments: null` entries colliding across distinct calls (e.g. truncated `run_js`)
+ */
+export function detectRepeatedToolCalls(runs) {
+  const counts = new Map();
+  let firstAnchor = "";
+  let total = 0;
+  let hasTools = false;
+  const list = Array.isArray(runs) ? runs : [];
+
+  for (let rIdx = 0; rIdx < list.length; rIdx += 1) {
+    const tools = Array.isArray(list[rIdx]?.tools) ? list[rIdx].tools : [];
+    if (tools.length > 0) hasTools = true;
+    let prevSig = "";
+    const seenErrorSigs = new Set();
+    const seenActionCounts = new Map();
+
+    for (let tIdx = 0; tIdx < tools.length; tIdx += 1) {
+      const tc = tools[tIdx];
+      if (!tc) continue;
+      const name = tc.name || "tool";
+      if (tc.arguments === null || tc.arguments === undefined) {
+        prevSig = "";
+        continue;
+      }
+      let sig = name;
+      try {
+        sig = `${name}:${stableToolArgsJson(tc.arguments)}`;
+      } catch {
+        // ignore serialization edge cases
+      }
+      const isErr = isToolCallError(tc);
+      let isRepeat = false;
+      if (isErr && seenErrorSigs.has(sig)) {
+        isRepeat = true;
+      } else if (OBSERVATION_REPEAT_EXEMPT_TOOLS.has(name)) {
+        if (sig === prevSig) isRepeat = true;
+      } else {
+        const prior = seenActionCounts.get(sig) || 0;
+        if (sig === prevSig || prior >= 2) isRepeat = true;
+        seenActionCounts.set(sig, prior + 1);
+      }
+      if (isRepeat) {
+        total += 1;
+        counts.set(name, (counts.get(name) || 0) + 1);
+        if (!firstAnchor) firstAnchor = `step-run-${rIdx}-tool-${tIdx}`;
+      }
+      if (isErr) seenErrorSigs.add(sig);
+      prevSig = sig;
+    }
+  }
+
+  return { total, counts, firstAnchor, hasTools };
+}
+
 /**
  * Rule-based automated diagnosis findings for a single trajectory.
  */
@@ -808,30 +887,12 @@ export function buildTrajectoryInsights(doc, indexItem) {
   }
 
   // 3. Repeated tool calls (loop / thrashing)
-  const repeatCounts = new Map();
-  let firstRepeatAnchor = "";
-  for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
-    const seen = new Set();
-    const tools = Array.isArray(runs[rIdx].tools) ? runs[rIdx].tools : [];
-    for (let tIdx = 0; tIdx < tools.length; tIdx += 1) {
-      const tc = tools[tIdx];
-      if (!tc) continue;
-      let sig = tc.name || "tool";
-      try {
-        sig = `${tc.name}:${JSON.stringify(tc.arguments ?? null)}`;
-      } catch {
-        // ignore
-      }
-      if (seen.has(sig)) {
-        repeatCounts.set(tc.name || "tool", (repeatCounts.get(tc.name || "tool") || 0) + 1);
-        if (!firstRepeatAnchor) firstRepeatAnchor = `step-run-${rIdx}-tool-${tIdx}`;
-      } else {
-        seen.add(sig);
-      }
-    }
-  }
-  const totalRepeats =
-    diag.repeatedToolCallCount ?? [...repeatCounts.values()].reduce((s, n) => s + n, 0);
+  const detectedRepeats = detectRepeatedToolCalls(runs);
+  const repeatCounts = detectedRepeats.counts;
+  const firstRepeatAnchor = detectedRepeats.firstAnchor;
+  const totalRepeats = detectedRepeats.hasTools
+    ? detectedRepeats.total
+    : (diag.repeatedToolCallCount ?? 0);
   if (totalRepeats > 0) {
     const topTools = [...repeatCounts.entries()]
       .sort((a, b) => b[1] - a[1])
@@ -1045,7 +1106,10 @@ export function buildTrajectoryComparison(docA, itemA, docB, itemB) {
     const modelWorkMs = diag.totalModelWorkMs ?? item?.totalModelWorkMs ?? 0;
     const cacheHit = diag.avgCacheHitRatio ?? item?.avgCacheHitRatio ?? null;
     const compactions = diag.compactionCount ?? item?.compactionCount ?? 0;
-    const repeats = diag.repeatedToolCallCount ?? item?.repeatedToolCalls ?? 0;
+    const detectedRepeats = detectRepeatedToolCalls(runs);
+    const repeats = detectedRepeats.hasTools
+      ? detectedRepeats.total
+      : (diag.repeatedToolCallCount ?? item?.repeatedToolCalls ?? 0);
 
     const toolCounts = new Map();
     for (const r of runs) {

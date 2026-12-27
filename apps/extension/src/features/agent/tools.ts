@@ -163,6 +163,7 @@ export interface BrowserToolDependencies {
   agentConfig?: AgentConfigSettingsAdapter;
   scripts?: ScriptToolDependencies;
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
+  visionTimeoutMs?: number;
   shouldInterpretScreenshot?: ResearchToolDependencies["shouldInterpretScreenshot"];
   captureVisibleViewport?: ResearchToolDependencies["captureVisibleViewport"];
   withScreenshotUiHidden?: ResearchToolDependencies["withScreenshotUiHidden"];
@@ -518,6 +519,9 @@ export function createBrowserToolRegistry(
     ...(dependencies.interpretScreenshot === undefined
       ? {}
       : { interpretScreenshot: dependencies.interpretScreenshot }),
+    ...(dependencies.visionTimeoutMs === undefined
+      ? {}
+      : { visionTimeoutMs: dependencies.visionTimeoutMs }),
     ...(dependencies.modelProcessing === undefined
       ? {}
       : { modelProcessing: dependencies.modelProcessing }),
@@ -632,6 +636,9 @@ export function createBrowserToolRegistry(
     ...(dependencies.interpretScreenshot === undefined
       ? {}
       : { interpretScreenshot: dependencies.interpretScreenshot }),
+    ...(dependencies.visionTimeoutMs === undefined
+      ? {}
+      : { visionTimeoutMs: dependencies.visionTimeoutMs }),
   });
   if (dependencies.nativeBrowser) registerNativeBrowserTools(registry, dependencies.nativeBrowser);
   registerToolDiscovery(registry, dependencies.discovery);

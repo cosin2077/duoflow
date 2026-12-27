@@ -2143,8 +2143,32 @@ export function registerPageTools(
               ? { authorizedResourceRefs: [...delegatedRefs(context)] }
               : {}),
           } as const;
-          if (output === undefined)
-            return retryTransientPageRead(() => execute(context, command), context.signal);
+          if (output === undefined) {
+            const result = await retryTransientPageRead(
+              () => execute(context, command),
+              context.signal,
+            );
+            if (pageInput.includeBlocks && result.observation.length > 12_288) {
+              try {
+                const parsed = JSON.parse(result.observation) as Record<string, unknown>;
+                if (
+                  parsed.ok === true &&
+                  Array.isArray(parsed.blocks) &&
+                  parsed.blocks.length > 0 &&
+                  typeof parsed.text === "string"
+                ) {
+                  const { text: _duplicatedText, ...compact } = parsed;
+                  return {
+                    ...result,
+                    observation: JSON.stringify({ ...compact, textInBlocks: true }),
+                  };
+                }
+              } catch {
+                // Keep original observation when non-JSON.
+              }
+            }
+            return result;
+          }
           if (!fileSystem) {
             return {
               observation: JSON.stringify({

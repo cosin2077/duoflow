@@ -898,10 +898,33 @@ export class ToolDispatcher {
           error: domainError("INVALID_MESSAGE", `工具参数校验失败：${issues.join("；")}`, false),
         };
       }
-      return { ok: false, error: domainError("INTERNAL", "The tool execution failed", true) };
+      return { ok: false, error: domainError("INTERNAL", formatUnhandledToolError(error), true) };
     } finally {
       clearTimeout(timer);
       if (onAbort !== undefined) signal.removeEventListener("abort", onAbort);
     }
   }
+}
+
+const UNHANDLED_TOOL_ERROR_MAX_CHARS = 240;
+
+function formatUnhandledToolError(error: unknown): string {
+  if (!(error instanceof Error)) return "The tool execution failed";
+  const rawMessage = error.message.replace(/\s+/gu, " ").trim();
+  if (!rawMessage) return "The tool execution failed";
+  const sanitized = rawMessage
+    .replace(/\b(Bearer|Basic)\s+[^\s'"]+/giu, "$1 [redacted]")
+    .replace(
+      /([?&](?:token|key|api_?key|secret|auth|password|passwd|sig|signature|access_token|refresh_token)=)[^&\s'"]+/giu,
+      "$1[redacted]",
+    );
+  const label =
+    error.name && error.name !== "Error" && !sanitized.startsWith(`${error.name}:`)
+      ? `${error.name}: ${sanitized}`
+      : sanitized;
+  const bounded =
+    label.length > UNHANDLED_TOOL_ERROR_MAX_CHARS
+      ? `${label.slice(0, UNHANDLED_TOOL_ERROR_MAX_CHARS)}…`
+      : label;
+  return `The tool execution failed: ${bounded}`;
 }

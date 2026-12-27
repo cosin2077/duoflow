@@ -48,6 +48,12 @@ export interface BackgroundMessageHandlerDependencies {
     targetTabId?: number,
   ) => Promise<void>;
   readiness?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
+  listBadgeAttention?: () => Promise<unknown>;
+  dismissBadgeAttention?: (input: {
+    runId?: string;
+    conversationId?: string;
+    all?: boolean;
+  }) => Promise<unknown>;
   readFavicon?: (url: string, sender: BackgroundMessageSender) => Promise<string>;
   trustedRoutes: {
     settings: Route;
@@ -107,6 +113,13 @@ const ConversationVisibilitySchema = z
   .object({
     conversationIds: z.array(z.string().min(1).max(200)).max(4),
     targetTabId: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+const DismissBadgeAttentionSchema = z
+  .object({
+    runId: z.string().min(1).max(200).optional(),
+    conversationId: z.string().min(1).max(200).optional(),
+    all: z.boolean().optional(),
   })
   .strict();
 
@@ -302,6 +315,46 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
         );
       }
       return dependencies.publicSettings(request, sender);
+    }
+
+    if (request.method === "extension.attention.list") {
+      if (
+        !dependencies.isTrusted(sender, dependencies.extensionId) ||
+        dependencies.listBadgeAttention === undefined
+      ) {
+        return failure(
+          request,
+          "PERMISSION_DENIED",
+          "Attention status requires a trusted extension page",
+        );
+      }
+      return dependencies.listBadgeAttention().then((value) => success(request, value));
+    }
+
+    if (request.method === "extension.attention.dismiss") {
+      if (
+        !dependencies.isTrusted(sender, dependencies.extensionId) ||
+        dependencies.dismissBadgeAttention === undefined
+      ) {
+        return failure(
+          request,
+          "PERMISSION_DENIED",
+          "Dismissing attention alerts requires a trusted extension page",
+        );
+      }
+      const params = DismissBadgeAttentionSchema.safeParse(request.params);
+      if (!params.success) {
+        return failure(request, "INVALID_MESSAGE", "Invalid attention dismiss request");
+      }
+      return dependencies
+        .dismissBadgeAttention({
+          ...(params.data.runId === undefined ? {} : { runId: params.data.runId }),
+          ...(params.data.conversationId === undefined
+            ? {}
+            : { conversationId: params.data.conversationId }),
+          ...(params.data.all === undefined ? {} : { all: params.data.all }),
+        })
+        .then((value) => success(request, value));
     }
 
     if (request.method === "system.readiness" && dependencies.readiness !== undefined) {

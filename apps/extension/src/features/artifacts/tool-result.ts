@@ -48,6 +48,10 @@ const RESULT_SEMANTIC_KEYS = [
   "saved",
   "storageError",
   "resultRef",
+  "snapshotRef",
+  "complete",
+  "returnedChars",
+  "totalChars",
 ] as const;
 const SENSITIVE_RESULT_KEY =
   /^(?:authorization|cookie|set-cookie|password|passwd|secret|token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|credentials?|approval(?:[_-]?id)?|commandhash|headers?)$/iu;
@@ -228,8 +232,13 @@ function fileProjection(
 ): Record<string, unknown> {
   const source = isRecord(value) ? value : {};
   const file = existingFileReference(source)?.file;
+  const pageNextCursor =
+    typeof source.nextCursor === "string" && /^cursor_[0-9a-f-]+$/iu.test(source.nextCursor)
+      ? source.nextCursor
+      : undefined;
   const base: Record<string, unknown> = {
     ...semanticResultProjection(source),
+    ...(pageNextCursor === undefined ? {} : { pageNextCursor }),
     resultType: "file",
     filename: saved?.path ?? String(source.filename ?? file?.path ?? path),
     path: saved?.path ?? String(source.path ?? file?.path ?? path),
@@ -244,8 +253,9 @@ function fileProjection(
           saved: true,
           fileRef: saved.fileRef,
           revision: saved.revision,
-          readHint:
-            '完整内容已落盘；可用 file_system read 分段读取（action:"read"，path 见上，续读只传 nextCursor），或用 action:"search" 按关键词定位',
+          readHint: pageNextCursor
+            ? '完整内容已落盘；可用 file_system read 分段读取本文件（action:"read"，path 见上，文件内续读只传 file_system 自身返回的 nextCursor），或用 action:"search" 按关键词定位；如需读取页面下一页剩余正文，请把 pageNextCursor 传给 get_page_text(cursor)'
+            : '完整内容已落盘；可用 file_system read 分段读取（action:"read"，path 见上，续读只传 nextCursor），或用 action:"search" 按关键词定位',
         }),
     ...(storageError === undefined ? {} : { storageError: storageError.slice(0, 512) }),
   };
@@ -580,6 +590,7 @@ export function createToolResultNormalizer(dependencies: {
     site: string;
     sessionId?: string;
   }) => Promise<string | undefined>;
+  visionTimeoutMs?: number;
 }) {
   return async (
     result: ToolExecutionResult,
@@ -707,6 +718,18 @@ export function createToolResultNormalizer(dependencies: {
         }
       }
       if (screenshot && !interpretation && shouldInterpret) {
+        const visionController = new AbortController();
+        let visionTimedOut = false;
+        const onParentAbort = () => visionController.abort(context.signal?.reason);
+        if (context.signal?.aborted) {
+          visionController.abort(context.signal.reason);
+        } else {
+          context.signal?.addEventListener("abort", onParentAbort, { once: true });
+        }
+        const visionTimer = setTimeout(() => {
+          visionTimedOut = true;
+          visionController.abort(new DOMException("Vision interpretation timed out", "AbortError"));
+        }, dependencies.visionTimeoutMs ?? 45_000);
         try {
           interpretation = await dependencies.interpretScreenshot?.({
             blob,
@@ -714,15 +737,22 @@ export function createToolResultNormalizer(dependencies: {
               "question" in metadata
                 ? (metadata.question ?? "请描述截图的可见内容和关键文字")
                 : "请描述截图的可见内容和关键文字",
-            signal: context.signal ?? new AbortController().signal,
+            signal: visionController.signal,
             site: context.site,
             ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
           });
           if (!interpretation) visionError = "当前模型不支持图片，且未配置可用视觉模型";
         } catch (error) {
           context.signal?.throwIfAborted();
-          const detail = error instanceof Error ? error.message : String(error);
-          visionError = `辅助视觉解读失败；截图已保留供用户查看（${detail.slice(0, 500)}）`;
+          if (visionTimedOut) {
+            visionError = "辅助视觉模型分析超时（45s）；截图已保留供用户查看";
+          } else {
+            const detail = error instanceof Error ? error.message : String(error);
+            visionError = `辅助视觉解读失败；截图已保留供用户查看（${detail.slice(0, 500)}）`;
+          }
+        } finally {
+          clearTimeout(visionTimer);
+          context.signal?.removeEventListener("abort", onParentAbort);
         }
       }
       if (screenshot && display.id !== stored.id && interpretation) {

@@ -308,6 +308,50 @@ describe("generated image delivery", () => {
       expect(interpretScreenshot).toHaveBeenCalledTimes(failure === "eligibility" ? 0 : 1);
     },
   );
+  it("times out slow auxiliary screenshot interpretation at 45s while preserving the screenshot artifact", async () => {
+    const { db, artifacts } = setup();
+    const interpretScreenshot = vi.fn(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise<string | undefined>((_resolve, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => reject(new DOMException("Vision aborted", "AbortError")),
+            { once: true },
+          );
+        }),
+    );
+    const result = await createToolResultNormalizer({
+      artifacts,
+      fetch,
+      shouldInterpretScreenshot: async () => true,
+      interpretScreenshot,
+      visionTimeoutMs: 25,
+    })(
+      {
+        observation: JSON.stringify({
+          resultType: "screenshot",
+          dataUrl,
+          width: 1,
+          height: 1,
+          area: "viewport",
+          coord_space: "viewport",
+          coord_scale: 1,
+        }),
+      },
+      context,
+    );
+    const observation = JSON.parse(result.observation);
+    const artifactId = result.artifactIds?.[0];
+
+    expect(observation).toMatchObject({
+      ok: true,
+      resultType: "screenshot",
+      saved: true,
+      visionError: expect.stringContaining("辅助视觉模型分析超时（45s）"),
+    });
+    expect(result.modelArtifactIds).toEqual([artifactId]);
+    expect(await db.artifacts.count()).toBe(1);
+  });
   it("delivers a callable script receipt while preserving its identity and stripping nested pixels", async () => {
     const { artifacts } = setup();
     const observation = JSON.stringify({
@@ -1092,5 +1136,46 @@ describe("bounded ordinary tool results", () => {
     expect((JSON.parse(result.observation) as { outline: string }).outline).toContain(
       'button "Save Changes"',
     );
+  });
+
+  it("projects get_page_text pagination metadata onto spilled file receipts without colliding with file_system nextCursor", async () => {
+    const { db, artifacts } = setup();
+    const fileSystem = new FileSystemService(db);
+    const observation = JSON.stringify({
+      ok: true,
+      snapshotRef: "snapshot_abc123",
+      documentId: "doc-1",
+      pageKey: "https://example.test/long-article",
+      text: "长文章正文内容。".repeat(2_000),
+      nextCursor: "cursor_550e8400-e29b-41d4-a716-446655440000",
+      returnedChars: 16_000,
+      totalChars: 24_000,
+      complete: false,
+    });
+
+    const result = await createToolResultNormalizer({ artifacts, fileSystem, fetch })(
+      { observation },
+      {
+        ...context,
+        conversationId: "conversation-page-text-spill",
+        parentRunId: "run-page-text-spill",
+        toolCallId: "provider-call-page-text-spill",
+        toolName: "get_page_text",
+      },
+    );
+    const receipt = JSON.parse(result.observation) as Record<string, unknown>;
+    expect(receipt).toMatchObject({
+      ok: true,
+      resultType: "file",
+      saved: true,
+      snapshotRef: "snapshot_abc123",
+      complete: false,
+      returnedChars: 16_000,
+      totalChars: 24_000,
+      pageNextCursor: "cursor_550e8400-e29b-41d4-a716-446655440000",
+    });
+    expect(receipt.nextCursor).toBeUndefined();
+    expect(String(receipt.readHint)).toContain("pageNextCursor");
+    expect(String(receipt.readHint)).toContain("get_page_text");
   });
 });

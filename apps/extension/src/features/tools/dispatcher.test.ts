@@ -1096,6 +1096,45 @@ describe("full access policy", () => {
       { queries: [{ query: "TypeScript", maxResults: 5, subDomain: "docs" }] },
     ]);
   });
+
+  it("surfaces concise sanitized detail for unhandled non-DomainError tool failures", async () => {
+    const registry = new ToolRegistry();
+    const fetchTool = definition("unhandled_fetch_fixture", "read");
+    registry.register(fetchTool, async () => {
+      throw new TypeError(
+        "Failed to fetch https://api.example.test/v1?token=secret123&ok=1 with Bearer abcdef.12345",
+      );
+    });
+    const emptyTool = definition("unhandled_empty_fixture", "read");
+    registry.register(emptyTool, async () => {
+      throw "non-error-throw";
+    });
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+
+    const fetchRes = await dispatcher.dispatch(await callFor(fetchTool), {
+      site: "https://example.com",
+      mode: "autonomous",
+    });
+    expect(fetchRes.ok).toBe(false);
+    if (!fetchRes.ok) {
+      expect(fetchRes.error.code).toBe("INTERNAL");
+      expect(fetchRes.error.retryable).toBe(true);
+      expect(fetchRes.error.message).toContain("TypeError: Failed to fetch");
+      expect(fetchRes.error.message).toContain("token=[redacted]");
+      expect(fetchRes.error.message).toContain("Bearer [redacted]");
+      expect(fetchRes.error.message).not.toContain("secret123");
+      expect(fetchRes.error.message).not.toContain("abcdef.12345");
+    }
+
+    const emptyRes = await dispatcher.dispatch(await callFor(emptyTool), {
+      site: "https://example.com",
+      mode: "autonomous",
+    });
+    expect(emptyRes).toMatchObject({
+      ok: false,
+      error: { code: "INTERNAL", message: "The tool execution failed", retryable: true },
+    });
+  });
 });
 
 function memoryStorage(): chrome.storage.StorageArea {

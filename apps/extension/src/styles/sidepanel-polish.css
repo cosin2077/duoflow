@@ -47,3 +47,136 @@
   color: var(--wa-ink-soft);
   background: transparent;
 }
+
+.wa-attention-banner {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-xs);
+  margin: var(--wa-xs) var(--wa-sm) 0;
+  padding: var(--wa-sm) var(--wa-md);
+  border: 1px solid color-mix(in srgb, var(--wa-error) 28%, var(--wa-line));
+  border-left: 3px solid var(--wa-error);
+  border-radius: var(--wa-radius-md);
+  background: color-mix(in srgb, var(--wa-error) 6%, var(--wa-paper-raised));
+  color: var(--wa-ink);
+  font-size: var(--wa-font-sm);
+  line-height: 1.45;
+}
+.wa-attention-banner.is-uncertain {
+  border-color: color-mix(in srgb, var(--wa-warning) 36%, var(--wa-line));
+  border-left-color: var(--wa-warning);
+  background: color-mix(in srgb, var(--wa-warning) 8%, var(--wa-paper-raised));
+}
+.wa-attention-banner-head {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-xs);
+  min-width: 0;
+}
+.wa-attention-banner-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--wa-error);
+}
+.wa-attention-banner.is-uncertain .wa-attention-banner-icon {
+  color: var(--wa-warning-ink, var(--wa-warning));
+}
+.wa-attention-banner-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--wa-font-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-attention-banner-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -2px -4px -2px 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: transparent;
+  cursor: pointer;
+}
+.wa-attention-banner-close:hover,
+.wa-attention-banner-close:focus-visible {
+  color: var(--wa-ink);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.wa-attention-banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.wa-attention-banner-title {
+  font-size: var(--wa-font-sm);
+  font-weight: 500;
+  color: var(--wa-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-attention-banner-detail {
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-attention-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-xs);
+  margin-top: 2px;
+}
+.wa-attention-banner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding: 2px var(--wa-sm);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.wa-attention-banner-btn.is-primary {
+  border-color: color-mix(in srgb, var(--wa-error) 45%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-error) 12%, var(--wa-paper-raised));
+  color: var(--wa-error);
+}
+.wa-attention-banner.is-uncertain .wa-attention-banner-btn.is-primary {
+  border-color: color-mix(in srgb, var(--wa-warning) 50%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-warning) 16%, var(--wa-paper-raised));
+  color: var(--wa-warning-ink, var(--wa-ink));
+}
+.wa-attention-banner-btn.is-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--wa-ink-soft);
+}
+.wa-attention-banner-btn:hover,
+.wa-attention-banner-btn:focus-visible {
+  background: color-mix(in srgb, var(--wa-ink) 8%, var(--wa-paper-raised));
+}
+.wa-attention-banner-btn.is-primary:hover,
+.wa-attention-banner-btn.is-primary:focus-visible {
+  background: color-mix(in srgb, var(--wa-error) 18%, var(--wa-paper-raised));
+}
+.wa-attention-banner.is-uncertain .wa-attention-banner-btn.is-primary:hover,
+.wa-attention-banner.is-uncertain .wa-attention-banner-btn.is-primary:focus-visible {
+  background: color-mix(in srgb, var(--wa-warning) 24%, var(--wa-paper-raised));
+}

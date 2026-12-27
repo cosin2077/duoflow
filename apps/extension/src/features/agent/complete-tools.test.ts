@@ -135,6 +135,7 @@ function createRegistry(
     cdp?: BrowserToolDependencies["cdp"];
     withScreenshotUiHidden?: BrowserToolDependencies["withScreenshotUiHidden"];
     interpretScreenshot?: BrowserToolDependencies["interpretScreenshot"];
+    visionTimeoutMs?: number;
     captureVisibleViewport?: BrowserToolDependencies["captureVisibleViewport"];
     openBackgroundTask?: BrowserToolDependencies["openBackgroundTask"];
     switchTab?: BrowserToolDependencies["switchTab"];
@@ -223,6 +224,9 @@ function createRegistry(
       ...(overrides.interpretScreenshot === undefined
         ? {}
         : { interpretScreenshot: overrides.interpretScreenshot }),
+      ...(overrides.visionTimeoutMs === undefined
+        ? {}
+        : { visionTimeoutMs: overrides.visionTimeoutMs }),
       requestCompaction: vi.fn(async () => ({ throughMessageId: createId("message") })),
       nativeBrowser: {
         cookies: {
@@ -3727,10 +3731,50 @@ describe("complete browser Agent tools", () => {
     });
 
     expect(result.observation).toContain("视觉模型解读失败：vision unavailable Bearer ***");
+    expect(result.observation).not.toContain("视觉模型解读失败：视觉模型解读失败");
     expect(result.observation).not.toContain("synthetic-screenshot-canary");
     expect(result.artifactIds).toHaveLength(1);
     expect(result.modelArtifactIds).toEqual(result.artifactIds);
     expect(events).toEqual(["hide", "capture", "restore", "interpret"]);
+  });
+
+  it("times out slow vision interpretation at 45s without failing take_screenshot or losing the screenshot", async () => {
+    const database = new DuoFlowDatabase(
+      `complete-tools-screenshot-vision-timeout-${crypto.randomUUID()}`,
+    );
+    databases.push(database);
+    const captureVisibleViewport = vi.fn(async () => ({
+      blob: new Blob(["png"], { type: "image/png" }),
+      coordScale: 1,
+    }));
+    const interpretScreenshot = vi.fn(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise<string | undefined>((_resolve, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => reject(new DOMException("Vision aborted", "AbortError")),
+            { once: true },
+          );
+        }),
+    );
+    const registry = createRegistry(database, {
+      captureVisibleViewport,
+      withScreenshotUiHidden: async (_target, _signal, capture) => capture(),
+      interpretScreenshot,
+      visionTimeoutMs: 25,
+    });
+
+    const result = await execute(registry, "take_screenshot", {
+      area: "viewport",
+      analyze: true,
+      question: "请描述页面主要内容",
+    });
+
+    expect(result.observation).toContain("视觉模型分析超时（45s）");
+    expect(result.observation).toContain("截图本身已保存");
+    expect(result.artifactIds).toHaveLength(1);
+    expect(result.modelArtifactIds).toEqual(result.artifactIds);
+    expect(interpretScreenshot).toHaveBeenCalledOnce();
   });
 
   it("reports missing vision configuration without losing a CDP screenshot artifact", async () => {

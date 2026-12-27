@@ -326,6 +326,12 @@ function decodeCursor(value: string): Record<string, unknown> {
       throw new Error("invalid");
     return decoded as Record<string, unknown>;
   } catch {
+    if (/^cursor_[0-9a-f-]+$/iu.test(value.trim())) {
+      throw fsError(
+        "cursor_invalid",
+        "FileSystem cursor 无效：检测到这是 get_page_text 返回的页面分页游标（cursor_*），请传给 get_page_text(cursor) 续读；file_system 续读请使用其自身返回的 nextCursor 或 range.offset",
+      );
+    }
     throw fsError("cursor_invalid", "FileSystem cursor 无效");
   }
 }

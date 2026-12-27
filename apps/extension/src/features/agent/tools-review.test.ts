@@ -895,6 +895,27 @@ describe("tools-review.md verification suite", () => {
     expect(exportedTexts[1]).toBe(directPayload.text);
     expect(exportedTexts[2]).toBe(directPayload.text);
 
+    // Large includeBlocks=true response avoids duplicating the full page text in both blocks[] and text:
+    const bigPara = document.createElement("p");
+    bigPara.textContent = "冗长正文段落内容。".repeat(900);
+    document.querySelector("main")?.appendChild(bigPara);
+    try {
+      const largeBlocksRead = await callTool("get_page_text", {
+        includeBlocks: true,
+        maxChars: 12_000,
+      });
+      expect(largeBlocksRead.ok).toBe(true);
+      const largeBlocksPayload = JSON.parse(
+        (largeBlocksRead as { ok: true; observation: string }).observation,
+      ) as { blocks?: Array<{ text: string }>; text?: string; textInBlocks?: boolean };
+      expect(Array.isArray(largeBlocksPayload.blocks)).toBe(true);
+      expect(largeBlocksPayload.blocks?.length).toBeGreaterThan(0);
+      expect(largeBlocksPayload.text).toBeUndefined();
+      expect(largeBlocksPayload.textInBlocks).toBe(true);
+    } finally {
+      bigPara.remove();
+    }
+
     // P2-3 (a): Omit `scope` while passing `selector` -> automatically infers `scope: "element"`:
     const selectorOnly = await callTool("get_page_text", { selector: "#card" });
     expect(selectorOnly.ok).toBe(true);
