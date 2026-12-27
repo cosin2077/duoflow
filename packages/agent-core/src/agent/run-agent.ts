@@ -672,6 +672,8 @@ async function collectRoundWithRetry(
     signal.throwIfAborted();
     const remainingBeforeAttempt = retryBudgetMs - Math.max(0, Date.now() - startedAt);
     if (attempt > 0 && remainingBeforeAttempt <= 0) throw lastError;
+    const responseStartBudgetCapped =
+      retryBudgetMs > 0 && remainingBeforeAttempt <= responseStartTimeoutMs;
     const attemptResponseStartTimeoutMs =
       retryBudgetMs > 0
         ? Math.max(1, Math.min(responseStartTimeoutMs, remainingBeforeAttempt))
@@ -808,7 +810,12 @@ async function collectRoundWithRetry(
         // log and in the UI, where a second pass would append the suffix twice.
         throw attempt > 0 ? withRetryAttempts(lastError, attempt) : lastError;
       }
-      if (remainingBudget <= 0) throw lastError;
+      if (
+        remainingBudget <= 0 ||
+        (timeoutError?.timeoutPhase === "response_start" && responseStartBudgetCapped)
+      ) {
+        throw lastError;
+      }
       const configuredDelay =
         typeof retry.retryDelayMs === "function"
           ? retry.retryDelayMs(attempt, lastError)

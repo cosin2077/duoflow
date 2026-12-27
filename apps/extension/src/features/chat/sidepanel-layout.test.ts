@@ -320,6 +320,10 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
       expect(idle.actionVisibility).toBe("visible");
 
       await page.locator(".wa-message-assistant").hover();
+      await page.waitForFunction(() => {
+        const actions = document.querySelector(".wa-message-assistant .wa-message-actions");
+        return actions ? getComputedStyle(actions).opacity === "1" : false;
+      });
       const hovered = await layout();
       expect(hovered.actionOpacity).toBe("1");
       expect(hovered.actionVisibility).toBe("visible");
