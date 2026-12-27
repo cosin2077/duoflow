@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
+import { createEvalJobStore } from "../../src/evals/job-store.js";
 
 const API = "/duoflow/api";
 const AUTH_HEADER = { authorization: "Bearer test-eval-token" };
@@ -573,4 +574,40 @@ test("Evals Phase 2 API 支持 Runner 长轮询认领、进度与 SSE 实时流�
   assert.equal(listJobs.statusCode, 200);
   assert.equal(listJobs.json().jobs.length, 3);
   assert.equal(listJobs.json().activeCount, 0);
+});
+
+test("EvalJobStore 自动超时回收长期无人认领的 queued 任务且不被迟到 Runner 认领", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-evals-qtimeout-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const store = createEvalJobStore({
+    root,
+    jobQueueTimeoutMs: 40,
+  });
+  t.after(() => store.shutdown());
+
+  const created = await store.createJob({ suite: "agent-core-micro" });
+  assert.equal(created.status, "queued");
+
+  await new Promise((r) => setTimeout(r, 70));
+
+  // 迟到的 Runner 来拉取时应先触发超时回收，不会认领已过期的任务
+  const pullRes = await store.pull(
+    {
+      runnerId: "runner-late",
+      runnerName: "Late Runner",
+      suites: ["agent-core-micro"],
+    },
+    0,
+  );
+  assert.equal(pullRes.job, null);
+
+  const expired = await store.getJob(created.jobId);
+  assert.ok(expired);
+  assert.equal(expired.status, "failed");
+  assert.equal(expired.progress.phase, "timeout");
+  assert.match(String(expired.error || ""), /排队超时/);
+
+  const listed = await store.listJobs();
+  assert.equal(listed.activeCount, 0);
 });

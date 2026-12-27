@@ -826,6 +826,10 @@ const DICT = {
     "evals.jobLiveLogs": "实时日志",
     "evals.jobAutoScroll": "自动滚底",
     "evals.jobActiveBanner": "有评测任务正在执行",
+    "evals.jobQueuedWaitingBanner": "评测任务排队中（当前无在线 Runner）",
+    "evals.jobQueuedNoRunnerWarn":
+      "当前无在线宿主机 Runner 支持此基准（0 台可用）。任务将在 Runner 上线后自动认领（排队超 30 分钟自动超时）；如不再需要可点击右上角「取消任务」。",
+    "evals.jobQueuedWaitingBusy": "正在等待在线 Runner 空闲认领…",
     "evals.jobOpenLive": "查看实时进度",
     "evals.jobSelectHint": "选择左侧任务查看实时进度与日志",
     "evals.jobNoLogsYet": "等待 Runner 输出日志…",
@@ -1694,6 +1698,10 @@ const DICT = {
     "evals.jobLiveLogs": "Live Logs",
     "evals.jobAutoScroll": "Auto-scroll",
     "evals.jobActiveBanner": "Eval job in progress",
+    "evals.jobQueuedWaitingBanner": "Eval job queued (no online runner)",
+    "evals.jobQueuedNoRunnerWarn":
+      'No online host runner currently advertises this suite (0 available). It will be claimed once a matching runner connects (queued jobs time out after 30 min), or click "Cancel Job" above.',
+    "evals.jobQueuedWaitingBusy": "Waiting for an online runner to claim this job…",
     "evals.jobOpenLive": "View Live Progress",
     "evals.jobSelectHint": "Select a job to inspect live progress and logs",
     "evals.jobNoLogsYet": "Waiting for runner log output…",

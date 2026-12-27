@@ -7601,6 +7601,19 @@ button.df-eval-cell-chip:hover {
   background: var(--red);
 }
 
+.df-eval-progress-fill.is-cancelled {
+  background: var(--amber);
+}
+
+.df-eval-progress-track.is-queued {
+  border-style: dashed;
+}
+
+.df-eval-active-banner.is-waiting {
+  border-color: color-mix(in srgb, var(--amber) 36%, transparent);
+  background: var(--amber-soft);
+}
+
 .df-eval-live-cases {
   display: flex;
   flex-wrap: wrap;
