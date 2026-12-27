@@ -88,13 +88,251 @@ export function parseToolMessageJson(content) {
 export function isToolMessageError(m, parsedToolJson = undefined, toolLookupInfo = null) {
   if (!m || typeof m !== "object" || m.role !== "tool") return false;
   if (m.toolResult?.isError || m.traceError) return true;
-  const status = String(m.status || m.toolResult?.status || "").toLowerCase();
-  if (status === "failed" || status === "error" || status === "uncertain") return true;
+  const toolResultStatus = String(m.toolResult?.status || "").toLowerCase();
+  if (
+    toolResultStatus === "failed" ||
+    toolResultStatus === "error" ||
+    toolResultStatus === "uncertain"
+  ) {
+    return true;
+  }
+  const outerStatus = String(m.status || "").toLowerCase();
+  if (
+    outerStatus === "failed" ||
+    outerStatus === "error" ||
+    outerStatus === "aborted" ||
+    outerStatus === "uncertain"
+  ) {
+    return true;
+  }
   if (toolLookupInfo && isToolCallError(toolLookupInfo)) return true;
   const parsedResult = parseToolMessageJson(m.toolResult?.result);
   if (parsedResult && parsedResult.ok === false) return true;
   const parsed = parsedToolJson !== undefined ? parsedToolJson : parseToolMessageJson(m.content);
   return Boolean(parsed && typeof parsed === "object" && parsed.ok === false);
+}
+
+function validDurationMs(raw) {
+  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : null;
+}
+
+/**
+ * Unified canonical tool-call reconciliation across run.tools, toolCallRecords, and tool messages.
+ * Preserves run isolation, links internal toolCallIds <-> external idempotencyKey/toolResult.toolCallId,
+ * merges evidence across all sources before deciding failure, and never fabricates durationMs.
+ */
+export function reconcileToolCalls(doc) {
+  const runs = Array.isArray(doc?.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
+  const toolCallRecords = Array.isArray(doc?.toolCallRecords) ? doc.toolCallRecords : [];
+  const messages = Array.isArray(doc?.messages)
+    ? doc.messages
+    : Array.isArray(doc?.conversation?.messages)
+      ? doc.conversation.messages
+      : [];
+
+  const callNameById = new Map();
+  for (const m of messages) {
+    if (!m || typeof m !== "object") continue;
+    for (const tc of Array.isArray(m.toolCalls) ? m.toolCalls : []) {
+      if (!tc || typeof tc !== "object") continue;
+      const id = String(tc.id || tc.callId || "").trim();
+      const name = String(tc.name || tc.function?.name || "").trim();
+      if (id && name && !callNameById.has(id)) callNameById.set(id, name);
+    }
+  }
+
+  const entries = [];
+  const byScopedId = new Map();
+  const byUnscopedId = new Map();
+
+  const indexEntryId = (entry, rawId) => {
+    if (!rawId) return;
+    if (entry.runId) {
+      byScopedId.set(`${entry.runId}:${rawId}`, entry);
+    }
+    let set = byUnscopedId.get(rawId);
+    if (!set) {
+      set = new Set();
+      byUnscopedId.set(rawId, set);
+    }
+    set.add(entry);
+  };
+
+  const findEntry = ({ runId, internalId, externalId, name, isFailure, fromMessage }) => {
+    if (runId) {
+      if (internalId) {
+        const hit = byScopedId.get(`${runId}:${internalId}`);
+        if (hit) return hit;
+      }
+      if (externalId) {
+        const hit = byScopedId.get(`${runId}:${externalId}`);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    const internalHits = internalId ? byUnscopedId.get(internalId) : null;
+    if (internalHits && internalHits.size === 1) {
+      return [...internalHits][0];
+    }
+    if (internalHits && internalHits.size > 1 && externalId) {
+      const externalHits = byUnscopedId.get(externalId);
+      if (externalHits) {
+        const narrowed = [...internalHits].filter((entry) => externalHits.has(entry));
+        if (narrowed.length === 1) return narrowed[0];
+      }
+    }
+    if ((!internalHits || internalHits.size === 0) && externalId) {
+      const externalHits = byUnscopedId.get(externalId);
+      if (externalHits && externalHits.size === 1) {
+        return [...externalHits][0];
+      }
+    }
+
+    if (fromMessage && !internalId && name) {
+      const candidates = entries.filter(
+        (entry) =>
+          !entry.hasMessage &&
+          !entry.externalId &&
+          entry.name === name &&
+          entry.isFailure === isFailure,
+      );
+      if (candidates.length === 1) return candidates[0];
+    }
+    return null;
+  };
+
+  const mergeEvidence = ({
+    runId = "",
+    internalId = "",
+    externalId = "",
+    name = "",
+    isFailure = false,
+    durationMs = null,
+    fromMessage = false,
+  }) => {
+    const cleanRun = typeof runId === "string" ? runId.trim() : "";
+    const cleanInternal = typeof internalId === "string" ? internalId.trim() : "";
+    const cleanExternal = typeof externalId === "string" ? externalId.trim() : "";
+    const cleanName = typeof name === "string" ? name.trim() : "";
+    const dur = validDurationMs(durationMs);
+
+    let entry = findEntry({
+      runId: cleanRun,
+      internalId: cleanInternal,
+      externalId: cleanExternal,
+      name: cleanName,
+      isFailure,
+      fromMessage,
+    });
+    if (!entry) {
+      entry = {
+        runId: cleanRun,
+        internalId: cleanInternal,
+        externalId: cleanExternal,
+        name: cleanName,
+        isFailure: Boolean(isFailure),
+        durationMs: dur,
+        hasMessage: Boolean(fromMessage),
+      };
+      entries.push(entry);
+    } else {
+      if (!entry.internalId && cleanInternal) entry.internalId = cleanInternal;
+      if (!entry.externalId && cleanExternal) entry.externalId = cleanExternal;
+      if (!entry.name && cleanName) entry.name = cleanName;
+      if (isFailure) entry.isFailure = true;
+      if (entry.durationMs === null && dur !== null) entry.durationMs = dur;
+      if (fromMessage) entry.hasMessage = true;
+    }
+    indexEntryId(entry, cleanInternal);
+    indexEntryId(entry, cleanExternal);
+  };
+
+  for (const run of runs) {
+    for (const tc of Array.isArray(run?.tools) ? run.tools : []) {
+      if (!tc || typeof tc !== "object") continue;
+      const internalId = String(tc.callId || tc.id || "").trim();
+      const externalId = String(tc.idempotencyKey || tc.toolCallId || "").trim();
+      const name = String(tc.name || tc.toolName || "").trim();
+      if (internalId && name) callNameById.set(internalId, name);
+      if (externalId && name) callNameById.set(externalId, name);
+      mergeEvidence({
+        runId: run.runId,
+        internalId,
+        externalId,
+        name: name || callNameById.get(internalId) || callNameById.get(externalId) || "tool",
+        isFailure: isToolCallError(tc),
+        durationMs: tc.durationMs,
+      });
+    }
+  }
+
+  for (const tc of toolCallRecords) {
+    if (!tc || typeof tc !== "object") continue;
+    const internalId = String(tc.id || tc.callId || "").trim();
+    const externalId = String(tc.idempotencyKey || "").trim();
+    const name = String(tc.name || "").trim();
+    if (internalId && name && !callNameById.has(internalId)) callNameById.set(internalId, name);
+    if (externalId && name && !callNameById.has(externalId)) callNameById.set(externalId, name);
+    mergeEvidence({
+      runId: tc.runId,
+      internalId,
+      externalId,
+      name: name || callNameById.get(internalId) || callNameById.get(externalId) || "tool",
+      isFailure: isToolCallError(tc),
+      durationMs: tc.durationMs,
+    });
+  }
+
+  for (const m of messages) {
+    if (!m || typeof m !== "object" || m.role !== "tool") continue;
+    const internalId =
+      Array.isArray(m.toolCallIds) && typeof m.toolCallIds[0] === "string"
+        ? m.toolCallIds[0].trim()
+        : "";
+    const externalId = String(
+      m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "",
+    ).trim();
+    const name =
+      String(m.toolResult?.name || m.toolResult?.toolName || m.name || "").trim() ||
+      callNameById.get(internalId) ||
+      callNameById.get(externalId) ||
+      "tool";
+    mergeEvidence({
+      runId: m.runId,
+      internalId,
+      externalId,
+      name,
+      isFailure: isToolMessageError(m),
+      durationMs: m.toolResult?.durationMs,
+      fromMessage: true,
+    });
+  }
+
+  const byName = new Map();
+  let toolCalls = 0;
+  let toolFailures = 0;
+  for (const entry of entries) {
+    toolCalls += 1;
+    if (entry.isFailure) toolFailures += 1;
+    const name = entry.name || "tool";
+    const agg = byName.get(name) || { calls: 0, failures: 0, totalDurationMs: 0, timedCalls: 0 };
+    agg.calls += 1;
+    if (entry.isFailure) agg.failures += 1;
+    if (entry.durationMs !== null) {
+      agg.totalDurationMs += entry.durationMs;
+      agg.timedCalls += 1;
+    }
+    byName.set(name, agg);
+  }
+
+  return {
+    entries,
+    byName,
+    toolCalls,
+    toolFailures,
+    hasToolEvidence: entries.length > 0,
+  };
 }
 
 /**
@@ -103,116 +341,79 @@ export function isToolMessageError(m, parsedToolJson = undefined, toolLookupInfo
  */
 export function computeEffectiveToolCounts(doc, indexItem) {
   const diag = doc?.diagnostics || {};
-  const runs = Array.isArray(doc?.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
-  const toolCallRecords = Array.isArray(doc?.toolCallRecords) ? doc.toolCallRecords : [];
-  const messages = Array.isArray(doc?.messages)
-    ? doc.messages
-    : Array.isArray(doc?.conversation?.messages)
-      ? doc.conversation.messages
-      : [];
-  const toolLookup = buildToolLookup(doc);
-
-  let computedCalls = 0;
-  let computedFailures = 0;
-  const seenRunCallKeys = new Set();
-  const seenBareCallIds = new Set();
-
-  const markSeen = (runId, callId) => {
-    const cleanCall = typeof callId === "string" ? callId.trim() : "";
-    const cleanRun = typeof runId === "string" ? runId.trim() : "";
-    if (!cleanCall) return false;
-    const scopedKey = cleanRun ? `${cleanRun}:${cleanCall}` : "";
-    if ((scopedKey && seenRunCallKeys.has(scopedKey)) || seenBareCallIds.has(cleanCall)) {
-      return true;
-    }
-    if (scopedKey) seenRunCallKeys.add(scopedKey);
-    seenBareCallIds.add(cleanCall);
-    return false;
-  };
-
-  for (const run of runs) {
-    for (const tc of Array.isArray(run?.tools) ? run.tools : []) {
-      if (!tc || typeof tc !== "object") continue;
-      const callId = tc.callId || tc.id || "";
-      if (callId && markSeen(run.runId, callId)) continue;
-      computedCalls += 1;
-      if (isToolCallError(tc)) computedFailures += 1;
-    }
+  const reconciled = reconcileToolCalls(doc);
+  if (reconciled.hasToolEvidence) {
+    return {
+      toolCalls: reconciled.toolCalls,
+      toolFailures: reconciled.toolFailures,
+    };
   }
-
-  for (const tc of toolCallRecords) {
-    if (!tc || typeof tc !== "object") continue;
-    const callId = tc.id || tc.callId || "";
-    if (callId && markSeen(tc.runId, callId)) continue;
-    computedCalls += 1;
-    if (isToolCallError(tc)) computedFailures += 1;
-  }
-
-  for (const m of messages) {
-    if (!m || typeof m !== "object" || m.role !== "tool") continue;
-    const callId = String(m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "");
-    if (callId && markSeen(m.runId, callId)) continue;
-    computedCalls += 1;
-    const lookup = callId ? toolLookup.get(callId) : null;
-    if (isToolMessageError(m, undefined, lookup)) {
-      computedFailures += 1;
-    }
-  }
-
-  const baseCalls = Number(diag.toolCalls ?? indexItem?.toolCalls ?? 0) || 0;
-  const baseFailures =
-    Number(diag.toolFailureCount ?? indexItem?.toolFailures ?? indexItem?.toolFailureCount ?? 0) ||
-    0;
-
   return {
-    toolCalls: Math.max(baseCalls, computedCalls),
-    toolFailures: Math.max(baseFailures, computedFailures),
+    toolCalls: Number(diag.toolCalls ?? indexItem?.toolCalls ?? 0) || 0,
+    toolFailures:
+      Number(
+        diag.toolFailureCount ?? indexItem?.toolFailures ?? indexItem?.toolFailureCount ?? 0,
+      ) || 0,
   };
 }
 
 /**
  * Build a callId -> tool metadata lookup across messages, toolCallRecords, and runs.
+ * Indexes both internal call IDs and external model/idempotencyKey IDs and preserves failure evidence.
  */
 export function buildToolLookup(doc) {
   if (doc && typeof doc === "object" && toolLookupCache.has(doc)) {
     return toolLookupCache.get(doc);
   }
   const map = new Map();
+  const isFailureStatus = (val) => {
+    const s = String(val || "").toLowerCase();
+    return s === "failed" || s === "error" || s === "uncertain";
+  };
   const put = (id, info) => {
     if (!id || typeof id !== "string") return;
-    const prev = map.get(id) || {};
-    map.set(id, {
+    const cleanId = id.trim();
+    if (!cleanId) return;
+    const prev = map.get(cleanId) || {};
+    const prevFailed = isFailureStatus(prev.status) || prev.ok === false;
+    const nextFailed = isFailureStatus(info.status) || info.ok === false;
+    map.set(cleanId, {
       name: info.name || prev.name || "",
       arguments: info.arguments !== undefined ? info.arguments : prev.arguments,
-      status: info.status || prev.status || "",
+      status: prevFailed ? prev.status : info.status || prev.status || "",
       durationMs: info.durationMs ?? prev.durationMs ?? null,
-      ok: info.ok !== undefined ? info.ok : prev.ok,
+      ok: prevFailed || nextFailed ? false : info.ok !== undefined ? info.ok : prev.ok,
       error: info.error !== undefined ? info.error : prev.error,
       errors: info.errors !== undefined ? info.errors : prev.errors,
     });
   };
   for (const tc of Array.isArray(doc?.toolCallRecords) ? doc.toolCallRecords : []) {
     if (tc && typeof tc === "object") {
-      put(tc.id, {
+      const info = {
         name: tc.name,
         arguments: tc.arguments,
         status: tc.status,
+        durationMs: validDurationMs(tc.durationMs),
         error: tc.error,
-      });
+      };
+      put(tc.id, info);
+      if (tc.idempotencyKey) put(tc.idempotencyKey, info);
     }
   }
   for (const run of Array.isArray(doc?.runs) ? doc.runs : []) {
     for (const tc of Array.isArray(run?.tools) ? run.tools : []) {
       if (tc && typeof tc === "object") {
-        put(tc.callId, {
+        const info = {
           name: tc.name || tc.toolName,
           arguments: tc.arguments,
           status: tc.status,
-          durationMs: tc.durationMs,
+          durationMs: validDurationMs(tc.durationMs),
           ok: tc.ok,
           error: tc.error,
           errors: tc.errors,
-        });
+        };
+        put(tc.callId || tc.id, info);
+        if (tc.idempotencyKey) put(tc.idempotencyKey, info);
       }
     }
   }
@@ -231,14 +432,18 @@ export function buildToolLookup(doc) {
         });
       }
     }
-    if (m.toolResult && typeof m.toolResult === "object") {
-      const parsed = parseToolMessageJson(m.content);
-      const isErr =
-        Boolean(m.toolResult.isError || m.traceError) || Boolean(parsed && parsed.ok === false);
-      put(m.toolResult.toolCallId || m.toolResult.callId, {
+    if (m.role === "tool" && m.toolResult && typeof m.toolResult === "object") {
+      const isErr = isToolMessageError(m);
+      const info = {
         name: m.toolResult.name || m.toolResult.toolName,
+        durationMs: validDurationMs(m.toolResult.durationMs),
         ...(isErr ? { status: "failed", ok: false } : {}),
-      });
+      };
+      const extId = m.toolResult.toolCallId || m.toolResult.callId;
+      put(extId, info);
+      if (Array.isArray(m.toolCallIds) && typeof m.toolCallIds[0] === "string") {
+        put(m.toolCallIds[0], info);
+      }
     }
   }
   if (doc && typeof doc === "object") toolLookupCache.set(doc, map);
@@ -1303,8 +1508,10 @@ export function buildTrajectoryComparison(docA, itemA, docB, itemB) {
       runs.reduce((s, r) => s + Number(r?.metrics?.totalTokens || 0), 0);
     const peakInput = diag.peakInputTokens ?? item?.peakInputTokens ?? 0;
     const modelCalls = diag.modelCalls ?? item?.modelCalls ?? 0;
-    const toolCalls = diag.toolCalls ?? item?.toolCalls ?? 0;
-    const toolFailures = diag.toolFailureCount ?? item?.toolFailures ?? 0;
+    const reconciledTools = reconcileToolCalls(doc);
+    const effectiveTools = computeEffectiveToolCounts(doc, item);
+    const toolCalls = effectiveTools.toolCalls;
+    const toolFailures = effectiveTools.toolFailures;
     const durationMs =
       diag.totalDurationMs ??
       item?.durationMs ??
@@ -1318,14 +1525,8 @@ export function buildTrajectoryComparison(docA, itemA, docB, itemB) {
       : (diag.repeatedToolCallCount ?? item?.repeatedToolCalls ?? 0);
 
     const toolCounts = new Map();
-    for (const r of runs) {
-      for (const tc of Array.isArray(r?.tools) ? r.tools : []) {
-        if (!tc?.name) continue;
-        const entry = toolCounts.get(tc.name) || { calls: 0, failures: 0 };
-        entry.calls += 1;
-        if (isToolCallError(tc)) entry.failures += 1;
-        toolCounts.set(tc.name, entry);
-      }
+    for (const [name, agg] of reconciledTools.byName.entries()) {
+      toolCounts.set(name, { calls: agg.calls, failures: agg.failures });
     }
 
     const promptEntries = Object.entries(doc?.contextDefinitions?.systemPrompts || {});

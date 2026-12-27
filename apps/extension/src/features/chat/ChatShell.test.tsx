@@ -3209,10 +3209,10 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "会话操作：表单填写" }));
     expect(screen.getByRole("button", { name: "会话操作：表单填写" })).not.toHaveAttribute("title");
-    expect(screen.getByRole("menuitem", { name: "导出最新请求" })).not.toHaveAttribute("title");
-    const exportRequest = screen.getByRole("menuitem", { name: "导出最新请求" });
+    expect(screen.getByRole("menuitem", { name: "导出请求预览" })).not.toHaveAttribute("title");
+    const exportRequest = screen.getByRole("menuitem", { name: "导出请求预览" });
     expect(exportRequest).not.toHaveAttribute("data-tip");
-    expect(exportRequest).toHaveTextContent("导出最新请求");
+    expect(exportRequest).toHaveTextContent("导出请求预览");
     const renameItem = screen.getByRole("menuitem", { name: "重命名 表单填写" });
     expect(renameItem).toHaveTextContent(/^重命名$/);
     await user.click(renameItem);
@@ -4268,7 +4268,7 @@ describe("ChatShell", () => {
       expect(screen.queryByRole("menuitem", { name: "停靠面板" })).not.toBeInTheDocument();
       expect(screen.queryByRole("menuitem", { name: "打开设置" })).not.toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeInTheDocument();
-      expect(screen.getByRole("menuitem", { name: "导出最近请求 JSON" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "导出请求预览 JSON" })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "打开文件工作区" })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "压缩上下文" })).toBeInTheDocument();
     });

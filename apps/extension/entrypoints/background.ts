@@ -4401,6 +4401,7 @@ export default defineBackground(() => {
         downloadId,
         messageCount: rebuilt.messageCount,
         requestId,
+        hasRecordedExchange: Boolean(recorded),
       };
     },
     recoverDocument: recoverRegisteredDocument,

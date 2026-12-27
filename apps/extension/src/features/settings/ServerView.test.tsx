@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsToastContext, type ToastInput } from "../notifications/page-toasts";
 import type { ServerSource } from "../server/source";
 import type { ServerConnectionStatus } from "../server/types";
-import { ServerView } from "./ServerView";
+import { hasActiveServerAuth, resolveServerStatusDisplay, ServerView } from "./ServerView";
 
 afterEach(cleanup);
 
@@ -107,6 +107,53 @@ describe("ServerView connection lifecycle", () => {
     );
     expect(screen.queryByText(/old-server-version/)).not.toBeInTheDocument();
     expect(screen.queryByTitle(/已连接/)).not.toBeInTheDocument();
+  });
+
+  it("ignores a late probe response after switching authMode and resets probe status", async () => {
+    const onProbeStatusChange = vi.fn();
+    let resolveProbe!: (value: ServerConnectionStatus) => void;
+    const pending = new Promise<ServerConnectionStatus>((done) => {
+      resolveProbe = done;
+    });
+    const source: ServerSource = {
+      status: vi.fn(() => pending),
+      health: vi.fn(async () => ({ ok: true as const, version: "stale-auth", capabilities: [] })),
+    };
+    render(
+      <ServerView
+        settings={{
+          url: "https://server.example",
+          authMode: "token",
+          token: "tok-123",
+          username: "",
+          password: "",
+        }}
+        source={source}
+        onSave={async () => undefined}
+        onProbeStatusChange={onProbeStatusChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+    await waitFor(() => expect(source.status).toHaveBeenCalledOnce());
+
+    // Switch authMode from token -> basic before the in-flight probe resolves.
+    changeSelect(screen.getByLabelText("鉴权方式"), "basic");
+
+    // Late probe response from the old authMode must NOT illuminate 已连接.
+    await act(async () =>
+      resolveProbe({
+        health: { ok: true, version: "0.99.stale", capabilities: [] },
+        toolCount: 4,
+        toolDiagnostics: [],
+        generation: 1,
+      }),
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("未鉴权 · 未检测");
+    expect(screen.getByRole("status")).not.toHaveTextContent("已连接");
+    expect(screen.queryByText(/0\.99\.stale/)).not.toBeInTheDocument();
+    expect(onProbeStatusChange).toHaveBeenLastCalledWith({ state: "idle" });
   });
 
   it("ignores a failed probe after the server address changes", async () => {
@@ -529,5 +576,88 @@ describe("ServerView probe failure", () => {
     expect(screen.getByText("未鉴权 · 未检测")).toBeVisible();
     expect(screen.getByRole("button", { name: "清空配置" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "断开连接" })).not.toBeInTheDocument();
+  });
+
+  it("unifies active authMode, probe status, and remoteControlEnabled in resolveServerStatusDisplay", () => {
+    // Token mode with stale basic creds must NOT count as authenticated.
+    const staleBasic = resolveServerStatusDisplay({
+      server: {
+        url: "http://127.0.0.1:8787",
+        authMode: "token",
+        token: "",
+        username: "admin",
+        password: "secret",
+      },
+      isZh: true,
+    });
+    expect(staleBasic.hasAuth).toBe(false);
+    expect(staleBasic.text).toBe("未鉴权 · 未检测");
+
+    // Basic mode with stale token (and missing password) must NOT count as authenticated.
+    const staleToken = resolveServerStatusDisplay({
+      server: {
+        url: "http://127.0.0.1:8787",
+        authMode: "basic",
+        token: "stale-tok",
+        username: "admin",
+        password: "",
+      },
+      isZh: true,
+    });
+    expect(staleToken.hasAuth).toBe(false);
+    expect(staleToken.text).toBe("未鉴权 · 未检测");
+
+    // Basic mode with both username & password counts as authenticated.
+    const validBasic = resolveServerStatusDisplay({
+      server: {
+        url: "http://127.0.0.1:8787",
+        authMode: "basic",
+        token: "",
+        username: "admin",
+        password: "secret",
+      },
+      remoteControlEnabled: true,
+      isZh: true,
+    });
+    expect(
+      hasActiveServerAuth({
+        url: "http://127.0.0.1:8787",
+        authMode: "basic",
+        token: "",
+        username: "admin",
+        password: "secret",
+      }),
+    ).toBe(true);
+    expect(validBasic.text).toBe("已填凭据 · 未检测 · 远控已开");
+
+    // Probe connected & error override untested text while keeping remoteControl suffix.
+    const connected = resolveServerStatusDisplay({
+      server: {
+        url: "http://127.0.0.1:8787",
+        authMode: "token",
+        token: "tok",
+        username: "",
+        password: "",
+      },
+      probe: { state: "connected", version: "0.27.0", hasToolDiagnostics: false },
+      remoteControlEnabled: true,
+      isZh: true,
+    });
+    expect(connected.className).toBe("is-ready");
+    expect(connected.text).toBe("已连接 · 0.27.0 · 远控已开");
+
+    const failed = resolveServerStatusDisplay({
+      server: {
+        url: "http://127.0.0.1:8787",
+        authMode: "token",
+        token: "tok",
+        username: "",
+        password: "",
+      },
+      probe: { state: "error", error: "Server 连接失败" },
+      isZh: true,
+    });
+    expect(failed.className).toBe("is-error");
+    expect(failed.text).toBe("连接失败");
   });
 });

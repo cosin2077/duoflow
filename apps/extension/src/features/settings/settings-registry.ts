@@ -102,7 +102,7 @@ export function resolveSettingsCategory(
 export interface OptionsFocusTarget {
   initialCategory: string;
   initialSection?: SettingsSectionId;
-  initialExtensionSection?: "tools";
+  initialExtensionSection?: "tools" | "memory";
   initialTrajectoryManagerOpen?: boolean;
   initialElementId?: string;
   initialShowAdvanced?: boolean;
@@ -110,6 +110,12 @@ export interface OptionsFocusTarget {
 
 const OPTIONS_FOCUS_MAP: Partial<Record<OptionsFocus, OptionsFocusTarget>> = {
   model: { initialCategory: "model", initialSection: "provider" },
+  search: {
+    initialCategory: "model",
+    initialSection: "provider",
+    initialElementId: "wa-provider-search-settings",
+    initialShowAdvanced: true,
+  },
   agent: { initialCategory: "agent", initialSection: "capabilities" },
   live: {
     initialCategory: "agent",
@@ -127,6 +133,13 @@ const OPTIONS_FOCUS_MAP: Partial<Record<OptionsFocus, OptionsFocusTarget>> = {
     initialTrajectoryManagerOpen: true,
   },
   "custom-tools": { initialCategory: "extensions", initialExtensionSection: "tools" },
+  memory: {
+    initialCategory: "extensions",
+    initialSection: "extensions",
+    initialExtensionSection: "memory",
+    initialElementId: "wa-cognitive-memory-toggle",
+    initialShowAdvanced: true,
+  },
 };
 
 export function resolveOptionsFocus(

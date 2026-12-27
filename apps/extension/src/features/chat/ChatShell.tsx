@@ -120,7 +120,10 @@ export interface ChatShellProps {
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
   onPreviewLatestRequest?: ((runId: AgentRun["id"]) => Promise<{ record: unknown }>) | undefined;
   onExportLatestRequest?:
-    | ((runId: AgentRun["id"]) => Promise<{ messageCount: number }>)
+    | ((runId: AgentRun["id"]) => Promise<{
+        messageCount: number;
+        hasRecordedExchange?: boolean | undefined;
+      }>)
     | undefined;
   onExportTrajectory?: ((runId: AgentRun["id"]) => Promise<{ traceCount: number }>) | undefined;
   onManageTrajectory?: ((conversationId?: string) => void) | undefined;
@@ -507,8 +510,14 @@ export function ChatShell({
       return;
     }
     try {
-      await onExportLatestRequest(activeRunId);
-      pushChatToast({ kind: "success", title: t("chat.exportRequestSuccess") });
+      const result = await onExportLatestRequest(activeRunId);
+      const titleKey =
+        result?.hasRecordedExchange === true
+          ? "chat.exportRequestSuccessWithRecorded"
+          : result?.hasRecordedExchange === false
+            ? "chat.exportRequestSuccessRebuiltOnly"
+            : "chat.exportRequestSuccess";
+      pushChatToast({ kind: "success", title: t(titleKey) });
     } catch (error) {
       pushChatToast({
         kind: "error",

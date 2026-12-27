@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { chromeSettingsSource } from "../../src/features/settings/source";
+import { chromeExtensionSource } from "../../src/features/shell/source";
 import { WelcomeApp } from "./App";
 
 vi.mock("../../src/features/settings/source", () => ({
@@ -205,5 +206,21 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     expect(
       screen.getByRole("heading", { name: "长期认知记忆与自动整理（默认开启）" }),
     ).toBeInTheDocument();
+  });
+
+  it("deep-links 管理记忆 and 配置搜索 directly to the memory and search Options targets", async () => {
+    const openSettingsSpy = vi
+      .spyOn(chromeExtensionSource, "openSettings")
+      .mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<WelcomeApp />);
+
+    await user.click(screen.getByText("进阶能力（可选，可随时在设置中开启）"));
+    await user.click(await screen.findByRole("button", { name: "去配置搜索" }));
+    await user.click(await screen.findByRole("button", { name: "管理记忆" }));
+
+    expect(openSettingsSpy).toHaveBeenNthCalledWith(1, { focus: "search" });
+    expect(openSettingsSpy).toHaveBeenNthCalledWith(2, { focus: "memory" });
+    openSettingsSpy.mockRestore();
   });
 });

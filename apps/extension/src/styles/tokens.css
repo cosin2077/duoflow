@@ -5067,10 +5067,10 @@ mark.wa-research-text.is-pending {
 .wa-sel-bar .wa-sel-bar-drag {
   position: relative;
   flex: none;
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
-  min-height: 24px;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--wa-radius-sm);
@@ -5088,11 +5088,9 @@ mark.wa-research-text.is-pending {
     border-color 120ms ease;
 }
 .wa-sel-bar .wa-sel-bar-disable {
-  order: 99;
   margin-inline-start: 2px;
 }
 .wa-sel-bar .wa-sel-bar-drag {
-  order: -1;
   margin-inline-end: 2px;
   cursor: grab;
   touch-action: none;
@@ -5155,11 +5153,23 @@ mark.wa-research-text.is-pending {
   opacity: 0.25;
   pointer-events: none;
 }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .wa-sel-bar .wa-sel-bar-disable,
   .wa-sel-bar .wa-sel-bar-drag {
     opacity: 0.92;
     pointer-events: auto;
+  }
+}
+@media (pointer: coarse) {
+  .wa-sel-bar button {
+    min-height: 44px;
+  }
+  .wa-sel-bar .wa-sel-bar-disable,
+  .wa-sel-bar .wa-sel-bar-drag {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 .wa-sel-bar.wa-selection-speech,
@@ -5817,8 +5827,8 @@ mark.wa-research-text.is-pending {
 .wa-xlate-error-hint {
   margin: 0;
   color: var(--wa-ink-soft);
-  font-size: var(--wa-font-xs);
-  line-height: 1.45;
+  font-size: var(--wa-font-sm);
+  line-height: 1.5;
 }
 .wa-xlate-error-actions {
   display: flex;
@@ -5828,7 +5838,8 @@ mark.wa-research-text.is-pending {
 }
 .wa-xlate-error-detail {
   margin-top: 2px;
-  font-size: var(--wa-font-2xs, 11px);
+  font-size: var(--wa-font-sm);
+  line-height: 1.5;
   color: var(--wa-ink-soft);
 }
 .wa-xlate-error-detail summary {
@@ -5842,7 +5853,8 @@ mark.wa-research-text.is-pending {
   white-space: pre-wrap;
   word-break: break-word;
   font-family: var(--wa-font-mono);
-  font-size: var(--wa-font-2xs, 11px);
+  font-size: var(--wa-font-sm);
+  line-height: 1.5;
 }
 .wa-xlate-promote {
   display: inline-flex;

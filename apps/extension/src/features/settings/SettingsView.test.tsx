@@ -19,6 +19,7 @@ import type { ServerSource } from "../server/source";
 import type { ServerHealth } from "../server/types";
 import { ProviderForm } from "./ProviderForm";
 import { SettingsView } from "./SettingsView";
+import { resolveOptionsFocus } from "./settings-registry";
 import type { SettingsSource } from "./source";
 
 afterEach(() => {
@@ -3134,5 +3135,89 @@ describe("Options overview shortcuts", () => {
     expect(optionsPageCss).toMatch(
       /\.wa-opt-search-input::-webkit-search-cancel-button[\s\S]*?display:\s*none;/u,
     );
+  });
+
+  it("deep-links memory and search targets directly to expanded, visible, and focused controls", async () => {
+    const memoryTarget = resolveOptionsFocus("memory");
+    expect(memoryTarget).toMatchObject({
+      initialCategory: "extensions",
+      initialExtensionSection: "memory",
+      initialElementId: "wa-cognitive-memory-toggle",
+      initialShowAdvanced: true,
+    });
+    const { unmount } = render(
+      <SettingsView {...memoryTarget} settingsSource={sourceFor(snapshot())} />,
+    );
+    const memoryToggle = await waitFor(() => {
+      const node = document.getElementById("wa-cognitive-memory-toggle");
+      if (!node) throw new Error("Expected #wa-cognitive-memory-toggle");
+      return node;
+    });
+    expect(memoryToggle).toBeVisible();
+    expect(document.activeElement).toBe(memoryToggle);
+    unmount();
+
+    const searchTarget = resolveOptionsFocus("search");
+    expect(searchTarget).toMatchObject({
+      initialCategory: "model",
+      initialSection: "provider",
+      initialElementId: "wa-provider-search-settings",
+      initialShowAdvanced: true,
+    });
+    render(<SettingsView {...searchTarget} settingsSource={sourceFor(snapshot())} />);
+    const searchFieldset = await waitFor(() => {
+      const node = document.getElementById("wa-provider-search-settings");
+      if (!node) throw new Error("Expected #wa-provider-search-settings");
+      return node;
+    });
+    expect(searchFieldset).toBeVisible();
+    const apiKeyInput = searchFieldset.querySelector("input");
+    expect(apiKeyInput).not.toBeNull();
+    expect(apiKeyInput).toBeVisible();
+  });
+
+  it("keeps the outer Server summary pill synchronized with ServerView across URL-only, live probe, and remote control", async () => {
+    const base = snapshot();
+    const initial = snapshot({
+      services: {
+        ...base.services,
+        server: {
+          ...base.services.server,
+          url: "http://127.0.0.1:8787",
+          authMode: "token",
+          token: "",
+          username: "stale-user",
+          password: "stale-password",
+        },
+      },
+      permissions: {
+        ...base.permissions,
+        remoteControl: {
+          ...base.permissions.remoteControl,
+          enabled: true,
+          acknowledgedAt: 1_700_000_000_000,
+        },
+      },
+    });
+    const user = userEvent.setup();
+    render(
+      <OptionsApp settingsSource={sourceFor(initial)} serverSource={serverSourceFor(initial)} />,
+    );
+    await user.click(screen.getByRole("button", { name: "服务与集成" }));
+
+    const summaryPill = document.querySelector(
+      '[data-service-disclosure="server"] > summary .wa-status-pill',
+    );
+    const innerStatus = document.querySelector("[data-server-view] .wa-service-status");
+    expect(summaryPill).not.toBeNull();
+    expect(innerStatus).not.toBeNull();
+    // Token mode with stale basic creds must NOT claim authenticated; both pill and inner status match.
+    expect(summaryPill).toHaveTextContent("未鉴权 · 未检测 · 远控已开");
+    expect(innerStatus).toHaveTextContent("未鉴权 · 未检测 · 远控已开");
+
+    // Live probe updates BOTH inner status and outer summary pill identically.
+    await user.click(await screen.findByRole("button", { name: "检测连接" }));
+    await waitFor(() => expect(summaryPill).toHaveTextContent("已连接 · 0.5.0 · 远控已开"));
+    expect(innerStatus).toHaveTextContent("已连接 · 0.5.0 · 远控已开");
   });
 });

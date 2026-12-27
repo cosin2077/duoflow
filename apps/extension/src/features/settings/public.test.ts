@@ -62,12 +62,35 @@ describe("public settings projection", () => {
     expect(PublicSettingsSnapshotSchema.parse(projected)).toEqual(projected);
     expect(projected.agent.skipSettingsCloseConfirmation).toBe(true);
     expect(projected.status.providerConfigured).toBe(true);
+    expect(projected.status.serverOrigin).toBe("https://server.example");
     expect(JSON.stringify(projected)).not.toMatch(
       /provider-secret|server-secret|search-secret|private/,
     );
     expect(projected).not.toHaveProperty("providers");
     expect(projected).not.toHaveProperty("permissions");
     expect(projected).not.toHaveProperty("services");
+
+    // Server origin strips path/query/credentials and omits invalid or blank URLs.
+    const withPathAndCreds = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      services: {
+        server: {
+          url: "https://user:pass@console.example:8443/duoflow/console?token=secret#frag",
+          authMode: "token",
+          token: "server-secret",
+          username: "",
+          password: "",
+        },
+      },
+    });
+    expect(projectPublicSettings(withPathAndCreds).status.serverOrigin).toBe(
+      "https://console.example:8443",
+    );
+    const blankServer = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      services: { server: { url: "", authMode: "token", token: "", username: "", password: "" } },
+    });
+    expect(projectPublicSettings(blankServer).status.serverOrigin).toBeUndefined();
   });
 
   it("persists starter templates and mini state without changing private configuration", async () => {

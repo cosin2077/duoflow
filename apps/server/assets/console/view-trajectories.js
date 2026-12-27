@@ -3330,6 +3330,20 @@ export function summarizeToolResultPreview(contentText, parsedJson = null) {
   return compact(contentText, 96);
 }
 
+function resolveToolLookupForMessage(toolLookup, m) {
+  if (!toolLookup || !m || m.role !== "tool") return null;
+  const internalId =
+    Array.isArray(m.toolCallIds) && typeof m.toolCallIds[0] === "string"
+      ? m.toolCallIds[0].trim()
+      : "";
+  const externalId = String(
+    m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "",
+  ).trim();
+  return (
+    (internalId && toolLookup.get(internalId)) || (externalId && toolLookup.get(externalId)) || null
+  );
+}
+
 function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
   const dialogueOnly = Boolean(options.dialogueOnly);
   const displayNumber = options.displayNumber ?? i + 1;
@@ -3349,7 +3363,7 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
     role === "tool"
       ? String(m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "")
       : "";
-  const toolLookupInfo = toolCallId && toolLookup ? toolLookup.get(toolCallId) : null;
+  const toolLookupInfo = resolveToolLookupForMessage(toolLookup, m);
   const resolvedToolName =
     role === "tool" ? String(m.toolResult?.name || m.name || toolLookupInfo?.name || "") : "";
   const emptyLabel =
@@ -3845,11 +3859,7 @@ function renderTimelineTab(doc, renderedId) {
       if (state.timelineFilter === "errors") {
         // Also surface messages with traceError / incompleteReason / unexecutedToolCalls / failed tool outputs
         messages.forEach((m, i) => {
-          const toolCallId =
-            m.role === "tool"
-              ? String(m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "")
-              : "";
-          const toolLookupInfo = toolCallId && toolLookup ? toolLookup.get(toolCallId) : null;
+          const toolLookupInfo = resolveToolLookupForMessage(toolLookup, m);
           if (
             m.traceError ||
             m.incompleteReason ||

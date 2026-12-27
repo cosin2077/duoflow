@@ -312,12 +312,37 @@ function parseToolJsonObject(content: unknown): Record<string, unknown> | null {
 
 function isFailedToolMessage(msg: CanonicalMessage): boolean {
   if (msg.role !== "tool") return false;
-  if (msg.toolResult?.status === "failed" || msg.traceError !== undefined) return true;
-  if (msg.status === "error" || msg.status === "aborted") return true;
+  const toolResultStatus = String(msg.toolResult?.status ?? "").toLowerCase();
+  const outerStatus = String(msg.status ?? "").toLowerCase();
+  if (
+    toolResultStatus === "failed" ||
+    toolResultStatus === "error" ||
+    toolResultStatus === "uncertain" ||
+    msg.traceError !== undefined
+  ) {
+    return true;
+  }
+  if (
+    outerStatus === "error" ||
+    outerStatus === "failed" ||
+    outerStatus === "aborted" ||
+    outerStatus === "uncertain"
+  ) {
+    return true;
+  }
   const parsedResult = parseToolJsonObject(msg.toolResult?.result);
   if (parsedResult?.ok === false) return true;
   const parsedContent = parseToolJsonObject(msg.content);
   return parsedContent?.ok === false;
+}
+
+interface ReconciledToolEntry {
+  runId: string;
+  internalId: string;
+  externalId: string;
+  name: string;
+  isFailure: boolean;
+  hasMessage: boolean;
 }
 
 function computeDiagnostics(input: {
@@ -331,7 +356,6 @@ function computeDiagnostics(input: {
   const toolCallRecords = conversationData?.toolCallRecords ?? [];
 
   let modelCalls = 0;
-  let toolCalls = 0;
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   let totalTokens = 0;
@@ -340,7 +364,6 @@ function computeDiagnostics(input: {
   let peakInputTokens = 0;
   let totalDurationMs = 0;
   let totalModelWorkMs = 0;
-  let toolFailureCount = 0;
   let modelErrorCount = 0;
   let abortedRunCount = 0;
   let failedRunCount = 0;
@@ -351,19 +374,114 @@ function computeDiagnostics(input: {
   let warmCacheDenominator = 0;
   let warmCacheReadTokens = 0;
 
-  const seenRunCallKeys = new Set<string>();
-  const seenBareCallIds = new Set<string>();
-  const markToolCallSeen = (runId: string | undefined, callId: string | undefined): boolean => {
-    const cleanCall = callId?.trim() || "";
-    const cleanRun = runId?.trim() || "";
-    if (!cleanCall) return false;
-    const scopedKey = cleanRun ? `${cleanRun}:${cleanCall}` : "";
-    if ((scopedKey && seenRunCallKeys.has(scopedKey)) || seenBareCallIds.has(cleanCall)) {
-      return true;
+  const toolEntries: ReconciledToolEntry[] = [];
+  const byScopedId = new Map<string, ReconciledToolEntry>();
+  const byUnscopedId = new Map<string, Set<ReconciledToolEntry>>();
+
+  const indexEntryId = (entry: ReconciledToolEntry, rawId: string | undefined): void => {
+    const cleanId = rawId?.trim() || "";
+    if (!cleanId) return;
+    if (entry.runId) {
+      byScopedId.set(`${entry.runId}:${cleanId}`, entry);
     }
-    if (scopedKey) seenRunCallKeys.add(scopedKey);
-    seenBareCallIds.add(cleanCall);
-    return false;
+    let set = byUnscopedId.get(cleanId);
+    if (!set) {
+      set = new Set();
+      byUnscopedId.set(cleanId, set);
+    }
+    set.add(entry);
+  };
+
+  const findEntry = (opts: {
+    runId?: string;
+    internalId?: string;
+    externalId?: string;
+    name?: string;
+    isFailure?: boolean;
+    fromMessage?: boolean;
+  }): ReconciledToolEntry | undefined => {
+    const cleanRun = opts.runId?.trim() || "";
+    const cleanInternal = opts.internalId?.trim() || "";
+    const cleanExternal = opts.externalId?.trim() || "";
+
+    if (cleanRun) {
+      if (cleanInternal) {
+        const hit = byScopedId.get(`${cleanRun}:${cleanInternal}`);
+        if (hit) return hit;
+      }
+      if (cleanExternal) {
+        const hit = byScopedId.get(`${cleanRun}:${cleanExternal}`);
+        if (hit) return hit;
+      }
+      return undefined;
+    }
+
+    const internalHits = cleanInternal ? byUnscopedId.get(cleanInternal) : undefined;
+    if (internalHits && internalHits.size === 1) {
+      return [...internalHits][0];
+    }
+    if (internalHits && internalHits.size > 1 && cleanExternal) {
+      const externalHits = byUnscopedId.get(cleanExternal);
+      if (externalHits) {
+        const narrowed = [...internalHits].filter((entry) => externalHits.has(entry));
+        if (narrowed.length === 1) return narrowed[0];
+      }
+    }
+    if (!internalHits?.size && cleanExternal) {
+      const externalHits = byUnscopedId.get(cleanExternal);
+      if (externalHits && externalHits.size === 1) {
+        return [...externalHits][0];
+      }
+    }
+
+    // Cautious legacy fallback when message has no internalId (toolCallIds absent)
+    // and no externalId alias matched: pair only with a unique unpaired same-name/outcome entry.
+    if (opts.fromMessage && !cleanInternal && opts.name) {
+      const cleanName = opts.name.trim();
+      const candidates = toolEntries.filter(
+        (entry) =>
+          !entry.hasMessage &&
+          !entry.externalId &&
+          entry.name === cleanName &&
+          entry.isFailure === Boolean(opts.isFailure),
+      );
+      if (candidates.length === 1) return candidates[0];
+    }
+    return undefined;
+  };
+
+  const mergeToolEvidence = (opts: {
+    runId?: string;
+    internalId?: string;
+    externalId?: string;
+    name?: string;
+    isFailure: boolean;
+    fromMessage?: boolean;
+  }): void => {
+    const cleanRun = opts.runId?.trim() || "";
+    const cleanInternal = opts.internalId?.trim() || "";
+    const cleanExternal = opts.externalId?.trim() || "";
+    const cleanName = opts.name?.trim() || "";
+    let entry = findEntry(opts);
+    if (!entry) {
+      entry = {
+        runId: cleanRun,
+        internalId: cleanInternal,
+        externalId: cleanExternal,
+        name: cleanName,
+        isFailure: opts.isFailure,
+        hasMessage: Boolean(opts.fromMessage),
+      };
+      toolEntries.push(entry);
+    } else {
+      if (!entry.internalId && cleanInternal) entry.internalId = cleanInternal;
+      if (!entry.externalId && cleanExternal) entry.externalId = cleanExternal;
+      if (!entry.name && cleanName) entry.name = cleanName;
+      if (opts.isFailure) entry.isFailure = true;
+      if (opts.fromMessage) entry.hasMessage = true;
+    }
+    indexEntryId(entry, cleanInternal);
+    indexEntryId(entry, cleanExternal);
   };
 
   for (const run of runs) {
@@ -373,7 +491,6 @@ function computeDiagnostics(input: {
     totalDurationMs += run.metrics.durationMs ?? run.durationMs ?? 0;
     totalModelWorkMs += run.metrics.modelWorkMs ?? 0;
     modelCalls += run.calls.length;
-    toolCalls += run.tools.length;
 
     for (const call of run.calls) {
       if (call.status === "error" || call.status === "interrupted") modelErrorCount += 1;
@@ -401,10 +518,21 @@ function computeDiagnostics(input: {
 
     const seenToolSignatures = new Set<string>();
     for (const tool of run.tools) {
-      markToolCallSeen(run.runId, tool.callId);
-      if (tool.status === "failed" || tool.status === "uncertain" || tool.errors.length > 0) {
-        toolFailureCount += 1;
-      }
+      const resultObj =
+        tool.result && typeof tool.result === "object" && !Array.isArray(tool.result)
+          ? (tool.result as Record<string, unknown>)
+          : null;
+      const isFailure =
+        tool.status === "failed" ||
+        tool.status === "uncertain" ||
+        resultObj?.ok === false ||
+        tool.errors.length > 0;
+      mergeToolEvidence({
+        runId: run.runId,
+        internalId: tool.callId,
+        name: tool.name,
+        isFailure,
+      });
       let sig = tool.name;
       try {
         sig = `${tool.name}:${JSON.stringify(tool.arguments ?? null)}`;
@@ -419,28 +547,37 @@ function computeDiagnostics(input: {
     }
   }
 
-  // Reconcile preflight-failed or unrecorded tool calls present in toolCallRecords / tool messages
-  // without duplicating tools already accounted for in run.tools and without fabricating durationMs.
+  // Reconcile ToolCall records (preserving runId + internal id <-> idempotencyKey alias linkage).
   for (const record of toolCallRecords) {
     if (!record || typeof record !== "object") continue;
-    const callId = record.id?.trim();
-    if (callId && markToolCallSeen(record.runId, callId)) continue;
-    toolCalls += 1;
     const status = String(record.status || "").toLowerCase();
-    if (status === "failed" || status === "error" || status === "uncertain") {
-      toolFailureCount += 1;
-    }
+    const isFailure = status === "failed" || status === "error" || status === "uncertain";
+    mergeToolEvidence({
+      runId: record.runId,
+      internalId: record.id,
+      externalId: record.idempotencyKey,
+      name: record.name,
+      isFailure,
+    });
   }
 
+  // Reconcile tool messages (linking message.toolCallIds[0] internal id and toolResult.toolCallId external id).
   for (const msg of messages) {
     if (msg.role !== "tool") continue;
-    const callId = msg.toolResult?.toolCallId?.trim();
-    if (callId && markToolCallSeen(undefined, callId)) continue;
-    toolCalls += 1;
-    if (isFailedToolMessage(msg)) {
-      toolFailureCount += 1;
-    }
+    const internalId =
+      Array.isArray(msg.toolCallIds) && msg.toolCallIds.length > 0 ? msg.toolCallIds[0] : undefined;
+    const externalId = msg.toolResult?.toolCallId;
+    mergeToolEvidence({
+      ...(internalId ? { internalId } : {}),
+      ...(externalId ? { externalId } : {}),
+      ...(msg.toolResult?.name ? { name: msg.toolResult.name } : {}),
+      isFailure: isFailedToolMessage(msg),
+      fromMessage: true,
+    });
   }
+
+  const toolCalls = toolEntries.length;
+  const toolFailureCount = toolEntries.reduce((sum, entry) => sum + (entry.isFailure ? 1 : 0), 0);
 
   const turnCount =
     messages.length > 0 ? messages.filter((msg) => msg.role === "user").length : runs.length;
@@ -557,6 +694,7 @@ function projectMessage(message: CanonicalMessage): Record<string, unknown> {
     ...(message.runDurationMs !== undefined ? { runDurationMs: message.runDurationMs } : {}),
     ...(message.usage ? { usage: message.usage } : {}),
     ...(message.contextSummary ? { contextSummary: message.contextSummary } : {}),
+    ...(message.toolCallIds?.length ? { toolCallIds: message.toolCallIds } : {}),
     ...(message.toolCalls?.length ? { toolCalls: message.toolCalls } : {}),
     ...(message.toolResult ? { toolResult: message.toolResult } : {}),
     ...(message.unexecutedToolCalls?.length
@@ -608,6 +746,7 @@ function projectToolCallRecord(toolCall: ToolCall): Record<string, unknown> {
     name: toolCall.name,
     status: toolCall.status,
     capability: toolCall.capability,
+    ...(toolCall.idempotencyKey ? { idempotencyKey: toolCall.idempotencyKey } : {}),
     ...(toolCall.approvalGrantId ? { approvalGrantId: toolCall.approvalGrantId } : {}),
     arguments: toolCall.arguments,
     ...(toolCall.observation !== undefined ? { observation: toolCall.observation } : {}),

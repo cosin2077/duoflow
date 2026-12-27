@@ -3354,6 +3354,118 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     expect(readyLiveButton.querySelector(".wa-composer-live-setup-dot")).toBeNull();
   });
 
+  it("resets configured Live after connect failure, retries exactly once on click, and keeps unbound Live enabled on restricted pages", async () => {
+    const user = userEvent.setup();
+    const sharedProps = props();
+    const liveConversationId = createId("conversation");
+    const activeSnapshot = snapshot(1, "running", ["Live 会话"], liveConversationId);
+    const liveRunId = activeSnapshot.run.id;
+    const startLive = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Live 握手超时"))
+      .mockResolvedValueOnce({
+        live: {
+          status: "active" as const,
+          conversationId: liveConversationId,
+          runId: liveRunId,
+          screenMode: "sharing" as const,
+          framesSent: 0,
+          turnsCompleted: 0,
+          toolCallsExecuted: 0,
+          duplicateToolCallsSkipped: 0,
+          microphoneEnabled: false,
+        },
+        snapshot: activeSnapshot,
+      });
+    const sharedAgentSource = source({ startLive });
+    const readinessSource = {
+      async load() {
+        return {
+          status: { providerConfigured: true },
+          liveVideoEnabled: true,
+          liveConfigured: true,
+        };
+      },
+    };
+
+    const { unmount } = render(
+      <SidePanelChat
+        {...sharedProps}
+        tabSource={tabs({ id: 1, title: "Example 页面", url: "https://example.test/" })}
+        agentSource={sharedAgentSource}
+        readinessSource={readinessSource}
+      />,
+    );
+
+    const liveButton = await screen.findByRole("button", {
+      name: "手动开启 Gemini Live 实时看屏会话（默认关麦）",
+    });
+    expect(liveButton).toBeEnabled();
+
+    await user.click(liveButton);
+    expect(startLive).toHaveBeenCalledTimes(1);
+
+    // Connect failure resets status back to idle and exposes a single-click Retry button.
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Live 握手超时");
+    expect(liveButton).toHaveAttribute("data-live-status", "idle");
+
+    const retryBtn = within(alert).getByRole("button", { name: "重试" });
+    await user.click(retryBtn);
+
+    // Retry triggers startLive exactly once (total 2 calls) and transitions cleanly to active.
+    await waitFor(() => expect(startLive).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: "结束 Live" })).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    unmount();
+
+    // Unbound Live on a restricted chrome:// page must remain enabled and invoke startLive cleanly.
+    const baseUnbound = snapshot(99, "running", ["无页面 Live 会话"], createId("conversation"));
+    const unboundSnapshot: AgentSessionSnapshot = {
+      ...baseUnbound,
+      run: {
+        ...baseUnbound.run,
+        target: undefined,
+      },
+    };
+    const unboundStartLive = vi.fn().mockResolvedValueOnce({
+      live: {
+        status: "active" as const,
+        conversationId: unboundSnapshot.conversation.id,
+        runId: unboundSnapshot.run.id,
+        screenMode: "unbound" as const,
+        framesSent: 0,
+        turnsCompleted: 0,
+        toolCallsExecuted: 0,
+        duplicateToolCallsSkipped: 0,
+        microphoneEnabled: false,
+      },
+      snapshot: unboundSnapshot,
+    });
+    render(
+      <SidePanelChat
+        {...props()}
+        tabSource={tabs({ id: 99, title: "扩展程序", url: "chrome://extensions/" })}
+        agentSource={source({ startLive: unboundStartLive })}
+        readinessSource={readinessSource}
+      />,
+    );
+
+    const unboundLiveBtn = await screen.findByRole("button", {
+      name: "手动开启 Gemini Live 实时看屏会话（默认关麦）",
+    });
+    expect(unboundLiveBtn).toBeEnabled();
+    await user.click(unboundLiveBtn);
+    await waitFor(() => expect(unboundStartLive).toHaveBeenCalledTimes(1));
+    expect(unboundStartLive).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: expect.any(String) }),
+    );
+    expect(unboundStartLive.mock.calls[0]?.[0]).not.toHaveProperty("runId");
+    expect(await screen.findByRole("button", { name: "结束 Live" })).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("flushes debounced unsent draft on unmount and restores it across Side Panel reopen and extension disable/enable", async () => {
     const sharedProps = props();
     const sessionStore: Record<string, unknown> = {};

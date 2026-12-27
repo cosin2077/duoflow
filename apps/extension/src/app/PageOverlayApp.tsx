@@ -68,21 +68,36 @@ export interface PageOverlayAppProps {
  * Explicitly recognize DuoFlow's own Server Console pages so we only suppress
  * the redundant floating page FAB there without affecting ordinary websites,
  * whole domains, or SidePanel / toolbar entrypoints.
+ *
+ * Requires BOTH:
+ * 1. Exact origin match against the user's configured DuoFlow Server URL, and
+ * 2. Confirmed DuoFlow Server Console page markers (`duoflow-console-app=server-console`,
+ *    matching `duoflow-console-base` path prefix, and Console shell/boot DOM).
  */
 export function isDuoFlowServerConsolePage(
+  configuredServerOrigin?: string,
   doc: Document | undefined = typeof document === "undefined" ? undefined : document,
+  pageLocation: Pick<Location, "origin" | "pathname"> | undefined = typeof location === "undefined"
+    ? undefined
+    : location,
 ): boolean {
-  if (!doc) return false;
-  const baseMeta = doc.querySelector('meta[name="duoflow-console-base"]');
-  if (!baseMeta) return false;
-  if (doc.querySelector('meta[name="duoflow-console-app"][content="server-console"]')) {
-    return true;
-  }
-  const hasConsoleShell = Boolean(
-    doc.querySelector("#df-app, .df-shell, .df-layout, [data-duoflow-console='server-console']"),
+  if (!doc || !configuredServerOrigin || !pageLocation) return false;
+  if (pageLocation.origin !== configuredServerOrigin) return false;
+  const appMeta = doc.querySelector<HTMLMetaElement>(
+    'meta[name="duoflow-console-app"][content="server-console"]',
   );
-  const hasConsoleTitle = /duoflow/iu.test(doc.title || "");
-  return hasConsoleShell || hasConsoleTitle;
+  const baseMeta = doc.querySelector<HTMLMetaElement>('meta[name="duoflow-console-base"]');
+  if (!appMeta || !baseMeta) return false;
+  const rawBase = (baseMeta.getAttribute("content") ?? "").trim();
+  if (!rawBase.startsWith("/")) return false;
+  const base = rawBase.replace(/\/+$/u, "");
+  const pathname = pageLocation.pathname || "/";
+  if (base && pathname !== base && !pathname.startsWith(`${base}/`)) return false;
+  return Boolean(
+    doc.querySelector(
+      "#df-toast-stack, #df-app, .df-shell, .df-layout, .df-boot, [data-duoflow-console='server-console']",
+    ),
+  );
 }
 
 export function PageOverlayApp({
@@ -308,7 +323,7 @@ export function PageOverlayApp({
   const hasBlockingOverlayModal =
     confirmDisableToolbarOpen ||
     Boolean(editingAnnotation || managingAnnotationId || captureCtrl.captureFrame);
-  const suppressFabOnConsole = isDuoFlowServerConsolePage();
+  const suppressFabOnConsole = isDuoFlowServerConsolePage(shell.configuredServerOrigin);
 
   return (
     <div ref={rootRef} className="wa-root wa-page-overlay-root" data-duoflow-owned="">

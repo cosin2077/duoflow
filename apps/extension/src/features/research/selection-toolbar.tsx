@@ -90,6 +90,46 @@ function currentDocumentRange(doc: Document | undefined): Range | undefined {
 
 const DRAG_START_THRESHOLD_PX = 3;
 
+function isActiveVisibleModal(element: Element): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  if (
+    element.hidden ||
+    element.getAttribute("aria-hidden") === "true" ||
+    element.hasAttribute("inert")
+  ) {
+    return false;
+  }
+  if (element.tagName === "DIALOG" && !element.hasAttribute("open")) {
+    return false;
+  }
+  if (element.closest("[hidden], [aria-hidden='true'], [inert]")) {
+    return false;
+  }
+  const doc = element.ownerDocument;
+  const win = doc.defaultView;
+  if (win) {
+    const style = win.getComputedStyle(element);
+    if (
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      style.visibility === "collapse"
+    ) {
+      return false;
+    }
+    if (Number.parseFloat(style.opacity) === 0 && style.pointerEvents === "none") {
+      return false;
+    }
+    const hasRealLayout =
+      doc.documentElement.getBoundingClientRect().width > 0 ||
+      (doc.body?.getBoundingClientRect().width ?? 0) > 0;
+    if (hasRealLayout) {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return false;
+    }
+  }
+  return true;
+}
+
 export function SelectionBar({
   ariaLabel,
   range,
@@ -162,7 +202,10 @@ export function SelectionBar({
 
   useLayoutEffect(() => {
     if (focusPrimary && !suspended) {
-      barRef.current?.querySelector("button")?.focus({ preventScroll: true });
+      const firstAction =
+        barRef.current?.querySelector<HTMLButtonElement>("button:not(.wa-sel-bar-drag)") ??
+        barRef.current?.querySelector<HTMLButtonElement>("button");
+      firstAction?.focus({ preventScroll: true });
     }
   }, [focusPrimary, suspended]);
 
@@ -206,10 +249,17 @@ export function SelectionBar({
     const doc = bar.ownerDocument;
     const rootNode = bar.getRootNode();
     const hasOpenModal = () => {
-      if (rootNode instanceof ShadowRoot && rootNode.querySelector('[aria-modal="true"]')) {
-        return true;
+      if (rootNode instanceof ShadowRoot) {
+        const shadowModals = rootNode.querySelectorAll('[aria-modal="true"]');
+        for (const modal of shadowModals) {
+          if (isActiveVisibleModal(modal)) return true;
+        }
       }
-      return Boolean(doc.querySelector('[aria-modal="true"]'));
+      const docModals = doc.querySelectorAll('[aria-modal="true"]');
+      for (const modal of docModals) {
+        if (isActiveVisibleModal(modal)) return true;
+      }
+      return false;
     };
     let enteredFromPage = false;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -224,7 +274,9 @@ export function SelectionBar({
         return;
       }
       if (event.key === "Tab" && !event.shiftKey && fromPage && !enteredFromPage) {
-        const first = bar.querySelector<HTMLButtonElement>("button");
+        const first =
+          bar.querySelector<HTMLButtonElement>("button:not(.wa-sel-bar-drag)") ??
+          bar.querySelector<HTMLButtonElement>("button");
         if (!first) return;
         event.preventDefault();
         enteredFromPage = true;
@@ -437,7 +489,6 @@ export function SelectionBar({
         }
       }}
     >
-      {children}
       {onOffsetChange ? (
         <button
           type="button"
@@ -464,6 +515,7 @@ export function SelectionBar({
           <Move size={10} strokeWidth={2.2} aria-hidden="true" />
         </button>
       ) : null}
+      {children}
     </div>
   );
 }

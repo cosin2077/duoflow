@@ -560,6 +560,7 @@ export const PublicSettingsStatusSchema = z
     enhancedControlEnabled: z.boolean(),
     companionEnabled: z.boolean(),
     driveConfigured: z.boolean(),
+    serverOrigin: z.string().optional(),
   })
   .strict();
 

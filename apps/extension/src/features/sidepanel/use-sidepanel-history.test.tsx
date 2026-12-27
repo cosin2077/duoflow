@@ -12,12 +12,13 @@ import { useSidePanelHistory } from "./use-sidepanel-history";
 
 function makeSnapshot(input: {
   conversationId: AgentSessionSnapshot["conversation"]["id"];
+  runId?: AgentSessionSnapshot["run"]["id"];
   title: string;
   createdAt: number;
   revision: number;
   pinnedAt?: number;
 }): AgentSessionSnapshot {
-  const runId = createId("run");
+  const runId = input.runId ?? createId("run");
   return {
     conversation: ConversationSchema.parse({
       id: input.conversationId,
@@ -45,17 +46,21 @@ function makeSnapshot(input: {
 }
 
 describe("useSidePanelHistory pin/unpin ordering and stale snapshot guard", () => {
-  it("reorders immediately on pin and unpin while ignoring stale out-of-order snapshots", () => {
+  it("reorders immediately on pin and unpin for the same runId while ignoring stale lower-revision snapshots", () => {
     const convOlderId = createId("conversation");
     const convNewerId = createId("conversation");
+    const olderRunId = createId("run");
+    const newerRunId = createId("run");
     const olderInitial = makeSnapshot({
       conversationId: convOlderId,
+      runId: olderRunId,
       title: "Older Session",
       createdAt: 1000,
       revision: 1,
     });
     const newerInitial = makeSnapshot({
       conversationId: convNewerId,
+      runId: newerRunId,
       title: "Newer Session",
       createdAt: 2000,
       revision: 1,
@@ -80,9 +85,10 @@ describe("useSidePanelHistory pin/unpin ordering and stale snapshot guard", () =
       convOlderId,
     ]);
 
-    // 1. Pin older conversation (revision 2) -> immediately moves to top
+    // 1. Pin older conversation with the SAME runId (revision 2) -> immediately moves to top
     const olderPinned = makeSnapshot({
       conversationId: convOlderId,
+      runId: olderRunId,
       title: "Older Session",
       createdAt: 1000,
       revision: 2,
@@ -95,9 +101,10 @@ describe("useSidePanelHistory pin/unpin ordering and stale snapshot guard", () =
       convOlderId,
       convNewerId,
     ]);
+    expect(result.current.conversationItems[0]?.runId).toBe(olderRunId);
     expect(result.current.conversationItems[0]?.pinnedAt).toBe(3000);
 
-    // 2. Out-of-order stale unpinned snapshot (revision 1) must be ignored
+    // 2. Late out-of-order stale unpinned snapshot with the SAME runId (revision 1) must be ignored
     act(() => {
       result.current.replaceHistoryEntry(olderInitial);
     });
@@ -107,9 +114,10 @@ describe("useSidePanelHistory pin/unpin ordering and stale snapshot guard", () =
     ]);
     expect(result.current.conversationItems[0]?.pinnedAt).toBe(3000);
 
-    // 3. Unpin older conversation (revision 3, pinnedAt undefined) -> immediately restores recency order
+    // 3. Unpin older conversation with the SAME runId (revision 3, pinnedAt undefined) -> immediately restores recency order
     const olderUnpinned = makeSnapshot({
       conversationId: convOlderId,
+      runId: olderRunId,
       title: "Older Session",
       createdAt: 1000,
       revision: 3,
@@ -121,6 +129,7 @@ describe("useSidePanelHistory pin/unpin ordering and stale snapshot guard", () =
       convNewerId,
       convOlderId,
     ]);
+    expect(result.current.conversationItems[1]?.runId).toBe(olderRunId);
     expect(result.current.conversationItems[1]?.pinnedAt).toBeUndefined();
   });
 });

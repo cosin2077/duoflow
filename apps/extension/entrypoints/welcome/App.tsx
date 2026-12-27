@@ -350,7 +350,9 @@ export function WelcomeApp() {
                   className="wa-welcome-quiet"
                   onClick={() => {
                     setSettingsError(false);
-                    void chromeExtensionSource.openSettings().catch(() => setSettingsError(true));
+                    void chromeExtensionSource
+                      .openSettings({ focus: "memory" })
+                      .catch(() => setSettingsError(true));
                   }}
                 >
                   {t("welcome.unlockMemoryManage")}
@@ -382,7 +384,7 @@ export function WelcomeApp() {
                     onClick={() => {
                       setSettingsError(false);
                       void chromeExtensionSource
-                        .openSettings({ focus: "model" })
+                        .openSettings({ focus: "search" })
                         .catch(() => setSettingsError(true));
                     }}
                   >

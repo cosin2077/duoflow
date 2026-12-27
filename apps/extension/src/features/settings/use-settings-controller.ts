@@ -86,7 +86,7 @@ export function useSettingsController({
   initialSection?: string | undefined;
   initialSiteContext?: SettingsContext | undefined;
   initialTrajectoryManagerOpen: boolean;
-  initialExtensionSection?: "tools" | undefined;
+  initialExtensionSection?: "tools" | "memory" | undefined;
   initialElementId?: string | undefined;
   initialShowAdvanced?: boolean | undefined;
   onClose?: (() => void) | undefined;
