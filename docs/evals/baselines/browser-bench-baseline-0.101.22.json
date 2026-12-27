@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "suite": "browser-control-bench",
+  "generatedAt": "2026-12-27T11:26:04.159Z",
+  "gitSha": "23ea980b",
+  "buildId": "d91c8d343f0bcdab",
+  "extensionVersion": "0.101.22",
+  "model": null,
+  "summary": {
+    "total": 16,
+    "passed": 16,
+    "failed": 0,
+    "passRate": 1,
+    "medianElapsedMs": 1721,
+    "p95ElapsedMs": 2514,
+    "avgSnapshotBytes": 949.27,
+    "avgSnapshotTokens": 237.73,
+    "avgToolCalls": 3.06,
+    "avgLlmTurns": 4.06,
+    "byPhase": {
+      "P0": {
+        "total": 14,
+        "passed": 14,
+        "passRate": 1
+      },
+      "P1": {
+        "total": 1,
+        "passed": 1,
+        "passRate": 1
+      },
+      "P2": {
+        "total": 1,
+        "passed": 1,
+        "passRate": 1
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "sensitive-input-top",
+      "phase": "P0",
+      "category": "input",
+      "passed": true,
+      "elapsedMs": 2225,
+      "snapshotBytes": 447,
+      "snapshotTokens": 112,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "constrained-date-time",
+      "phase": "P0",
+      "category": "input",
+      "passed": true,
+      "elapsedMs": 1817,
+      "snapshotBytes": 519,
+      "snapshotTokens": 130,
+      "toolCalls": 5,
+      "llmTurns": 6,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "clear-input-empty",
+      "phase": "P0",
+      "category": "input",
+      "passed": true,
+      "elapsedMs": 1712,
+      "snapshotBytes": 364,
+      "snapshotTokens": 91,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "combobox-focus-redirect",
+      "phase": "P0",
+      "category": "input",
+      "passed": true,
+      "elapsedMs": 1574,
+      "snapshotBytes": 397,
+      "snapshotTokens": 100,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "shadow-dom-hit-click",
+      "phase": "P0",
+      "category": "click",
+      "passed": true,
+      "elapsedMs": 1037,
+      "snapshotBytes": 323,
+      "snapshotTokens": 81,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "occluded-cookie-banner",
+      "phase": "P0",
+      "category": "click",
+      "passed": true,
+      "elapsedMs": 1312,
+      "snapshotBytes": 358,
+      "snapshotTokens": 90,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "select-fuzzy-and-options",
+      "phase": "P0",
+      "category": "select",
+      "passed": true,
+      "elapsedMs": 2514,
+      "snapshotBytes": 463,
+      "snapshotTokens": 116,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "css-hover-menu",
+      "phase": "P0",
+      "category": "hover",
+      "passed": true,
+      "elapsedMs": 1781,
+      "snapshotBytes": 343,
+      "snapshotTokens": 86,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "inner-container-scroll",
+      "phase": "P0",
+      "category": "scroll",
+      "passed": true,
+      "elapsedMs": 1958,
+      "snapshotBytes": 594,
+      "snapshotTokens": 149,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "double-click-counter",
+      "phase": "P0",
+      "category": "click",
+      "passed": true,
+      "elapsedMs": 1071,
+      "snapshotBytes": 310,
+      "snapshotTokens": 78,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "js-dialog-confirm",
+      "phase": "P0",
+      "category": "dialog",
+      "passed": true,
+      "elapsedMs": 1238,
+      "snapshotBytes": 325,
+      "snapshotTokens": 82,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "bottom-modal-truncation",
+      "phase": "P0",
+      "category": "perception",
+      "passed": true,
+      "elapsedMs": 1418,
+      "snapshotBytes": 8752,
+      "snapshotTokens": 2188,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {
+        "hasPortalBtn": true
+      }
+    },
+    {
+      "id": "hidden-file-input",
+      "phase": "P0",
+      "category": "perception",
+      "passed": true,
+      "elapsedMs": 2077,
+      "snapshotBytes": 386,
+      "snapshotTokens": 97,
+      "toolCalls": 3,
+      "llmTurns": 4,
+      "error": null,
+      "metrics": {
+        "hasHiddenFile": true
+      }
+    },
+    {
+      "id": "background-tab-click-latency",
+      "phase": "P0",
+      "category": "background",
+      "passed": true,
+      "elapsedMs": 1931,
+      "snapshotBytes": 337,
+      "snapshotTokens": 85,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {
+        "clickElapsedMs": 1056
+      }
+    },
+    {
+      "id": "spa-async-settle-and-diff",
+      "phase": "P1",
+      "category": "settle",
+      "passed": true,
+      "elapsedMs": 1721,
+      "snapshotBytes": 321,
+      "snapshotTokens": 81,
+      "toolCalls": 2,
+      "llmTurns": 3,
+      "error": null,
+      "metrics": {}
+    },
+    {
+      "id": "virtual-scroll-read",
+      "phase": "P2",
+      "category": "read",
+      "passed": true,
+      "elapsedMs": 2432,
+      "snapshotBytes": null,
+      "snapshotTokens": null,
+      "toolCalls": 4,
+      "llmTurns": 5,
+      "error": null,
+      "metrics": {}
+    }
+  ]
+}
