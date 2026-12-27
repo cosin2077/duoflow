@@ -24,9 +24,9 @@
 </p>
 
 > [!TIP]
-> **推荐阅读 · 深度复盘**：过去一年把 DuoFlow 从底层 16 个浏览器原语一路推进到 WebArena Hard 90.0% / Online-Mind2Web 88.3%，并接入实时视频流与 Gemini Live 双工通道的近两万字工程复盘——拆解 Browser Use 与 Computer Use 三次范式转移与 Omni 原生多模态实时流实战：
-> - **GitHub Blog 长文版**：[从 Browser Use 到 Computer Use：一次次被掀翻牌桌后，我看到的范式转移](https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md)
-> - **微信公众号版**：[点击阅读公众号排版全文](https://mp.weixin.qq.com/s/vv3ZGCOfx0oB8PQTc47NMg)
+> **推荐阅读**：
+> - **GitHub Blog 长文版**：[万字长文 | 从 RPA、Code-Act 到 Skydive 与 Gemini Live：Browser Use 与 Computer Use 的三次范式转移](https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md)
+> - **微信公众号版**：[点击阅读公众号全文](https://mp.weixin.qq.com/s/vv3ZGCOfx0oB8PQTc47NMg)
 
 ---
 
