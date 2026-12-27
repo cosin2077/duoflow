@@ -190,6 +190,100 @@ export function extractSystemPromptEntry(key, val) {
   return { hash: key, chars: fallback.length, text: fallback };
 }
 
+export function extractToolDefinitionItems(tools) {
+  if (!Array.isArray(tools) || tools.length === 0) return [];
+  const expanded = [];
+  for (const raw of tools) {
+    if (!raw || typeof raw !== "object") continue;
+    if (Array.isArray(raw.functionDeclarations)) {
+      for (const decl of raw.functionDeclarations) {
+        if (decl && typeof decl === "object") {
+          expanded.push({ raw: decl, fn: decl, type: decl.type || "function" });
+        }
+      }
+      continue;
+    }
+    const fn = raw.function && typeof raw.function === "object" ? raw.function : raw;
+    expanded.push({
+      raw,
+      fn,
+      type: typeof raw.type === "string" && raw.type ? raw.type : "function",
+    });
+  }
+
+  return expanded.map(({ raw, fn, type }, index) => {
+    const name =
+      (typeof fn.name === "string" && fn.name) ||
+      (typeof raw.name === "string" && raw.name) ||
+      `tool_${index + 1}`;
+    const description =
+      (typeof fn.description === "string" && fn.description) ||
+      (typeof raw.description === "string" && raw.description) ||
+      "";
+    const schema =
+      (fn.parameters && typeof fn.parameters === "object" && fn.parameters) ||
+      (raw.parameters && typeof raw.parameters === "object" && raw.parameters) ||
+      (fn.input_schema && typeof fn.input_schema === "object" && fn.input_schema) ||
+      (raw.input_schema && typeof raw.input_schema === "object" && raw.input_schema) ||
+      null;
+    const requiredSet = new Set(
+      Array.isArray(schema?.required) ? schema.required.filter((r) => typeof r === "string") : [],
+    );
+    const propsObj =
+      schema?.properties && typeof schema.properties === "object" ? schema.properties : null;
+    const properties = propsObj
+      ? Object.entries(propsObj).map(([propName, propDef]) => {
+          const def = propDef && typeof propDef === "object" ? propDef : {};
+          let propType = "";
+          if (Array.isArray(def.type)) {
+            propType = def.type.join(" | ");
+          } else if (typeof def.type === "string") {
+            propType = def.type;
+          } else if (Array.isArray(def.anyOf)) {
+            propType = def.anyOf
+              .map((opt) =>
+                opt && typeof opt === "object" && typeof opt.type === "string" ? opt.type : "",
+              )
+              .filter(Boolean)
+              .join(" | ");
+          } else if (Array.isArray(def.oneOf)) {
+            propType = def.oneOf
+              .map((opt) =>
+                opt && typeof opt === "object" && typeof opt.type === "string" ? opt.type : "",
+              )
+              .filter(Boolean)
+              .join(" | ");
+          }
+          if (
+            propType === "array" &&
+            def.items &&
+            typeof def.items === "object" &&
+            typeof def.items.type === "string"
+          ) {
+            propType = `${def.items.type}[]`;
+          }
+          const enumValues = Array.isArray(def.enum) ? def.enum.map((v) => String(v)) : [];
+          return {
+            name: propName,
+            type: propType || "any",
+            required: requiredSet.has(propName),
+            description: typeof def.description === "string" ? def.description : "",
+            enumValues,
+          };
+        })
+      : [];
+    return {
+      index,
+      name,
+      type,
+      description,
+      schema,
+      properties,
+      raw,
+    };
+  });
+}
+
 export function extractToolSetEntry(key, val) {
   if (Array.isArray(val)) {
     const names = val.map((item) => item?.name || item?.function?.name || "").filter(Boolean);

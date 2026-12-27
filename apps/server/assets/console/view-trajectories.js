@@ -16,6 +16,7 @@ import {
   detectRepeatedToolCalls,
   extractDialogueMessages,
   extractSystemPromptEntry,
+  extractToolDefinitionItems,
   extractToolSetEntry,
   getToolCallErrorValue,
   isGhostModelCall,
@@ -142,6 +143,7 @@ const state = {
   largeTextRegistry: new Map(),
   lazyDetailRenderers: new Map(),
   copyTextRegistry: new Map(),
+  toolSetRegistry: new Map(),
   copySeq: 0,
   lastContainer: null,
   lastCtx: null,
@@ -181,6 +183,7 @@ function clearInspectorRegistries() {
   state.largeTextRegistry.clear();
   state.lazyDetailRenderers.clear();
   state.copyTextRegistry.clear();
+  state.toolSetRegistry.clear();
   state.timelineItems = [];
   state.timelineRenderedCount = 0;
 }
@@ -2496,6 +2499,43 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
         return;
       }
 
+      // 2b. Interactive Tool Definition selection inside Tool Sets / Payload hidden tools
+      const toolPillBtn = target.closest("[data-toolset-key][data-tool-idx]");
+      if (toolPillBtn) {
+        e.stopPropagation();
+        const tsKey = toolPillBtn.getAttribute("data-toolset-key") || "";
+        const rawIdx = toolPillBtn.getAttribute("data-tool-idx") || "all";
+        const entry = state.toolSetRegistry.get(tsKey);
+        const viewer = toolPillBtn.closest(`[data-toolset-viewer="${CSS.escape(tsKey)}"]`);
+        if (!entry || !viewer) return;
+        const alreadyActive = toolPillBtn.classList.contains("is-active");
+        const nextIdx = alreadyActive && rawIdx !== "all" ? "all" : rawIdx;
+        viewer.querySelectorAll("[data-toolset-key][data-tool-idx]").forEach((btn) => {
+          const isMatch = (btn.getAttribute("data-tool-idx") || "all") === nextIdx;
+          btn.classList.toggle("is-active", isMatch);
+          btn.setAttribute("aria-pressed", isMatch ? "true" : "false");
+        });
+        const panel = viewer.querySelector(".df-toolset-panel");
+        if (panel) {
+          if (nextIdx === "all") {
+            panel.innerHTML = renderTruncatablePre(
+              entry.rawJson,
+              `${entry.detKey}:pre`,
+              6000,
+              "df-pre",
+              t("traj.showFullRawJson"),
+            );
+          } else {
+            const idxNum = Number(nextIdx);
+            const toolItem = Number.isInteger(idxNum) ? entry.items[idxNum] : null;
+            if (toolItem) {
+              panel.innerHTML = renderToolDefCardHtml(toolItem, tsKey);
+            }
+          }
+        }
+        return;
+      }
+
       // 3. Timeline filter chips & reset
       const tlFilterBtn = target.closest("[data-tl-filter]");
       if (tlFilterBtn) {
@@ -4066,6 +4106,108 @@ function renderDiagnosticsTab(doc, renderedId) {
   `;
 }
 
+export function renderToolDefCardHtml(item, toolsetKey) {
+  const rawJson = prettyJson(item.raw);
+  const copyKey = registerCopyText(rawJson);
+  const paramHtml =
+    item.properties.length > 0
+      ? `
+        <div>
+          <div class="df-tool-def-section-label">${esc(t("traj.toolParameters"))} (${item.properties.length})</div>
+          <div class="df-tool-param-list">
+            ${item.properties
+              .map(
+                (prop) => `
+                  <div class="df-tool-param-row">
+                    <div class="df-tool-param-head">
+                      <strong class="mono">${esc(prop.name)}</strong>
+                      <span class="df-pill mono">${esc(prop.type)}</span>
+                      ${prop.required ? `<span class="df-pill df-pill-amber">${esc(t("traj.toolRequired"))}</span>` : ""}
+                      ${
+                        prop.enumValues.length > 0 && prop.enumValues.length <= 8
+                          ? `<span class="muted mono" style="font-size:11px">${esc(prop.enumValues.join(" | "))}</span>`
+                          : ""
+                      }
+                    </div>
+                    ${prop.description ? `<div class="df-tool-param-desc">${esc(prop.description)}</div>` : ""}
+                  </div>
+                `,
+              )
+              .join("")}
+          </div>
+        </div>
+      `
+      : item.schema
+        ? `<div class="muted" style="font-size:12px">${esc(t("traj.toolNoParameters"))}</div>`
+        : "";
+
+  return `
+    <div class="df-tool-def-card" data-tool-def-name="${esc(item.name)}">
+      <div class="df-tool-def-head">
+        <span class="df-tool-def-name mono">${esc(item.name)}</span>
+        ${item.type ? `<span class="df-pill mono">${esc(item.type)}</span>` : ""}
+        <span class="muted mono" style="font-size:11.5px">${formatNumber(rawJson.length)} ${esc(t("traj.charsUnit"))}</span>
+        <div class="df-tool-def-actions">
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}">${icon("copy")}<span>${esc(t("traj.toolCopyDef"))}</span></button>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-toolset-key="${esc(toolsetKey)}" data-tool-idx="all">${esc(t("traj.toolAllJson"))}</button>
+        </div>
+      </div>
+      <div class="df-tool-def-body">
+        ${item.description ? `<p class="df-tool-def-desc">${esc(item.description)}</p>` : ""}
+        ${paramHtml}
+        <div>
+          <div class="df-tool-def-section-label">${esc(t("traj.toolRawSchema"))}</div>
+          <pre class="df-pre">${esc(rawJson)}</pre>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderToolSetViewer({ key, tools, names, rawJson, showCopyAll = false }) {
+  const items = extractToolDefinitionItems(tools);
+  const copyAllBtn = showCopyAll
+    ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(registerCopyText(rawJson))}" style="flex-shrink:0">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>`
+    : "";
+
+  if (items.length === 0) {
+    return `
+      ${
+        names.length > 0 || showCopyAll
+          ? `<div class="df-toolset-toolbar" style="margin:0 0 8px">
+              <div class="df-signal-row" style="margin:0;flex:1">
+                ${names.map((n) => `<span class="df-pill mono">${esc(n)}</span>`).join("")}
+              </div>
+              ${copyAllBtn}
+            </div>`
+          : ""
+      }
+      ${renderTruncatablePre(rawJson, `${key}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
+    `;
+  }
+
+  state.toolSetRegistry.set(key, { items, rawJson, detKey: key });
+  return `
+    <div class="df-toolset-viewer" data-toolset-viewer="${esc(key)}">
+      <div class="df-toolset-toolbar">
+        <div class="df-signal-row" style="margin:0;flex:1" role="group" aria-label="${esc(t("traj.toolClickHint"))}">
+          <button type="button" class="df-pill df-pill-action df-tool-pill is-active" data-toolset-key="${esc(key)}" data-tool-idx="all" aria-pressed="true">${esc(t("traj.toolAllJson"))} (${items.length})</button>
+          ${items
+            .map(
+              (item) =>
+                `<button type="button" class="df-pill df-pill-action df-tool-pill mono" data-toolset-key="${esc(key)}" data-tool-idx="${item.index}" aria-pressed="false">${esc(item.name)}</button>`,
+            )
+            .join("")}
+        </div>
+        ${copyAllBtn}
+      </div>
+      <div class="df-toolset-panel">
+        ${renderTruncatablePre(rawJson, `${key}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
+      </div>
+    </div>
+  `;
+}
+
 function renderDefsTab(doc, renderedId) {
   const defs = doc.contextDefinitions;
   const promptEntries =
@@ -4191,16 +4333,13 @@ function renderDefsTab(doc, renderedId) {
                       `,
                       renderBody: () => {
                         const text = prettyJson(entry.tools);
-                        return `
-                          ${
-                            entry.names.length > 0
-                              ? `<div class="df-signal-row" style="margin:0 0 8px">
-                                  ${entry.names.map((n) => `<span class="df-pill mono">${esc(n)}</span>`).join("")}
-                                </div>`
-                              : ""
-                          }
-                          ${renderTruncatablePre(text, `${detKey}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
-                        `;
+                        return renderToolSetViewer({
+                          key: detKey,
+                          tools: entry.tools,
+                          names: entry.names,
+                          rawJson: text,
+                          showCopyAll: true,
+                        });
                       },
                     });
                   })
@@ -4332,20 +4471,13 @@ function renderLatestPayloadTab(doc, renderedId) {
             `,
             renderBody: () => {
               const toolsJson = prettyJson(toolsSummary.tools);
-              const copyKey = registerCopyText(toolsJson);
-              return `
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-                  ${
-                    toolsSummary.names.length > 0
-                      ? `<div class="df-signal-row" style="margin:0;flex:1">
-                          ${toolsSummary.names.map((n) => `<span class="df-pill mono">${esc(n)}</span>`).join("")}
-                        </div>`
-                      : `<span></span>`
-                  }
-                  <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(copyKey)}" style="flex-shrink:0">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
-                </div>
-                ${renderTruncatablePre(toolsJson, `${detKey}:pre`, 6000, "df-pre", t("traj.showFullRawJson"))}
-              `;
+              return renderToolSetViewer({
+                key: detKey,
+                tools: toolsSummary.tools,
+                names: toolsSummary.names,
+                rawJson: toolsJson,
+                showCopyAll: true,
+              });
             },
           });
         })()

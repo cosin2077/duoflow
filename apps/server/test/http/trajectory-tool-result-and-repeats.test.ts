@@ -184,3 +184,95 @@ test("detectRepeatedToolCalls filters normal observation/wait cadence and null a
     true,
   );
 });
+
+test("extractToolDefinitionItems and renderToolDefCardHtml support clicking individual tools", async (t) => {
+  mockBrowserGlobals(t);
+  const diag = await import(
+    new URL("../../assets/console/traj-diagnostics.js", import.meta.url).href
+  );
+  const view = await import(
+    new URL("../../assets/console/view-trajectories.js", import.meta.url).href
+  );
+
+  const items = diag.extractToolDefinitionItems([
+    {
+      type: "function",
+      name: "page_snapshot",
+      description: "Capture interactive snapshot",
+      parameters: {
+        type: "object",
+        required: ["scope"],
+        properties: {
+          scope: {
+            type: "string",
+            enum: ["viewport", "full"],
+            description: "Snapshot region",
+          },
+          tags: {
+            type: "array",
+            items: { type: "string" },
+          },
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "click_element",
+        description: "Click by index",
+        parameters: {
+          type: "object",
+          required: ["index"],
+          properties: {
+            index: { type: "number", description: "Target element index" },
+          },
+        },
+      },
+    },
+    {
+      name: "read_file",
+      description: "Anthropic style tool",
+      input_schema: {
+        type: "object",
+        required: ["path"],
+        properties: {
+          path: { type: "string", description: "File path" },
+        },
+      },
+    },
+    {
+      functionDeclarations: [
+        {
+          name: "gemini_search",
+          description: "Gemini style tool",
+          parameters: { type: "object", properties: {} },
+        },
+      ],
+    },
+  ]);
+
+  assert.equal(items.length, 4);
+  assert.equal(items[0].name, "page_snapshot");
+  assert.equal(items[0].properties.length, 2);
+  assert.deepEqual(items[0].properties[0], {
+    name: "scope",
+    type: "string",
+    required: true,
+    description: "Snapshot region",
+    enumValues: ["viewport", "full"],
+  });
+  assert.equal(items[0].properties[1].type, "string[]");
+  assert.equal(items[1].name, "click_element");
+  assert.equal(items[1].properties[0].required, true);
+  assert.equal(items[2].name, "read_file");
+  assert.equal(items[2].properties[0].name, "path");
+  assert.equal(items[3].name, "gemini_search");
+  assert.equal(items[3].properties.length, 0);
+
+  const cardHtml = view.renderToolDefCardHtml(items[0], "doc:defs:toolset:0");
+  assert.match(cardHtml, /data-tool-def-name="page_snapshot"/);
+  assert.match(cardHtml, /Capture interactive snapshot/);
+  assert.match(cardHtml, /viewport \| full/);
+  assert.match(cardHtml, /data-toolset-key="doc:defs:toolset:0"/);
+  assert.match(cardHtml, /data-tool-idx="all"/);
+});
