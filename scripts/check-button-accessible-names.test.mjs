@@ -65,8 +65,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.97.107 purges unreachable `sidepanel` branches and dead exported views from Options-only settings components (-22); 416 now.
     // 0.99.18 unifies GitHub/Server backup modals into shared CloudSnapshotsModal (-5) and upgrades Drive archive history to centered modal (+3); net -2 -> 434 now.
     // 0.99.19–0.101.20 adds Live mode dock/handoff controls, multi-provider search routing, and updated settings/welcome controls (+64, all with accessible names); 498 now.
-    498,
-    "Expected exactly 498 buttons across src and entrypoints",
+    // 0.101.21 adds badge attention flow controls (+4, all with accessible names); 502 now.
+    502,
+    "Expected exactly 502 buttons across src and entrypoints",
   );
 });
 
