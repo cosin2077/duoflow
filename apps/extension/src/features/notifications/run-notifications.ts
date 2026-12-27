@@ -115,8 +115,11 @@ const activePhasePriority = [
 ] as const;
 
 function safeTargetLabel(run: AgentRun, t: TranslateFn): string {
+  if (!run.target?.url) {
+    if (run.contextScope === "unbound") return t("notifications.unboundChat");
+    return t("notifications.browserTask");
+  }
   const fallback = t("notifications.browserTask");
-  if (!run.target?.url) return fallback;
   try {
     return new URL(run.target.url).hostname || fallback;
   } catch {

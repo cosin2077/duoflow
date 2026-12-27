@@ -296,6 +296,30 @@ function numericUsageField(usage: Record<string, unknown> | null | undefined, ke
   return typeof val === "number" && Number.isFinite(val) ? val : 0;
 }
 
+function parseToolJsonObject(content: unknown): Record<string, unknown> | null {
+  if (typeof content !== "string") return null;
+  const trimmed = content.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isFailedToolMessage(msg: CanonicalMessage): boolean {
+  if (msg.role !== "tool") return false;
+  if (msg.toolResult?.status === "failed" || msg.traceError !== undefined) return true;
+  if (msg.status === "error" || msg.status === "aborted") return true;
+  const parsedResult = parseToolJsonObject(msg.toolResult?.result);
+  if (parsedResult?.ok === false) return true;
+  const parsedContent = parseToolJsonObject(msg.content);
+  return parsedContent?.ok === false;
+}
+
 function computeDiagnostics(input: {
   runs: readonly TrajectoryReportRun[];
   contextDefinitions?: TrajectoryContextDefinitions;
@@ -304,6 +328,7 @@ function computeDiagnostics(input: {
   const { runs, contextDefinitions, conversationData } = input;
   const messages = conversationData?.messages ?? [];
   const runRecords = conversationData?.runRecords ?? [];
+  const toolCallRecords = conversationData?.toolCallRecords ?? [];
 
   let modelCalls = 0;
   let toolCalls = 0;
@@ -325,6 +350,21 @@ function computeDiagnostics(input: {
   let cacheScoredCalls = 0;
   let warmCacheDenominator = 0;
   let warmCacheReadTokens = 0;
+
+  const seenRunCallKeys = new Set<string>();
+  const seenBareCallIds = new Set<string>();
+  const markToolCallSeen = (runId: string | undefined, callId: string | undefined): boolean => {
+    const cleanCall = callId?.trim() || "";
+    const cleanRun = runId?.trim() || "";
+    if (!cleanCall) return false;
+    const scopedKey = cleanRun ? `${cleanRun}:${cleanCall}` : "";
+    if ((scopedKey && seenRunCallKeys.has(scopedKey)) || seenBareCallIds.has(cleanCall)) {
+      return true;
+    }
+    if (scopedKey) seenRunCallKeys.add(scopedKey);
+    seenBareCallIds.add(cleanCall);
+    return false;
+  };
 
   for (const run of runs) {
     if (!run.recordingComplete) incompleteRecording = true;
@@ -361,6 +401,7 @@ function computeDiagnostics(input: {
 
     const seenToolSignatures = new Set<string>();
     for (const tool of run.tools) {
+      markToolCallSeen(run.runId, tool.callId);
       if (tool.status === "failed" || tool.status === "uncertain" || tool.errors.length > 0) {
         toolFailureCount += 1;
       }
@@ -375,6 +416,29 @@ function computeDiagnostics(input: {
       } else {
         seenToolSignatures.add(sig);
       }
+    }
+  }
+
+  // Reconcile preflight-failed or unrecorded tool calls present in toolCallRecords / tool messages
+  // without duplicating tools already accounted for in run.tools and without fabricating durationMs.
+  for (const record of toolCallRecords) {
+    if (!record || typeof record !== "object") continue;
+    const callId = record.id?.trim();
+    if (callId && markToolCallSeen(record.runId, callId)) continue;
+    toolCalls += 1;
+    const status = String(record.status || "").toLowerCase();
+    if (status === "failed" || status === "error" || status === "uncertain") {
+      toolFailureCount += 1;
+    }
+  }
+
+  for (const msg of messages) {
+    if (msg.role !== "tool") continue;
+    const callId = msg.toolResult?.toolCallId?.trim();
+    if (callId && markToolCallSeen(undefined, callId)) continue;
+    toolCalls += 1;
+    if (isFailedToolMessage(msg)) {
+      toolFailureCount += 1;
     }
   }
 

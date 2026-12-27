@@ -1430,6 +1430,9 @@ export function SidePanelChat({
     handleToggleLiveMic,
     handleToggleLiveSpeaker,
     handleToggleLive,
+    liveRetryError,
+    clearLiveRetryError,
+    handleRetryLive,
     handleAcceptLiveHandoff,
     handleDeclineLiveHandoff,
     openMicPermissionPopup,
@@ -2013,7 +2016,15 @@ export function SidePanelChat({
         messages={messages}
         status={session?.run.status ?? "created"}
         {...(error === undefined ? {} : { error })}
-        onDismissError={() => setError(undefined)}
+        onRetryError={
+          liveRetryError && error === liveRetryError && !isManualLiveEngaged
+            ? handleRetryLive
+            : undefined
+        }
+        onDismissError={() => {
+          setError(undefined);
+          clearLiveRetryError();
+        }}
         pendingApproval={pendingApproval}
         approvalError={approvalError}
         allowConversationApproval={approvalView !== undefined}

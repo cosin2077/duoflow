@@ -1113,4 +1113,110 @@ describe("trajectory server auto-upload", () => {
     expect(payload.runs.map((run) => run.runId)).toEqual([parentRun.id, childRun.id]);
     expect(payload.messages).toHaveLength(1);
   });
+
+  it("counts preflight-failed tool messages deduped by run+call without fabricating durationMs", async () => {
+    const database = createDatabase();
+    const configured = makeSettings({
+      serverUrl: "https://server.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const finalizedEvents: TrajectoryRunFinalizedEvent[] = [];
+    let tick = 1_764_100_000_000;
+    const recorder = new TrajectoryRecorder(
+      database,
+      configured,
+      () => (tick += 100),
+      undefined,
+      (event) => finalizedEvents.push(event),
+    );
+    const run = makeRun();
+    const callId = createId("tool");
+    const userMsg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: run.conversationId,
+      role: "user",
+      content: "Run read_page on restricted tab",
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    const preflightFailedToolMsg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: run.conversationId,
+      role: "tool",
+      content: JSON.stringify({
+        ok: false,
+        error: { code: "RESTRICTED_PAGE", message: "Cannot access chrome:// page" },
+      }),
+      toolResult: {
+        toolCallId: callId,
+        name: "read_page",
+        result: JSON.stringify({
+          ok: false,
+          error: { code: "RESTRICTED_PAGE", message: "Cannot access chrome:// page" },
+        }),
+        outputTrust: "trusted-status",
+        status: "failed",
+      },
+      createdAt: 1100,
+      updatedAt: 1100,
+    });
+    await database.conversations.put({
+      id: run.conversationId,
+      currentRunId: run.id,
+      title: "Preflight failure test",
+      messageIds: [userMsg.id, preflightFailedToolMsg.id],
+      createdAt: 1000,
+      updatedAt: 1200,
+      revision: 2,
+    });
+    await database.messages.bulkPut([userMsg, preflightFailedToolMsg]);
+    await database.runs.put(run);
+    await database.toolCalls.put({
+      id: callId,
+      runId: run.id,
+      name: "read_page",
+      arguments: {},
+      capability: {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+      },
+      definitionDigest: "a".repeat(64),
+      status: "failed",
+      idempotencyKey: "preflight-1",
+      artifactIds: [],
+      createdAt: 1050,
+      updatedAt: 1100,
+    });
+
+    const ctx = recorder.startRun({ run, messages: [userMsg] });
+    if (!ctx) throw new Error("expected ctx");
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    await Promise.resolve();
+
+    const finalized = finalizedEvents[0];
+    if (!finalized) throw new Error("expected finalized");
+    const jsonSpy = vi.fn().mockResolvedValue({ ok: true, id: `conv-${run.conversationId}` });
+    const uploaded = await uploadFinalizedTrajectoryToServer({
+      event: finalized,
+      recorder,
+      database,
+      getSettings: async () => configured,
+      serverClient: { json: jsonSpy },
+      extensionVersion: "0.101.23",
+    });
+    expect(uploaded.uploaded).toBe(true);
+    const [, , payload] = jsonSpy.mock.calls[0] as [unknown, string, ServerTrajectoryUploadPayload];
+    // Deduped once across toolCallRecords + tool message even when run.tools is empty
+    expect(payload.runs[0]?.tools).toEqual([]);
+    expect(payload.diagnostics.toolCalls).toBe(1);
+    expect(payload.diagnostics.toolFailureCount).toBe(1);
+    expect(payload.diagnostics.signals).toContain("tool_failures");
+    expect(payload.diagnostics.hasIssues).toBe(true);
+  });
 });

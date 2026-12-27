@@ -722,7 +722,7 @@ describe("SettingsView", () => {
     const presets = await screen.findByRole("group", { name: "工具执行模式" });
     const autonomous = within(presets).getByRole("button", { name: "自动执行" });
     expect(autonomous).toHaveAccessibleDescription(
-      "主 Agent 可直接执行高风险操作；仍受硬性安全规则限制。",
+      "免逐项确认执行常规写入与页面提交；Server 命令等高风险操作需配合下方「完全访问权限」。",
     );
     await user.click(autonomous);
     expect(confirm).toHaveBeenCalledOnce();

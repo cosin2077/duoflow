@@ -511,4 +511,23 @@ describe("ServerView probe failure", () => {
     expect(archiveRow).toContainElement(screen.getByLabelText("会话全量自动归档"));
     expect(archiveRow).toContainElement(screen.getByLabelText("会话变更后自动归档到云端"));
   });
+
+  it("separates URL-only unauthenticated config from connected status and uses Clear config when not connected", () => {
+    render(
+      <ServerView
+        settings={{
+          url: "http://127.0.0.1:8787",
+          authMode: "token",
+          token: "",
+          username: "",
+          password: "",
+        }}
+        onSave={async () => undefined}
+      />,
+    );
+
+    expect(screen.getByText("未鉴权 · 未检测")).toBeVisible();
+    expect(screen.getByRole("button", { name: "清空配置" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "断开连接" })).not.toBeInTheDocument();
+  });
 });

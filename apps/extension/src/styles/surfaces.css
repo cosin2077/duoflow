@@ -6867,6 +6867,10 @@ body,
   padding-top: var(--wa-space-10);
   border-top: 1px solid var(--wa-line);
   border-radius: 0 0 var(--wa-radius-sm) var(--wa-radius-sm);
+  color: var(--wa-error-ink);
+}
+.wa-action-popover > button.wa-conversation-delete svg {
+  color: var(--wa-error-ink);
 }
 .wa-action-popover > button.wa-conversation-delete:hover:not(:disabled) {
   background: var(--wa-error-soft);

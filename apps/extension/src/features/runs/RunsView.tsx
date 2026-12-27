@@ -779,6 +779,15 @@ export function RunsView({
                     </span>
                   </h2>
                 </header>
+                {pendingApproval && pendingApproval.runId === selected.id ? (
+                  <ApprovalPrompt
+                    call={pendingApproval}
+                    allowConversation={conversationApprovalView !== undefined}
+                    messages={messages}
+                    error={approvalError}
+                    onResolve={resolveApproval}
+                  />
+                ) : null}
                 <div className="wa-r11-detail-card">
                   {" "}
                   <dl>
@@ -866,15 +875,6 @@ export function RunsView({
                     ) : null}
                   </div>
                 </div>
-                {pendingApproval && pendingApproval.runId === selected.id ? (
-                  <ApprovalPrompt
-                    call={pendingApproval}
-                    allowConversation={conversationApprovalView !== undefined}
-                    messages={messages}
-                    error={approvalError}
-                    onResolve={resolveApproval}
-                  />
-                ) : null}
                 <details className="wa-r11-task-more">
                   <summary
                     aria-label={L("更多任务操作与筛选", "More task actions & filters")}

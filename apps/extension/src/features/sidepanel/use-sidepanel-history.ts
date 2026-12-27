@@ -214,6 +214,8 @@ export function useSidePanelHistory({
           existing.run.id === summary.run.id &&
           existing.run.status === summary.run.status &&
           existing.conversation.title === summary.conversation.title &&
+          existing.conversation.pinnedAt === summary.conversation.pinnedAt &&
+          existing.conversation.revision === summary.conversation.revision &&
           existing.run.target?.url === summary.run.target?.url &&
           existing.run.taskError?.message === summary.run.taskError?.message &&
           existing.run.activity?.phase === summary.run.activity?.phase

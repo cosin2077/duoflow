@@ -1,5 +1,12 @@
 import { api } from "./api.js";
-import { formatOutcomeLabel, formatSignalLabel, formatTriageStatus, getLocale, t } from "./i18n.js";
+import {
+  formatExecutionMode,
+  formatOutcomeLabel,
+  formatSignalLabel,
+  formatTriageStatus,
+  getLocale,
+  t,
+} from "./i18n.js";
 import {
   renderAnalyticsDashboard,
   renderCompareView,
@@ -12,6 +19,7 @@ import {
   buildToolLookup,
   buildTrajectoryInsights,
   buildWaterfallData,
+  computeEffectiveToolCounts,
   computeLineDiff,
   detectRepeatedToolCalls,
   extractDialogueMessages,
@@ -22,6 +30,7 @@ import {
   isGhostModelCall,
   isModelCallError,
   isToolCallError,
+  isToolMessageError,
   normalizeUsage,
   projectLatestPayloadForDisplay,
   TRIAGE_TAG_PRESETS,
@@ -303,13 +312,47 @@ export function focusTrajectorySearch() {
   }
 }
 
+let mobileSplitMediaBound = false;
+
+function isMobileSplitViewport() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 960px)").matches
+  );
+}
+
+function ensureMobileViewportListener() {
+  if (
+    mobileSplitMediaBound ||
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return;
+  }
+  mobileSplitMediaBound = true;
+  const mq = window.matchMedia("(max-width: 960px)");
+  const onChange = () => {
+    const container = state.lastContainer;
+    if (!container?.isConnected || container.dataset.view !== "trajectories") return;
+    syncMobilePaneClass(container);
+  };
+  if (typeof mq.addEventListener === "function") {
+    mq.addEventListener("change", onChange);
+  } else if (typeof mq.addListener === "function") {
+    mq.addListener(onChange);
+  }
+}
+
 function syncMobilePaneClass(container) {
+  ensureMobileViewportListener();
   const splitRoot = container?.querySelector("#tr-split-root");
   if (!splitRoot) return;
   const showDetail =
     state.mobilePane === "detail" &&
     (state.rightMode === "analytics" || state.rightMode === "compare" || Boolean(state.selectedId));
   splitRoot.classList.toggle("is-mobile-detail", showDetail);
+  updateModeButtons(container);
 }
 
 function rerenderActiveInspector(previous) {
@@ -873,15 +916,19 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
     state.triageStatus,
   ].filter(Boolean).length;
 
+  const initialModeActive = !isMobileSplitViewport() || state.mobilePane === "detail";
+  const initialAnalyticsActive = initialModeActive && state.rightMode === "analytics";
+  const initialCompareActive = initialModeActive && state.rightMode === "compare";
+
   container.innerHTML = `
     <div class="df-split ${allItems.length === 0 ? "is-empty-dataset" : ""} ${state.mobilePane === "detail" && (state.selectedId || state.rightMode !== "inspector") ? "is-mobile-detail" : ""}" id="tr-split-root">
       <div class="df-split-left">
         <div class="df-filter-bar">
           <div class="df-traj-mode-row">
-            <button type="button" class="df-btn df-btn-sm ${state.rightMode === "analytics" ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="tr-open-analytics" aria-pressed="${state.rightMode === "analytics"}">
+            <button type="button" class="df-btn df-btn-sm ${initialAnalyticsActive ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="tr-open-analytics" aria-pressed="${initialAnalyticsActive}">
               ${icon("overview")}<span>${esc(t("traj.analyticsBtn"))}</span>
             </button>
-            <button type="button" class="df-btn df-btn-sm ${state.rightMode === "compare" ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="tr-toggle-compare" aria-pressed="${state.rightMode === "compare"}">
+            <button type="button" class="df-btn df-btn-sm ${initialCompareActive ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="tr-toggle-compare" aria-pressed="${initialCompareActive}">
               <span>${esc(t("traj.compareBtn"))}${state.compareIds.length > 0 ? ` (${state.compareIds.length}/2)` : ""}</span>
             </button>
             <select class="df-select df-sort-select" id="tr-sort-select" aria-label="Sort trajectories">
@@ -981,16 +1028,18 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
 }
 
 function updateModeButtons(container) {
+  if (!container) return;
+  const modePaneVisible = !isMobileSplitViewport() || state.mobilePane === "detail";
   const anBtn = container.querySelector("#tr-open-analytics");
   const cmpBtn = container.querySelector("#tr-toggle-compare");
   if (anBtn) {
-    const active = state.rightMode === "analytics";
+    const active = modePaneVisible && state.rightMode === "analytics";
     anBtn.classList.toggle("df-btn-accent-subtle", active);
     anBtn.classList.toggle("df-btn-ghost", !active);
     anBtn.setAttribute("aria-pressed", String(active));
   }
   if (cmpBtn) {
-    const active = state.rightMode === "compare";
+    const active = modePaneVisible && state.rightMode === "compare";
     cmpBtn.classList.toggle("df-btn-accent-subtle", active);
     cmpBtn.classList.toggle("df-btn-ghost", !active);
     cmpBtn.setAttribute("aria-pressed", String(active));
@@ -1821,9 +1870,9 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
   );
   const modelCalls = ghostModelCalls > 0 ? realModelCalls : rawModelCalls;
   const modelErrors = diag.modelErrorCount ?? indexItem?.modelErrors ?? 0;
-  const toolCalls = diag.toolCalls ?? indexItem?.toolCalls ?? 0;
-  const toolFailures =
-    diag.toolFailureCount ?? indexItem?.toolFailures ?? indexItem?.toolFailureCount ?? 0;
+  const effectiveTools = computeEffectiveToolCounts(doc, indexItem);
+  const toolCalls = effectiveTools.toolCalls;
+  const toolFailures = effectiveTools.toolFailures;
   const detectedRepeats = detectRepeatedToolCalls(runs);
   const repeats = detectedRepeats.hasTools
     ? detectedRepeats.total
@@ -1855,10 +1904,13 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
     "unknown";
   const rawSignals =
     Array.isArray(diag.signals) && diag.signals.length > 0
-      ? diag.signals
+      ? [...diag.signals]
       : Array.isArray(indexItem?.signals)
-        ? indexItem.signals
+        ? [...indexItem.signals]
         : [];
+  if (toolFailures > 0 && !rawSignals.includes("tool_failures")) {
+    rawSignals.push("tool_failures");
+  }
   const signals =
     detectedRepeats.hasTools && detectedRepeats.total === 0
       ? rawSignals.filter((sig) => sig !== "repeated_tool_calls")
@@ -3300,7 +3352,6 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
   const toolLookupInfo = toolCallId && toolLookup ? toolLookup.get(toolCallId) : null;
   const resolvedToolName =
     role === "tool" ? String(m.toolResult?.name || m.name || toolLookupInfo?.name || "") : "";
-  const isToolErr = role === "tool" && Boolean(m.toolResult?.isError || m.traceError);
   const emptyLabel =
     role === "assistant" && !contentText
       ? t("traj.emptyAssistantToolTurn")
@@ -3337,6 +3388,7 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
       formattedToolContent = contentText;
     }
   }
+  const isToolErr = role === "tool" && isToolMessageError(m, parsedToolJson, toolLookupInfo);
   const toolLineCount =
     role === "tool" && formattedToolContent ? formattedToolContent.split("\n").length : 0;
   const isBulkyToolResult =
@@ -3640,7 +3692,7 @@ function renderTimelineTab(doc, renderedId) {
               <div class="df-msg-head">
                 <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
                 <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
-                ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
+                ${run.mode ? `<span class="df-pill" title="${esc(run.mode)}">${esc(formatExecutionMode(run.mode))}</span>` : ""}
                 ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
                 ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
                 ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
@@ -3668,7 +3720,7 @@ function renderTimelineTab(doc, renderedId) {
               ${icon("chevron")}
               <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
               <span class="mono" style="font-weight:600">${esc(t("traj.runTraceDrawer"))} · ${esc(runId)}</span>
-              ${run.mode ? `<span class="df-pill">${esc(run.mode)}</span>` : ""}
+              ${run.mode ? `<span class="df-pill" title="${esc(run.mode)}">${esc(formatExecutionMode(run.mode))}</span>` : ""}
               ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
               ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
               ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
@@ -3791,12 +3843,18 @@ function renderTimelineTab(doc, renderedId) {
       }
     } else {
       if (state.timelineFilter === "errors") {
-        // Also surface messages with traceError / incompleteReason / unexecutedToolCalls
+        // Also surface messages with traceError / incompleteReason / unexecutedToolCalls / failed tool outputs
         messages.forEach((m, i) => {
+          const toolCallId =
+            m.role === "tool"
+              ? String(m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "")
+              : "";
+          const toolLookupInfo = toolCallId && toolLookup ? toolLookup.get(toolCallId) : null;
           if (
             m.traceError ||
             m.incompleteReason ||
-            (Array.isArray(m.unexecutedToolCalls) && m.unexecutedToolCalls.length > 0)
+            (Array.isArray(m.unexecutedToolCalls) && m.unexecutedToolCalls.length > 0) ||
+            isToolMessageError(m, undefined, toolLookupInfo)
           ) {
             timelineItems.push({
               kind: "msg",

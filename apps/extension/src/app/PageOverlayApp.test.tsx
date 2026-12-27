@@ -25,7 +25,7 @@ import {
 } from "../features/settings/public";
 import type { OpenSidePanelResult } from "../platform/open-side-panel";
 import type { SidePanelIntent } from "../platform/side-panel-intent";
-import { PageOverlayApp } from "./PageOverlayApp";
+import { isDuoFlowServerConsolePage, PageOverlayApp } from "./PageOverlayApp";
 
 const NativePointerEvent = globalThis.PointerEvent;
 
@@ -1209,5 +1209,20 @@ describe("PageOverlayApp", () => {
       expect(finalMark).not.toBeNull();
       expect(finalMark?.classList.contains("is-pending")).toBe(false);
     });
+  });
+
+  it("identifies DuoFlow Server Console pages without false positives on ordinary sites", () => {
+    const consoleDoc = document.implementation.createHTMLDocument("DuoFlow Console");
+    const baseMeta = consoleDoc.createElement("meta");
+    baseMeta.name = "duoflow-console-base";
+    baseMeta.content = "/duoflow/console";
+    const appMeta = consoleDoc.createElement("meta");
+    appMeta.name = "duoflow-console-app";
+    appMeta.content = "server-console";
+    consoleDoc.head.append(baseMeta, appMeta);
+    expect(isDuoFlowServerConsolePage(consoleDoc)).toBe(true);
+
+    const normalDoc = document.implementation.createHTMLDocument("Ordinary Article");
+    expect(isDuoFlowServerConsolePage(normalDoc)).toBe(false);
   });
 });

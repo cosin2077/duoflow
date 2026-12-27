@@ -1181,6 +1181,7 @@ export const ConversationMenu = memo(function ConversationMenu({
                             </button>
                             <button
                               type="button"
+                              className="is-danger"
                               aria-label={t("history.deleteConfirmItem", {
                                 title: conversation.title,
                               })}

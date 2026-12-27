@@ -12,11 +12,13 @@ export function RunErrorBar({
   error,
   onOpenSettings,
   onOpenLiveSettings,
+  onRetry,
   onDismiss,
 }: {
   error: string;
   onOpenSettings?: (() => void) | undefined;
   onOpenLiveSettings?: (() => void) | undefined;
+  onRetry?: (() => void) | undefined;
   onDismiss: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -27,6 +29,7 @@ export function RunErrorBar({
   const isLiveSettings = presented.settingsTarget === "live";
   const settingsHandler = isLiveSettings ? (onOpenLiveSettings ?? onOpenSettings) : onOpenSettings;
   const showSettings = settingsHandler !== undefined && presented.settingsRelated;
+  const showRetry = onRetry !== undefined && !isLiveSettings;
   return (
     <div
       className={`wa-agent-error has-card${isLiveSettings ? " is-setup-guide" : ""}`}
@@ -43,8 +46,13 @@ export function RunErrorBar({
           <X size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         {presented.hint ? <span className="wa-error-hint">{presented.hint}</span> : null}
-        {showSettings || showDetail ? (
+        {showRetry || showSettings || showDetail ? (
           <div className="wa-error-actions">
+            {showRetry ? (
+              <button type="button" className="wa-error-action-primary" onClick={onRetry}>
+                {t("common.retry")}
+              </button>
+            ) : null}
             {showSettings ? (
               <button
                 type="button"

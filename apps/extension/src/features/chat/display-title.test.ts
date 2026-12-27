@@ -12,5 +12,6 @@ describe("conversation display title", () => {
     expect(displayConversationTitle("[部署记录](https://example.com) ~~已过期~~")).toBe(
       "部署记录 已过期",
     );
+    expect(displayConversationTitle("RENAMED_SESS_A_2026")).toBe("RENAMED_SESS_A_2026");
   });
 });

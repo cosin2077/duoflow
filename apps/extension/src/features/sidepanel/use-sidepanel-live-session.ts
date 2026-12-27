@@ -122,6 +122,7 @@ export function useSidePanelLiveSession({
   const [liveMicError, setLiveMicError] = useState<string | undefined>();
   const [liveSpeakerMuted, setLiveSpeakerMuted] = useState(false);
   const [liveSendingText, setLiveSendingText] = useState(false);
+  const [liveRetryError, setLiveRetryError] = useState<string | undefined>();
   const [liveHandoffCardStates, setLiveHandoffCardStates] = useState<
     Record<string, { status: LiveHandoffCardStatus; error?: string | undefined }>
   >({});
@@ -160,6 +161,7 @@ export function useSidePanelLiveSession({
         setLiveMicError(undefined);
         setPendingCommittedLiveReply(undefined);
       } else {
+        setLiveRetryError(undefined);
         if (
           next.screenMode === "paused" ||
           next.screenMode === "unbound" ||
@@ -204,6 +206,9 @@ export function useSidePanelLiveSession({
         }
         if (next.status === "error" && next.error && next.stopReason !== "user_stopped") {
           setError(next.error);
+          if (liveConfigured !== false) {
+            setLiveRetryError(next.error);
+          }
         }
         const stoppedRunId = next.runId ?? sessionRef.current?.run.id;
         const refreshSource = activeSource ?? historySource ?? source;
@@ -220,6 +225,7 @@ export function useSidePanelLiveSession({
     [
       activeSource,
       historySource,
+      liveConfigured,
       notifiedCrossTabCompletionRef,
       sessionRef,
       setError,
@@ -580,6 +586,7 @@ export function useSidePanelLiveSession({
       }
 
       setError(undefined);
+      setLiveRetryError(undefined);
       setPageNotice();
       const destination = hasChrome && !tabSource ? await resolveLiveBrowsedTab() : browsedTab;
       const hasWebPage = Boolean(
@@ -646,6 +653,7 @@ export function useSidePanelLiveSession({
         }
         const message = errorText(cause, t("chat.error.draftTaskCreate"), t);
         setError(message);
+        setLiveRetryError(message);
         setLiveState({
           status: "idle",
           framesSent: 0,
@@ -705,6 +713,7 @@ export function useSidePanelLiveSession({
       }
 
       setError(undefined);
+      setLiveRetryError(undefined);
       setPageNotice();
       setLiveHandoffCardStates((prev) => ({
         ...prev,
@@ -976,8 +985,20 @@ export function useSidePanelLiveSession({
     ],
   );
 
+  const clearLiveRetryError = useCallback(() => {
+    setLiveRetryError(undefined);
+  }, []);
+
+  const handleRetryLive = useCallback(() => {
+    setLiveRetryError(undefined);
+    handleToggleLive();
+  }, [handleToggleLive]);
+
   return {
     liveState,
+    liveRetryError,
+    clearLiveRetryError,
+    handleRetryLive,
     liveFramePreview,
     liveMicEnabled,
     liveMicBusy,

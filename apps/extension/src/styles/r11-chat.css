@@ -213,12 +213,12 @@
   }
   .wa-chat-shell.is-sidepanel .wa-model-control {
     flex: 0 1 auto;
-    min-width: 0;
-    max-width: 112px;
+    min-width: 84px;
+    max-width: 148px;
   }
   .wa-chat-shell.is-sidepanel .wa-model-trigger {
-    padding: 0 4px 0 6px;
-    gap: 2px;
+    padding: 0 5px 0 7px;
+    gap: 3px;
   }
   .wa-chat-shell.is-sidepanel .wa-composer-live-btn {
     padding: 0 6px;
@@ -3385,6 +3385,9 @@
 
 /* Protect 320px–385px narrow sidepanel composer: Model selector, permission pill & Send button fit cleanly. */
 @media (max-width: 385px) {
+  .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-composer-input-wrap textarea {
+    font-size: var(--wa-font-sm);
+  }
   .wa-chat-shell.is-sidepanel
     .wa-composer
     .wa-composer-card
@@ -3444,8 +3447,8 @@
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control {
     flex: 0 1 auto;
-    min-width: 60px;
-    max-width: 96px;
+    min-width: 72px;
+    max-width: 116px;
   }
   .wa-chat-shell.is-sidepanel .wa-composer .wa-composer-card .wa-model-control .wa-model-trigger {
     padding: 0 var(--wa-space-6);

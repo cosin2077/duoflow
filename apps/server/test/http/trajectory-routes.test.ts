@@ -1047,3 +1047,101 @@ test("trajectory summary falls back to body.taskOutcome when latestRun.outcome i
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("trajectory ingest and legacy v2 index rebuild reconcile preflight-failed tool messages without fabricating durationMs", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-trajectories-preflight-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+  const config = loadConfig(["--root", root, "--auth-file", authFile]);
+  const app = await buildApp({ config, logger: false });
+
+  try {
+    const templateRun = sampleTrajectory().runs[0]!;
+    const baseRun = {
+      ...templateRun,
+      tools: [],
+      metrics: {
+        ...templateRun.metrics,
+        toolCalls: 0,
+      },
+    };
+    const payload = sampleTrajectory({
+      runs: [baseRun],
+      toolCallRecords: [
+        {
+          id: "call_preflight_99",
+          runId: "run_test_001",
+          name: "read_page",
+          status: "failed",
+        },
+      ],
+      messages: [
+        {
+          id: "msg_tool_1",
+          role: "tool",
+          runId: "run_test_001",
+          toolResult: { toolCallId: "call_preflight_99", name: "read_page", isError: false },
+          content: JSON.stringify({ ok: false, error: { code: "RESTRICTED_PAGE" } }),
+        },
+      ],
+      diagnostics: {
+        toolCalls: 0,
+        toolFailureCount: 0,
+        signals: [],
+        hasIssues: false,
+      },
+    });
+
+    const upload = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload,
+    });
+    assert.equal(upload.statusCode, 200);
+
+    const listRes = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(listRes.statusCode, 200);
+    const item = listRes.json().items[0];
+    assert.equal(item.toolCalls, 1);
+    assert.equal(item.toolFailures, 1);
+    assert.equal(item.hasIssues, true);
+    assert.ok(item.signals.includes("tool_failures"));
+    assert.deepEqual(item.toolStats, [
+      { name: "read_page", calls: 1, failures: 1, totalDurationMs: 0 },
+    ]);
+
+    // Simulate legacy v2 .index.json with stale 0 counts -> server upgrades to v3 from disk JSON
+    const usersDir = path.join(root, "duoflow-data", "users");
+    const aliceDir = fs.readdirSync(usersDir).find((name) => name.startsWith("alice--"));
+    assert.ok(aliceDir);
+    const indexPath = path.join(usersDir, aliceDir, "trajectories", ".index.json");
+    fs.writeFileSync(
+      indexPath,
+      JSON.stringify({
+        version: 2,
+        items: [{ ...item, toolCalls: 0, toolFailures: 0, hasIssues: false, signals: [] }],
+      }),
+      "utf8",
+    );
+
+    const rebuiltList = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(rebuiltList.statusCode, 200);
+    const rebuiltItem = rebuiltList.json().items[0];
+    assert.equal(rebuiltItem.toolCalls, 1);
+    assert.equal(rebuiltItem.toolFailures, 1);
+    assert.equal(rebuiltItem.hasIssues, true);
+    assert.ok(rebuiltItem.signals.includes("tool_failures"));
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

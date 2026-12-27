@@ -101,7 +101,7 @@ export function RunList({
                 <span className="wa-run-copy">
                   <strong>{title}</strong>
                   <small>
-                    {host} · {statusText}
+                    {host}
                     {run.updatedAt ? ` · ${formatRelativeTime(run.updatedAt, t)}` : ""}
                   </small>
                 </span>

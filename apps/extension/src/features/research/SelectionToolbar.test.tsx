@@ -194,3 +194,51 @@ it("drags via the top-left handle to emit a relative offset and double-clicks to
   fireEvent.doubleClick(dragBtn);
   expect(onOffsetChange).toHaveBeenLastCalledWith(null);
 });
+
+it("suspends from Top Layer when modal is open and guards Escape against bleeding behind modals", () => {
+  const onDismiss = vi.fn();
+  const { rerender } = render(
+    <SelectionToolbar
+      text="Plain English selection"
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+      onDismiss={onDismiss}
+    />,
+  );
+
+  // Without a modal open, Escape calls onDismiss.
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+
+  // When a modal dialog is open, Escape must not bleed through to dismiss the selection bar.
+  const modal = document.createElement("div");
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  document.body.append(modal);
+  try {
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  } finally {
+    modal.remove();
+  }
+
+  // When suspended, the toolbar is hidden from the Top Layer.
+  rerender(
+    <SelectionToolbar
+      text="Plain English selection"
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
+      suspended
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+      onDismiss={onDismiss}
+    />,
+  );
+  expect(screen.queryByRole("toolbar")).toBeNull();
+});

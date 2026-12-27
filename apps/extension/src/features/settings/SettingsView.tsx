@@ -794,13 +794,13 @@ export function SettingsView({
                   </small>
                 </span>
                 <span className="wa-status-pill">
-                  {settings.services.server.url.trim()
-                    ? isZh
-                      ? "已配置"
-                      : "Configured"
-                    : isZh
-                      ? "未配置"
-                      : "Not configured"}
+                  {(() => {
+                    const srv = settings.services.server;
+                    if (!srv.url.trim()) return isZh ? "未配置" : "Not configured";
+                    const hasAuth = Boolean(srv.token || (srv.username.trim() && srv.password));
+                    if (!hasAuth) return isZh ? "仅填地址 · 未鉴权" : "URL only · No auth";
+                    return isZh ? "已填凭据 · 未检测" : "Credentials set · Untested";
+                  })()}
                 </span>
               </summary>
               <div className="wa-service-body">

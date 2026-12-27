@@ -378,6 +378,7 @@ function buildConsoleHtml(assetBase: string): string {
   <meta name="theme-color" content="#101116" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
   <meta name="duoflow-console-base" content="${escapedBase}">
+  <meta name="duoflow-console-app" content="server-console">
   <meta name="duoflow-server-version" content="${SERVER_VERSION}">
   <meta name="duoflow-admin-logo" content="${escapedBase}/assets/admin-logo.svg?v=${SERVER_VERSION}">
   <title>DuoFlow Console</title>

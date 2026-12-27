@@ -294,6 +294,8 @@
 
 .wa-settings-options .wa-settings-section .wa-capability-transport-control {
   position: relative;
+  display: flex;
+  justify-content: flex-end;
   grid-column: 2;
   grid-row: 1 / span 2;
   align-self: center;

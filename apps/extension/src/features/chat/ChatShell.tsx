@@ -152,6 +152,7 @@ export interface ChatShellProps {
     | undefined;
   onOpenSettings?: (() => void) | undefined;
   onOpenLiveSettings?: (() => void) | undefined;
+  onRetryError?: (() => void) | undefined;
   onDismissError?: (() => void) | undefined;
   onConnectModel?: (() => void) | undefined;
   onManageStarterTemplates?: (() => void) | undefined;
@@ -353,6 +354,7 @@ export function ChatShell({
   onStopBackgroundTabTask,
   onOpenSettings,
   onOpenLiveSettings,
+  onRetryError,
   onDismissError,
   onConnectModel,
   onManageStarterTemplates,
@@ -511,6 +513,21 @@ export function ChatShell({
       pushChatToast({
         kind: "error",
         title: error instanceof Error ? error.message : t("chat.exportRequestError"),
+      });
+    }
+  };
+  const exportTrajectoryPayload = async () => {
+    if (!activeRunId || !onExportTrajectory) {
+      pushChatToast({ kind: "error", title: t("chat.exportTrajectoryError") });
+      return;
+    }
+    try {
+      await onExportTrajectory(activeRunId);
+      pushChatToast({ kind: "success", title: t("chat.exportTrajectorySuccess") });
+    } catch (error) {
+      pushChatToast({
+        kind: "error",
+        title: error instanceof Error ? error.message : t("chat.exportTrajectoryError"),
       });
     }
   };
@@ -1081,7 +1098,7 @@ export function ChatShell({
             className="wa-r9-secondary-action"
             aria-label={t("chat.exportTrajectory")}
             disabled={!activeRunId || messages.length === 0}
-            onClick={() => activeRunId && void onExportTrajectory(activeRunId)}
+            onClick={() => void exportTrajectoryPayload()}
           >
             <ScrollText size={16} aria-hidden="true" />
           </button>
@@ -1444,6 +1461,7 @@ export function ChatShell({
           error={error}
           onOpenSettings={onOpenSettings}
           onOpenLiveSettings={onOpenLiveSettings}
+          onRetry={onRetryError}
           onDismiss={() => {
             setDismissedErrorKey(errorKey);
             onDismissError?.();

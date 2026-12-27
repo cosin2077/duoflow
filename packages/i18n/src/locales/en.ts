@@ -373,8 +373,10 @@ export const en = {
   "chat.dockPanel": "Dock panel",
   "chat.undockPanel": "Undock panel",
   "chat.exportMarkdown": "Export chat as Markdown",
-  "chat.exportJson": "Export chat as JSON",
+  "chat.exportJson": "Export latest request (JSON)",
   "chat.exportTrajectory": "Export chat trajectory",
+  "chat.exportTrajectorySuccess": "Exported chat trajectory",
+  "chat.exportTrajectoryError": "Failed to export chat trajectory",
   "chat.defaultExportTitle": "{product} chat",
   "chat.openFileWorkspace": "Open file workspace",
   "chat.compactContext": "Compact context",
@@ -662,6 +664,8 @@ export const en = {
   "notifications.approval": "{product} needs your approval",
   "notifications.recovered": "{product} task resumed",
   "notifications.browserTask": "Browser task",
+  "notifications.liveSession": "Live session",
+  "notifications.unboundChat": "Unbound chat",
   "notifications.attentionRegion": "Task attention alert",
   "notifications.attentionFailedSingle": "Task failed",
   "notifications.attentionUncertainSingle": "Task needs review",
@@ -1224,7 +1228,7 @@ export const en = {
   "settings.permissions.guardedDesc":
     "Read-only actions run directly; submits, persistent writes, and code tools ask first.",
   "settings.permissions.autonomousDesc":
-    "Main Agent runs high-risk actions directly; hard safety rules still apply.",
+    "Runs standard writes and submits without per-step prompts; high-risk tools require Full access below.",
   "settings.permissions.autonomousConfirm":
     "Autonomous mode lets the main Agent run page submits, persistent writes, and code tools without asking each time. Enable?",
   "settings.permissions.fullAccess": "Full access",

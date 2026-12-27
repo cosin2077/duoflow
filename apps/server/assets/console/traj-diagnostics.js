@@ -73,6 +73,103 @@ const toolLookupCache = new WeakMap();
 const waterfallCache = new WeakMap();
 const contextTrendCache = new WeakMap();
 
+export function parseToolMessageJson(content) {
+  if (typeof content !== "string") return null;
+  const trimmed = content.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isToolMessageError(m, parsedToolJson = undefined, toolLookupInfo = null) {
+  if (!m || typeof m !== "object" || m.role !== "tool") return false;
+  if (m.toolResult?.isError || m.traceError) return true;
+  const status = String(m.status || m.toolResult?.status || "").toLowerCase();
+  if (status === "failed" || status === "error" || status === "uncertain") return true;
+  if (toolLookupInfo && isToolCallError(toolLookupInfo)) return true;
+  const parsedResult = parseToolMessageJson(m.toolResult?.result);
+  if (parsedResult && parsedResult.ok === false) return true;
+  const parsed = parsedToolJson !== undefined ? parsedToolJson : parseToolMessageJson(m.content);
+  return Boolean(parsed && typeof parsed === "object" && parsed.ok === false);
+}
+
+/**
+ * Compute deduped effective toolCalls / toolFailures across run.tools, toolCallRecords,
+ * and tool messages (handling preflight-failed tools & historical JSON without fabricating durationMs).
+ */
+export function computeEffectiveToolCounts(doc, indexItem) {
+  const diag = doc?.diagnostics || {};
+  const runs = Array.isArray(doc?.runs) ? doc.runs.filter((r) => r && typeof r === "object") : [];
+  const toolCallRecords = Array.isArray(doc?.toolCallRecords) ? doc.toolCallRecords : [];
+  const messages = Array.isArray(doc?.messages)
+    ? doc.messages
+    : Array.isArray(doc?.conversation?.messages)
+      ? doc.conversation.messages
+      : [];
+  const toolLookup = buildToolLookup(doc);
+
+  let computedCalls = 0;
+  let computedFailures = 0;
+  const seenRunCallKeys = new Set();
+  const seenBareCallIds = new Set();
+
+  const markSeen = (runId, callId) => {
+    const cleanCall = typeof callId === "string" ? callId.trim() : "";
+    const cleanRun = typeof runId === "string" ? runId.trim() : "";
+    if (!cleanCall) return false;
+    const scopedKey = cleanRun ? `${cleanRun}:${cleanCall}` : "";
+    if ((scopedKey && seenRunCallKeys.has(scopedKey)) || seenBareCallIds.has(cleanCall)) {
+      return true;
+    }
+    if (scopedKey) seenRunCallKeys.add(scopedKey);
+    seenBareCallIds.add(cleanCall);
+    return false;
+  };
+
+  for (const run of runs) {
+    for (const tc of Array.isArray(run?.tools) ? run.tools : []) {
+      if (!tc || typeof tc !== "object") continue;
+      const callId = tc.callId || tc.id || "";
+      if (callId && markSeen(run.runId, callId)) continue;
+      computedCalls += 1;
+      if (isToolCallError(tc)) computedFailures += 1;
+    }
+  }
+
+  for (const tc of toolCallRecords) {
+    if (!tc || typeof tc !== "object") continue;
+    const callId = tc.id || tc.callId || "";
+    if (callId && markSeen(tc.runId, callId)) continue;
+    computedCalls += 1;
+    if (isToolCallError(tc)) computedFailures += 1;
+  }
+
+  for (const m of messages) {
+    if (!m || typeof m !== "object" || m.role !== "tool") continue;
+    const callId = String(m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "");
+    if (callId && markSeen(m.runId, callId)) continue;
+    computedCalls += 1;
+    const lookup = callId ? toolLookup.get(callId) : null;
+    if (isToolMessageError(m, undefined, lookup)) {
+      computedFailures += 1;
+    }
+  }
+
+  const baseCalls = Number(diag.toolCalls ?? indexItem?.toolCalls ?? 0) || 0;
+  const baseFailures =
+    Number(diag.toolFailureCount ?? indexItem?.toolFailures ?? indexItem?.toolFailureCount ?? 0) ||
+    0;
+
+  return {
+    toolCalls: Math.max(baseCalls, computedCalls),
+    toolFailures: Math.max(baseFailures, computedFailures),
+  };
+}
+
 /**
  * Build a callId -> tool metadata lookup across messages, toolCallRecords, and runs.
  */
@@ -89,11 +186,19 @@ export function buildToolLookup(doc) {
       arguments: info.arguments !== undefined ? info.arguments : prev.arguments,
       status: info.status || prev.status || "",
       durationMs: info.durationMs ?? prev.durationMs ?? null,
+      ok: info.ok !== undefined ? info.ok : prev.ok,
+      error: info.error !== undefined ? info.error : prev.error,
+      errors: info.errors !== undefined ? info.errors : prev.errors,
     });
   };
   for (const tc of Array.isArray(doc?.toolCallRecords) ? doc.toolCallRecords : []) {
     if (tc && typeof tc === "object") {
-      put(tc.id, { name: tc.name, arguments: tc.arguments, status: tc.status });
+      put(tc.id, {
+        name: tc.name,
+        arguments: tc.arguments,
+        status: tc.status,
+        error: tc.error,
+      });
     }
   }
   for (const run of Array.isArray(doc?.runs) ? doc.runs : []) {
@@ -104,6 +209,9 @@ export function buildToolLookup(doc) {
           arguments: tc.arguments,
           status: tc.status,
           durationMs: tc.durationMs,
+          ok: tc.ok,
+          error: tc.error,
+          errors: tc.errors,
         });
       }
     }
@@ -124,8 +232,12 @@ export function buildToolLookup(doc) {
       }
     }
     if (m.toolResult && typeof m.toolResult === "object") {
+      const parsed = parseToolMessageJson(m.content);
+      const isErr =
+        Boolean(m.toolResult.isError || m.traceError) || Boolean(parsed && parsed.ok === false);
       put(m.toolResult.toolCallId || m.toolResult.callId, {
         name: m.toolResult.name || m.toolResult.toolName,
+        ...(isErr ? { status: "failed", ok: false } : {}),
       });
     }
   }

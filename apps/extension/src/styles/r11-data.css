@@ -360,7 +360,8 @@
 }
 
 .wa-r11-tasks .wa-run-list button.is-selected {
-  background: transparent;
+  background: color-mix(in srgb, var(--wa-accent-soft) 58%, var(--wa-paper-raised));
+  box-shadow: inset 3px 0 0 var(--wa-accent);
 }
 .wa-source-workspace .wa-source-overlays li label {
   display: flex;

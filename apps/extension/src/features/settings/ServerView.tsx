@@ -215,6 +215,8 @@ export function ServerView({
       setMessage(title);
     }
   };
+  const hasServerUrl = Boolean(server.url.trim());
+  const hasServerAuth = Boolean(server.token || (server.username.trim() && server.password));
   const serviceStatusText = health
     ? isZh
       ? `已连接 · ${health.version}${toolDiagnostics.length > 0 ? " · 有工具诊断" : ""}`
@@ -223,10 +225,14 @@ export function ServerView({
       ? isZh
         ? "连接失败"
         : "Connection failed"
-      : server.url
-        ? isZh
-          ? "未检测"
-          : "Untested"
+      : hasServerUrl
+        ? hasServerAuth
+          ? isZh
+            ? "已填凭据 · 未检测"
+            : "Credentials set · Untested"
+          : isZh
+            ? "未鉴权 · 未检测"
+            : "No auth · Untested"
         : isZh
           ? "未配置"
           : "Not configured";
@@ -234,7 +240,7 @@ export function ServerView({
     ? "is-ready"
     : probeError
       ? "is-error"
-      : server.url
+      : hasServerUrl
         ? "is-unchecked"
         : "is-unconfigured";
   useEffect(() => {
@@ -692,12 +698,17 @@ export function ServerView({
   const hasAnyServerConfig = Boolean(
     server.url.trim() || server.token || server.password || server.username.trim(),
   );
+  const isServerConnected = Boolean(health) || remoteControlEnabled;
   const handleDisconnectServer = () => {
     void (async () => {
       const confirmed = await confirmDialog(
-        isZh
-          ? "断开 DuoFlow Server 将清空本机保存的服务地址与鉴权凭据，并关闭 Remote Control；不会删除服务端已保存的云端备份与归档。确认断开？"
-          : "Disconnect DuoFlow Server and clear the saved URL and credentials? Cloud backups on your server will stay intact.",
+        isServerConnected
+          ? isZh
+            ? "断开 DuoFlow Server 将清空本机保存的服务地址与鉴权凭据，并关闭 Remote Control；不会删除服务端已保存的云端备份与归档。确认断开？"
+            : "Disconnect DuoFlow Server and clear the saved URL and credentials? Cloud backups on your server will stay intact."
+          : isZh
+            ? "将清空本机填写的 Server 地址与凭据；不会影响服务端已有数据。确认清空？"
+            : "Clear the locally entered Server URL and credentials? Remote server data will remain intact.",
       );
       if (!confirmed) return;
       setTokenDraft("");
@@ -709,7 +720,13 @@ export function ServerView({
       update({ url: "", token: "", username: "", password: "" }, true);
       showFeedback(
         "success",
-        isZh ? "已断开 DuoFlow Server 连接" : "Disconnected from DuoFlow Server",
+        isServerConnected
+          ? isZh
+            ? "已断开 DuoFlow Server 连接"
+            : "Disconnected from DuoFlow Server"
+          : isZh
+            ? "已清空 DuoFlow Server 配置"
+            : "Cleared DuoFlow Server configuration",
       );
     })();
   };
@@ -748,12 +765,20 @@ export function ServerView({
           <div className="wa-github-header-actions">
             <button
               type="button"
-              className="wa-github-ghost-btn is-danger"
+              className={`wa-github-ghost-btn${isServerConnected ? " is-danger" : ""}`}
               disabled={busy !== undefined}
               onClick={handleDisconnectServer}
             >
               <Unplug size={13} aria-hidden="true" />
-              <span>{isZh ? "断开连接" : "Disconnect"}</span>
+              <span>
+                {isServerConnected
+                  ? isZh
+                    ? "断开连接"
+                    : "Disconnect"
+                  : isZh
+                    ? "清空配置"
+                    : "Clear config"}
+              </span>
             </button>
           </div>
         ) : null}

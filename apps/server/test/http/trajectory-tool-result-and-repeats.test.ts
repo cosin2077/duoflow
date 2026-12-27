@@ -6,7 +6,7 @@ type DiagnosticInsight = { severity: string; title: string; detail?: string };
 
 function mockBrowserGlobals(t: TestContext) {
   Object.assign(globalThis, {
-    document: { querySelector: () => null },
+    document: { querySelector: () => null, documentElement: { lang: "zh-CN" } },
     window: { location: { pathname: "/console" } },
   });
   t.after(() => {
@@ -275,4 +275,49 @@ test("extractToolDefinitionItems and renderToolDefCardHtml support clicking indi
   assert.match(cardHtml, /viewport \| full/);
   assert.match(cardHtml, /data-toolset-key="doc:defs:toolset:0"/);
   assert.match(cardHtml, /data-tool-idx="all"/);
+});
+
+test("isToolMessageError and computeEffectiveToolCounts detect preflight-failed tool messages deduped by run+call", async (t) => {
+  mockBrowserGlobals(t);
+  const diag = await import(
+    new URL("../../assets/console/traj-diagnostics.js", import.meta.url).href
+  );
+  const i18n = await import(new URL("../../assets/console/i18n.js", import.meta.url).href);
+
+  const failedMsg = {
+    role: "tool",
+    runId: "run_1",
+    toolResult: { toolCallId: "call_preflight", name: "read_page", isError: false },
+    content: JSON.stringify({ ok: false, error: { code: "RESTRICTED_PAGE", message: "blocked" } }),
+  };
+  const okMsg = {
+    role: "tool",
+    runId: "run_1",
+    toolResult: { toolCallId: "call_ok", name: "read_page", isError: false },
+    content: JSON.stringify({ ok: true, text: "hello" }),
+  };
+
+  assert.equal(diag.isToolMessageError(failedMsg), true);
+  assert.equal(diag.isToolMessageError(okMsg), false);
+
+  // Historical trajectory with empty run.tools and stale diagnostics (toolCalls: 0, toolFailureCount: 0)
+  const historicalDoc = {
+    runs: [{ runId: "run_1", tools: [] }],
+    toolCallRecords: [
+      { id: "call_preflight", runId: "run_1", name: "read_page", status: "failed" },
+    ],
+    messages: [failedMsg, okMsg],
+    diagnostics: { toolCalls: 0, toolFailureCount: 0 },
+  };
+  const counts = diag.computeEffectiveToolCounts(historicalDoc, {
+    toolCalls: 0,
+    toolFailures: 0,
+  });
+  assert.deepEqual(counts, { toolCalls: 2, toolFailures: 1 });
+
+  // Mode & signal localization
+  i18n.setLocale("zh-CN");
+  assert.equal(i18n.formatExecutionMode("guarded"), "按需确认");
+  assert.equal(i18n.formatExecutionMode("autonomous"), "自动执行");
+  assert.equal(i18n.formatSignalLabel("tool_retry_recovered"), "工具重试恢复");
 });
