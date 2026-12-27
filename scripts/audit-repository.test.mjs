@@ -81,6 +81,10 @@ test("repository audit recognizes common provider token prefixes", () => {
     { path: "a.txt", text: `ghp_${"a".repeat(36)}` },
     { path: "b.txt", text: `AKIA${"A".repeat(16)}` },
     { path: "c.txt", text: `xoxb-${"1".repeat(12)}` },
+    {
+      path: "d.pem",
+      text: `-----BEGIN ${"PRIVATE KEY"}-----\n${"MIIEvQIBADANBgkqhkiG9w0B"}\n-----END ${"PRIVATE KEY"}-----`,
+    },
   ]);
 
   assert.deepEqual(
@@ -89,6 +93,7 @@ test("repository audit recognizes common provider token prefixes", () => {
       ["GitHub token", "a.txt"],
       ["AWS access key id", "b.txt"],
       ["Slack token", "c.txt"],
+      ["private key", "d.pem"],
     ],
   );
 });

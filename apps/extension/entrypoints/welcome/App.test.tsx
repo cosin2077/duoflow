@@ -177,8 +177,11 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     const user = userEvent.setup();
     render(<WelcomeApp />);
 
+    // Expand optional advanced capabilities accordion first
+    await user.click(screen.getByText("进阶能力（可选，可随时在设置中开启）"));
+
     // Open extension details directly to enable Allow User Scripts
-    const openDetailsBtn = await screen.findByRole("button", { name: "前往扩展详情开启" });
+    const openDetailsBtn = await screen.findByRole("button", { name: "前往扩展详情" });
     await user.click(openDetailsBtn);
     await waitFor(() =>
       expect(tabsCreate).toHaveBeenCalledWith({

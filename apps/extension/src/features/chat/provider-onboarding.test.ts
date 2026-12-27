@@ -3,14 +3,14 @@ import { providerOnboardingHint, providerOnboardingPermissions } from "./provide
 
 describe("provider onboarding interface language", () => {
   it("uses Chinese for the current Chinese interface", () => {
-    expect(providerOnboardingHint()).toContain("对话和页面操作共用同一个模型");
+    expect(providerOnboardingHint()).toContain("密钥仅保存在本机浏览器");
     expect(providerOnboardingHint()).not.toContain("Chat and page");
     expect(providerOnboardingPermissions()).toContain("读取和更改网站数据");
     expect(providerOnboardingPermissions()).toContain("浏览记录");
     expect(providerOnboardingPermissions()).toContain("通知");
   });
   it("returns only English when an English interface requests it", () => {
-    expect(providerOnboardingHint("en")).toContain("Chat and page actions only need a model");
+    expect(providerOnboardingHint("en")).toContain("Your API key stays locally in Chrome");
     expect(providerOnboardingPermissions("en")).toContain("read and change site data");
     expect(providerOnboardingPermissions("en")).toContain("read browsing history");
     expect(providerOnboardingPermissions("en")).toContain("show notifications");

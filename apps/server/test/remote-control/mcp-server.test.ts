@@ -324,7 +324,7 @@ describe("duoflow-mcp stdio server", () => {
             clientId: "c1",
             tabId: "42",
             text: "Inspect page",
-            sessionKey: "proc-uopeople",
+            sessionKey: "proc-admissions",
             ephemeral: true,
           },
         },
@@ -342,9 +342,9 @@ describe("duoflow-mcp stdio server", () => {
           name: "duoflow_open_and_run",
           arguments: {
             clientId: "c1",
-            url: "https://portal.uopeople.edu",
+            url: "https://portal.example.edu",
             text: "Check fee waiver",
-            sessionKey: "proc-uopeople",
+            sessionKey: "proc-admissions",
           },
         },
       },
@@ -358,7 +358,7 @@ describe("duoflow-mcp stdio server", () => {
       tabId: "42",
       conversation: {
         mode: "session",
-        sessionKey: "proc-uopeople",
+        sessionKey: "proc-admissions",
         ephemeral: true,
       },
     });
@@ -366,7 +366,7 @@ describe("duoflow-mcp stdio server", () => {
       clientId: "c1",
       conversation: {
         mode: "session",
-        sessionKey: "proc-uopeople",
+        sessionKey: "proc-admissions",
       },
     });
   });

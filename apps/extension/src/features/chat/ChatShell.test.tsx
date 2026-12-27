@@ -2463,7 +2463,10 @@ describe("ChatShell", () => {
   it("renders streaming activity inside the active assistant message", () => {
     render(
       <DraftChatShell
-        messages={[message("user", "检查页面"), message("assistant", "第一段")]}
+        messages={[
+          message("user", "检查页面"),
+          { ...message("assistant", "第一段"), reasoning: "正在整理要点" },
+        ]}
         status="running"
         activity={{ phase: "streaming", detail: "模型正在生成回复", startedAt: 1 }}
         onStop={vi.fn()}
@@ -4000,7 +4003,7 @@ describe("ChatShell", () => {
     );
 
     expect(screen.getByRole("status")).toHaveTextContent("连接一个模型");
-    expect(screen.getByRole("status")).toHaveTextContent("对话和页面操作共用同一个模型");
+    expect(screen.getByRole("status")).toHaveTextContent("密钥仅保存在本机浏览器");
     expect(screen.queryByRole("button", { name: "认知脚手架精学" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).not.toHaveTextContent("读取和更改您在所有网站上的数据");
     expect(screen.getByRole("status")).not.toHaveTextContent(

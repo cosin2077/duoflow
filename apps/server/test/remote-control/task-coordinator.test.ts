@@ -488,13 +488,13 @@ test("sessionKey normalizes conversation.mode to session, preserves ephemeral, a
   // 1. Shorthand top-level sessionKey defaults conversation.mode to "session"
   const created = await store.create({
     action: "tab.open_run",
-    sessionKey: "uopeople-flow-1",
+    sessionKey: "admissions-flow-1",
     ephemeral: true,
     target: { clientId: "client-1" },
-    input: { url: "https://apply.uopeople.edu", text: "Check status" },
+    input: { url: "https://apply.example.edu", text: "Check status" },
   });
   assert.equal(created.task.target.conversation.mode, "session");
-  assert.equal(created.task.target.conversation.sessionKey, "uopeople-flow-1");
+  assert.equal(created.task.target.conversation.sessionKey, "admissions-flow-1");
   assert.equal(created.task.target.conversation.ephemeral, true);
 
   // 2. Explicit mode="session" without sessionKey is rejected
@@ -524,6 +524,6 @@ test("sessionKey normalizes conversation.mode to session, preserves ephemeral, a
   t.after(() => reloaded.shutdown());
   const loaded = await reloaded.get(created.task.taskId);
   assert.equal(loaded?.target.conversation.mode, "session");
-  assert.equal(loaded?.target.conversation.sessionKey, "uopeople-flow-1");
+  assert.equal(loaded?.target.conversation.sessionKey, "admissions-flow-1");
   assert.equal(loaded?.target.conversation.ephemeral, true);
 });

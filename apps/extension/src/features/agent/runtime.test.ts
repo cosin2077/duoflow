@@ -954,6 +954,7 @@ describe("page tool registry", () => {
         "inject_css",
         "input_text",
         "llm_process",
+        "lookup_messages",
         "manage_agent_config",
         "manage_agent_library",
         "manage_annotations",

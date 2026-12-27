@@ -201,11 +201,11 @@ describe("BrowserController", () => {
   it("uses pendingUrl or requested url when Chrome returns an empty url immediately after tabs.create", async () => {
     const { controller, api } = setup();
     api.create.mockResolvedValueOnce({
-      ...tab(5, "", "https://nanomail.teleapp.top/"),
+      ...tab(5, "", "https://mail.example.test/"),
     });
-    await expect(controller.open({ url: "https://nanomail.teleapp.top/" })).resolves.toMatchObject({
+    await expect(controller.open({ url: "https://mail.example.test/" })).resolves.toMatchObject({
       id: 5,
-      url: "https://nanomail.teleapp.top/",
+      url: "https://mail.example.test/",
       targetClass: "injectable",
     });
 

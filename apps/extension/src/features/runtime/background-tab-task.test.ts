@@ -1003,7 +1003,7 @@ describe("BackgroundTabTaskService", () => {
     const sourceRunId = createId("run");
 
     await service.dispatch(sourceRunId, {
-      url: "https://velxio.dev/editor",
+      url: "https://studio.example.com/editor",
       instruction: "检查电路",
       wait: false,
     });
@@ -1020,7 +1020,7 @@ describe("BackgroundTabTaskService", () => {
       sourceRunId,
       childRunId: child.id,
       tabId: 9,
-      host: "velxio.dev",
+      host: "studio.example.com",
       status: "active",
     });
 

@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="https://duoflow.baserun.link">官网与交互演示</a> · <a href="https://duoflow.baserun.link/install/">下载安装包</a> · <a href="docs/getting-started.md">满血配置指南</a> · <a href="docs/usecases.md">使用场景（Use Cases）</a>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="https://duoflow.baserun.link">官网与交互演示</a> · <a href="https://duoflow.baserun.link/install/">下载安装包</a> · <a href="docs/getting-started.md">满血配置指南</a> · <a href="docs/usecases.md">使用场景（Use Cases）</a> · <a href="https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md">架构演进长文</a>
 </p>
 
 ---
@@ -84,16 +84,17 @@ pnpm --filter @duoflow/extension build
 
 ---
 
-## 公开基准评测（Benchmarks · `v0.99.71`）
+## 公开基准评测（Benchmarks · `v0.101.11`）
 
-DuoFlow 以零站点特化规则、严禁绕过人机验证的原生 MV3 扩展形态，在当前两大主流通用浏览器 Agent 基准上持续进行跨版本验证（`seed=42` 固定分层抽样，详情与可复现数据见 [公开基准评测报告](docs/evals/reports/public-benchmarks-0.99.71.md)）：
+DuoFlow 以零站点特化规则、严禁绕过人机验证的原生 MV3 扩展形态，在当前两大主流通用浏览器 Agent 基准上持续进行跨版本验证（`seed=42` 固定分层抽样，详情与可复现数据见 [公开基准评测报告](docs/evals/reports/public-benchmarks-0.101.11.md)）：
 
-| 基准 | 评测形态与样本 | DuoFlow `v0.99.71` | 关键表现 |
+| 基准 | 评测形态与样本 | DuoFlow `v0.101.11` | 关键表现 |
 | --- | --- | --- | --- |
-| **WebArena-Verified** (`v1.2.3`) | 本地自托管确定性沙盒 · Hard 分层 30 题（0 WAF） | **80.0%**（24/30） | 较 `v0.99.70` **+10.0 pp**、较基线 `v0.98.9`（46.7%）**+33.3 pp**；Retrieve **90.0%**、Mutate **82.4%**、Shopping Admin **90.0%**、跨站题 **100%**；耗时 **-18.5%**（均 221s，0 超时） |
-| **Online-Mind2Web** | 实时公网 136 站点 · 分层 100 题（官方 WebJudge） | **81.8%**（63/77）¹ | **0 超时 / 0 崩溃**；Easy **96.0%**、Medium **80.0%**、Hard **64.7%**（+17.6 pp）；耗时 **-24.2%**（均 330s / 33.0 轮）；原始全量 63.0% 领先公开基线 Claude 3.7 CUA（59.0%）与 Operator（55.0%） |
+| **WebArena-Verified** (`v1.2.3`) | 本地自托管确定性沙盒 · Hard 分层 30 题（0 WAF） | **90.0%** `pass@2` / **80.0%** `pass@1`（27/30 · 24/30）¹ | 较基线 `v0.98.9`（46.7%）**+43.3 pp**；Retrieve **100%**、Navigate **100%**、Shopping **90.9%**、Shopping Admin **90.0%**、跨站 **100%**；均耗 **179.5s**（**-18.8%**，0 超时）；KV Cache **92.35%**（未缓存输入 **-29.9%**） |
+| **Online-Mind2Web** | 实时公网 136 站点 · 分层 100 题（官方 WebJudge） | **88.3%** `pass@2` / **76.6%** `pass@1`（68/77 · 59/77）² | Easy **96.0%**、Medium **91.4%**、Hard **70.6%**；KV Cache **93.27%**（未缓存输入 **-27.1%**）；原始全量 **68.0%**（68/100）领先公开基线 Claude 3.7 CUA（59.0%）与 Operator（55.0%） |
 
-<sub>¹ 已从评测分母中排除 23 题因机房 IP 风控、CAPTCHA、DRM 或地区封禁导致的外部环境不可达任务（非 Agent 能力缺陷）；完整 100 题原始数据（含封禁题全量 63/100）保留在 [基线 JSON](docs/evals/baselines/online-mind2web-100-0.99.71.json) 中供审计。</sub>
+<sub>¹ WebArena-Verified Hard 30 首轮 `pass@1` 为 24/30（80.0%），对偶发波动/瞬断失败的 6 题独立复跑翻盘 3 题，汇总 `pass@2` 为 27/30（90.0%）；效率与 KV 缓存取首轮全量 30 题统计，完整明细归档于 [WebArena 基线 JSON](docs/evals/baselines/webarena-verified-hard30-0.101.11.json)。</sub>  
+<sub>² Online-Mind2Web 已从评测分母中排除 23 题因机房 IP 风控、CAPTCHA、DRM 或地区封禁导致的外部环境不可达任务（非 Agent 能力缺陷）；首轮 `pass@1` 为 59/77（76.6%），独立复跑翻盘 9 题汇总 `pass@2` 为 68/77（88.3%）；完整 100 题原始数据（全量 68/100）归档于 [OM2W 基线 JSON](docs/evals/baselines/online-mind2web-100-0.101.11.json)。</sub>
 
 ---
 
@@ -129,6 +130,7 @@ apps/
   companion/       # 可选本机 Native Companion
 packages/
   agent-core/      # Agent 运行时状态机、工具编排与研究流
+  memory-core/     # 本地记忆索引、召回与语义整理核心
   contracts/       # 共享 Zod Schema 与通信协议
   i18n/            # 中英双语词条
   brand/           # 品牌单一真值源
@@ -152,6 +154,7 @@ pnpm website:dev    # 启动官网本地开发预览
 
 ## 文档与贡献
 
-- [文档索引](docs/README.md) · [上手与满血配置指南](docs/getting-started.md) · [使用场景（Use Cases）](docs/usecases.md) · [公开基准评测](docs/evals/reports/public-benchmarks-0.99.71.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [隐私政策](PRIVACY.md) · [UI/UX 规范](docs/design/README.md) · [更新日志](CHANGELOG.md)
+- [文档索引](docs/README.md) · [上手与满血配置指南](docs/getting-started.md) · [使用场景（Use Cases）](docs/usecases.md) · [公开基准评测](docs/evals/reports/public-benchmarks-0.101.11.md) · [系统架构](docs/architecture.md) · [安全与权限](docs/security.md) · [隐私政策](PRIVACY.md) · [UI/UX 规范](docs/design/README.md) · [更新日志](CHANGELOG.md)
+- 延伸阅读：关于过去一年构建 DuoFlow 的一线工程复盘，以及 Browser / Computer Use 范式演进思考，可阅读万字长文 [《从 RPA、Code-Act 到 Skydive 与 Gemini Live：Browser Use 与 Computer Use 的三次范式转移》](https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md)。
 - 欢迎通过 [GitHub Issues](https://github.com/cosin2077/duoflow/issues) 反馈问题或提交 PR，贡献前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请参阅 [SECURITY.md](SECURITY.md)。
 - License: [MIT](LICENSE) · [第三方开源许可声明](THIRD_PARTY_NOTICES.md)

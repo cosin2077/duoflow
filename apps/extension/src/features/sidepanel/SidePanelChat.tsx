@@ -25,6 +25,7 @@ import {
   decodeProgress,
 } from "../../platform/messaging/assistant-progress";
 import { setRpcTargetTab } from "../../platform/messaging/client";
+import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import type { ComposeContextSidePanelIntent } from "../../platform/side-panel-intent";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { shouldPreferConversationRun } from "../agent/canonical-run";
@@ -468,7 +469,7 @@ export function SidePanelChat({
       previous = message;
       setProgress({ runId, message });
     });
-    port.onDisconnect.addListener(() => {
+    onPortDisconnect(port, () => {
       if (active) setProgress(undefined);
     });
     port.postMessage(runId);

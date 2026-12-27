@@ -908,6 +908,11 @@ export const en = {
   "pageTitle.attachmentPreview": "Attachment Preview · {product}",
   "attachment.notFound": "Attachment not found or unreadable.",
   "attachment.loading": "Loading attachment…",
+  "attachment.missingIdDetail":
+    "This preview link is missing an attachment ID. Reopen the attachment from a conversation.",
+  "attachment.unavailableDetail":
+    "This attachment may have been removed or is no longer available in local storage.",
+  "attachment.closeTab": "Close tab",
 
   // Runs & Persistent tasks
   "runs.status.created": "Pending",
@@ -935,6 +940,11 @@ export const en = {
   "runs.persistent.disabled": "Disabled",
   "runs.persistent.nextRun": " · Next {time}",
   "runs.persistent.badge": "Scheduled",
+  "runs.persistent.monitorBadge": "Monitor",
+  "runs.persistent.monitorAction.remove": "Remove",
+  "runs.persistent.monitorAction.pause": "Pause",
+  "runs.persistent.monitorAction.resume": "Resume",
+  "runs.persistent.monitorAction.cancel": "Cancel",
   "runs.persistent.mode": "Mode · Scheduled · {type}",
   "runs.persistent.openChat": "Open chat",
   "runs.persistent.pause": "Pause task",

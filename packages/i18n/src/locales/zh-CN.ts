@@ -857,6 +857,9 @@ export const zhCN = {
   "pageTitle.attachmentPreview": "附件预览 · {product}",
   "attachment.notFound": "附件不存在或无法读取。",
   "attachment.loading": "正在读取附件…",
+  "attachment.missingIdDetail": "当前链接缺少有效的附件标识参数，请从侧边栏对话中重新打开附件。",
+  "attachment.unavailableDetail": "该附件可能已被清理、过期或不再存在于本机缓存中。",
+  "attachment.closeTab": "关闭页面",
 
   // Runs & Persistent tasks
   "runs.status.created": "待开始",
@@ -884,6 +887,11 @@ export const zhCN = {
   "runs.persistent.disabled": "已停用",
   "runs.persistent.nextRun": " · 下次 {time}",
   "runs.persistent.badge": "持久",
+  "runs.persistent.monitorBadge": "监控",
+  "runs.persistent.monitorAction.remove": "清除监控",
+  "runs.persistent.monitorAction.pause": "暂停监控",
+  "runs.persistent.monitorAction.resume": "恢复监控",
+  "runs.persistent.monitorAction.cancel": "取消监控",
   "runs.persistent.mode": "模式 · 持久任务 · {type}",
   "runs.persistent.openChat": "打开会话",
   "runs.persistent.pause": "暂停任务",

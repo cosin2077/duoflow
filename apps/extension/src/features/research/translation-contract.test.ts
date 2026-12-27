@@ -133,6 +133,7 @@ describe("ordinary translation contract", () => {
     expect(translationPreview("译文：原文为中文，略\n释义：必要解释")).toEqual({
       kind: "translation",
       explanation: "必要解释",
+      explicitTranslation: true,
       sources: [],
     });
     expect(translationPreview('{"translation":')).toBeUndefined();

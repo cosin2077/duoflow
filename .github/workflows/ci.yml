@@ -1,11 +1,9 @@
 name: CI
 
 on:
-  # Temporarily paused while the repository is private to avoid consuming private Actions quota.
-  # Uncomment `pull_request` and `push` below once the repository is switched to Public.
-  # pull_request:
-  # push:
-  #   branches: [main]
+  pull_request:
+  push:
+    branches: [main]
   workflow_call:
   workflow_dispatch:
 

@@ -1050,6 +1050,10 @@ describe("AgentWorkflow", () => {
     let running = 0;
     let maxRunning = 0;
     const activeCounts: number[] = [];
+    let releaseAllStarted!: () => void;
+    const allStarted = new Promise<void>((resolve) => {
+      releaseAllStarted = resolve;
+    });
     const workflow = new AgentWorkflow({
       database,
       supervisor,
@@ -1059,7 +1063,8 @@ describe("AgentWorkflow", () => {
       async dispatchTool(call) {
         running += 1;
         maxRunning = Math.max(maxRunning, running);
-        await new Promise((resolve) => setTimeout(resolve, 1));
+        if (running === 3) releaseAllStarted();
+        await Promise.race([allStarted, new Promise((resolve) => setTimeout(resolve, 200))]);
         const currentRun = await supervisor.getRun(call.runId);
         activeCounts.push(currentRun?.activeToolCallIds?.length ?? 0);
         const query = String((call.arguments as { query?: unknown }).query ?? "");
@@ -1692,18 +1697,18 @@ describe("AgentWorkflow", () => {
         {
           role: "system",
           content:
-            "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：12 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。",
+            "You are a conversation title generator. Generate a short, accurate title in the EXACT SAME LANGUAGE as the user's message (if the user wrote in English, output a concise English title of 3–6 words; if in Chinese, output a concise Chinese title of at most 12 characters). Output ONLY the title text itself — no quotes, punctuation, numbering, or prefixes.",
         },
         {
           role: "user",
-          content: "用户：VISUAL_HISTORY\n助手：E2E fixture ready",
+          content: "User: VISUAL_HISTORY\nAssistant: E2E fixture ready",
         },
       ],
       tools: [],
     });
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
-      conversation: { title: "E2E fixture…", titleSource: "auto" },
+      conversation: { title: "E2E fixture ready", titleSource: "auto" },
     });
   });
 
@@ -1731,7 +1736,7 @@ describe("AgentWorkflow", () => {
       createProvider: () => ({
         profile,
         async *stream(request) {
-          if (String(request.messages[0]?.content).includes("对话标题命名助手")) {
+          if (String(request.messages[0]?.content).includes("conversation title generator")) {
             yield { type: "text" as const, delta: "活动要点" };
             yield { type: "finish" as const, reason: "stop" };
           } else if (request.messages.some((message) => message.role === "tool")) {
@@ -1798,7 +1803,7 @@ describe("AgentWorkflow", () => {
       createProvider: () => ({
         profile,
         async *stream(request) {
-          if (String(request.messages[0]?.content).includes("对话标题命名助手")) {
+          if (String(request.messages[0]?.content).includes("conversation title generator")) {
             reportTitleStarted?.();
             await titleReleased; // Deliberately ignore abort to emulate a late provider response.
             yield { type: "text" as const, delta: "不应保存" };

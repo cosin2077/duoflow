@@ -2799,7 +2799,7 @@ describe("runAgent", () => {
         id: createId("message"),
         conversationId,
         role: "user",
-        content: "后台任务中止 · `velxio.dev`：任务标签页已被手动关闭",
+        content: "后台任务中止 · `studio.example.com`：任务标签页已被手动关闭",
         createdAt: 3,
         updatedAt: 3,
       }),

@@ -34,7 +34,11 @@ const rules = [
     label: "non-empty client_secret",
     pattern: /["']client_secret["']\s*:\s*["'](?!\s*["'])[^"'\r\n]{8,}["']/g,
   },
-  { label: "private key", pattern: /-{5}BEGIN [A-Z ]+PRIVATE KEY-{5}/g },
+  {
+    label: "private key",
+    pattern:
+      /-{5}BEGIN (?:[A-Z ]+PRIVATE KEY-{5}|PRIVATE KEY-{5}(?:\\r?\\n|\r?\n)[A-Za-z0-9+/=]{16,})/g,
+  },
 ];
 
 function formatBytes(bytes) {

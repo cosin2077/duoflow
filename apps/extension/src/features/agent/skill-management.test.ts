@@ -381,13 +381,13 @@ describe("settings guide collection", () => {
 
   it("publishes hyphenated site skills, runs them via run_skill_guide, and accepts scroll/drag steps", async () => {
     const { state, context } = setup();
-    const siteUrl = "https://ai-pose-gallery.anhao.app/studio";
+    const siteUrl = "https://pose-gallery.example.com/studio";
 
     const created = (await state.manageSkillGuides(
       {
         action: "create",
         scope: "site",
-        site: "ai-pose-gallery.anhao.app",
+        site: "pose-gallery.example.com",
         skill: {
           name: "ai-pose-character-composite",
           description: "三图库挑选参考图并合成角色图",
@@ -454,20 +454,20 @@ describe("settings guide collection", () => {
     const published = await state.publishSkillGuide({
       name: "ai-pose-character-composite",
       scope: "site",
-      site: "ai-pose-gallery.anhao.app",
+      site: "pose-gallery.example.com",
     });
     expect(published).toMatchObject({
       published: true,
       name: "ai-pose-character-composite",
       scope: "site",
-      site: "ai-pose-gallery.anhao.app",
+      site: "pose-gallery.example.com",
     });
 
     const fetched = (await state.manageSkillGuides(
       {
         action: "get",
         scope: "site",
-        site: "ai-pose-gallery.anhao.app",
+        site: "pose-gallery.example.com",
         name: "ai-pose-character-composite",
       },
       { ...context, site: siteUrl },
@@ -490,7 +490,7 @@ describe("settings guide collection", () => {
         {
           action: "create",
           scope: "site",
-          site: "ai-pose-gallery.anhao.app",
+          site: "pose-gallery.example.com",
           skill: {
             name: "bad-step-skill",
             description: "无效动作测试",

@@ -9,8 +9,7 @@ import "../../src/styles/host-document.css";
 import styles from "../../src/styles/shared.css?inline";
 
 function AttachmentPreviewPage() {
-  const { t, locale } = useI18n();
-  const isZh = locale.toLowerCase().startsWith("zh");
+  const { t } = useI18n();
   const [artifact, setArtifact] = useState<ResolvedArtifact>();
   const [loadFailed, setLoadFailed] = useState(false);
   const hashId = location.hash.slice(1).trim();
@@ -36,13 +35,7 @@ function AttachmentPreviewPage() {
     };
   }, [hashId]);
   if (loadFailed) {
-    const detail = !hashId
-      ? isZh
-        ? "当前链接缺少有效的附件标识参数，请从侧边栏对话中重新打开附件。"
-        : "This preview link is missing an attachment ID. Reopen the attachment from a conversation."
-      : isZh
-        ? "该附件可能已被清理、过期或不再存在于本机缓存中。"
-        : "This attachment may have been removed or is no longer available in local storage.";
+    const detail = !hashId ? t("attachment.missingIdDetail") : t("attachment.unavailableDetail");
     return (
       <main
         className="wa-root"
@@ -94,7 +87,7 @@ function AttachmentPreviewPage() {
                 cursor: "pointer",
               }}
             >
-              {isZh ? "关闭页面" : "Close tab"}
+              {t("attachment.closeTab")}
             </button>
           </div>
         </section>

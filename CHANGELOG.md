@@ -2,6 +2,20 @@
 
 All notable changes to DuoFlow are documented here. Release assets and checksums are published on [GitHub Releases](https://github.com/cosin2077/duoflow/releases).
 
+## [0.100.x – 0.101.20] — 2026-12
+
+### Added
+- **KV Prompt Cache stabilization & shared-prefix compaction** (`v0.101.6`): Three-layer prompt projection (stable prefix, append-only history, transient runtime tail) with hysteresis image pruning and shared-prefix compaction, lifting KV Cache hit rates to `92.35%` (WebArena) and `93.27%` (Online-Mind2Web) and cutting uncached input tokens by `27–30%`.
+- **Public benchmark archive (`v0.101.11`)**: Archived `v0.101.11` WebArena-Verified Hard 30 (`90.0% pass@2 / 80.0% pass@1`, avg `179.5s`) and Online-Mind2Web 100 (`88.3% pass@2 / 76.6% pass@1`, `68.0%` raw) reports and baseline JSONs.
+- **Fast Path tab APIs, MCP tools & `sessionKey` cross-tab reuse** (`v0.101.16`–`v0.101.18`): Added P0+P1 Fast Path tab APIs and MCP tools, cross-tab `sessionKey` conversation reuse, and `ephemeral` remote tasks across extension and server (`v0.30.19`–`v0.30.22`).
+- **Multi-provider search routing & direct tabless chat** (`v0.101.5`, `v0.101.10`): Compact search provider routing with customizable primary/fallback order, direct agent chat without an active tab, and multi-turn A2A `contextId` support.
+- **Local memory core (`@duoflow/memory-core`) & Server Console Evals**: Extracted local memory core package and added Server Console Evals visualization, baseline import, runner dispatch, and live SSE progress (`server v0.30.16`–`v0.30.21`).
+
+### Changed & Fixed
+- **Long conversation & storage performance** (`v0.101.16`, `v0.101.19`): Accelerated long-conversation rendering and assistant delta streaming; guarded v3 Dexie `dbcore` middlewares during v1→v3 IndexedDB upgrades.
+- **Live visual stream & retry resilience** (`v0.101.12`–`v0.101.14`): Hardened streaming retry budgets, added pre-finish pending-loading guard, improved Normal-to-Live context handoff, preserved interrupted replies, and clarified unconfigured Live setup states.
+- **Sync, Remote Control & UI polish** (`v0.101.6`–`v0.101.15`): Closed backup/sync field completeness gaps across cloud, GitHub, and local channels, hardened Remote Control WebSocket reconnect backoff, and polished dark theme, narrow side-panel layout, and execution mode guards.
+
 ## [0.99.x] — 2026-12
 
 ### Added

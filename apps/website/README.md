@@ -56,4 +56,4 @@ pnpm --filter @duoflow/website verify http://127.0.0.1:8790 --require-download
 | `/tos/` | 英文服务条款 |
 | `/404/` | 自定义 404 页面 |
 
-核心文件：`src/home.ts`（首页结构）、`src/product-demo.ts`（7 场景交互演示）、`src/html.ts`（导航/页脚/SEO）、`src/install.ts`（安装与下载）、`src/generate.ts`（静态页与 `robots.txt`/`sitemap.xml` 生成）、`src/client.ts`（前端交互）、`scripts/serve.mjs`（静态服务）。
+核心文件：`src/home.ts`（首页结构）、`src/product-demo.ts`（5 场景交互演示）、`src/html.ts`（导航/页脚/SEO）、`src/install.ts`（安装与下载）、`src/generate.ts`（静态页与 `robots.txt`/`sitemap.xml` 生成）、`src/client.ts`（前端交互）、`scripts/serve.mjs`（静态服务）。

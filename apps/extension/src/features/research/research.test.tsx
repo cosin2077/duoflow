@@ -1062,6 +1062,8 @@ describe("AnnotationRenderer", () => {
   });
 
   it("labels explanation anchors as explanations", () => {
+    const prevLang = document.documentElement.lang;
+    document.documentElement.lang = "zh-CN";
     document.body.innerHTML = "<article>之前 目标 之后</article>";
     const article = document.querySelector("article");
     const text = article?.firstChild;
@@ -1079,13 +1081,17 @@ describe("AnnotationRenderer", () => {
     });
     const renderer = new ResearchAnchorRenderer();
 
-    renderer.render([record], article);
+    try {
+      renderer.render([record], article);
 
-    expect(article.querySelector("mark[data-duoflow-research]")).toHaveAttribute(
-      "title",
-      "解释（点击查看）",
-    );
-    renderer.clear();
+      expect(article.querySelector("mark[data-duoflow-research]")).toHaveAttribute(
+        "title",
+        "解释（点击查看）",
+      );
+    } finally {
+      renderer.clear();
+      document.documentElement.lang = prevLang;
+    }
   });
 });
 

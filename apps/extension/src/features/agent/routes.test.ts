@@ -841,13 +841,13 @@ describe("agent message routes", () => {
       tabId: 7,
       frameId: 0,
       documentId: "existing-document",
-      url: "https://velxio.dev/editor",
+      url: "https://studio.example.com/editor",
       navigationEpoch: 1,
       registeredAt: 1,
     };
     const refreshed = {
       ...existingWithoutChromeId,
-      chromeDocumentId: "chrome-doc-velxio",
+      chromeDocumentId: "chrome-doc-studio",
       registeredAt: 2,
     };
     const recoverDocument = vi.fn(async () => refreshed);
@@ -870,14 +870,14 @@ describe("agent message routes", () => {
     expect(recoverDocument).toHaveBeenCalledWith({
       tabId: 7,
       frameId: 0,
-      url: "https://velxio.dev/editor",
+      url: "https://studio.example.com/editor",
     });
     expect(workflow.start).toHaveBeenCalledWith(
       expect.objectContaining({
         target: expect.objectContaining({
           tabId: 7,
           documentId: "existing-document",
-          chromeDocumentId: "chrome-doc-velxio",
+          chromeDocumentId: "chrome-doc-studio",
         }),
       }),
     );

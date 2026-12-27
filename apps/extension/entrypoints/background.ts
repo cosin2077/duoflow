@@ -322,6 +322,7 @@ import {
 } from "../src/platform/messaging/assistant-progress";
 import { createBackgroundMessageHandler } from "../src/platform/messaging/background-handler";
 import { createRpcClient } from "../src/platform/messaging/client";
+import { onPortDisconnect } from "../src/platform/messaging/port-disconnect";
 import {
   RUN_SNAPSHOT_PORT,
   type RunSnapshotSource,
@@ -6523,7 +6524,7 @@ export default defineBackground(() => {
         if (typeof value === "string" && value.startsWith("run_"))
           progressPorts.set(port, { id: value });
       });
-      port.onDisconnect.addListener(() => progressPorts.delete(port));
+      onPortDisconnect(port, () => progressPorts.delete(port));
       return;
     }
     if (port.name === MANUAL_LIVE_PORT) {
@@ -6560,7 +6561,7 @@ export default defineBackground(() => {
           })
           .catch(() => undefined);
       });
-      port.onDisconnect.addListener(() => {
+      onPortDisconnect(port, () => {
         manualLivePorts.delete(port);
         if (manualLivePorts.size === 0) {
           void workflow

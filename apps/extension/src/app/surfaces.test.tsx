@@ -462,16 +462,35 @@ describe("OptionsApp", () => {
 
   it("offers complete provider, data, and Companion settings sections", async () => {
     const user = userEvent.setup();
-    render(<OptionsApp />);
+    let snapshot = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+    });
+    const settingsSource = {
+      countConversations: vi.fn(async () => 0),
+      load: vi.fn(async () => snapshot),
+      loadContext: vi.fn(async () => ({})),
+      testProvider: vi.fn(async () => ({ latencyMs: 1 })),
+      saveProvider: vi.fn(async () => snapshot),
+      savePermissions: vi.fn(async () => snapshot),
+      saveAgent: vi.fn(async (agent) => {
+        snapshot = SettingsSnapshotSchema.parse({ ...snapshot, agent });
+        return snapshot;
+      }),
+      saveCapabilities: vi.fn(async () => snapshot),
+      saveShortcuts: vi.fn(async () => snapshot),
+      saveExtensions: vi.fn(async () => snapshot),
+      saveServices: vi.fn(async () => snapshot),
+    };
+    render(<OptionsApp settingsSource={settingsSource} />);
 
     await user.click(screen.getByRole("button", { name: "模型与 API 引擎" }));
     expect(screen.getByRole("heading", { name: "模型与 API 推理引擎" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "通用与数据管理" }));
-    expect(screen.getByRole("heading", { name: "配置备份与恢复" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "通用偏好与数据备份" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "服务与集成" }));
-    expect(screen.getAllByText("Native Companion")).not.toHaveLength(0);
+    expect(await screen.findByRole("region", { name: "Native Companion" })).toBeInTheDocument();
   });
 
   it("loads and persists trusted settings through the background source", async () => {

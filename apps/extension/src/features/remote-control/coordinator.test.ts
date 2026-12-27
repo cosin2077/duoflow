@@ -2240,21 +2240,21 @@ describe("RemoteControlCoordinator", () => {
       tabId: 10,
       frameId: 0,
       documentId: "doc-apply",
-      url: "https://apply.uopeople.edu/step1",
+      url: "https://apply.example.edu/step1",
       registeredAt: now,
     });
     documents.registerNew({
       tabId: 20,
       frameId: 0,
       documentId: "doc-portal",
-      url: "https://portal.uopeople.edu/home",
+      url: "https://portal.example.edu/home",
       registeredAt: now + 1,
     });
     documents.registerNew({
       tabId: 30,
       frameId: 0,
       documentId: "doc-your",
-      url: "https://your.uopeople.edu/waiver",
+      url: "https://your.example.edu/waiver",
       registeredAt: now + 2,
     });
 
@@ -2424,35 +2424,35 @@ describe("RemoteControlCoordinator", () => {
     });
 
     try {
-      // Step 1: tab.open_run on apply.uopeople.edu creates 1 conversation bound to sessionKey
+      // Step 1: tab.open_run on apply.example.edu creates 1 conversation bound to sessionKey
       const step1 = await resolveClaimed(
         makeTask(
           "rt_step1",
           "tab.open_run",
-          { mode: "session", id: "", sessionKey: "uopeople-1" },
-          "https://apply.uopeople.edu/step1",
+          { mode: "session", id: "", sessionKey: "admissions-1" },
+          "https://apply.example.edu/step1",
         ),
         "claim_1",
-        makeEndpoint(10, "doc-apply", "https://apply.uopeople.edu/step1"),
+        makeEndpoint(10, "doc-apply", "https://apply.example.edu/step1"),
       );
 
-      // Step 2: agent.run on portal.uopeople.edu (different tab!) reuses the EXACT SAME conversation
+      // Step 2: agent.run on portal.example.edu (different tab!) reuses the EXACT SAME conversation
       const step2 = await resolveClaimed(
-        makeTask("rt_step2", "agent.run", { mode: "session", id: "", sessionKey: "uopeople-1" }),
+        makeTask("rt_step2", "agent.run", { mode: "session", id: "", sessionKey: "admissions-1" }),
         "claim_2",
-        makeEndpoint(20, "doc-portal", "https://portal.uopeople.edu/home"),
+        makeEndpoint(20, "doc-portal", "https://portal.example.edu/home"),
       );
 
-      // Step 3: tab.open_run on your.uopeople.edu ALSO reuses the EXACT SAME conversation
+      // Step 3: tab.open_run on your.example.edu ALSO reuses the EXACT SAME conversation
       const step3 = await resolveClaimed(
         makeTask(
           "rt_step3",
           "tab.open_run",
-          { mode: "session", id: "", sessionKey: "uopeople-1" },
-          "https://your.uopeople.edu/waiver",
+          { mode: "session", id: "", sessionKey: "admissions-1" },
+          "https://your.example.edu/waiver",
         ),
         "claim_3",
-        makeEndpoint(30, "doc-your", "https://your.uopeople.edu/waiver"),
+        makeEndpoint(30, "doc-your", "https://your.example.edu/waiver"),
       );
 
       expect(step2.convId).toBe(step1.convId);
@@ -2466,9 +2466,9 @@ describe("RemoteControlCoordinator", () => {
       // Step 4: if mapped conversation is deleted, sessionKey transparently recovers with a fresh conversation
       await database.conversations.delete(step1.convId as never);
       const step4 = await resolveClaimed(
-        makeTask("rt_step4", "agent.run", { mode: "session", id: "", sessionKey: "uopeople-1" }),
+        makeTask("rt_step4", "agent.run", { mode: "session", id: "", sessionKey: "admissions-1" }),
         "claim_4",
-        makeEndpoint(20, "doc-portal", "https://portal.uopeople.edu/home"),
+        makeEndpoint(20, "doc-portal", "https://portal.example.edu/home"),
       );
       expect(step4.convId).not.toBe(step1.convId);
 
@@ -2477,7 +2477,7 @@ describe("RemoteControlCoordinator", () => {
       const ephemeralStep = await resolveClaimed(
         makeTask("rt_ephemeral", "agent.run", { mode: "new", id: "", ephemeral: true }),
         "claim_5",
-        makeEndpoint(20, "doc-portal", "https://portal.uopeople.edu/home"),
+        makeEndpoint(20, "doc-portal", "https://portal.example.edu/home"),
       );
       const ephemeralConv = await database.conversations.get(ephemeralStep.convId as never);
       expect(ephemeralConv?.ephemeralTask).toBe(true);
@@ -2493,7 +2493,7 @@ describe("RemoteControlCoordinator", () => {
       const lastStep = await resolveClaimed(
         makeTask("rt_last_after_ephemeral", "agent.run", { mode: "last", id: "" }),
         "claim_6",
-        makeEndpoint(20, "doc-portal", "https://portal.uopeople.edu/home"),
+        makeEndpoint(20, "doc-portal", "https://portal.example.edu/home"),
       );
       expect(lastStep.convId).toBe(step4.convId);
     } finally {

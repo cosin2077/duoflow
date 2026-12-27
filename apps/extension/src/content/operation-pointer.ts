@@ -106,12 +106,12 @@ function viewportSize(window: Window): { width: number; height: number } {
   const rawWidth =
     (vv && Number.isFinite(vv.width) && vv.width > 0 ? vv.width : 0) ||
     Number(window.innerWidth) ||
-    Number(window.document.documentElement?.clientWidth) ||
+    Number(window.document?.documentElement?.clientWidth) ||
     1024;
   const rawHeight =
     (vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : 0) ||
     Number(window.innerHeight) ||
-    Number(window.document.documentElement?.clientHeight) ||
+    Number(window.document?.documentElement?.clientHeight) ||
     768;
   return {
     width: Math.max(1, rawWidth),

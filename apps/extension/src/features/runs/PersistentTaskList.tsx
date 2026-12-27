@@ -20,7 +20,6 @@ export function PersistentTaskList({
   source?: RuntimeTaskSource;
 }) {
   const { locale, t } = useI18n();
-  const zh = locale.startsWith("zh");
   const [storedTasks, setStoredTasks] = useState<RuntimeTask[]>([]);
   const tasks = suppliedTasks ?? storedTasks;
   const setTasks = onTasksChange ?? setStoredTasks;
@@ -95,7 +94,7 @@ export function PersistentTaskList({
                     </small>
                   </span>
                   <span className="wa-r11-status">
-                    {task.monitor ? (zh ? "监控" : "Monitor") : t("runs.persistent.badge")}
+                    {task.monitor ? t("runs.persistent.monitorBadge") : t("runs.persistent.badge")}
                   </span>
                 </button>
               </li>
@@ -143,14 +142,16 @@ export function PersistentTaskList({
                       })
                     }
                   >
-                    {zh
-                      ? {
-                          remove: "清除监控",
-                          pause: "暂停监控",
-                          resume: "恢复监控",
-                          cancel: "取消监控",
-                        }[action]
-                      : action}
+                    {t(
+                      (
+                        {
+                          remove: "runs.persistent.monitorAction.remove",
+                          pause: "runs.persistent.monitorAction.pause",
+                          resume: "runs.persistent.monitorAction.resume",
+                          cancel: "runs.persistent.monitorAction.cancel",
+                        } as const
+                      )[action],
+                    )}
                   </button>
                 ))}
               </div>

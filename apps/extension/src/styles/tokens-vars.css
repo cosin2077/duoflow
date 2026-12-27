@@ -32,6 +32,15 @@
   --wa-radius-underline: 2px;
   --wa-error-halo: 0 0 0 3px rgb(220 75 85 / 0.12);
   --wa-focus-halo: 0 0 0 3px rgb(87 71 238 / 0.12);
+  --wa-live-error-ring: 0 0 0 3px color-mix(in srgb, var(--wa-error) 22%, transparent);
+  --wa-live-accent-ring: 0 0 0 3px color-mix(in srgb, var(--wa-accent) 22%, transparent);
+  --wa-live-warning-ring: 0 0 0 3px color-mix(in srgb, var(--wa-warning-icon) 22%, transparent);
+  --wa-live-dock-shadow: 0 2px 12px color-mix(in srgb, var(--wa-error) 7%, transparent);
+  --wa-live-dock-accent-shadow: 0 2px 12px color-mix(in srgb, var(--wa-accent) 7%, transparent);
+  --wa-live-dock-warning-shadow: 0 2px 12px
+    color-mix(in srgb, var(--wa-warning-icon) 7%, transparent);
+  --wa-live-mic-halo: 0 0 0 calc(var(--wa-mic-level, 0.2) * 5px)
+    color-mix(in srgb, var(--wa-error) 22%, transparent);
   --wa-shadow-segment: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 0.5px rgb(15 23 42 / 0.06);
   --wa-warning-icon: #b07700;
   --wa-error-soft: #fdeef0;

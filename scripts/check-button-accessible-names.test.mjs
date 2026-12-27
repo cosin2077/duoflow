@@ -64,8 +64,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.97.99 adds unified platform/ui primitives (Button, IconButton, CopyButton = +3) while keeping 0 nameless buttons; 438 now.
     // 0.97.107 purges unreachable `sidepanel` branches and dead exported views from Options-only settings components (-22); 416 now.
     // 0.99.18 unifies GitHub/Server backup modals into shared CloudSnapshotsModal (-5) and upgrades Drive archive history to centered modal (+3); net -2 -> 434 now.
-    434,
-    "Expected exactly 434 buttons across src and entrypoints",
+    // 0.99.19–0.101.20 adds Live mode dock/handoff controls, multi-provider search routing, and updated settings/welcome controls (+64, all with accessible names); 498 now.
+    498,
+    "Expected exactly 498 buttons across src and entrypoints",
   );
 });
 
