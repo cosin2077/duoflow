@@ -1,6 +1,6 @@
 # 当前架构
 
-2026-12-14 按当前主干核对。安全与权限边界见 [security](security.md)，常见使用场景见 [usecases](usecases.md)。
+2026-12-27 按当前主干核对。安全与权限边界见 [security](security.md)，常见使用场景见 [usecases](usecases.md)。
 
 ## 工作区与职责
 
@@ -8,6 +8,7 @@
 | --- | --- |
 | `apps/extension` | WXT + React + TypeScript；[background](../apps/extension/entrypoints/background.ts) 装配后台能力 |
 | `packages/agent-core` | Provider 流协议、模型轮次、上下文投影、子任务与恢复分类 |
+| `packages/memory-core` | 本地记忆索引、BM25 + RRF 召回、冲突消解与语义整理核心 |
 | `packages/contracts` | Zod 合同、ID、消息、工具、Run、设置、远控 WS 帧与持久记录 |
 | `packages/brand` | 统一产品品牌名称、描述与文案组合常量 |
 | `packages/i18n` | 中英文文案目录与本地化格式化辅助 |
@@ -28,14 +29,14 @@ flowchart TD
   TOOLS --> DOM[Content executor / Document binding]
   TOOLS --> CDP[Chrome debugger / tabs / downloads]
   TOOLS --> US[授权的 userScripts]
-  TOOLS --> EXT[可选 Server / Apps / Companion]
+  TOOLS --> EXT[可选 Server / Companion]
   DB --> UI
 ```
 
 ## 启动与恢复
 
 - 顶层 [content entrypoint](../apps/extension/entrypoints/content.content/index.ts) 在 `document_start` 注入 Shadow DOM 极简页内浮层 [PageOverlayApp](../apps/extension/src/app/PageOverlayApp.tsx)；[frame entrypoint](../apps/extension/entrypoints/frame.content.ts) 为子 frame 安装 executor。站点删除 host 时重挂原 UI。
-- Background 装配 Workflow、Supervisor、工具、Apps、Archive、CDP、远控、调度与通知；模型与网络凭据留在可信扩展侧。
+- Background 装配 Workflow、Supervisor、工具、Memory、Vision Stream、Archive、CDP、远控、调度与通知；模型与网络凭据留在可信扩展侧。
 - [DocumentRegistry](../apps/extension/src/features/supervisor/document-registry.ts) 和导航模块绑定 Tab/Frame/Document，阻止旧文档回执提交到新页面。同时 `AgentRun.contextScope` 支持 `"page" | "unbound"`：在受限页（`chrome://`、扩展商店、PDF、扩展页）或用户关闭「附带当前页」时可作为无绑定纯对话运行，并在会话内自由切回普通网页执行。
 - Run、ToolCall、事件、队列与会话租约持久化；Worker 可回收，恢复依据持久状态重新决定重试、对账或不确定状态。Side Panel 按窗口在 `chrome.storage.session` 持久化当前活动会话，切 Tab 或受限页均不丢失主上下文。
 - `resumeInterruptedRuns` 默认 `false`。自动恢复、文档导航恢复和用户显式恢复是不同入口；用户停止持久冻结会话。`uncertain` 不允许直接 resume。
@@ -46,7 +47,7 @@ flowchart TD
 
 ## 工具与执行世界
 
-[tools.ts](../apps/extension/src/features/agent/tools.ts) 注册内置能力；运行时再按配置纳入自定义工具、Skill、页面工具、Server、Apps 与 Companion。名称冲突、可用性、风险与执行策略由扩展裁决。
+[tools.ts](../apps/extension/src/features/agent/tools.ts) 注册内置能力；运行时再按配置纳入自定义工具、Skill、页面工具、Server 与 Companion。名称冲突、可用性、风险与执行策略由扩展裁决。
 
 [Dispatcher](../apps/extension/src/features/tools/dispatcher.ts) 在执行前校验定义摘要、权限、模式和精确授权，统一超时/中止；外部内容经 [tool-output](../packages/agent-core/src/agent/tool-output.ts) 转为不可信输入。`read_only`、`guarded`、`autonomous` 和显式 full-access 有不同策略，不能描述为所有写入都会弹窗。
 
@@ -87,11 +88,18 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 
 ## 可选服务
 
-- **Server**：API 根默认 `/duoflow/api`；health/tools、fetch/fs、Archive v5、Remote Control、Edge TTS、配置启用的 OAuth/VPS。旧 config/state/conversations 及 Agent Home storage 端点不在当前服务中。
-- [后台任务与 A2A](background-agent-a2a.md)复用远控执行和持久化，支持跨页回执、受控新标签页和人工审批状态。
+- **Server**：API 根默认 `/duoflow/api`；提供 health/tools、fetch/fs、Archive v5、Remote Control（含 Fast Path 标签页 API 与 `sessionKey` 跨页复用）、内置 Web 管理控制台（设备名录、轨迹与最新 LLM 载荷检视、Console Evals 看板与远端评测调度）、`duoflow-mcp` stdio MCP Server、Edge TTS 以及配置启用的 OAuth/VPS。旧 config/state/conversations 及 Agent Home storage 端点不在当前服务中。
+- [后台任务与 A2A](background-agent-a2a.md)复用远控执行和持久化，支持跨页回执、受控新标签页、多轮 `contextId` 与人工审批状态。
 - **Remote Control**：优先通过单一 Per-Client WebSocket 复用通道（`/remote-control/ws`，经 30s 一次性 `ws-ticket` 鉴权）进行全量 `client.hello` 与增量 `endpoint.upsert/remove` 同步、实时任务派发/取消、`task.delta` 与终态 `result` 回传、以及 `conversations.list`/`conversations.get` 双向 RPC；同时保留原有 `endpoint/document sequence`、`claim/accept`、`navigate/resume`、`handoff`、`event/cancel` 状态机、异常断线 90s TTL 恢复、持久 Outbox 与 HTTP `/pull` 自动降级；外部调用方可通过 `/tasks/:taskId/stream`（SSE）实时订阅状态。详见 [Remote Control WS 架构](remote-control-ws-architecture.md)。
-- **Drive Apps**：授权、连接 epoch、资源范围、mutation journal、只读核验；与旧 `drive.file` 加密备份分开。
+- **Vision Stream / Gemini Live**：基于 4-Port 视觉流适配器（`@opendive/stream`）接入实时画面流与 Google Gemini Live 原生双工语音/看屏模式，支持普通对话与 Live 模式的上下文交接及 fail-closed 敏感像素遮罩（详见 [视觉流与混合感知 RFC](architecture/opendive-visual-stream-rfc.md)）。
 - **Companion**：Zod Native 协议、命名文件根、公网 HTTP、macOS 系统 TTS、加密备份、非 shell 动态工具。浏览器内任务不依赖它启动。
+
+## 0.98—0.101 架构演进
+
+- **阅读序 DOM 快照、KV Cache 前缀稳定化与基准体系（0.98—0.101.11）**：`page_snapshot` 升级为阅读序结构化大纲与增量 `*` diff；引入三层 Prompt 投影（稳定前缀 + 追加历史 + 瞬态运行尾）、滞回图像裁剪与共享前缀压缩，将公开基准 KV Cache 命中率提升至 `92.35% / 93.27%`（未命中输入 token 下降 `27%–30%`），并配套 Tier 1–4 评测金字塔（见 [公开基准评测报告](evals/reports/public-benchmarks-0.101.11.md)）。
+- **实时视觉流与 Gemini Live 双工通道（0.99.5—0.101.14）**：通过独立的 4-Port 视觉流核心 `@opendive/stream` 接入 `hybrid` / `live` 视觉流与 Google Gemini Live WebSocket 双工语音/看屏模式，内置 offscreen 帧差、fail-closed 敏感输入像素遮罩与普通/Live 上下文交接。
+- **本地语义记忆与多源搜索路由（0.101.5—0.101.20）**：抽离独立包 `packages/memory-core` 负责本地记忆检索（BM25 + RRF 融合、冲突消解与程序化经验召回）；联网搜索支持多服务主备路由、按需跨服务回退与会话级健康冷却。
+- **Server 管理控制台、Console Evals 与 Fast Path 远控（0.101.10—0.101.21 / server 0.29—0.30）**：内置 Web 管理控制台（轨迹时间线与最新 LLM 请求载荷检视、多设备持久名录、设备权限策略与父子执行链、Console Evals 可视化与 SSE 评测派发），补齐无标签页直连对话、多轮 A2A `contextId`、Fast Path 标签页 API / MCP 工具及 `sessionKey` 跨页复用。
 
 ## 0.89—0.97 架构演进
 

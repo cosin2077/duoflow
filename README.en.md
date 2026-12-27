@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Human + AI browser workflow duo — a native Chrome Manifest V3 AI Agent.</strong><br />
-  Teach skills by showing once, restyle any page live, merge tabs into interactive boards, auto-paginate to CSV, and run cited deep research.
+  Teach skills by showing once, restyle any page live, merge tabs into interactive boards, auto-paginate to CSV, run cited deep research, and collaborate over live voice/visual streams.
 </p>
 
 <p align="center">
@@ -35,7 +35,9 @@ Most browser AI extensions stop at page summarization or sidebar chat. **DuoFlow
 | **Live page customization** | Read-only chat | **Restyle this page**: hide clutter, refine layout, or inject helper buttons live |
 | **Comparing open tabs** | Long wall of plain text | **Cross-tab board**: renders a filterable, sortable interactive HTML board in the side panel |
 | **Lists with no export button** | Manual copy-paste | **Auto-paginate to CSV**: paginates, deduplicates, and downloads Excel-ready UTF-8 CSV |
-| **Serious research** | Hallucinated stats & broken citations | **`/research` evidence report**: separates claims from verified sources with traceable links |
+| **Serious research** | Hallucinated stats & broken citations | **`/research` evidence report**: multi-provider search routing with fallback, separating claims from verified sources with traceable links |
+| **Live screen & voice collaboration** | Turn-based static screenshots only | **Live Mode (Gemini Live)**: hand off seamlessly from text chat to duplex voice + live screen stream with fail-closed sensitive pixel masking |
+| **Cross-session memory** | Starts from zero every session | **Local semantic memory (`memory-core`)**: local BM25 + RRF indexing, conflict resolution, and procedural recall stored in your browser |
 | **Privacy & model freedom** | Subscription lock-in | **BYOK + Local-first**: OpenAI-compatible, Anthropic, or Gemini; zero telemetry; no server required |
 
 ---
@@ -111,8 +113,8 @@ See [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), and [docs/security.md]
 All core features run completely standalone inside the Chrome extension with **no backend server required**. Optional add-ons:
 
 - **GitHub Encrypted Config Sync**: opt-in `gist`-scoped sync (OAuth Device Flow or PAT) encrypting settings client-side with AES-256-GCM into a private Gist.
-- **Vision Stream (`@opendive/stream`)**: disabled by default (`visionStream.mode="off"`). Optional hybrid/live visual perception and instant-action lane with fail-closed sensitive pixel masking.
-- **Self-hosted Server & stdio MCP Server (`apps/server`)**: remote tools, archive storage, Remote Control WebSocket multiplexing, and zero-dependency `duoflow-mcp` ([apps/server/README.md](apps/server/README.md)).
+- **Live Voice & Visual Stream Mode (Gemini Live / `@opendive/stream`)**: disabled by default (`visionStream.mode="off"`). Switch seamlessly from text chat into duplex live screen/voice collaboration with context handoff, an optional zero-LLM instant-action lane, and fail-closed sensitive pixel masking.
+- **Self-hosted Server, Web Admin Console & stdio MCP Server (`apps/server`)**: Linear-style Web Console (device fleet, remote control, trajectory diagnostics & LLM payload inspector, Console Evals runner & dashboard), A2A 1.0 collaboration & device policies, Fast Path tab APIs (`sessionKey` cross-tab reuse), and zero-dependency `duoflow-mcp` ([apps/server/README.md](apps/server/README.md)).
 - **Docker Browser Node (`deploy/browser-node`)**: persistent Chrome Stable + noVNC human takeover + Server + MCP stack ([deploy/browser-node/README.md](deploy/browser-node/README.md)).
 - **Native Companion (`apps/companion`)**: explicitly scoped local filesystem and tool access (macOS installer; [apps/companion/README.md](apps/companion/README.md)).
 

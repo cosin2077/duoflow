@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Human + AI 的浏览器双人搭档工作流（Chrome Manifest V3 原生扩展）</strong><br />
-  网页在眼前，搭档在身边 — 教一遍就会、实时改造网页、跨页对比看板、自动翻页导出 CSV 与可溯源深度调研。
+  网页在眼前，搭档在身边 — 教一遍就会、实时改造网页、跨页对比看板、自动翻页导出 CSV、可溯源深度调研与实时语音/视觉流交互。
 </p>
 
 <p align="center">
@@ -35,7 +35,9 @@
 | **改造网页排版/功能** | 无法直接修改目标页面 | **一句话实时改造**：隐藏干扰栏、优化排版、原地注入功能按钮 |
 | **多标签页比价/选型** | 输出一坨难读纯文本 | **跨页对比看板**：侧栏直接渲染可筛选、可排序的交互式 HTML 小应用 |
 | **无导出按钮的列表** | 手工复制粘贴易错行 | **自动翻页导出 CSV**：自动翻页去重，导出 Excel 直接打开的 UTF-8 CSV |
-| **专业研究与决策** | 容易编造数据或张冠李戴 | **`/research` 证据链报告**：证据与论断分离核验，每条结论可点回原文 |
+| **专业研究与决策** | 容易编造数据或张冠李戴 | **`/research` 证据链报告**：多搜索源路由与自动故障切换，证据与论断分离核验，每条结论可点回原文 |
+| **实时看屏与语音协作** | 只能截静态图做回合制对话 | **Live 实时视觉流（Gemini Live）**：一键从常规对话切换至连续看屏 + 语音双工交互，支持上下文无缝交接与敏感像素遮罩 |
+| **跨会话记忆与复用** | 每次新开会话都从零开始 | **本地长期记忆（`memory-core`）**：基于 BM25 + RRF 的本地记忆索引、冲突消解与沉淀召回，数据留在浏览器本地 |
 | **模型与数据归属** | 绑定付费会员、云端留存 | **BYOK 自备模型 + 本地优先**：OpenAI-compatible / Anthropic / Gemini，零遥测，基础使用无需 Server |
 
 ---
@@ -113,8 +115,8 @@ DuoFlow 以零站点特化规则、严禁绕过人机验证的原生 MV3 扩展�
 上述全部核心能力均在 Chrome 扩展内独立运行，**无需部署任何服务端**。如需进阶能力可按需启用：
 
 - **GitHub 端到端加密配置同步**：仅申请 `gist` 最小权限（OAuth Device Flow / PAT），客户端 AES-256-GCM 加密后同步配置快照至你的私有 Gist。
-- **视觉流混合感知（`@opendive/stream`）**：默认关闭（`visionStream.mode="off"`），按需开启 `hybrid` / `live` 与零模型极速动作通道，敏感字段采集前自动像素遮罩（见 [视觉流架构 RFC](docs/architecture/opendive-visual-stream-rfc.md)）。
-- **自托管 Server 与内置 MCP Server（`apps/server`）**：提供可选的远程工具、归档存储、Remote Control WebSocket 复用通道以及零依赖的 `duoflow-mcp` stdio MCP Server，详见 [apps/server/README.md](apps/server/README.md)。
+- **Live 实时语音/视觉流模式（Gemini Live / `@opendive/stream`）**：默认关闭（`visionStream.mode="off"`），按需在侧栏一键切入连续看屏 + 语音双工交互，支持与常规对话上下文交接、零模型极速动作通道，以及敏感字段采集前 fail-closed 像素遮罩（见 [视觉流架构 RFC](docs/architecture/opendive-visual-stream-rfc.md)）。
+- **自托管 Server、Web 管理控制台与内置 MCP Server（`apps/server`）**：提供 Linear 风格 Web 管理控制台（设备目录、在线远控、轨迹诊断与 LLM Payload 检视、Console Evals 可视化与远程派发）、A2A 1.0 协作与设备权限、Fast Path 跨标签远控（`sessionKey` 复用），以及零依赖的 `duoflow-mcp` stdio MCP Server，详见 [apps/server/README.md](apps/server/README.md)。
 - **Docker Browser Node（`deploy/browser-node`）**：一键拉起常驻 Chrome + noVNC 人工接管 + Server + MCP 节点，详见 [deploy/browser-node/README.md](deploy/browser-node/README.md)。
 - **Native Companion（`apps/companion`）**：经显式授权后连接本机指定目录与本地工具（当前安装脚本支持 macOS），详见 [apps/companion/README.md](apps/companion/README.md)。
 

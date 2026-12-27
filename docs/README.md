@@ -12,6 +12,7 @@
 | [隐私政策](../PRIVACY.md) | 本地优先原则、权限说明、云同步与联系方式 |
 | [UI/UX 设计规范](design/README.md) | 设计 Token、共享组件与界面表面约定 |
 | [Remote Control WS 架构](remote-control-ws-architecture.md) | Remote Control WebSocket 复用通道、SSE 与会话 RPC 设计 |
+| [后台任务与 A2A 1.0](background-agent-a2a.md) | 后台无头/受控标签页任务、A2A 1.0 HTTP+JSON 协议与人工审批流 |
 | [验收与 Agent Eval](agent-evaluation.md) | 测试矩阵与专项评估说明 |
 | [Agent Evals 系统手册](evals/README.md) | Tier 1–4 量化评估金字塔、基线档案与 A/B 回归门禁 |
 | [公开基准评测报告（`v0.101.11`）](evals/reports/public-benchmarks-0.101.11.md) | WebArena-Verified Hard 30（90.0% `pass@2` / 80.0% `pass@1`，均耗 179.5s，KV Cache 92.35%）与 Online-Mind2Web（88.3% `pass@2` / 76.6% `pass@1`，KV Cache 93.27%，已排除 IP 风控/CAPTCHA/地区封禁）实测结果与跨版本对比 |

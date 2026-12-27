@@ -2,6 +2,13 @@
 
 All notable changes to DuoFlow are documented here. Release assets and checksums are published on [GitHub Releases](https://github.com/cosin2077/duoflow/releases).
 
+## [0.101.21] — 2026-12
+
+### Changed & Fixed
+- **Tool reliability & badge attention flow**: Hardened extension tool execution reliability and refined attention badge notifications.
+- **Server Console trajectory UX**: Improved Console trajectory diagnostics and interaction ergonomics.
+- **Evaluation fixture alignment**: Updated verified accessible button count assertion (`502`) in evaluation test fixtures.
+
 ## [0.100.x – 0.101.20] — 2026-12
 
 ### Added

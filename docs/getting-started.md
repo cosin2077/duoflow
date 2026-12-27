@@ -64,7 +64,7 @@ Chrome 138+ 默认关闭 `userScripts` 开关，且不允许扩展自动开启�
 以上所有核心能力全部在 Chrome 扩展本地独立运行，**无需部署任何服务端**。当你有跨设备、本地目录或实时视觉流需求时，再按需启用：
 
 - **GitHub 端到端加密配置同步**：设置 → 数据与同步，使用 OAuth Device Flow 或 PAT（仅 `gist` 权限）同步 AES-256-GCM 加密快照。
-- **视觉流混合感知（`@opendive/stream`）**：设置 → 权限与能力 → 视觉流感知插件，按需切为 `hybrid` / `live`（见 [视觉流架构 RFC](architecture/opendive-visual-stream-rfc.md)）。
+- **Live 实时语音与视觉流（Gemini Live / `@opendive/stream`）**：在「设置 → 模型与 API 引擎」配置 Gemini 密钥并在「设置 → 权限与能力 → 视觉流感知插件」按需启用，可在侧边栏一键切入实时看屏 + 语音双工模式并支持与普通对话上下文交接（架构见 [视觉流架构 RFC](architecture/opendive-visual-stream-rfc.md)）。
 - **自托管 Server 与 `duoflow-mcp`**：提供远程工具、归档与外部 MCP 客户端接入，见 [apps/server/README.md](../apps/server/README.md)。
 - **Native Companion**：授权访问本机指定目录与本地工具，见 [apps/companion/README.md](../apps/companion/README.md)。
 
