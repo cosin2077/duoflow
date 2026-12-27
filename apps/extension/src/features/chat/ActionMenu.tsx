@@ -258,6 +258,21 @@ export function ActionMenu({
 }
 
 /**
+ * Wrap raw text nodes in an ellipsizing label span so single-line menu rows
+ * truncate cleanly instead of triggering a horizontal scrollbar.
+ */
+function normalizeMenuChildren(node: ReactNode): ReactNode {
+  return Children.map(node, (child) => {
+    if (typeof child === "string" || typeof child === "number") {
+      const text = String(child);
+      if (text.trim().length === 0) return null;
+      return <span className="wa-action-menu-label">{text}</span>;
+    }
+    return child;
+  });
+}
+
+/**
  * One flat list: every action is a first-level row, matching the rest of the product's menus.
  * Icon-only rows get their accessible name printed as the label; the first of a run of
  * trailing file actions carries the divider class so the groups stay visually separated.
@@ -287,8 +302,8 @@ const renderItems = (buttons: ActionButton[]) => {
         `${button.props.className ?? ""}${secondaryFirst ? " wa-r9-secondary-action-first" : ""}`.trim(),
       children: (
         <>
-          {button.props.children}
-          {hasText ? null : <span>{accessibleName}</span>}
+          {hasText ? normalizeMenuChildren(button.props.children) : button.props.children}
+          {hasText ? null : <span className="wa-action-menu-label">{accessibleName}</span>}
         </>
       ),
     });

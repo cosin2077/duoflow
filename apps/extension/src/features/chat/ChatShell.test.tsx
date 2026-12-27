@@ -3209,11 +3209,13 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "会话操作：表单填写" }));
     expect(screen.getByRole("button", { name: "会话操作：表单填写" })).not.toHaveAttribute("title");
-    expect(screen.getByRole("menuitem", { name: "导出会话" })).not.toHaveAttribute("title");
-    const exportRequest = screen.getByRole("menuitem", { name: "导出会话" });
+    expect(screen.getByRole("menuitem", { name: "导出最新请求" })).not.toHaveAttribute("title");
+    const exportRequest = screen.getByRole("menuitem", { name: "导出最新请求" });
     expect(exportRequest).not.toHaveAttribute("data-tip");
-    expect(exportRequest).toHaveTextContent("导出会话");
-    await user.click(screen.getByRole("menuitem", { name: "重命名 表单填写" }));
+    expect(exportRequest).toHaveTextContent("导出最新请求");
+    const renameItem = screen.getByRole("menuitem", { name: "重命名 表单填写" });
+    expect(renameItem).toHaveTextContent(/^重命名$/);
+    await user.click(renameItem);
     expect(screen.getByRole("button", { name: "保存会话名称" })).toHaveAttribute(
       "data-tip",
       "保存会话名称",
@@ -3225,7 +3227,9 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "保存会话名称" }));
 
     await user.click(screen.getByRole("button", { name: "会话操作：表单填写" }));
-    await user.click(screen.getByRole("menuitem", { name: "删除 表单填写" }));
+    const deleteItem = screen.getByRole("menuitem", { name: "删除 表单填写" });
+    expect(deleteItem).toHaveTextContent(/^删除会话$/);
+    await user.click(deleteItem);
     await user.click(screen.getByRole("button", { name: "确认删除 表单填写" }));
 
     expect(onSelectConversation).toHaveBeenCalledWith(secondRunId);

@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   Check,
   Clock3,
+  Code2,
   Download,
   FileText,
   Menu,
@@ -1053,54 +1054,6 @@ export const ConversationMenu = memo(function ConversationMenu({
                                   : `Chat actions: ${conversation.title}`
                               }
                             >
-                              {onPreviewLatestRequest ? (
-                                <button
-                                  type="button"
-                                  className="wa-conversation-action"
-                                  aria-label={`查看会话 ${conversation.title} 的最新请求`}
-                                  onClick={() => {
-                                    void onPreviewLatestRequest(conversation.runId)
-                                      .then((value) => {
-                                        setOpen(false);
-                                        setPreview(value);
-                                      })
-                                      .catch((error) =>
-                                        setTrajectoryMessage(
-                                          error instanceof Error ? error.message : "请求预览失败",
-                                        ),
-                                      );
-                                  }}
-                                >
-                                  查看请求
-                                </button>
-                              ) : null}
-
-                              {onExportLatestRequest ? (
-                                <button
-                                  type="button"
-                                  className="wa-conversation-action"
-                                  aria-label="导出会话"
-                                  disabled={requestBusyId !== undefined}
-                                  onClick={() => void exportLatestRequest(conversation)}
-                                >
-                                  <Download aria-hidden="true" size={13} />
-                                </button>
-                              ) : null}
-
-                              {sidepanel && onManageTrajectory ? (
-                                <button
-                                  type="button"
-                                  className="wa-conversation-action"
-                                  aria-label="管理会话"
-                                  onClick={() => {
-                                    setOpen(false);
-                                    onManageTrajectory(conversation.conversationId);
-                                  }}
-                                >
-                                  <Activity aria-hidden="true" size={13} />
-                                </button>
-                              ) : null}
-
                               {onPin ? (
                                 conversation.pinnedAt !== undefined ? (
                                   <button
@@ -1109,7 +1062,8 @@ export const ConversationMenu = memo(function ConversationMenu({
                                     aria-label={t("history.unpin")}
                                     onClick={() => onPin(conversation.runId, false)}
                                   >
-                                    <PinOff aria-hidden="true" size={13} />
+                                    <PinOff aria-hidden="true" size={14} />
+                                    <span>{t("history.unpin")}</span>
                                   </button>
                                 ) : (
                                   <button
@@ -1125,7 +1079,14 @@ export const ConversationMenu = memo(function ConversationMenu({
                                     disabled={pinnedCount >= MAX_PINNED_CONVERSATIONS}
                                     onClick={() => onPin(conversation.runId, true)}
                                   >
-                                    <Pin aria-hidden="true" size={13} />
+                                    <Pin aria-hidden="true" size={14} />
+                                    <span>
+                                      {pinnedCount >= MAX_PINNED_CONVERSATIONS
+                                        ? t("history.pinLimitReached", {
+                                            max: MAX_PINNED_CONVERSATIONS,
+                                          })
+                                        : t("history.pin")}
+                                    </span>
                                   </button>
                                 )
                               ) : null}
@@ -1140,8 +1101,63 @@ export const ConversationMenu = memo(function ConversationMenu({
                                   setRenamingId(conversation.runId);
                                 }}
                               >
-                                <Pencil aria-hidden="true" size={13} />
+                                <Pencil aria-hidden="true" size={14} />
+                                <span>{t("history.rename")}</span>
                               </button>
+
+                              {sidepanel && onManageTrajectory ? (
+                                <button
+                                  type="button"
+                                  className="wa-conversation-action wa-r9-secondary-action"
+                                  aria-label={t("history.viewTrajectory")}
+                                  onClick={() => {
+                                    setOpen(false);
+                                    onManageTrajectory(conversation.conversationId);
+                                  }}
+                                >
+                                  <Activity aria-hidden="true" size={14} />
+                                  <span>{t("history.viewTrajectory")}</span>
+                                </button>
+                              ) : null}
+
+                              {onPreviewLatestRequest ? (
+                                <button
+                                  type="button"
+                                  className="wa-conversation-action wa-r9-secondary-action"
+                                  aria-label={t("history.previewRequestItem", {
+                                    title: conversation.title,
+                                  })}
+                                  onClick={() => {
+                                    void onPreviewLatestRequest(conversation.runId)
+                                      .then((value) => {
+                                        setOpen(false);
+                                        setPreview(value);
+                                      })
+                                      .catch((error) =>
+                                        setTrajectoryMessage(
+                                          error instanceof Error ? error.message : "请求预览失败",
+                                        ),
+                                      );
+                                  }}
+                                >
+                                  <Code2 aria-hidden="true" size={14} />
+                                  <span>{t("history.previewRequest")}</span>
+                                </button>
+                              ) : null}
+
+                              {onExportLatestRequest ? (
+                                <button
+                                  type="button"
+                                  className="wa-conversation-action wa-r9-secondary-action"
+                                  aria-label={t("history.exportRequest")}
+                                  disabled={requestBusyId !== undefined}
+                                  onClick={() => void exportLatestRequest(conversation)}
+                                >
+                                  <Download aria-hidden="true" size={14} />
+                                  <span>{t("history.exportRequest")}</span>
+                                </button>
+                              ) : null}
+
                               <button
                                 type="button"
                                 className="wa-conversation-action wa-conversation-delete"
@@ -1151,7 +1167,8 @@ export const ConversationMenu = memo(function ConversationMenu({
                                   setDeletingId(conversation.runId);
                                 }}
                               >
-                                <Trash2 aria-hidden="true" size={13} />
+                                <Trash2 aria-hidden="true" size={14} />
+                                <span>{t("history.delete")}</span>
                               </button>
                             </ActionMenu>
                           </>

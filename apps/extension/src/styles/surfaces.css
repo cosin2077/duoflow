@@ -6722,8 +6722,9 @@ body,
   transform: translateX(14px);
 }
 .wa-action-popover {
-  width: 232px;
+  width: min(232px, calc(100vw - 16px));
   max-width: calc(100vw - 16px);
+  overflow-x: hidden;
   padding: var(--wa-xs);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-md);
@@ -6734,6 +6735,8 @@ body,
   min-height: 36px;
   display: flex;
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   align-items: center;
   gap: var(--wa-space-10);
   padding: 7px var(--wa-sm);
@@ -6858,6 +6861,19 @@ body,
 .wa-action-popover > button.wa-r9-secondary-action {
   font-size: var(--wa-font-sm);
   font-weight: 400;
+}
+.wa-action-popover > button.wa-conversation-delete {
+  margin-top: var(--wa-xs);
+  padding-top: var(--wa-space-10);
+  border-top: 1px solid var(--wa-line);
+  border-radius: 0 0 var(--wa-radius-sm) var(--wa-radius-sm);
+}
+.wa-action-popover > button.wa-conversation-delete:hover:not(:disabled) {
+  background: var(--wa-error-soft);
+  color: var(--wa-error-ink);
+}
+.wa-action-popover > button.wa-conversation-delete:hover:not(:disabled) svg {
+  color: var(--wa-error-ink);
 }
 
 .wa-chat-shell.is-sidepanel .wa-conversation-row {

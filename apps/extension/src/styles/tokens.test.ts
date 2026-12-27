@@ -64,6 +64,15 @@ describe("narrow-screen header and overflow menu", () => {
     expect(narrowBlock).toMatch(/\.wa-action-popover\s*\{[^}]*min-width:\s*11rem/u);
   });
 
+  it("prevents horizontal scrollbars and ellipsizes overflow labels in action popovers", () => {
+    expect(tokens).toMatch(
+      /\.wa-action-popover\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)[^}]*overflow-x:\s*hidden/u,
+    );
+    expect(tokens).toMatch(
+      /\.wa-root\s+\.wa-action-popover\s+>\s+button:not\(\.wa-permission-item\)\s+>\s+span:not\(\.wa-r9-menu-count\)\s*\{[^}]*text-overflow:\s*ellipsis/u,
+    );
+  });
+
   it("separates the conversation title from the action cluster", () => {
     expect(narrowBlock).toMatch(
       /\.wa-chat-header h1\s*\{[^}]*margin-right:\s*(?:8px|var\(--wa-sm\))/u,

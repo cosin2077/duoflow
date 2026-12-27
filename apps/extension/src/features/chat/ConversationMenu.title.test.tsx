@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { createId } from "@duoflow/contracts";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConversationMenu } from "./ConversationMenu";
 
@@ -120,4 +120,52 @@ it("renders a dedicated pinned group and disables pinning beyond 5 conversations
   fireEvent.click(screen.getByRole("button", { name: "会话操作：置顶会话 1" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "取消置顶" }));
   expect(onPin).toHaveBeenCalledWith(pinnedIds[0], false);
+});
+
+it("keeps row action labels concise with icons and places high-frequency actions first", () => {
+  const longTitle = "搜索和调研一下在线教育平台哪个大学提供比较简单容易申请的本科项目";
+  render(
+    <ConversationMenu
+      sidepanel
+      triggerLabel="打开历史会话"
+      onSelect={() => undefined}
+      onPin={() => undefined}
+      onManageTrajectory={() => undefined}
+      onPreviewLatestRequest={async () => ({ record: {} })}
+      onExportLatestRequest={async () => ({ messageCount: 1 })}
+      conversations={[
+        {
+          runId: createId("run"),
+          conversationId: "conv-long",
+          title: longTitle,
+          status: "completed",
+          updatedAt: Date.now(),
+        },
+      ]}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "打开历史会话" }));
+  fireEvent.click(screen.getByRole("button", { name: `会话操作：${longTitle}` }));
+
+  const menu = screen.getByRole("menu", { name: `会话操作：${longTitle}` });
+  const items = within(menu).getAllByRole("menuitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    "置顶会话",
+    "重命名",
+    "查看执行轨迹",
+    "查看最新请求",
+    "导出最新请求",
+    "删除会话",
+  ]);
+  // Every row menu item has a leading icon and keeps accessible context without leaking the long title visibly.
+  for (const item of items) {
+    expect(item.querySelector("svg")).not.toBeNull();
+    expect(item.textContent).not.toContain(longTitle);
+  }
+  expect(items[1]).toHaveAttribute("aria-label", `重命名 ${longTitle}`);
+  expect(items[3]).toHaveAttribute("aria-label", `查看会话 ${longTitle} 的最新请求`);
+  expect(items[5]).toHaveAttribute("aria-label", `删除 ${longTitle}`);
+  expect(items[2]).toHaveClass("wa-r9-secondary-action-first");
+  expect(items[5]).toHaveClass("wa-conversation-delete");
 });

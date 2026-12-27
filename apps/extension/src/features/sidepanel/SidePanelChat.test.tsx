@@ -1170,7 +1170,7 @@ describe("SidePanelChat", () => {
       expect(snippet.querySelector("mark")).toHaveTextContent("独特线索");
 
       await user.click(within(drawer).getByRole("button", { name: "会话操作：历史会话标题" }));
-      await user.click(screen.getByRole("menuitem", { name: "管理会话" }));
+      await user.click(screen.getByRole("menuitem", { name: "查看执行轨迹" }));
       expect(openSettings).toHaveBeenCalledExactlyOnceWith({
         focus: "trajectory",
         conversationId: saved.conversation.id,

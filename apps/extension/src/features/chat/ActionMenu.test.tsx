@@ -278,3 +278,17 @@ it("closes the overflow from its trigger without bubbling Escape into the page p
   expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   expect(parentKey).not.toHaveBeenCalled();
 });
+
+it("wraps bare text children in an ellipsizing label span", () => {
+  render(
+    <ActionMenu label="更多操作">
+      <button type="button" aria-label="超长菜单标签">
+        <svg aria-hidden="true" />
+        超长菜单标签
+      </button>
+    </ActionMenu>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+  const item = screen.getByRole("menuitem", { name: "超长菜单标签" });
+  expect(item.querySelector("span.wa-action-menu-label")).toHaveTextContent("超长菜单标签");
+});

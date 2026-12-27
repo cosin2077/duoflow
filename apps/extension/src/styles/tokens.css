@@ -6426,11 +6426,13 @@ mark.wa-research-text.is-pending {
   position: fixed;
   z-index: var(--wa-z-max);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.125rem;
   min-width: 15rem;
   max-width: calc(100vw - 1rem);
   max-height: calc(100vh - 1rem);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: var(--wa-sm);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-md);
@@ -6443,10 +6445,24 @@ mark.wa-research-text.is-pending {
   display: flex;
   align-items: center;
   gap: var(--wa-sm);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: var(--wa-sm) var(--wa-md);
   color: var(--wa-ink);
   text-align: left;
   min-height: 2.25rem;
+  white-space: nowrap;
+}
+.wa-root .wa-action-popover > button > svg {
+  flex: none;
+}
+.wa-root .wa-action-popover > button:not(.wa-permission-item) > span:not(.wa-r9-menu-count) {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .wa-action-popover button:focus-visible {
