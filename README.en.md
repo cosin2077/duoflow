@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://duoflow.baserun.link/en/">
-    <img src="apps/website/public/og-image.png" alt="DuoFlow — Your browser workflow, as a duo." width="760" />
+    <img src="docs/images/duoflow-hero.png" alt="DuoFlow — Your browser workflow, as a duo." width="860" />
   </a>
 </p>
 
@@ -21,6 +21,21 @@
 
 <p align="center">
   <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="https://duoflow.baserun.link/en/">Live Demo</a> · <a href="https://duoflow.baserun.link/en/install/">Download &amp; Setup</a> · <a href="docs/getting-started.md">Full-Power Guide</a> · <a href="docs/usecases.md">Use Cases</a> · <a href="https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md">Engineering Essay (ZH)</a>
+</p>
+
+> [!TIP]
+> **Recommended Reading · Deep-Dive Essay (ZH)**: A ~20k-character engineering retrospective on building DuoFlow from 16 core MV3 browser primitives to WebArena Hard 90.0% / Online-Mind2Web 88.3%, integrating real-time Omni video streams (Gemini Live), and unpacking the three paradigm shifts across Browser Use and Computer Use:
+> - **GitHub Blog**: [From Browser Use to Computer Use: Paradigm Shifts After Every Table Flip](https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md)
+> - **WeChat Official Account (公众号)**: [Read the WeChat edition](https://mp.weixin.qq.com/s/vv3ZGCOfx0oB8PQTc47NMg)
+
+---
+
+## Omni Live Vision Stream Demo (Gemini Live)
+
+Click **`Live`** in the DuoFlow side panel to enter continuous 1 FPS screen streaming powered by Omni live models (`gemini-live-1` / `@opendive/stream`)—complete with **fail-closed sensitive pixel masking** over passwords/API keys (`Masked` badge), real-time visual triage, direct page actions, and instant post-action verification on the live video feed.
+
+<p align="center">
+  <img src="docs/images/omni-live-demo.gif" alt="DuoFlow Omni Live Vision Stream Demo — clicking Live, streaming masked 1 FPS frames, executing real page actions, and verifying latency drop from 842 ms to 41 ms" width="860" />
 </p>
 
 ---

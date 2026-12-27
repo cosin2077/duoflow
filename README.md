@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://duoflow.baserun.link">
-    <img src="apps/website/public/og-image.png" alt="DuoFlow — Your browser workflow, as a duo." width="760" />
+    <img src="docs/images/duoflow-hero.png" alt="DuoFlow — Your browser workflow, as a duo." width="860" />
   </a>
 </p>
 
@@ -21,6 +21,21 @@
 
 <p align="center">
   <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="https://duoflow.baserun.link">官网与交互演示</a> · <a href="https://duoflow.baserun.link/install/">下载安装包</a> · <a href="docs/getting-started.md">满血配置指南</a> · <a href="docs/usecases.md">使用场景（Use Cases）</a> · <a href="https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md">架构演进长文</a>
+</p>
+
+> [!TIP]
+> **推荐阅读 · 深度复盘**：过去一年把 DuoFlow 从底层 16 个浏览器原语一路推进到 WebArena Hard 90.0% / Online-Mind2Web 88.3%，并接入实时视频流与 Gemini Live 双工通道的近两万字工程复盘——拆解 Browser Use 与 Computer Use 三次范式转移与 Omni 原生多模态实时流实战：
+> - **GitHub Blog 长文版**：[从 Browser Use 到 Computer Use：一次次被掀翻牌桌后，我看到的范式转移](https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md)
+> - **微信公众号版**：[点击阅读公众号排版全文](https://mp.weixin.qq.com/s/vv3ZGCOfx0oB8PQTc47NMg)
+
+---
+
+## Omni 实时视频流交互演示（Gemini Live）
+
+在侧栏一键点击 **`Live`** 即可接入 Omni 实时视频流模型（`gemini-live-1` / `@opendive/stream`）：持续以 1 FPS 看屏并自动对密码 / API Key 等敏感输入做 **fail-closed 像素遮罩**（画面中黑色遮挡 + `Masked` 标识），直接识别动态页面异常并执行真实页面操作，且操作后的新画面会即时回传校验。
+
+<p align="center">
+  <img src="docs/images/omni-live-demo.gif" alt="DuoFlow Omni Live Vision Stream Demo — clicking Live, streaming masked 1 FPS frames, executing real page actions, and verifying latency drop from 842 ms to 41 ms" width="860" />
 </p>
 
 ---
