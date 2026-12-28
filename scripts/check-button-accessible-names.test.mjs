@@ -66,8 +66,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // 0.99.18 unifies GitHub/Server backup modals into shared CloudSnapshotsModal (-5) and upgrades Drive archive history to centered modal (+3); net -2 -> 434 now.
     // 0.99.19–0.101.20 adds Live mode dock/handoff controls, multi-provider search routing, and updated settings/welcome controls (+64, all with accessible names); 498 now.
     // 0.101.21 adds badge attention flow controls (+4, all with accessible names); 502 now.
-    502,
-    "Expected exactly 502 buttons across src and entrypoints",
+    // 0.101.23–0.101.24 adds Live retry button, TranslationCard retry/error controls, and RunsView detail back button (+3, all with accessible names); 505 now.
+    505,
+    "Expected exactly 505 buttons across src and entrypoints",
   );
 });
 

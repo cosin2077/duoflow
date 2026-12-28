@@ -156,13 +156,31 @@ export function useOverlayResearch({
     [pushPageToast],
   );
 
+  const clearFailedPendingAnchor = useCallback((card: TranslationCardState | undefined) => {
+    if (!card?.error) return;
+    if (card.requestId) {
+      setPendingTasks((list) =>
+        list.filter((item) => !(item.requestId === card.requestId && !item.loading && item.error)),
+      );
+      return;
+    }
+    if (isPendingAnchorId(card.researchAnchorId)) {
+      setPendingTasks((list) =>
+        list.filter(
+          (item) => !(item.anchorId === card.researchAnchorId && !item.loading && item.error),
+        ),
+      );
+    }
+  }, []);
+
   const closeTranslationCard = useCallback(() => {
     const current = translationCardRef.current;
     activeTranslationRequestIdRef.current = undefined;
     setTranslationCard(undefined);
     setOverlapCandidates([]);
+    clearFailedPendingAnchor(current);
     notifyBackgroundContinuation(current);
-  }, [notifyBackgroundContinuation]);
+  }, [clearFailedPendingAnchor, notifyBackgroundContinuation]);
 
   const dismissOtherReadingCards = useCallback(
     (
@@ -171,6 +189,7 @@ export function useOverlayResearch({
     ) => {
       if (options?.dismissV3 !== false) dismissV3AnnotationCard();
       if (keep !== "translation") {
+        clearFailedPendingAnchor(translationCardRef.current);
         activeTranslationRequestIdRef.current = undefined;
         setTranslationCard(undefined);
       }
@@ -181,7 +200,7 @@ export function useOverlayResearch({
       }
       if (!options?.preserveOverlap) setOverlapCandidates([]);
     },
-    [dismissV3AnnotationCard],
+    [clearFailedPendingAnchor, dismissV3AnnotationCard],
   );
 
   // A reading card can be replaced without unmounting, including by a card with the same text.

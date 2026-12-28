@@ -64,6 +64,42 @@ export interface PageOverlayAppProps {
  * 3. Region Capture overlay (saves cropped PNG artifact and sends to Side Panel)
  * 4. Operation Pointer & lightweight page toasts
  */
+/**
+ * Explicitly recognize DuoFlow's own Server Console pages so we only suppress
+ * the redundant floating page FAB there without affecting ordinary websites,
+ * whole domains, or SidePanel / toolbar entrypoints.
+ *
+ * Requires BOTH:
+ * 1. Exact origin match against the user's configured DuoFlow Server URL, and
+ * 2. Confirmed DuoFlow Server Console page markers (`duoflow-console-app=server-console`,
+ *    matching `duoflow-console-base` path prefix, and Console shell/boot DOM).
+ */
+export function isDuoFlowServerConsolePage(
+  configuredServerOrigin?: string,
+  doc: Document | undefined = typeof document === "undefined" ? undefined : document,
+  pageLocation: Pick<Location, "origin" | "pathname"> | undefined = typeof location === "undefined"
+    ? undefined
+    : location,
+): boolean {
+  if (!doc || !configuredServerOrigin || !pageLocation) return false;
+  if (pageLocation.origin !== configuredServerOrigin) return false;
+  const appMeta = doc.querySelector<HTMLMetaElement>(
+    'meta[name="duoflow-console-app"][content="server-console"]',
+  );
+  const baseMeta = doc.querySelector<HTMLMetaElement>('meta[name="duoflow-console-base"]');
+  if (!appMeta || !baseMeta) return false;
+  const rawBase = (baseMeta.getAttribute("content") ?? "").trim();
+  if (!rawBase.startsWith("/")) return false;
+  const base = rawBase.replace(/\/+$/u, "");
+  const pathname = pageLocation.pathname || "/";
+  if (base && pathname !== base && !pathname.startsWith(`${base}/`)) return false;
+  return Boolean(
+    doc.querySelector(
+      "#df-toast-stack, #df-app, .df-shell, .df-layout, .df-boot, [data-duoflow-console='server-console']",
+    ),
+  );
+}
+
 export function PageOverlayApp({
   agentSource,
   researchSource,
@@ -284,6 +320,10 @@ export function PageOverlayApp({
   const launcherStatus = launcherStateFromSummary(shell.statusSummary, t);
   const { selection, selectionSpeech } = selectionCtrl;
   const { editingAnnotation, translationCard, managingAnnotationId } = researchCtrl;
+  const hasBlockingOverlayModal =
+    confirmDisableToolbarOpen ||
+    Boolean(editingAnnotation || managingAnnotationId || captureCtrl.captureFrame);
+  const suppressFabOnConsole = isDuoFlowServerConsolePage(shell.configuredServerOrigin);
 
   return (
     <div ref={rootRef} className="wa-root wa-page-overlay-root" data-duoflow-owned="">
@@ -295,6 +335,7 @@ export function PageOverlayApp({
           position={selection.toolbarPosition}
           range={selection.range}
           offset={shell.selectionToolbarOffset}
+          suspended={hasBlockingOverlayModal}
           speakEnabled
           onHighlight={() => {
             void researchCtrl.handleSelectedHighlight(selection, selectionCtrl.dismissSelection);
@@ -376,9 +417,14 @@ export function PageOverlayApp({
           ariaLabel="选区朗读"
           className="wa-selection-speech"
           focusPrimary
+          suspended={hasBlockingOverlayModal}
           position={selectionSpeech.position}
           range={selectionSpeech.range}
           offset={shell.selectionToolbarOffset}
+          onDismiss={() => {
+            speechPlayback.stop();
+            selectionCtrl.setSelectionSpeech(undefined);
+          }}
         >
           <span className="wa-selection-speech-text" title={selectionSpeech.text}>
             {selectionSpeech.text}
@@ -543,7 +589,7 @@ export function PageOverlayApp({
         onClear={shell.clearPageToasts}
       />
 
-      {shell.fabEnabled ? (
+      {shell.fabEnabled && !suppressFabOnConsole ? (
         <PageAgentFab
           position={shell.launcher}
           status={launcherStatus}

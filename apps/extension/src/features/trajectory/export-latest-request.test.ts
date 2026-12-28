@@ -104,4 +104,23 @@ describe("buildExportedLlmRequestPayload", () => {
       omittedReason: "deduplicated-with-top-level-body",
     });
   });
+
+  it("clearly marks rebuilt-on-demand preview without recorded exchange when trajectory recording was not captured", () => {
+    const payload = buildExportedLlmRequestPayload({
+      conversationId: "conv-3",
+      requestId: "rebuilt_789",
+      timestamp: "2026-12-27T00:00:00.000Z",
+      model: "gpt-5",
+      providerKind: "openai-compatible",
+      body: {
+        model: "gpt-5",
+        messages: [{ role: "user", content: "preview only" }],
+      },
+    });
+
+    expect(payload.schemaVersion).toBe(3);
+    expect(payload.source).toBe("rebuilt-on-demand");
+    expect(payload.lastRecordedExchange).toBeUndefined();
+    expect("lastRecordedExchange" in payload).toBe(false);
+  });
 });

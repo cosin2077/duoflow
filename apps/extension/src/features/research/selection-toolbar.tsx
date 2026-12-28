@@ -42,6 +42,7 @@ export interface SelectionToolbarProps {
   onDismiss?(): void;
   onRequestDisable?(): void;
   onOffsetChange?(offset: SelectionToolbarOffset | null): void;
+  suspended?: boolean;
 }
 
 /** 选区的第一块可见矩形（视口坐标）；跨行选区取首行，工具条贴首行不会跑出屏幕。 */
@@ -89,6 +90,46 @@ function currentDocumentRange(doc: Document | undefined): Range | undefined {
 
 const DRAG_START_THRESHOLD_PX = 3;
 
+function isActiveVisibleModal(element: Element): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  if (
+    element.hidden ||
+    element.getAttribute("aria-hidden") === "true" ||
+    element.hasAttribute("inert")
+  ) {
+    return false;
+  }
+  if (element.tagName === "DIALOG" && !element.hasAttribute("open")) {
+    return false;
+  }
+  if (element.closest("[hidden], [aria-hidden='true'], [inert]")) {
+    return false;
+  }
+  const doc = element.ownerDocument;
+  const win = doc.defaultView;
+  if (win) {
+    const style = win.getComputedStyle(element);
+    if (
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      style.visibility === "collapse"
+    ) {
+      return false;
+    }
+    if (Number.parseFloat(style.opacity) === 0 && style.pointerEvents === "none") {
+      return false;
+    }
+    const hasRealLayout =
+      doc.documentElement.getBoundingClientRect().width > 0 ||
+      (doc.body?.getBoundingClientRect().width ?? 0) > 0;
+    if (hasRealLayout) {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return false;
+    }
+  }
+  return true;
+}
+
 export function SelectionBar({
   ariaLabel,
   range,
@@ -98,6 +139,7 @@ export function SelectionBar({
   id,
   className = "",
   focusPrimary = false,
+  suspended = false,
   onDismiss,
   onOffsetChange,
 }: {
@@ -109,6 +151,7 @@ export function SelectionBar({
   children: ReactNode;
   className?: string;
   focusPrimary?: boolean;
+  suspended?: boolean;
   onDismiss?: (() => void) | undefined;
   onOffsetChange?: ((offset: SelectionToolbarOffset | null) => void) | undefined;
 }) {
@@ -123,9 +166,20 @@ export function SelectionBar({
 
   // Popover 的 top layer 不受 shadow host 的层叠上下文约束（WA-054），
   // 但它也随之脱离普通文档流的可见性；显示与隐藏都要显式驱动。
+  // 当存在上层模态弹窗（suspended=true）时主动退出 top layer，避免浮在遮罩层之上。
   useLayoutEffect(() => {
     const element = barRef.current;
     if (!element) return;
+    if (suspended) {
+      if (typeof element.hidePopover === "function" && element.matches(":popover-open")) {
+        try {
+          element.hidePopover();
+        } catch {
+          // 忽略已卸载元素。
+        }
+      }
+      return;
+    }
     const show = () => {
       if (typeof element.showPopover !== "function" || element.matches(":popover-open")) return;
       try {
@@ -144,11 +198,16 @@ export function SelectionBar({
         }
       }
     };
-  }, []);
+  }, [suspended]);
 
   useLayoutEffect(() => {
-    if (focusPrimary) barRef.current?.querySelector("button")?.focus({ preventScroll: true });
-  }, [focusPrimary]);
+    if (focusPrimary && !suspended) {
+      const firstAction =
+        barRef.current?.querySelector<HTMLButtonElement>("button:not(.wa-sel-bar-drag)") ??
+        barRef.current?.querySelector<HTMLButtonElement>("button");
+      firstAction?.focus({ preventScroll: true });
+    }
+  }, [focusPrimary, suspended]);
 
   useEffect(() => {
     return () => {
@@ -186,20 +245,38 @@ export function SelectionBar({
 
   useEffect(() => {
     const bar = barRef.current;
-    if (!bar || !onDismiss) return;
+    if (!bar || !onDismiss || suspended) return;
     const doc = bar.ownerDocument;
+    const rootNode = bar.getRootNode();
+    const hasOpenModal = () => {
+      if (rootNode instanceof ShadowRoot) {
+        const shadowModals = rootNode.querySelectorAll('[aria-modal="true"]');
+        for (const modal of shadowModals) {
+          if (isActiveVisibleModal(modal)) return true;
+        }
+      }
+      const docModals = doc.querySelectorAll('[aria-modal="true"]');
+      for (const modal of docModals) {
+        if (isActiveVisibleModal(modal)) return true;
+      }
+      return false;
+    };
     let enteredFromPage = false;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
+      if (hasOpenModal()) return;
       const fromBar = event.composedPath().includes(bar);
       const fromPage = doc.activeElement === doc.body || doc.activeElement === doc.documentElement;
       if (event.key === "Escape" && (fromBar || fromPage)) {
         event.preventDefault();
+        event.stopPropagation();
         onDismiss();
         return;
       }
       if (event.key === "Tab" && !event.shiftKey && fromPage && !enteredFromPage) {
-        const first = bar.querySelector<HTMLButtonElement>("button");
+        const first =
+          bar.querySelector<HTMLButtonElement>("button:not(.wa-sel-bar-drag)") ??
+          bar.querySelector<HTMLButtonElement>("button");
         if (!first) return;
         event.preventDefault();
         enteredFromPage = true;
@@ -208,7 +285,7 @@ export function SelectionBar({
     };
     doc.addEventListener("keydown", onKeyDown);
     return () => doc.removeEventListener("keydown", onKeyDown);
-  }, [onDismiss]);
+  }, [onDismiss, suspended]);
 
   // 先量一次真实尺寸，翻转判断和底边间距才准确；文案或按钮变化引起的宽高变化由 ResizeObserver 兜住。
   useLayoutEffect(() => {
@@ -371,6 +448,7 @@ export function SelectionBar({
       ref={barRef}
       id={id}
       popover="manual"
+      hidden={suspended}
       className={`wa-sel-bar is-${placement}${position?.alignment === "left" ? " is-left" : ""}${dragging ? " is-dragging" : ""} ${className}`}
       data-custom-offset={offset ? "true" : undefined}
       role="toolbar"
@@ -411,7 +489,6 @@ export function SelectionBar({
         }
       }}
     >
-      {children}
       {onOffsetChange ? (
         <button
           type="button"
@@ -438,6 +515,7 @@ export function SelectionBar({
           <Move size={10} strokeWidth={2.2} aria-hidden="true" />
         </button>
       ) : null}
+      {children}
     </div>
   );
 }
@@ -456,6 +534,7 @@ export function SelectionToolbar({
   onDismiss,
   onRequestDisable,
   onOffsetChange,
+  suspended = false,
 }: SelectionToolbarProps) {
   const { t, locale } = useI18n();
   // 同语言选区不会得到译文，只输出释义，按钮与结果标题都必须如实标注。
@@ -468,6 +547,7 @@ export function SelectionToolbar({
       position={position}
       range={range}
       offset={offset}
+      suspended={suspended}
       onDismiss={onDismiss}
       onOffsetChange={onOffsetChange}
     >

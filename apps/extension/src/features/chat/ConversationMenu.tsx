@@ -90,7 +90,10 @@ export interface ConversationMenuProps {
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
   onPreviewLatestRequest?: ((runId: AgentRun["id"]) => Promise<{ record: unknown }>) | undefined;
   onExportLatestRequest?:
-    | ((runId: AgentRun["id"]) => Promise<{ messageCount: number }>)
+    | ((runId: AgentRun["id"]) => Promise<{
+        messageCount: number;
+        hasRecordedExchange?: boolean | undefined;
+      }>)
     | undefined;
   onExportTrajectory?: ((runId: AgentRun["id"]) => Promise<{ traceCount: number }>) | undefined;
   onManageTrajectory?: ((conversationId?: string) => void) | undefined;
@@ -573,7 +576,13 @@ export const ConversationMenu = memo(function ConversationMenu({
     setTrajectoryMessage("");
     try {
       const result = await onExportLatestRequest(conversation.runId);
-      setTrajectoryMessage(`已导出最新实际请求（${result.messageCount}条消息）`);
+      const suffix =
+        result.hasRecordedExchange === true
+          ? "，含最近录制"
+          : result.hasRecordedExchange === false
+            ? "，未录制实际请求"
+            : "";
+      setTrajectoryMessage(`已导出重建请求预览（${result.messageCount} 条消息${suffix}）`);
     } catch (error) {
       setTrajectoryMessage(error instanceof Error ? error.message : "请求导出失败");
     } finally {
@@ -1181,6 +1190,7 @@ export const ConversationMenu = memo(function ConversationMenu({
                             </button>
                             <button
                               type="button"
+                              className="is-danger"
                               aria-label={t("history.deleteConfirmItem", {
                                 title: conversation.title,
                               })}

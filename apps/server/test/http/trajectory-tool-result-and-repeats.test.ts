@@ -6,7 +6,7 @@ type DiagnosticInsight = { severity: string; title: string; detail?: string };
 
 function mockBrowserGlobals(t: TestContext) {
   Object.assign(globalThis, {
-    document: { querySelector: () => null },
+    document: { querySelector: () => null, documentElement: { lang: "zh-CN" } },
     window: { location: { pathname: "/console" } },
   });
   t.after(() => {
@@ -275,4 +275,288 @@ test("extractToolDefinitionItems and renderToolDefCardHtml support clicking indi
   assert.match(cardHtml, /viewport \| full/);
   assert.match(cardHtml, /data-toolset-key="doc:defs:toolset:0"/);
   assert.match(cardHtml, /data-tool-idx="all"/);
+});
+
+test("isToolMessageError and computeEffectiveToolCounts detect preflight-failed tool messages deduped by run+call", async (t) => {
+  mockBrowserGlobals(t);
+  const diag = await import(
+    new URL("../../assets/console/traj-diagnostics.js", import.meta.url).href
+  );
+  const i18n = await import(new URL("../../assets/console/i18n.js", import.meta.url).href);
+
+  const failedMsg = {
+    role: "tool",
+    runId: "run_1",
+    toolResult: { toolCallId: "call_preflight", name: "read_page", isError: false },
+    content: JSON.stringify({ ok: false, error: { code: "RESTRICTED_PAGE", message: "blocked" } }),
+  };
+  const okMsg = {
+    role: "tool",
+    runId: "run_1",
+    toolResult: { toolCallId: "call_ok", name: "read_page", isError: false },
+    content: JSON.stringify({ ok: true, text: "hello" }),
+  };
+
+  assert.equal(diag.isToolMessageError(failedMsg), true);
+  assert.equal(diag.isToolMessageError(okMsg), false);
+
+  // Historical trajectory with empty run.tools and stale diagnostics (toolCalls: 0, toolFailureCount: 0)
+  const historicalDoc = {
+    runs: [{ runId: "run_1", tools: [] }],
+    toolCallRecords: [
+      { id: "call_preflight", runId: "run_1", name: "read_page", status: "failed" },
+    ],
+    messages: [failedMsg, okMsg],
+    diagnostics: { toolCalls: 0, toolFailureCount: 0 },
+  };
+  const counts = diag.computeEffectiveToolCounts(historicalDoc, {
+    toolCalls: 0,
+    toolFailures: 0,
+  });
+  assert.deepEqual(counts, { toolCalls: 2, toolFailures: 1 });
+
+  // Mode & signal localization
+  i18n.setLocale("zh-CN");
+  assert.equal(i18n.formatExecutionMode("guarded"), "按需确认");
+  assert.equal(i18n.formatExecutionMode("autonomous"), "自动执行");
+  assert.equal(i18n.formatSignalLabel("tool_retry_recovered"), "工具重试恢复");
+});
+
+test("Console reconcileToolCalls, buildToolLookup, and comparison stay consistent across real internal/external IDs, outer complete + inner failed, cross-run reuse, and later ok:false", async (t) => {
+  mockBrowserGlobals(t);
+  const diag = await import(
+    new URL("../../assets/console/traj-diagnostics.js", import.meta.url).href
+  );
+  const viewSource = readFileSync(
+    new URL("../../assets/console/view-trajectories.js", import.meta.url),
+    "utf8",
+  );
+
+  // 1. Real DuoFlow IDs (tool_int vs call_ext) -> single call, 0 failures
+  const realIdsDoc = {
+    runs: [
+      {
+        runId: "run_1",
+        tools: [{ callId: "tool_int_1", name: "read_page", status: "completed", durationMs: 100 }],
+      },
+    ],
+    toolCallRecords: [
+      {
+        id: "tool_int_1",
+        idempotencyKey: "call_ext_1",
+        runId: "run_1",
+        name: "read_page",
+        status: "completed",
+      },
+    ],
+    messages: [
+      {
+        role: "tool",
+        status: "complete",
+        toolCallIds: ["tool_int_1"],
+        toolResult: { toolCallId: "call_ext_1", name: "read_page", status: "completed" },
+        content: JSON.stringify({ ok: true }),
+      },
+    ],
+    diagnostics: { toolCalls: 2, toolFailureCount: 0 },
+  };
+  assert.deepEqual(diag.computeEffectiveToolCounts(realIdsDoc, { toolCalls: 2, toolFailures: 0 }), {
+    toolCalls: 1,
+    toolFailures: 0,
+  });
+  const realLookup = diag.buildToolLookup(realIdsDoc);
+  assert.equal(realLookup.get("tool_int_1")?.name, "read_page");
+  assert.equal(realLookup.get("call_ext_1")?.name, "read_page");
+
+  // 2. Outer status="complete" must NEVER mask toolResult.status="failed"
+  const outerCompleteFailMsg = {
+    role: "tool",
+    status: "complete",
+    toolCallIds: ["tool_int_fail"],
+    toolResult: { toolCallId: "call_ext_fail", name: "read_page", status: "failed" },
+    content: "blocked by policy",
+  };
+  assert.equal(diag.isToolMessageError(outerCompleteFailMsg), true);
+  assert.deepEqual(
+    diag.computeEffectiveToolCounts(
+      { runs: [{ runId: "run_1", tools: [] }], messages: [outerCompleteFailMsg] },
+      {},
+    ),
+    { toolCalls: 1, toolFailures: 1 },
+  );
+
+  // 3. Reused callId across Run A (ok) and Run B (failed) -> 2 calls, 1 failure,
+  //    AND Run B's failure must NEVER pollute Run A's detail/filter error flag (bare or run-scoped).
+  const reusedMessages = [
+    {
+      runId: "run_a",
+      role: "tool",
+      status: "complete",
+      toolResult: { toolCallId: "call_1", name: "read_page", status: "completed", result: "plain" },
+    },
+    {
+      runId: "run_b",
+      role: "tool",
+      status: "complete",
+      toolResult: { toolCallId: "call_1", name: "read_page", status: "failed", result: "plain" },
+    },
+  ];
+  const reusedDoc = {
+    runs: [
+      {
+        runId: "run_a",
+        tools: [{ callId: "call_1", name: "read_page", status: "completed", durationMs: 100 }],
+      },
+      {
+        runId: "run_b",
+        tools: [{ callId: "call_1", name: "read_page", status: "failed", durationMs: 100 }],
+      },
+    ],
+    messages: reusedMessages,
+  };
+  assert.deepEqual(diag.computeEffectiveToolCounts(reusedDoc, {}), {
+    toolCalls: 2,
+    toolFailures: 1,
+  });
+  const reusedLookup = diag.buildToolLookup(reusedDoc);
+  assert.deepEqual(
+    reusedMessages.map((m) =>
+      diag.isToolMessageError(m, undefined, reusedLookup.get(m.toolResult.toolCallId)),
+    ),
+    [false, true],
+  );
+  assert.deepEqual(
+    reusedMessages.map((m) =>
+      diag.isToolMessageError(m, undefined, diag.resolveToolLookupForMessage(reusedLookup, m)),
+    ),
+    [false, true],
+  );
+
+  // 3b. Run-scoped lookup distinguishes Run A failed only in run.tools vs Run B ok with same callId
+  const reusedRunToolOnlyFailDoc = {
+    runs: [
+      { runId: "run_a", tools: [{ callId: "reused", name: "read_page", status: "failed" }] },
+      { runId: "run_b", tools: [{ callId: "reused", name: "read_page", status: "completed" }] },
+    ],
+    messages: [
+      {
+        runId: "run_a",
+        role: "tool",
+        status: "complete",
+        toolResult: { toolCallId: "reused", name: "read_page", status: "completed", result: "ok" },
+      },
+      {
+        runId: "run_b",
+        role: "tool",
+        status: "complete",
+        toolResult: { toolCallId: "reused", name: "read_page", status: "completed", result: "ok" },
+      },
+    ],
+  };
+  const scopedLookup = diag.buildToolLookup(reusedRunToolOnlyFailDoc);
+  assert.deepEqual(
+    reusedRunToolOnlyFailDoc.messages.map((m) =>
+      diag.isToolMessageError(m, undefined, diag.resolveToolLookupForMessage(scopedLookup, m)),
+    ),
+    [true, false],
+  );
+
+  // 3c. Distinct internal IDs sharing an external alias ("one"/"two" -> "p") stay separate in counts & lookup
+  const sharedAliasDoc = {
+    runs: [{ runId: "internal", tools: [] }],
+    toolCallRecords: [
+      { id: "one", idempotencyKey: "p", runId: "internal", name: "click", status: "committed" },
+      { id: "two", idempotencyKey: "p", runId: "internal", name: "click", status: "failed" },
+    ],
+    messages: [
+      {
+        role: "tool",
+        status: "complete",
+        toolCallIds: ["one"],
+        toolResult: { toolCallId: "p", name: "click", status: "completed", result: "ok" },
+      },
+      {
+        role: "tool",
+        status: "complete",
+        toolCallIds: ["two"],
+        toolResult: { toolCallId: "p", name: "click", status: "failed", result: "bad" },
+      },
+    ],
+  };
+  assert.deepEqual(diag.computeEffectiveToolCounts(sharedAliasDoc, {}), {
+    toolCalls: 2,
+    toolFailures: 1,
+  });
+  const sharedAliasLookup = diag.buildToolLookup(sharedAliasDoc);
+  assert.deepEqual(
+    sharedAliasDoc.messages.map((m) =>
+      diag.isToolMessageError(m, undefined, diag.resolveToolLookupForMessage(sharedAliasLookup, m)),
+    ),
+    [false, true],
+  );
+
+  // 3d. Legacy unlinked two same-name calls without toolCallIds must count as 2, not 4
+  const legacySameNameDoc = {
+    runs: [
+      {
+        runId: "A",
+        tools: [
+          { callId: "t1", name: "read_page", status: "completed" },
+          { callId: "t2", name: "read_page", status: "completed" },
+        ],
+      },
+    ],
+    messages: ["p1", "p2"].map((toolCallId) => ({
+      role: "tool",
+      status: "complete",
+      toolResult: { toolCallId, name: "read_page", status: "completed", result: "ok" },
+    })),
+    diagnostics: { toolCalls: 2, toolFailureCount: 0 },
+  };
+  assert.deepEqual(diag.computeEffectiveToolCounts(legacySameNameDoc, {}), {
+    toolCalls: 2,
+    toolFailures: 0,
+  });
+
+  // 4. Later ok:false payload after run.tools completed -> 1 call, 1 failure, lookup reflects failure
+  const laterFailDoc = {
+    runs: [
+      {
+        runId: "run_a",
+        tools: [{ callId: "call_1", name: "read_page", status: "completed", durationMs: 100 }],
+      },
+    ],
+    messages: [
+      {
+        role: "tool",
+        runId: "run_a",
+        status: "complete",
+        toolCallIds: ["call_1"],
+        toolResult: { toolCallId: "call_1", name: "read_page", status: "completed" },
+        content: JSON.stringify({ ok: false, error: { code: "E" } }),
+      },
+    ],
+  };
+  assert.deepEqual(diag.computeEffectiveToolCounts(laterFailDoc, {}), {
+    toolCalls: 1,
+    toolFailures: 1,
+  });
+  const laterLookup = diag.buildToolLookup(laterFailDoc);
+  assert.equal(laterLookup.get("call_1")?.status, "failed");
+
+  // 5. Comparison uses reconciled toolCalls & toolFailures
+  const cmp = diag.buildTrajectoryComparison(
+    realIdsDoc,
+    { toolCalls: 2, toolFailures: 0 },
+    laterFailDoc,
+    { toolCalls: 1, toolFailures: 0 },
+  );
+  assert.equal(cmp.a.toolCalls, 1);
+  assert.equal(cmp.a.toolFailures, 0);
+  assert.equal(cmp.b.toolCalls, 1);
+  assert.equal(cmp.b.toolFailures, 1);
+
+  // 6. view-trajectories imports & uses run-scoped resolveToolLookupForMessage and makeScopedToolLookupKey
+  assert.match(viewSource, /\bresolveToolLookupForMessage\b/);
+  assert.match(viewSource, /\bmakeScopedToolLookupKey\b/);
 });

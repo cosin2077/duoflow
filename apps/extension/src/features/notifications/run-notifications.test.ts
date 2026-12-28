@@ -128,6 +128,35 @@ describe("RunNotificationService", () => {
       expect.objectContaining({ message: "未命名会话 · example.test" }),
     );
   });
+
+  it("attributes unbound runs as 自由对话 instead of mislabeling them as 浏览器任务", async () => {
+    const unboundRun = run("waiting_model", {
+      source: "user",
+      contextScope: "unbound",
+      target: undefined,
+    });
+    const pageRunWithoutUrl = run("created", {
+      source: "user",
+      contextScope: "page",
+      target: undefined,
+    });
+    const { service, create } = harness({ title: "语音问答" });
+
+    await service.hydrate([unboundRun, pageRunWithoutUrl]);
+    await service.handleSnapshot({ ...unboundRun, status: "failed", revision: 2 });
+    await service.handleSnapshot({ ...pageRunWithoutUrl, status: "failed", revision: 2 });
+
+    expect(create).toHaveBeenNthCalledWith(
+      1,
+      expect.any(String),
+      expect.objectContaining({ message: "语音问答 · 纯对话" }),
+    );
+    expect(create).toHaveBeenNthCalledWith(
+      2,
+      expect.any(String),
+      expect.objectContaining({ message: "语音问答 · 浏览器任务" }),
+    );
+  });
   it("replays a recovery event already reflected in the hydrated snapshot", async () => {
     const { service, create } = harness();
     const recovered = run("running", { revision: 2 });

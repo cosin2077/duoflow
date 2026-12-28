@@ -46,7 +46,9 @@ export function AnnotationEditor({
     }
     onCancel();
   };
-  const dialogRef = useManagedDialog<HTMLDivElement>(requestCancel, "textarea");
+  const dialogRef = useManagedDialog<HTMLDivElement>(requestCancel, "textarea", {
+    enabled: !confirmDiscard,
+  });
   const cardStyle = useResearchCardPosition(dialogRef, position, anchorRange);
   const confirmRef = useManagedDialog<HTMLDivElement>(
     () => setConfirmDiscard(false),
@@ -63,79 +65,85 @@ export function AnnotationEditor({
       style={cardStyle}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <ResearchCardHeader
-        title={initialNote ? t("annotation.editTitle") : t("annotation.addTitle")}
-        closeLabel={t("annotation.closeAria")}
-        onClose={requestCancel}
-      />
-      <p className="wa-annotation-excerpt" title={text}>
-        {text}
-      </p>
-      <label>
-        <span className="wa-sr-only">{t("annotation.noteLabel")}</span>
-        <textarea
-          aria-label={t("annotation.noteLabel")}
-          rows={2}
-          value={note}
-          disabled={saving}
-          placeholder={
-            requireNote
-              ? t("annotation.notePlaceholderRequired")
-              : t("annotation.notePlaceholderOptional")
-          }
-          onChange={(event) => {
-            setNote(event.currentTarget.value);
-            setNoteError(undefined);
-          }}
-        />
-      </label>
-      {noteError ? <p role="alert">{noteError}</p> : null}
       <div
-        className="wa-annotation-swatches"
-        role="radiogroup"
-        aria-label={t("annotation.colorGroupAria")}
+        className="wa-annotation-editor-body"
+        aria-hidden={confirmDiscard || undefined}
+        inert={confirmDiscard || undefined}
       >
-        {swatches.map((swatch) => (
-          <input
-            key={swatch.color}
-            type="radio"
-            name="annotation-color"
-            aria-label={t(swatch.labelKey)}
-            checked={color === swatch.color}
+        <ResearchCardHeader
+          title={initialNote ? t("annotation.editTitle") : t("annotation.addTitle")}
+          closeLabel={t("annotation.closeAria")}
+          onClose={requestCancel}
+        />
+        <p className="wa-annotation-excerpt" title={text}>
+          {text}
+        </p>
+        <label>
+          <span className="wa-sr-only">{t("annotation.noteLabel")}</span>
+          <textarea
+            aria-label={t("annotation.noteLabel")}
+            rows={2}
+            value={note}
             disabled={saving}
-            className={`wa-swatch wa-swatch-${swatch.color}`}
-            onChange={() => setColor(swatch.color)}
-          />
-        ))}
-      </div>
-      <div className="wa-annotation-actions">
-        <button
-          type="button"
-          aria-label={t("annotation.cancelAria")}
-          disabled={saving}
-          onClick={requestCancel}
-        >
-          {t("common.cancel")}
-        </button>
-        <button
-          type="button"
-          aria-label={t("annotation.saveAria")}
-          className="is-primary"
-          disabled={saving}
-          onClick={() => {
-            if (requireNote && !note.trim()) {
-              setNoteError(t("annotation.noteRequiredError"));
-              return;
+            placeholder={
+              requireNote
+                ? t("annotation.notePlaceholderRequired")
+                : t("annotation.notePlaceholderOptional")
             }
-            setSaving(true);
-            void Promise.resolve()
-              .then(() => onSave({ color, ...(note.trim() ? { note: note.trim() } : {}) }))
-              .catch(() => undefined)
-              .finally(() => setSaving(false));
-          }}
+            onChange={(event) => {
+              setNote(event.currentTarget.value);
+              setNoteError(undefined);
+            }}
+          />
+        </label>
+        {noteError ? <p role="alert">{noteError}</p> : null}
+        <div
+          className="wa-annotation-swatches"
+          role="radiogroup"
+          aria-label={t("annotation.colorGroupAria")}
         >
-          {saving ? "保存中…" : "保存"}
-        </button>
+          {swatches.map((swatch) => (
+            <input
+              key={swatch.color}
+              type="radio"
+              name="annotation-color"
+              aria-label={t(swatch.labelKey)}
+              checked={color === swatch.color}
+              disabled={saving}
+              className={`wa-swatch wa-swatch-${swatch.color}`}
+              onChange={() => setColor(swatch.color)}
+            />
+          ))}
+        </div>
+        <div className="wa-annotation-actions">
+          <button
+            type="button"
+            aria-label={t("annotation.cancelAria")}
+            disabled={saving}
+            onClick={requestCancel}
+          >
+            {t("common.cancel")}
+          </button>
+          <button
+            type="button"
+            aria-label={t("annotation.saveAria")}
+            className="is-primary"
+            disabled={saving}
+            onClick={() => {
+              if (requireNote && !note.trim()) {
+                setNoteError(t("annotation.noteRequiredError"));
+                return;
+              }
+              setSaving(true);
+              void Promise.resolve()
+                .then(() => onSave({ color, ...(note.trim() ? { note: note.trim() } : {}) }))
+                .catch(() => undefined)
+                .finally(() => setSaving(false));
+            }}
+          >
+            {saving ? "保存中…" : "保存"}
+          </button>
+        </div>
       </div>
       {confirmDiscard ? (
         <div className="wa-annotation-discard-backdrop" role="presentation">

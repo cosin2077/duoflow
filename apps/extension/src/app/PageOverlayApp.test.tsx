@@ -25,7 +25,7 @@ import {
 } from "../features/settings/public";
 import type { OpenSidePanelResult } from "../platform/open-side-panel";
 import type { SidePanelIntent } from "../platform/side-panel-intent";
-import { PageOverlayApp } from "./PageOverlayApp";
+import { isDuoFlowServerConsolePage, PageOverlayApp } from "./PageOverlayApp";
 
 const NativePointerEvent = globalThis.PointerEvent;
 
@@ -1209,5 +1209,79 @@ describe("PageOverlayApp", () => {
       expect(finalMark).not.toBeNull();
       expect(finalMark?.classList.contains("is-pending")).toBe(false);
     });
+  });
+
+  it("only recognizes DuoFlow Server Console pages matching configured origin, base path, and shell DOM", () => {
+    const makeConsoleDoc = () => {
+      const doc = document.implementation.createHTMLDocument("DuoFlow Console");
+      const baseMeta = doc.createElement("meta");
+      baseMeta.name = "duoflow-console-base";
+      baseMeta.content = "/duoflow/console";
+      const appMeta = doc.createElement("meta");
+      appMeta.name = "duoflow-console-app";
+      appMeta.content = "server-console";
+      const boot = doc.createElement("div");
+      boot.className = "df-boot";
+      doc.head.append(baseMeta, appMeta);
+      doc.body.append(boot);
+      return doc;
+    };
+
+    const consoleDoc = makeConsoleDoc();
+    // Exact configured origin + console base path + confirmed console markers -> true
+    expect(
+      isDuoFlowServerConsolePage("http://127.0.0.1:8787", consoleDoc, {
+        origin: "http://127.0.0.1:8787",
+        pathname: "/duoflow/console/trajectories",
+      }),
+    ).toBe(true);
+
+    // Foreign origin spoofing identical meta tags & DOM -> false
+    expect(
+      isDuoFlowServerConsolePage("http://127.0.0.1:8787", consoleDoc, {
+        origin: "https://evil.example",
+        pathname: "/duoflow/console/trajectories",
+      }),
+    ).toBe(false);
+
+    // Same configured origin but outside the Console mount path -> false
+    expect(
+      isDuoFlowServerConsolePage("http://127.0.0.1:8787", consoleDoc, {
+        origin: "http://127.0.0.1:8787",
+        pathname: "/docs/api",
+      }),
+    ).toBe(false);
+
+    // No configured Server origin -> false
+    expect(
+      isDuoFlowServerConsolePage(undefined, consoleDoc, {
+        origin: "http://127.0.0.1:8787",
+        pathname: "/duoflow/console",
+      }),
+    ).toBe(false);
+
+    // Missing Console shell/boot DOM -> false
+    const metaOnlyDoc = document.implementation.createHTMLDocument("Meta Only");
+    const baseMeta = metaOnlyDoc.createElement("meta");
+    baseMeta.name = "duoflow-console-base";
+    baseMeta.content = "/console";
+    const appMeta = metaOnlyDoc.createElement("meta");
+    appMeta.name = "duoflow-console-app";
+    appMeta.content = "server-console";
+    metaOnlyDoc.head.append(baseMeta, appMeta);
+    expect(
+      isDuoFlowServerConsolePage("http://127.0.0.1:8787", metaOnlyDoc, {
+        origin: "http://127.0.0.1:8787",
+        pathname: "/console",
+      }),
+    ).toBe(false);
+
+    const normalDoc = document.implementation.createHTMLDocument("Ordinary Article");
+    expect(
+      isDuoFlowServerConsolePage("http://127.0.0.1:8787", normalDoc, {
+        origin: "http://127.0.0.1:8787",
+        pathname: "/console",
+      }),
+    ).toBe(false);
   });
 });

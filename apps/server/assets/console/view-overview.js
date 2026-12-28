@@ -102,7 +102,22 @@ function computeOverviewData(ctx) {
   };
 }
 
-function formatTasksSubText(d) {
+function renderSubPartsHtml(parts) {
+  return parts
+    .filter(Boolean)
+    .map((part) => `<span class="df-kpi-sub-part">${esc(part)}</span>`)
+    .join("");
+}
+
+function getClientsSubParts(d) {
+  const parts = [`${formatNumber(d.remote.totalTabs)} ${t("overview.openTabs")}`];
+  if (d.offlineClientsCount > 0) {
+    parts.push(`${formatNumber(d.offlineClientsCount)} ${t("overview.offlineDevices")}`);
+  }
+  return parts;
+}
+
+function getTasksSubParts(d) {
   const parts = [];
   if (d.queuedTasks > 0) parts.push(`${formatNumber(d.queuedTasks)} ${t("overview.tasksQueued")}`);
   if (d.scheduledCount > 0)
@@ -110,7 +125,13 @@ function formatTasksSubText(d) {
   if (d.finishedTasks > 0 || parts.length === 0) {
     parts.push(`${formatNumber(d.finishedTasks)} ${t("overview.tasksFinished")}`);
   }
-  return parts.join(" · ");
+  return parts;
+}
+
+function getStorageSubParts(d) {
+  const parts = [`${t("overview.available")}: ${formatBytes(d.storage.availableBytes)}`];
+  if (d.storage.quotaBytes > 0) parts.push(`${d.quotaPct}%`);
+  return parts;
 }
 
 function computeHeroState(d) {
@@ -288,12 +309,13 @@ function patchOverviewInPlace(container, ctx) {
       : "0",
     true,
   );
-  setText(
-    "#ov-sub-clients",
-    d.offlineClientsCount > 0
-      ? `${formatNumber(d.remote.totalTabs)} ${t("overview.openTabs")} · ${formatNumber(d.offlineClientsCount)} ${t("overview.offlineDevices")}`
-      : `${formatNumber(d.remote.totalTabs)} ${t("overview.openTabs")}`,
-  );
+  const setHtml = (sel, html) => {
+    const el = container.querySelector(sel);
+    if (el && el.innerHTML !== html) {
+      el.innerHTML = html;
+    }
+  };
+  setHtml("#ov-sub-clients", renderSubPartsHtml(getClientsSubParts(d)));
   const clientPill = container.querySelector("#ov-pill-clients");
   if (clientPill) {
     clientPill.className = `df-pill ${d.onlineClientsCount > 0 ? "df-pill-green" : ""}`;
@@ -316,7 +338,7 @@ function patchOverviewInPlace(container, ctx) {
   }
 
   setText("#ov-val-tasks", formatNumber(d.totalTasks), true);
-  setText("#ov-sub-tasks", formatTasksSubText(d));
+  setHtml("#ov-sub-tasks", renderSubPartsHtml(getTasksSubParts(d)));
   const runPill = container.querySelector("#ov-pill-running");
   if (runPill) {
     runPill.style.display = d.runningTasks > 0 ? "" : "none";
@@ -329,10 +351,7 @@ function patchOverviewInPlace(container, ctx) {
   }
 
   setText("#ov-val-storage", formatBytes(d.storage.usageBytes), true);
-  setText(
-    "#ov-sub-storage",
-    `${t("overview.available")}: ${formatBytes(d.storage.availableBytes)}${d.storage.quotaBytes > 0 ? ` · ${d.quotaPct}%` : ""}`,
-  );
+  setHtml("#ov-sub-storage", renderSubPartsHtml(getStorageSubParts(d)));
   const progWrap = container.querySelector("#ov-storage-prog");
   if (progWrap) progWrap.style.display = d.storage.quotaBytes > 0 ? "" : "none";
   const prog = container.querySelector("#ov-storage-bar");
@@ -437,7 +456,7 @@ function renderFleetCardBody(clients, locale, archivedCount = 0, animateRows = f
         </div>
         <div class="df-row-main">
           <div class="df-row-title">
-            <span class="truncate">${esc(c.clientName || c.clientId)}</span>
+            <span class="truncate df-ov-device-name" title="${esc(c.clientName || c.clientId)}">${esc(c.clientName || c.clientId)}</span>
             ${c.a2aVersion === "1.0" ? `<span class="df-pill df-pill-accent">${icon("zap")}<span>${esc(t("remote.a2aBadge"))}</span></span>` : ""}
             ${c.extensionVersion ? `<span class="df-pill mono">v${esc(c.extensionVersion)}</span>` : ""}
             ${!isOnline ? `<span class="df-pill">${esc(t("common.offline"))}</span>` : ""}
@@ -487,7 +506,7 @@ function renderTrajCardBody(recentTraj, locale, animateRows = false) {
         <div class="df-row-main">
           <div class="df-row-title">
             <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
-            <span class="truncate">${esc(item.title || item.id)}</span>
+            <span class="truncate" title="${esc(item.title || item.id)}">${esc(item.title || item.id)}</span>
           </div>
           <div class="df-row-meta">
             <span class="df-meta-item">${icon("globe")}<span class="truncate">${esc(item.origin || "—")}</span></span>
@@ -631,7 +650,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
             <div class="df-kpi-value" id="ov-val-clients">${esc(clientsValText)}</div>
           </div>
           <div class="df-kpi-foot">
-            <span class="df-kpi-sub" id="ov-sub-clients">${formatNumber(d.remote.totalTabs)} ${esc(t("overview.openTabs"))}${d.offlineClientsCount > 0 ? ` · ${formatNumber(d.offlineClientsCount)} ${esc(t("overview.offlineDevices"))}` : ""}</span>
+            <span class="df-kpi-sub df-kpi-sub-parts" id="ov-sub-clients">${renderSubPartsHtml(getClientsSubParts(d))}</span>
             <span class="df-kpi-arrow" aria-hidden="true">${icon("arrowRight")}</span>
           </div>
         </button>
@@ -669,7 +688,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
             <div class="df-kpi-value" id="ov-val-tasks">${esc(tasksValText)}</div>
           </div>
           <div class="df-kpi-foot">
-            <span class="df-kpi-sub" id="ov-sub-tasks">${esc(formatTasksSubText(d))}</span>
+            <span class="df-kpi-sub df-kpi-sub-parts" id="ov-sub-tasks">${renderSubPartsHtml(getTasksSubParts(d))}</span>
             <span class="df-kpi-arrow" aria-hidden="true">${icon("arrowRight")}</span>
           </div>
         </button>
@@ -686,10 +705,7 @@ export function renderOverviewView(container, ctx, opts = {}) {
             <div class="df-progress df-progress-animated" id="ov-storage-prog" style="${d.storage.quotaBytes > 0 ? "" : "display:none"}"><span id="ov-storage-bar" class="${storageToneClass(d.quotaPct)}" style="width:${d.quotaPct}%"></span></div>
           </div>
           <div class="df-kpi-foot">
-            <span class="df-kpi-sub" id="ov-sub-storage">
-              ${esc(t("overview.available"))}: ${esc(formatBytes(d.storage.availableBytes))}
-              ${d.storage.quotaBytes > 0 ? ` · ${d.quotaPct}%` : ""}
-            </span>
+            <span class="df-kpi-sub df-kpi-sub-parts" id="ov-sub-storage">${renderSubPartsHtml(getStorageSubParts(d))}</span>
             <span class="df-kpi-arrow" aria-hidden="true">${icon("arrowRight")}</span>
           </div>
         </button>

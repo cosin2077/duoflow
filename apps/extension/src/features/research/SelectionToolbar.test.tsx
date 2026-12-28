@@ -194,3 +194,137 @@ it("drags via the top-left handle to emit a relative offset and double-clicks to
   fireEvent.doubleClick(dragBtn);
   expect(onOffsetChange).toHaveBeenLastCalledWith(null);
 });
+
+it("suspends from Top Layer when modal is open and guards Escape against bleeding behind modals", () => {
+  const onDismiss = vi.fn();
+  const { rerender } = render(
+    <SelectionToolbar
+      text="Plain English selection"
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+      onDismiss={onDismiss}
+    />,
+  );
+
+  // Without a modal open, Escape calls onDismiss.
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+
+  // When a modal dialog is open, Escape must not bleed through to dismiss the selection bar.
+  const modal = document.createElement("div");
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  document.body.append(modal);
+  try {
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  } finally {
+    modal.remove();
+  }
+
+  // When suspended, the toolbar is hidden from the Top Layer.
+  rerender(
+    <SelectionToolbar
+      text="Plain English selection"
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
+      suspended
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+      onDismiss={onDismiss}
+    />,
+  );
+  expect(screen.queryByRole("toolbar")).toBeNull();
+});
+
+it("keeps DOM and Arrow keyboard order aligned with visual order (drag -> actions -> disable)", () => {
+  render(
+    <SelectionToolbar
+      text="Plain English selection"
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
+      speakEnabled
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+      onOffsetChange={vi.fn()}
+      onRequestDisable={vi.fn()}
+    />,
+  );
+
+  const toolbar = screen.getByRole("toolbar");
+  const buttons = Array.from(toolbar.querySelectorAll<HTMLButtonElement>("button"));
+  const labels = buttons.map((btn) => btn.getAttribute("aria-label") || btn.textContent?.trim());
+  expect(labels).toEqual([
+    "移动划词操作面板",
+    "高亮",
+    "注释",
+    "翻译",
+    "问 Agent",
+    "朗读",
+    "关闭划词操作面板",
+  ]);
+
+  // ArrowRight traverses sequentially through drag -> actions -> disable without visual jumps.
+  buttons[0]?.focus();
+  expect(document.activeElement).toBe(buttons[0]);
+  fireEvent.keyDown(buttons[0]!, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(buttons[1]);
+  fireEvent.keyDown(buttons[1]!, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(buttons[0]);
+});
+
+it("ignores hidden or closed aria-modal elements while still deferring to active visible modals", () => {
+  const onDismiss = vi.fn();
+  render(
+    <SelectionToolbar
+      text="Plain English selection"
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+      onDismiss={onDismiss}
+    />,
+  );
+
+  const hiddenAttr = document.createElement("div");
+  hiddenAttr.setAttribute("aria-modal", "true");
+  hiddenAttr.hidden = true;
+
+  const displayNone = document.createElement("div");
+  displayNone.setAttribute("aria-modal", "true");
+  displayNone.style.display = "none";
+
+  const ariaHidden = document.createElement("div");
+  ariaHidden.setAttribute("aria-modal", "true");
+  ariaHidden.setAttribute("aria-hidden", "true");
+
+  const closedDialog = document.createElement("dialog");
+  closedDialog.setAttribute("aria-modal", "true");
+
+  document.body.append(hiddenAttr, displayNone, ariaHidden, closedDialog);
+  try {
+    // Hidden/inactive modals must NOT swallow Escape.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    // Opening the dialog makes it an active modal, which MUST take priority over Escape.
+    closedDialog.setAttribute("open", "");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  } finally {
+    hiddenAttr.remove();
+    displayNone.remove();
+    ariaHidden.remove();
+    closedDialog.remove();
+  }
+});

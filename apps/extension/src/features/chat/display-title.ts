@@ -5,8 +5,8 @@ export function displayConversationTitle(title: string, t?: TranslateFn): string
   return (
     title
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/^[\s#*>_`~+-]+/, "")
-      .replace(/[*_`~]+/g, "")
+      .replace(/^[\s#*>`~+-]+/, "")
+      .replace(/[*`~]+/g, "")
       .replace(/\s*\|\s*/g, " ")
       .replace(/\s+/g, " ")
       .trim() || (t ? t("chat.newSession") : "新会话")

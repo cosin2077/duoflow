@@ -48,7 +48,7 @@ import { PermissionSwitch, PermissionsView } from "./PermissionsView";
 import { ProviderForm } from "./ProviderForm";
 import { ReferenceCommandsView } from "./ReferenceCommandsView";
 import { ReflectionSettings } from "./ReflectionSettings";
-import { ServerView } from "./ServerView";
+import { resolveServerStatusDisplay, type ServerProbeStatus, ServerView } from "./ServerView";
 import { SettingsCloseConfirmation } from "./SettingsCloseConfirmation";
 import {
   SettingsDesignContext,
@@ -123,7 +123,7 @@ export function SettingsView({
   initialSiteContext?: SettingsContext;
   initialTrajectoryConversationId?: string;
   initialTrajectoryManagerOpen?: boolean;
-  initialExtensionSection?: "tools";
+  initialExtensionSection?: "tools" | "memory";
   initialElementId?: string;
   initialShowAdvanced?: boolean;
   onClose?: () => void;
@@ -197,6 +197,7 @@ export function SettingsView({
 
   const [companionOpen, setCompanionOpen] = useState(false);
   const [serverOpen, setServerOpen] = useState(false);
+  const [serverProbeStatus, setServerProbeStatus] = useState<ServerProbeStatus>({ state: "idle" });
   const autoOpenedServerRef = useRef(false);
   const [activeAdvancedCount, setActiveAdvancedCount] = useState(() =>
     countStaticAdvancedSections(activeCategory),
@@ -304,20 +305,40 @@ export function SettingsView({
     const target = initialElementId
       ? flow.querySelector<HTMLElement>(`#${initialElementId}`)
       : initialExtensionSection
-        ? flow.querySelector<HTMLElement>("#wa-extension-tools")
+        ? flow.querySelector<HTMLElement>(`#wa-extension-${initialExtensionSection}`)
         : flow.querySelector<HTMLElement>(
             `[data-settings-section="${initialSection ?? initialCategory}"]`,
           );
-    if (surface !== "sidepanel" && typeof target?.scrollIntoView === "function") {
-      target.scrollIntoView({
-        block: initialElementId ? "center" : "start",
-        behavior: "instant",
-      });
+    if (surface !== "sidepanel" && target) {
+      let ancestor: HTMLElement | null = target;
+      while (ancestor) {
+        if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
+          if (ancestor.dataset.serviceDisclosure === "server") setServerOpen(true);
+          ancestor.open = true;
+        }
+        ancestor = ancestor.parentElement;
+      }
+      if (typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({
+          block: initialElementId ? "center" : "start",
+          behavior: "instant",
+        });
+      }
       if (initialElementId === "wa-duplex-vision-config") {
         const keyInput = target.querySelector<HTMLInputElement>("#wa-duplex-model-api-key");
         if (keyInput && !keyInput.value.trim()) {
           keyInput.focus({ preventScroll: true });
         }
+      } else if (initialElementId === "wa-provider-search-settings") {
+        const focusControl =
+          target.querySelector<HTMLElement>("#wa-provider-search-api-key") ??
+          target.querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled])");
+        focusControl?.focus({ preventScroll: true });
+      } else if (
+        initialElementId &&
+        target.matches("input, textarea, select, button, [tabindex]")
+      ) {
+        target.focus({ preventScroll: true });
       }
     }
   }, [
@@ -793,14 +814,24 @@ export function SettingsView({
                       : "Optional: connect your own HTTP/VPS backend for server fetch, remote control, sandbox, and cloud archive."}
                   </small>
                 </span>
-                <span className="wa-status-pill">
-                  {settings.services.server.url.trim()
-                    ? isZh
-                      ? "已配置"
-                      : "Configured"
-                    : isZh
-                      ? "未配置"
-                      : "Not configured"}
+                <span
+                  className={`wa-status-pill ${
+                    resolveServerStatusDisplay({
+                      server: settings.services.server,
+                      probe: serverProbeStatus,
+                      remoteControlEnabled: settings.permissions.remoteControl.enabled,
+                      isZh,
+                    }).className
+                  }`}
+                >
+                  {
+                    resolveServerStatusDisplay({
+                      server: settings.services.server,
+                      probe: serverProbeStatus,
+                      remoteControlEnabled: settings.permissions.remoteControl.enabled,
+                      isZh,
+                    }).text
+                  }
                 </span>
               </summary>
               <div className="wa-service-body">
@@ -812,6 +843,7 @@ export function SettingsView({
                   {...(serverSource === undefined ? {} : { source: serverSource })}
                   remoteControlEnabled={settings.permissions.remoteControl.enabled}
                   remoteClientName={settings.permissions.remoteControl.clientName}
+                  onProbeStatusChange={setServerProbeStatus}
                   onRemoteControlChange={(enabled) => savePermission("remoteControl", enabled)}
                   onRemoteClientNameChange={(clientName) => {
                     const permissions: PermissionSettings = {

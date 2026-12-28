@@ -1113,4 +1113,564 @@ describe("trajectory server auto-upload", () => {
     expect(payload.runs.map((run) => run.runId)).toEqual([parentRun.id, childRun.id]);
     expect(payload.messages).toHaveLength(1);
   });
+
+  it("counts preflight-failed tool messages deduped by run+call without fabricating durationMs", async () => {
+    const database = createDatabase();
+    const configured = makeSettings({
+      serverUrl: "https://server.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const finalizedEvents: TrajectoryRunFinalizedEvent[] = [];
+    let tick = 1_764_100_000_000;
+    const recorder = new TrajectoryRecorder(
+      database,
+      configured,
+      () => (tick += 100),
+      undefined,
+      (event) => finalizedEvents.push(event),
+    );
+    const run = makeRun();
+    const callId = createId("tool");
+    const userMsg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: run.conversationId,
+      role: "user",
+      content: "Run read_page on restricted tab",
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    const preflightFailedToolMsg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: run.conversationId,
+      role: "tool",
+      content: JSON.stringify({
+        ok: false,
+        error: { code: "RESTRICTED_PAGE", message: "Cannot access chrome:// page" },
+      }),
+      toolResult: {
+        toolCallId: callId,
+        name: "read_page",
+        result: JSON.stringify({
+          ok: false,
+          error: { code: "RESTRICTED_PAGE", message: "Cannot access chrome:// page" },
+        }),
+        outputTrust: "trusted-status",
+        status: "failed",
+      },
+      createdAt: 1100,
+      updatedAt: 1100,
+    });
+    await database.conversations.put({
+      id: run.conversationId,
+      currentRunId: run.id,
+      title: "Preflight failure test",
+      messageIds: [userMsg.id, preflightFailedToolMsg.id],
+      createdAt: 1000,
+      updatedAt: 1200,
+      revision: 2,
+    });
+    await database.messages.bulkPut([userMsg, preflightFailedToolMsg]);
+    await database.runs.put(run);
+    await database.toolCalls.put({
+      id: callId,
+      runId: run.id,
+      name: "read_page",
+      arguments: {},
+      capability: {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+      },
+      definitionDigest: "a".repeat(64),
+      status: "failed",
+      idempotencyKey: "preflight-1",
+      artifactIds: [],
+      createdAt: 1050,
+      updatedAt: 1100,
+    });
+
+    const ctx = recorder.startRun({ run, messages: [userMsg] });
+    if (!ctx) throw new Error("expected ctx");
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    await Promise.resolve();
+
+    const finalized = finalizedEvents[0];
+    if (!finalized) throw new Error("expected finalized");
+    const jsonSpy = vi.fn().mockResolvedValue({ ok: true, id: `conv-${run.conversationId}` });
+    const uploaded = await uploadFinalizedTrajectoryToServer({
+      event: finalized,
+      recorder,
+      database,
+      getSettings: async () => configured,
+      serverClient: { json: jsonSpy },
+      extensionVersion: "0.101.23",
+    });
+    expect(uploaded.uploaded).toBe(true);
+    const [, , payload] = jsonSpy.mock.calls[0] as [unknown, string, ServerTrajectoryUploadPayload];
+    // Deduped once across toolCallRecords + tool message even when run.tools is empty
+    expect(payload.runs[0]?.tools).toEqual([]);
+    expect(payload.diagnostics.toolCalls).toBe(1);
+    expect(payload.diagnostics.toolFailureCount).toBe(1);
+    expect(payload.diagnostics.signals).toContain("tool_failures");
+    expect(payload.diagnostics.hasIssues).toBe(true);
+  });
+
+  it("preserves toolCallIds/idempotencyKey and reconciles real internal/external IDs, reused cross-run IDs, outer complete + inner failed, later ok:false, and multi-turn same-tool calls", async () => {
+    const database = createDatabase();
+    const configured = makeSettings({
+      serverUrl: "https://server.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const finalizedEvents: TrajectoryRunFinalizedEvent[] = [];
+    let tick = 1_764_200_000_000;
+    const recorder = new TrajectoryRecorder(
+      database,
+      configured,
+      () => (tick += 100),
+      undefined,
+      (event) => finalizedEvents.push(event),
+    );
+
+    const runA = makeRun();
+    const runB = AgentRunSchema.parse({
+      ...runA,
+      id: createId("run"),
+      createdAt: 2000,
+      updatedAt: 2000,
+    });
+    const convId = runA.conversationId;
+
+    const toolIntOk = createId("tool");
+    const toolIntFail = createId("tool");
+    const toolIntLater = createId("tool");
+    const toolIntRepeat = createId("tool");
+
+    // 1. Real DuoFlow ID mapping: internal toolIntOk vs model call_ext_ok (succeeded)
+    // 2. Real DuoFlow ID mapping: internal toolIntFail vs model call_ext_fail (outer status="complete", inner toolResult.status="failed")
+    // 3. Reused ID across Run A (completed) and Run B (failed)
+    // 4. Later { ok: false } in message after run.tools recorded completed
+    // 5. Same tool ("read_page") called again with distinct ID in Run B (completed)
+    const userMsg1 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "user",
+      content: "Turn 1",
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    const toolMsgOk = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "tool",
+      status: "complete",
+      toolCallIds: [toolIntOk],
+      content: JSON.stringify({ ok: true, title: "Home" }),
+      toolResult: {
+        toolCallId: "call_ext_ok",
+        name: "read_page",
+        result: JSON.stringify({ ok: true, title: "Home" }),
+        outputTrust: "trusted-status",
+        status: "completed",
+      },
+      createdAt: 1100,
+      updatedAt: 1100,
+    });
+    const toolMsgInnerFail = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "tool",
+      status: "complete",
+      toolCallIds: [toolIntFail],
+      content: "blocked by guard",
+      toolResult: {
+        toolCallId: "call_ext_fail",
+        name: "read_page",
+        result: "blocked by guard",
+        outputTrust: "trusted-status",
+        status: "failed",
+      },
+      createdAt: 1200,
+      updatedAt: 1200,
+    });
+    const toolMsgLaterFail = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "tool",
+      status: "complete",
+      toolCallIds: [toolIntLater],
+      content: JSON.stringify({ ok: false, error: { code: "DOM_STALE" } }),
+      toolResult: {
+        toolCallId: "call_ext_later",
+        name: "click_element",
+        result: JSON.stringify({ ok: false, error: { code: "DOM_STALE" } }),
+        outputTrust: "trusted-status",
+        status: "completed",
+      },
+      createdAt: 1300,
+      updatedAt: 1300,
+    });
+    const userMsg2 = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "user",
+      content: "Turn 2",
+      createdAt: 2000,
+      updatedAt: 2000,
+    });
+    const toolMsgRepeatOk = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "tool",
+      status: "complete",
+      toolCallIds: [toolIntRepeat],
+      content: JSON.stringify({ ok: true, title: "Details" }),
+      toolResult: {
+        toolCallId: "call_ext_repeat",
+        name: "read_page",
+        result: JSON.stringify({ ok: true, title: "Details" }),
+        outputTrust: "trusted-status",
+        status: "completed",
+      },
+      createdAt: 2100,
+      updatedAt: 2100,
+    });
+
+    const capability = {
+      scope: "page" as const,
+      effect: "read" as const,
+      risk: "low" as const,
+      executor: "content" as const,
+      replay: "safe" as const,
+      permissions: [],
+    };
+
+    await database.conversations.put({
+      id: convId,
+      currentRunId: runB.id,
+      title: "Multi-turn reconciliation test",
+      messageIds: [
+        userMsg1.id,
+        toolMsgOk.id,
+        toolMsgInnerFail.id,
+        toolMsgLaterFail.id,
+        userMsg2.id,
+        toolMsgRepeatOk.id,
+      ],
+      createdAt: 1000,
+      updatedAt: 2200,
+      revision: 6,
+    });
+    await database.messages.bulkPut([
+      userMsg1,
+      toolMsgOk,
+      toolMsgInnerFail,
+      toolMsgLaterFail,
+      userMsg2,
+      toolMsgRepeatOk,
+    ]);
+    await database.runs.bulkPut([runA, runB]);
+    await database.toolCalls.bulkPut([
+      {
+        id: toolIntOk,
+        runId: runA.id,
+        name: "read_page",
+        arguments: { selector: "main" },
+        capability,
+        definitionDigest: "a".repeat(64),
+        status: "committed",
+        idempotencyKey: "call_ext_ok",
+        artifactIds: [],
+        createdAt: 1050,
+        updatedAt: 1100,
+      },
+      {
+        id: toolIntFail,
+        runId: runA.id,
+        name: "read_page",
+        arguments: { selector: "#secret" },
+        capability,
+        definitionDigest: "a".repeat(64),
+        status: "failed",
+        idempotencyKey: "call_ext_fail",
+        artifactIds: [],
+        createdAt: 1150,
+        updatedAt: 1200,
+      },
+      {
+        id: toolIntLater,
+        runId: runA.id,
+        name: "click_element",
+        arguments: { index: 2 },
+        capability,
+        definitionDigest: "a".repeat(64),
+        status: "committed",
+        idempotencyKey: "call_ext_later",
+        artifactIds: [],
+        createdAt: 1250,
+        updatedAt: 1300,
+      },
+      {
+        id: toolIntRepeat,
+        runId: runB.id,
+        name: "read_page",
+        arguments: { selector: "article" },
+        capability,
+        definitionDigest: "a".repeat(64),
+        status: "committed",
+        idempotencyKey: "call_ext_repeat",
+        artifactIds: [],
+        createdAt: 2050,
+        updatedAt: 2100,
+      },
+    ]);
+
+    const ctxA = recorder.startRun({ run: runA, messages: [userMsg1] });
+    if (!ctxA) throw new Error("expected ctxA");
+    recorder.record(ctxA, "tool.call", { callId: toolIntOk, name: "read_page" });
+    recorder.record(ctxA, "tool.result", {
+      callId: toolIntOk,
+      name: "read_page",
+      status: "completed",
+      durationMs: 100,
+    });
+    recorder.record(ctxA, "tool.call", { callId: toolIntLater, name: "click_element" });
+    recorder.record(ctxA, "tool.result", {
+      callId: toolIntLater,
+      name: "click_element",
+      status: "completed",
+      durationMs: 80,
+    });
+    recorder.record(ctxA, "tool.call", { callId: "call_shared", name: "scroll_page" });
+    recorder.record(ctxA, "tool.result", {
+      callId: "call_shared",
+      name: "scroll_page",
+      status: "completed",
+      durationMs: 50,
+    });
+    recorder.endRun(runA.id, { status: "completed" });
+
+    const ctxB = recorder.startRun({ run: runB, messages: [userMsg1, userMsg2] });
+    if (!ctxB) throw new Error("expected ctxB");
+    recorder.record(ctxB, "tool.call", { callId: "call_shared", name: "scroll_page" });
+    recorder.record(ctxB, "tool.result", {
+      callId: "call_shared",
+      name: "scroll_page",
+      result: { ok: false, error: "scroll failed", durationMs: 60 },
+    });
+    recorder.record(ctxB, "tool.call", { callId: toolIntRepeat, name: "read_page" });
+    recorder.record(ctxB, "tool.result", {
+      callId: toolIntRepeat,
+      name: "read_page",
+      status: "completed",
+      durationMs: 90,
+    });
+    recorder.endRun(runB.id, { status: "completed" });
+    await recorder.flush();
+    await Promise.resolve();
+
+    const finalized = finalizedEvents[finalizedEvents.length - 1];
+    if (!finalized) throw new Error("expected finalized event");
+    const jsonSpy = vi.fn().mockResolvedValue({ ok: true, id: `conv-${convId}` });
+    const uploaded = await uploadFinalizedTrajectoryToServer({
+      event: finalized,
+      recorder,
+      database,
+      getSettings: async () => configured,
+      serverClient: { json: jsonSpy },
+      extensionVersion: "0.101.24",
+    });
+    expect(uploaded.uploaded).toBe(true);
+
+    const [, , payload] = jsonSpy.mock.calls[0] as [unknown, string, ServerTrajectoryUploadPayload];
+    // Projection preserves toolCallIds on messages and idempotencyKey on toolCallRecords
+    expect(payload.messages).toBeDefined();
+    const projectedOkMsg = payload.messages?.find((m) => m.id === toolMsgOk.id);
+    expect(projectedOkMsg).toBeDefined();
+    expect(projectedOkMsg?.toolCallIds).toEqual([toolIntOk]);
+    const projectedOkRecord = payload.toolCallRecords?.find((r) => r.id === toolIntOk);
+    expect(projectedOkRecord?.idempotencyKey).toBe("call_ext_ok");
+
+    // Total unique logical calls:
+    // 1. tool_int_ok / call_ext_ok (ok)
+    // 2. tool_int_fail / call_ext_fail (failed)
+    // 3. tool_int_later / call_ext_later (later ok:false => failed)
+    // 4. runA:call_shared (ok)
+    // 5. runB:call_shared (failed)
+    // 6. tool_int_repeat / call_ext_repeat (ok)
+    expect(payload.diagnostics.toolCalls).toBe(6);
+    expect(payload.diagnostics.toolFailureCount).toBe(3);
+    expect(payload.diagnostics.turnCount).toBe(2);
+    expect(payload.diagnostics.signals).toContain("tool_failures");
+    expect(payload.diagnostics.hasIssues).toBe(true);
+  });
+
+  it("keeps distinct internal IDs sharing an external alias separate and avoids double-counting legacy unlinked same-name calls", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    const userMsg = makeMessages(run.conversationId, "Run tools")[0]!;
+
+    // 1) Distinct internal IDs ("one", "two") sharing external alias "p" in same run -> 2 calls, 1 failure
+    const ctx = recorder.startRun({ run, messages: [userMsg] });
+    if (!ctx) throw new Error("expected ctx");
+    recorder.record(ctx, "tool.call", { callId: "t1", name: "read_page" });
+    recorder.record(ctx, "tool.result", {
+      callId: "t1",
+      name: "read_page",
+      status: "completed",
+      durationMs: 100,
+    });
+    recorder.record(ctx, "tool.call", { callId: "t2", name: "read_page" });
+    recorder.record(ctx, "tool.result", {
+      callId: "t2",
+      name: "read_page",
+      status: "completed",
+      durationMs: 100,
+    });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+
+    const trace = (await recorder.list())[0]!;
+    const snapshot = await recorder.snapshot(trace.id);
+    const capability = {
+      scope: "page" as const,
+      effect: "read" as const,
+      risk: "low" as const,
+      executor: "content" as const,
+      replay: "safe" as const,
+      permissions: [],
+    };
+    const internalOne = createId("tool");
+    const internalTwo = createId("tool");
+    const payload = buildServerTrajectoryPayload({
+      snapshot,
+      event: {
+        runId: run.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: run.conversationId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      settings,
+      conversationData: {
+        messages: [
+          userMsg,
+          // Legacy unlinked messages for t1/t2 (no toolCallIds, distinct provider ids p1/p2)
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: run.conversationId,
+            role: "tool",
+            content: "ok",
+            status: "complete",
+            toolResult: {
+              toolCallId: "p1",
+              name: "read_page",
+              status: "completed",
+              result: "ok",
+              outputTrust: "page",
+            },
+            createdAt: 1100,
+            updatedAt: 1100,
+          }),
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: run.conversationId,
+            role: "tool",
+            content: "ok",
+            status: "complete",
+            toolResult: {
+              toolCallId: "p2",
+              name: "read_page",
+              status: "completed",
+              result: "ok",
+              outputTrust: "page",
+            },
+            createdAt: 1101,
+            updatedAt: 1101,
+          }),
+          // Distinct internal IDs sharing external alias "p"
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: run.conversationId,
+            role: "tool",
+            content: "ok",
+            status: "complete",
+            toolCallIds: [internalOne],
+            toolResult: {
+              toolCallId: "p",
+              name: "click_element",
+              status: "completed",
+              result: "ok",
+              outputTrust: "page",
+            },
+            createdAt: 1102,
+            updatedAt: 1102,
+          }),
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: run.conversationId,
+            role: "tool",
+            content: "bad",
+            status: "complete",
+            toolCallIds: [internalTwo],
+            toolResult: {
+              toolCallId: "p",
+              name: "click_element",
+              status: "failed",
+              result: "bad",
+              outputTrust: "page",
+            },
+            createdAt: 1103,
+            updatedAt: 1103,
+          }),
+        ],
+        runRecords: [run],
+        toolCallRecords: [
+          {
+            id: internalOne,
+            runId: run.id,
+            name: "click_element",
+            arguments: {},
+            capability,
+            definitionDigest: "a".repeat(64),
+            status: "committed",
+            idempotencyKey: "p",
+            artifactIds: [],
+            createdAt: 1102,
+            updatedAt: 1102,
+          },
+          {
+            id: internalTwo,
+            runId: run.id,
+            name: "click_element",
+            arguments: {},
+            capability,
+            definitionDigest: "a".repeat(64),
+            status: "failed",
+            idempotencyKey: "p",
+            artifactIds: [],
+            createdAt: 1103,
+            updatedAt: 1103,
+          },
+        ],
+        subAgentRuns: [],
+        artifacts: [],
+      },
+    });
+    if (!payload) throw new Error("expected payload");
+    // 2 legacy read_page calls (NOT 4) + 2 distinct click_element calls (NOT 1) = 4 calls, 1 failure
+    expect(payload.diagnostics.toolCalls).toBe(4);
+    expect(payload.diagnostics.toolFailureCount).toBe(1);
+  });
 });

@@ -3955,6 +3955,12 @@ textarea {
     padding: 9px 9px;
     font-size: 12px;
   }
+  .df-chat-header-title {
+    row-gap: 4px;
+  }
+  .df-chat-header-sep {
+    display: none;
+  }
 }
 
 /* ==================== Trajectory Analytics, Waterfall, Diff & Triage ==================== */
@@ -6385,6 +6391,28 @@ textarea {
 
 .df-kpi-foot .df-kpi-sub {
   margin-top: 0;
+  min-width: 0;
+}
+
+.df-kpi-sub-parts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+}
+
+.df-kpi-sub-part {
+  white-space: nowrap;
+}
+
+#ov-fleet-body .df-row-title {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+#ov-fleet-body .df-ov-device-name {
+  flex: 1 1 130px;
   min-width: 0;
 }
 

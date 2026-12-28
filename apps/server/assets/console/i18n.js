@@ -1864,6 +1864,7 @@ export function formatSignalLabel(signal) {
   if (currentLocale !== "zh-CN") return s;
   const map = {
     tool_failures: "工具失败",
+    tool_retry_recovered: "工具重试恢复",
     model_errors: "模型报错",
     aborted_run: "任务中止",
     failed_run: "运行失败",
@@ -1876,4 +1877,29 @@ export function formatSignalLabel(signal) {
     low_cache_hit: "缓存命中偏低",
   };
   return map[s] || s;
+}
+
+export function formatExecutionMode(mode) {
+  const m = String(mode || "")
+    .trim()
+    .toLowerCase();
+  if (!m) return "";
+  if (currentLocale === "zh-CN") {
+    const zhMap = {
+      guarded: "按需确认",
+      autonomous: "自动执行",
+      read_only: "只读",
+      "read-only": "只读",
+      readonly: "只读",
+    };
+    return zhMap[m] || mode;
+  }
+  const enMap = {
+    guarded: "Guarded",
+    autonomous: "Autonomous",
+    read_only: "Read-only",
+    "read-only": "Read-only",
+    readonly: "Read-only",
+  };
+  return enMap[m] || mode;
 }

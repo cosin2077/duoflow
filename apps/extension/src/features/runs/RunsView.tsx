@@ -6,7 +6,7 @@ import type {
   ToolCall,
 } from "@duoflow/contracts";
 import { ExternalLink, MoreHorizontal, PanelLeft, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
 import { Delegation } from "../a2a/Delegation";
@@ -211,6 +211,7 @@ export function RunsView({
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [summaryLong, setSummaryLong] = useState(false);
   const summaryText = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (requestedRunId) {
@@ -552,6 +553,60 @@ export function RunsView({
       );
   };
 
+  const hasSelectedPendingApproval = Boolean(
+    pendingApproval && selected && pendingApproval.runId === selected.id,
+  );
+  const prioritizeDetailFirst = Boolean(selected && (detailOpen || hasSelectedPendingApproval));
+
+  const detailScrollKey = prioritizeDetailFirst
+    ? `${selected?.id ?? ""}:${pendingApproval?.id ?? ""}`
+    : "";
+
+  useEffect(() => {
+    if (!detailScrollKey) return;
+    detailRef.current?.scrollIntoView?.({ block: "nearest", behavior: "instant" });
+  }, [detailScrollKey]);
+
+  const taskListNav = (
+    <nav aria-label={L("运行列表", "Task list")}>
+      {([false, true] as const).map((ended) => {
+        const group = visibleRuns.filter(
+          (run) => ["completed", "failed", "aborted"].includes(run.status) === ended,
+        );
+        return group.length ? (
+          <section key={String(ended)}>
+            <h2 className="wa-r11-group">
+              {ended ? L("已结束", "Completed") : L("进行中", "In progress")}
+            </h2>
+            <RunList
+              {...(!ended && !statusFilter
+                ? {
+                    afterFirst: (
+                      <PersistentTaskList
+                        tasks={runtimeTasks}
+                        onTasksChange={setRuntimeTasks}
+                        embedded
+                        {...(runtimeTaskSource ? { source: runtimeTaskSource } : {})}
+                        runs={runs}
+                        {...(onOpenConversation ? { onOpenConversation } : {})}
+                      />
+                    ),
+                  }
+                : {})}
+              runs={group}
+              titles={displayTitles}
+              {...(selected ? { selectedId: selected.id } : {})}
+              onSelect={(run) => {
+                setSelectedId(run.id);
+                setDetailOpen(true);
+              }}
+            />
+          </section>
+        ) : null;
+      })}
+    </nav>
+  );
+
   return (
     <main className="wa-surface wa-side-panel wa-r11-tasks">
       <h1 className="wa-sr-only">{L("浏览器任务", "Browser tasks")}</h1>
@@ -721,45 +776,11 @@ export function RunsView({
           </button>
         </div>
       ) : (
-        <div className={`wa-task-layout ${detailOpen && selected ? "is-detail-view" : ""}`}>
-          <nav aria-label={L("运行列表", "Task list")}>
-            {([false, true] as const).map((ended) => {
-              const group = visibleRuns.filter(
-                (run) => ["completed", "failed", "aborted"].includes(run.status) === ended,
-              );
-              return group.length ? (
-                <section key={String(ended)}>
-                  <h2 className="wa-r11-group">
-                    {ended ? L("已结束", "Completed") : L("进行中", "In progress")}
-                  </h2>
-                  <RunList
-                    {...(!ended && !statusFilter
-                      ? {
-                          afterFirst: (
-                            <PersistentTaskList
-                              tasks={runtimeTasks}
-                              onTasksChange={setRuntimeTasks}
-                              embedded
-                              {...(runtimeTaskSource ? { source: runtimeTaskSource } : {})}
-                              runs={runs}
-                              {...(onOpenConversation ? { onOpenConversation } : {})}
-                            />
-                          ),
-                        }
-                      : {})}
-                    runs={group}
-                    titles={displayTitles}
-                    {...(selected ? { selectedId: selected.id } : {})}
-                    onSelect={(run) => {
-                      setSelectedId(run.id);
-                      setDetailOpen(true);
-                    }}
-                  />
-                </section>
-              ) : null;
-            })}
-          </nav>
-          <section className="wa-run-detail">
+        <div
+          className={`wa-task-layout ${detailOpen && selected ? "is-detail-view" : ""} ${hasSelectedPendingApproval ? "has-pending-approval" : ""}`}
+        >
+          {prioritizeDetailFirst ? null : taskListNav}
+          <section ref={detailRef} className="wa-run-detail">
             {selected ? (
               <>
                 <button
@@ -779,6 +800,15 @@ export function RunsView({
                     </span>
                   </h2>
                 </header>
+                {pendingApproval && pendingApproval.runId === selected.id ? (
+                  <ApprovalPrompt
+                    call={pendingApproval}
+                    allowConversation={conversationApprovalView !== undefined}
+                    messages={messages}
+                    error={approvalError}
+                    onResolve={resolveApproval}
+                  />
+                ) : null}
                 <div className="wa-r11-detail-card">
                   {" "}
                   <dl>
@@ -866,15 +896,6 @@ export function RunsView({
                     ) : null}
                   </div>
                 </div>
-                {pendingApproval && pendingApproval.runId === selected.id ? (
-                  <ApprovalPrompt
-                    call={pendingApproval}
-                    allowConversation={conversationApprovalView !== undefined}
-                    messages={messages}
-                    error={approvalError}
-                    onResolve={resolveApproval}
-                  />
-                ) : null}
                 <details className="wa-r11-task-more">
                   <summary
                     aria-label={L("更多任务操作与筛选", "More task actions & filters")}
@@ -990,6 +1011,7 @@ export function RunsView({
               </div>
             )}
           </section>
+          {prioritizeDetailFirst ? taskListNav : null}
         </div>
       )}
     </main>

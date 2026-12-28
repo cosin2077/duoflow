@@ -280,10 +280,12 @@ export interface AgentMessageHandlerOptions {
   previewLatestRequest?: (input: {
     conversationId: string;
   }) => Promise<{ record: unknown; messageCount: number }>;
-  exportLatestRequest?: (input: {
-    conversationId: string;
-    title: string;
-  }) => Promise<{ downloadId: number; messageCount: number; requestId: string }>;
+  exportLatestRequest?: (input: { conversationId: string; title: string }) => Promise<{
+    downloadId: number;
+    messageCount: number;
+    requestId: string;
+    hasRecordedExchange?: boolean;
+  }>;
   recoverDocument?:
     | ((input: AgentDocumentRecoveryInput) => Promise<DocumentBinding | undefined>)
     | undefined;

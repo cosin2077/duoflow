@@ -143,7 +143,7 @@ export const en = {
   "settings.export.format": "Export format",
   "settings.export.formatAria": "Conversation export format",
   "settings.export.formatHelp":
-    "JSON export uses recorded LLM requests and responses; enable LLM request recording first.",
+    "JSON export rebuilds the current conversation request preview on demand, and also includes recorded LLM requests and responses when LLM request recording is enabled.",
   "settings.export.includeExecution": "Include tool execution trace",
   "settings.export.includeExecutionHelp":
     "Includes tool arguments, results, and status; reasoning text is excluded.",
@@ -233,9 +233,9 @@ export const en = {
   "history.pinnedGroup": "Pinned · {count}/{max}",
   "history.pinnedBadge": "Pinned",
   "history.viewTrajectory": "View trajectory",
-  "history.previewRequest": "Inspect latest request",
-  "history.previewRequestItem": "Inspect latest request for {title}",
-  "history.exportRequest": "Export latest request",
+  "history.previewRequest": "Preview request",
+  "history.previewRequestItem": "Preview request for {title}",
+  "history.exportRequest": "Export request preview",
   "history.delete": "Delete chat",
   "history.deleteItem": "Delete {title}",
   "history.deleteConfirmNote": "This cannot be undone",
@@ -373,8 +373,10 @@ export const en = {
   "chat.dockPanel": "Dock panel",
   "chat.undockPanel": "Undock panel",
   "chat.exportMarkdown": "Export chat as Markdown",
-  "chat.exportJson": "Export chat as JSON",
+  "chat.exportJson": "Export request preview (JSON)",
   "chat.exportTrajectory": "Export chat trajectory",
+  "chat.exportTrajectorySuccess": "Exported chat trajectory",
+  "chat.exportTrajectoryError": "Failed to export chat trajectory",
   "chat.defaultExportTitle": "{product} chat",
   "chat.openFileWorkspace": "Open file workspace",
   "chat.compactContext": "Compact context",
@@ -393,9 +395,14 @@ export const en = {
   "chat.syncViewingSidebar": "Synced with side panel",
   "chat.compactingDetail": "Compacting context…",
   "chat.exportSuccess": "Chat exported ({format})",
-  "chat.exportNoRequest": "No exportable LLM request in this chat",
-  "chat.exportRequestSuccess": "Exported LLM request for this chat",
-  "chat.exportRequestError": "Failed to export LLM request",
+  "chat.exportNoRequest": "No exportable request preview in this chat",
+  "chat.exportRequestSuccess":
+    "Exported rebuilt request preview JSON (with recorded exchange if available)",
+  "chat.exportRequestSuccessWithRecorded":
+    "Exported rebuilt request preview JSON (includes latest recorded exchange)",
+  "chat.exportRequestSuccessRebuiltOnly":
+    "Exported rebuilt request preview JSON (no recorded exchange)",
+  "chat.exportRequestError": "Failed to export request preview JSON",
   "chat.dropNeedEditHere": "Continue editing here before adding attachments",
   "chat.starterSendError": "Failed to send starter prompt",
   "chat.background.detach": "Continue in background",
@@ -662,6 +669,8 @@ export const en = {
   "notifications.approval": "{product} needs your approval",
   "notifications.recovered": "{product} task resumed",
   "notifications.browserTask": "Browser task",
+  "notifications.liveSession": "Live session",
+  "notifications.unboundChat": "Unbound chat",
   "notifications.attentionRegion": "Task attention alert",
   "notifications.attentionFailedSingle": "Task failed",
   "notifications.attentionUncertainSingle": "Task needs review",
@@ -1224,7 +1233,7 @@ export const en = {
   "settings.permissions.guardedDesc":
     "Read-only actions run directly; submits, persistent writes, and code tools ask first.",
   "settings.permissions.autonomousDesc":
-    "Main Agent runs high-risk actions directly; hard safety rules still apply.",
+    "Runs standard writes and submits without per-step prompts; high-risk tools require Full access below.",
   "settings.permissions.autonomousConfirm":
     "Autonomous mode lets the main Agent run page submits, persistent writes, and code tools without asking each time. Enable?",
   "settings.permissions.fullAccess": "Full access",

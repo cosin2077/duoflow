@@ -52,6 +52,9 @@ export function useOverlayShellState({
 }: UseOverlayShellStateOptions) {
   const [extensionEnabled, setExtensionEnabled] = useState(true);
   const [fabEnabled, setFabEnabled] = useState(true);
+  const [configuredServerOrigin, setConfiguredServerOrigin] = useState<string | undefined>(
+    undefined,
+  );
   const [selectionToolbarEnabled, setSelectionToolbarEnabled] = useState(true);
   const [selectionToolbarOffset, setSelectionToolbarOffset] =
     useState<SelectionToolbarOffset | null>(null);
@@ -106,6 +109,7 @@ export function useOverlayShellState({
       const loaded = await settings.load();
       setExtensionEnabled(loaded.agent.extensionEnabled);
       setFabEnabled(loaded.agent.fabEnabled);
+      setConfiguredServerOrigin(loaded.status.serverOrigin);
       setSelectionToolbarEnabled(loaded.agent.selectionToolbarEnabled);
       setSelectionToolbarOffset(loaded.pageLayout.selectionToolbarOffset ?? null);
       setShortcuts((current) => ({ ...current, ...loaded.shortcuts }));
@@ -422,6 +426,7 @@ export function useOverlayShellState({
   return {
     extensionEnabled,
     fabEnabled,
+    configuredServerOrigin,
     selectionToolbarEnabled,
     selectionToolbarOffset,
     holdToExplainEnabled,

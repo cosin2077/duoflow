@@ -49,6 +49,7 @@ test("Console UI HTML 与静态资源可访问、包含安全响应头且支持�
     assert.equal(res.headers["x-frame-options"], "DENY");
     assert.equal(res.headers["x-content-type-options"], "nosniff");
     assert.match(res.body, new RegExp(`content="${expectedBase}"`));
+    assert.match(res.body, /<meta name="duoflow-console-app" content="server-console">/);
     assert.match(
       res.body,
       new RegExp(`href="${expectedBase}/assets/console\\.css\\?v=${SERVER_VERSION}"`),

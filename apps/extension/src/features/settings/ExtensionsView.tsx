@@ -101,7 +101,7 @@ export function ExtensionsView({
   onCognitiveMemoryChange?(enabled: boolean): void;
   siteKey?: string;
   siteOrigin?: string;
-  initialSection?: "tools";
+  initialSection?: "tools" | "memory";
   onSave(settings: ExtensionSettings): void;
   resetSignal?: number;
 }) {
@@ -272,6 +272,9 @@ export function ExtensionsView({
     setAddingSite(false);
   };
   const [activeSection, setActiveSection] = useState<ExtensionSection>(initialSection ?? "tools");
+  useEffect(() => {
+    if (initialSection) setActiveSection(initialSection);
+  }, [initialSection]);
   const promptRef = useRef<HTMLElement>(null);
   const toolsRef = useRef<HTMLElement>(null);
   const skillsRef = useRef<HTMLElement>(null);

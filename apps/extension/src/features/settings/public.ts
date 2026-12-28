@@ -134,15 +134,31 @@ export interface PublicSettingsSource {
   patch(patch: PublicSettingsPatch): Promise<PublicSettingsSnapshot>;
 }
 
+function normalizeServerOrigin(rawUrl: string | undefined): string | undefined {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore malformed server URLs.
+  }
+  return undefined;
+}
+
 function publicStatus(settings: SettingsSnapshot): PublicSettingsSnapshot["status"] {
   const activeProfile = settings.providers.profiles.find(
     (profile) => profile.id === settings.providers.activeProfileId,
   );
+  const serverOrigin = normalizeServerOrigin(settings.services.server.url);
   return PublicStatusSchema.parse({
     providerConfigured: activeProfile !== undefined,
     enhancedControlEnabled: settings.permissions.enhancedControl.enabled,
     companionEnabled: settings.permissions.companion.enabled,
     driveConfigured: Boolean(settings.services.drive.clientId),
+    ...(serverOrigin === undefined ? {} : { serverOrigin }),
   });
 }
 

@@ -11,7 +11,7 @@ import {
   RefreshCw,
   Unplug,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
@@ -115,6 +115,91 @@ function toolDiagnosticMessage(diagnostic: ServerToolDiagnostic): string {
   }
 }
 
+export interface ServerProbeStatus {
+  state: "idle" | "connected" | "error";
+  version?: string | undefined;
+  hasToolDiagnostics?: boolean | undefined;
+  error?: string | undefined;
+}
+
+export function hasActiveServerAuth(
+  server: ServiceSettings["server"],
+  drafts?: { token?: string; password?: string },
+): boolean {
+  if (server.authMode === "basic") {
+    return Boolean(server.username.trim() && (server.password || drafts?.password));
+  }
+  return Boolean(server.token.trim() || drafts?.token?.trim());
+}
+
+export function resolveServerStatusDisplay(input: {
+  server: ServiceSettings["server"];
+  probe?: ServerProbeStatus | undefined;
+  remoteControlEnabled?: boolean | undefined;
+  isZh: boolean;
+  drafts?: { token?: string; password?: string };
+}): {
+  text: string;
+  className: "is-ready" | "is-error" | "is-unchecked" | "is-unconfigured";
+  hasUrl: boolean;
+  hasAuth: boolean;
+} {
+  const { server, probe, remoteControlEnabled = false, isZh, drafts } = input;
+  const hasUrl = Boolean(server.url.trim());
+  const hasAuth = hasActiveServerAuth(server, drafts);
+  const rcSuffix = remoteControlEnabled
+    ? hasUrl
+      ? isZh
+        ? " · 远控已开"
+        : " · Remote on"
+      : isZh
+        ? " · 远控待连"
+        : " · Remote pending"
+    : "";
+
+  if (probe?.state === "connected" && probe.version) {
+    const diag = probe.hasToolDiagnostics ? (isZh ? " · 有工具诊断" : " · Diagnostics") : "";
+    return {
+      text: isZh
+        ? `已连接 · ${probe.version}${diag}${rcSuffix}`
+        : `Connected · ${probe.version}${diag}${rcSuffix}`,
+      className: "is-ready",
+      hasUrl,
+      hasAuth,
+    };
+  }
+  if (probe?.state === "error") {
+    return {
+      text: `${isZh ? "连接失败" : "Connection failed"}${rcSuffix}`,
+      className: "is-error",
+      hasUrl,
+      hasAuth,
+    };
+  }
+  if (!hasUrl) {
+    return {
+      text: `${isZh ? "未配置" : "Not configured"}${rcSuffix}`,
+      className: "is-unconfigured",
+      hasUrl,
+      hasAuth,
+    };
+  }
+  if (!hasAuth) {
+    return {
+      text: `${isZh ? "未鉴权 · 未检测" : "No auth · Untested"}${rcSuffix}`,
+      className: "is-unchecked",
+      hasUrl,
+      hasAuth,
+    };
+  }
+  return {
+    text: `${isZh ? "已填凭据 · 未检测" : "Credentials set · Untested"}${rcSuffix}`,
+    className: "is-unchecked",
+    hasUrl,
+    hasAuth,
+  };
+}
+
 export function ServerView({
   embedded = false,
   settings,
@@ -130,6 +215,7 @@ export function ServerView({
   trajectoryServerUploadEnabled = false,
   onTrajectoryServerUploadChange,
   onRestore,
+  onProbeStatusChange,
 }: {
   embedded?: boolean;
   settings: ServiceSettings["server"];
@@ -145,6 +231,7 @@ export function ServerView({
   trajectoryServerUploadEnabled?: boolean;
   onTrajectoryServerUploadChange?(enabled: boolean): void;
   onRestore?(settings: SettingsSnapshot): void;
+  onProbeStatusChange?(status: ServerProbeStatus): void;
 }) {
   const pendingSave = useRef<Promise<unknown>>(Promise.resolve());
   const requestGeneration = useRef(0);
@@ -215,28 +302,47 @@ export function ServerView({
       setMessage(title);
     }
   };
-  const serviceStatusText = health
-    ? isZh
-      ? `已连接 · ${health.version}${toolDiagnostics.length > 0 ? " · 有工具诊断" : ""}`
-      : `Connected · ${health.version}${toolDiagnostics.length > 0 ? " · Diagnostics" : ""}`
+  const probeState: ServerProbeStatus["state"] = health
+    ? "connected"
     : probeError
-      ? isZh
-        ? "连接失败"
-        : "Connection failed"
-      : server.url
-        ? isZh
-          ? "未检测"
-          : "Untested"
-        : isZh
-          ? "未配置"
-          : "Not configured";
-  const serviceStatusClass = health
-    ? "is-ready"
-    : probeError
-      ? "is-error"
-      : server.url
-        ? "is-unchecked"
-        : "is-unconfigured";
+      ? "error"
+      : "idle";
+  const probeVersion = health?.version;
+  const probeHasToolDiagnostics = toolDiagnostics.length > 0;
+  const currentProbeStatus: ServerProbeStatus =
+    probeState === "connected"
+      ? {
+          state: "connected",
+          version: probeVersion,
+          hasToolDiagnostics: probeHasToolDiagnostics,
+        }
+      : probeState === "error"
+        ? { state: "error", error: probeError }
+        : { state: "idle" };
+  useEffect(() => {
+    onProbeStatusChange?.(
+      probeState === "connected"
+        ? {
+            state: "connected",
+            version: probeVersion,
+            hasToolDiagnostics: probeHasToolDiagnostics,
+          }
+        : probeState === "error"
+          ? { state: "error", error: probeError }
+          : { state: "idle" },
+    );
+  }, [onProbeStatusChange, probeState, probeVersion, probeHasToolDiagnostics, probeError]);
+  const {
+    text: serviceStatusText,
+    className: serviceStatusClass,
+    hasUrl: hasServerUrl,
+  } = resolveServerStatusDisplay({
+    server,
+    probe: currentProbeStatus,
+    remoteControlEnabled,
+    isZh,
+    drafts: { token: tokenDraft, password: passwordDraft },
+  });
   useEffect(() => {
     setClientName(remoteClientName);
   }, [remoteClientName]);
@@ -256,31 +362,42 @@ export function ServerView({
     setClientName(nextName);
     onRemoteClientNameChange?.(nextName);
   };
+  const resetPendingRequestsAndStatus = useCallback(() => {
+    requestGeneration.current += 1;
+    cloudRefreshGeneration.current += 1;
+    setBusy(undefined);
+    setError(undefined);
+    setProbeError(undefined);
+    setHealth(undefined);
+    setCloudStatus(undefined);
+    setCloudRefreshing(false);
+    setCloudError(undefined);
+    setToolCount(undefined);
+    setToolDiagnostics([]);
+  }, []);
   useEffect(() => {
     if (credentialResetSignalRef.current === resetSignal) return;
     credentialResetSignalRef.current = resetSignal;
+    resetPendingRequestsAndStatus();
     setTokenDraft("");
     setPasswordDraft("");
-  }, [resetSignal]);
+  }, [resetSignal, resetPendingRequestsAndStatus]);
   useEffect(() => {
     if (server.authMode !== "token") setTokenDraft("");
     if (server.authMode !== "basic") setPasswordDraft("");
   }, [server.authMode]);
   const currentServer = useRef(server);
   currentServer.current = server;
+  const connectionSignature = `${server.url}\0${server.authMode}\0${server.username}\0${server.password}\0${server.token}`;
+  const prevConnectionSignature = useRef(connectionSignature);
+  useEffect(() => {
+    if (prevConnectionSignature.current === connectionSignature) return;
+    prevConnectionSignature.current = connectionSignature;
+    resetPendingRequestsAndStatus();
+  }, [connectionSignature, resetPendingRequestsAndStatus]);
   const update = (next: Partial<typeof server>, immediate = false) => {
-    requestGeneration.current += 1;
-    setBusy(undefined);
-    setError(undefined);
-    setProbeError(undefined);
+    resetPendingRequestsAndStatus();
     setMessage(undefined);
-    setHealth(undefined);
-    setCloudStatus(undefined);
-    setCloudRefreshing(false);
-    setCloudError(undefined);
-    cloudRefreshGeneration.current += 1;
-    setToolCount(undefined);
-    setToolDiagnostics([]);
     const candidate = { ...server, ...next };
     if (immediate) commitNow(candidate);
     else setDraft(candidate);
@@ -344,10 +461,7 @@ export function ServerView({
     }
   };
   const hasServerCredentials =
-    Boolean(server.url.trim()) &&
-    (server.authMode === "token"
-      ? Boolean(server.token.trim() || tokenDraft.trim())
-      : Boolean(server.username.trim() || server.password || passwordDraft));
+    hasServerUrl && hasActiveServerAuth(server, { token: tokenDraft, password: passwordDraft });
   const showCloudConfigSync =
     source.configSyncPush !== undefined && source.configSyncPull !== undefined;
   const preferRestorePrimary =
@@ -692,12 +806,21 @@ export function ServerView({
   const hasAnyServerConfig = Boolean(
     server.url.trim() || server.token || server.password || server.username.trim(),
   );
+  const isServerConnected = Boolean(health);
   const handleDisconnectServer = () => {
     void (async () => {
       const confirmed = await confirmDialog(
-        isZh
-          ? "断开 DuoFlow Server 将清空本机保存的服务地址与鉴权凭据，并关闭 Remote Control；不会删除服务端已保存的云端备份与归档。确认断开？"
-          : "Disconnect DuoFlow Server and clear the saved URL and credentials? Cloud backups on your server will stay intact.",
+        isServerConnected
+          ? isZh
+            ? "断开 DuoFlow Server 将清空本机保存的服务地址与鉴权凭据，并关闭 Remote Control；不会删除服务端已保存的云端备份与归档。确认断开？"
+            : "Disconnect DuoFlow Server and clear the saved URL and credentials? Cloud backups on your server will stay intact."
+          : remoteControlEnabled
+            ? isZh
+              ? "将清空本机填写的 Server 地址与凭据，并关闭 Remote Control；不会影响服务端已有数据。确认清空？"
+              : "Clear the locally entered Server URL and credentials, and turn off Remote Control? Remote server data will remain intact."
+            : isZh
+              ? "将清空本机填写的 Server 地址与凭据；不会影响服务端已有数据。确认清空？"
+              : "Clear the locally entered Server URL and credentials? Remote server data will remain intact.",
       );
       if (!confirmed) return;
       setTokenDraft("");
@@ -709,7 +832,13 @@ export function ServerView({
       update({ url: "", token: "", username: "", password: "" }, true);
       showFeedback(
         "success",
-        isZh ? "已断开 DuoFlow Server 连接" : "Disconnected from DuoFlow Server",
+        isServerConnected
+          ? isZh
+            ? "已断开 DuoFlow Server 连接"
+            : "Disconnected from DuoFlow Server"
+          : isZh
+            ? "已清空 DuoFlow Server 配置"
+            : "Cleared DuoFlow Server configuration",
       );
     })();
   };
@@ -748,12 +877,20 @@ export function ServerView({
           <div className="wa-github-header-actions">
             <button
               type="button"
-              className="wa-github-ghost-btn is-danger"
+              className={`wa-github-ghost-btn${isServerConnected ? " is-danger" : ""}`}
               disabled={busy !== undefined}
               onClick={handleDisconnectServer}
             >
               <Unplug size={13} aria-hidden="true" />
-              <span>{isZh ? "断开连接" : "Disconnect"}</span>
+              <span>
+                {isServerConnected
+                  ? isZh
+                    ? "断开连接"
+                    : "Disconnect"
+                  : isZh
+                    ? "清空配置"
+                    : "Clear config"}
+              </span>
             </button>
           </div>
         ) : null}

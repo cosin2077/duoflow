@@ -3209,10 +3209,10 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "会话操作：表单填写" }));
     expect(screen.getByRole("button", { name: "会话操作：表单填写" })).not.toHaveAttribute("title");
-    expect(screen.getByRole("menuitem", { name: "导出最新请求" })).not.toHaveAttribute("title");
-    const exportRequest = screen.getByRole("menuitem", { name: "导出最新请求" });
+    expect(screen.getByRole("menuitem", { name: "导出请求预览" })).not.toHaveAttribute("title");
+    const exportRequest = screen.getByRole("menuitem", { name: "导出请求预览" });
     expect(exportRequest).not.toHaveAttribute("data-tip");
-    expect(exportRequest).toHaveTextContent("导出最新请求");
+    expect(exportRequest).toHaveTextContent("导出请求预览");
     const renameItem = screen.getByRole("menuitem", { name: "重命名 表单填写" });
     expect(renameItem).toHaveTextContent(/^重命名$/);
     await user.click(renameItem);
@@ -4268,9 +4268,45 @@ describe("ChatShell", () => {
       expect(screen.queryByRole("menuitem", { name: "停靠面板" })).not.toBeInTheDocument();
       expect(screen.queryByRole("menuitem", { name: "打开设置" })).not.toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeInTheDocument();
-      expect(screen.getByRole("menuitem", { name: "导出会话为 JSON" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "导出请求预览 JSON" })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "打开文件工作区" })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "压缩上下文" })).toBeInTheDocument();
+    });
+
+    it("catches trajectory export errors and surfaces an error toast instead of throwing", async () => {
+      const user = userEvent.setup();
+      const onExportTrajectory = vi.fn(async () => {
+        throw new Error("轨迹文件写入失败");
+      });
+      render(
+        <DraftChatShell
+          variant="sidepanel"
+          activeRunId={createId("run")}
+          messages={[
+            {
+              id: createId("message"),
+              conversationId: createId("conversation"),
+              role: "user",
+              content: "Hello",
+              toolCallIds: [],
+              artifactIds: [],
+              modelArtifactIds: [],
+              artifactDescriptions: {},
+              status: "complete",
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ]}
+          status="completed"
+          onExportTrajectory={onExportTrajectory}
+          onSend={() => undefined}
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+      await user.click(screen.getByRole("menuitem", { name: "导出本会话轨迹" }));
+      expect(onExportTrajectory).toHaveBeenCalledOnce();
+      expect(await screen.findByText(/轨迹文件写入失败/)).toBeVisible();
     });
 
     it("closes the panel on Escape when input is empty or element inside panel is focused", () => {

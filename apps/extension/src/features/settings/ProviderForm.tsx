@@ -1576,6 +1576,7 @@ export function ProviderForm({
           <small>{t("settings.provider.visionModelHelp")}</small>
         </div>
         <fieldset
+          id="wa-provider-search-settings"
           className="wa-field wa-span-two wa-search-settings"
           aria-label={t("settings.provider.webSearch")}
           data-settings-level="advanced"

@@ -79,6 +79,7 @@ export interface BackgroundMessageHandlerDependencies {
 
 const OptionsFocusSchema = z.enum([
   "model",
+  "search",
   "agent",
   "live",
   "commands",
@@ -86,6 +87,7 @@ const OptionsFocusSchema = z.enum([
   "general",
   "page-source",
   "custom-tools",
+  "memory",
   "trajectory",
 ]);
 

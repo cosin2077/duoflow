@@ -155,7 +155,7 @@ describe("SidePanelApp", () => {
 
     const selectedRow = screen.getByRole("button", { name: /task-3/ });
     expect(selectedRow).toHaveClass("is-selected");
-    expect(within(selectedRow).getByText(/^example\.test · 需要确认/)).toBeVisible();
+    expect(within(selectedRow).getByText(/^example\.test/)).toBeVisible();
     expect(within(selectedRow).getByText("等待恢复")).toBeVisible();
     expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
       "需要确认 · 未命名任务",
@@ -231,7 +231,8 @@ describe("SidePanelApp", () => {
 
     const selectedRow = screen.getByRole("button", { name: /task-12/ });
     expect(selectedRow).toHaveClass("is-selected");
-    expect(within(selectedRow).getByText(/^example\.test · 失败/)).toBeVisible();
+    expect(within(selectedRow).getByText(/^example\.test/)).toBeVisible();
+    expect(within(selectedRow).getByText("失败")).toBeVisible();
     expect(screen.getByRole("button", { name: /task-11/ })).not.toHaveClass("is-selected");
     expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
       "失败 · 未命名任务",
@@ -260,21 +261,28 @@ describe("SidePanelApp", () => {
 
     const view = render(<RunsView runSource={runSource} />);
     const selectedRow = await screen.findByRole("button", { name: /task-8/ });
-    expect(within(selectedRow).getByText(/^example\.test · 已暂停/)).toBeVisible();
+    expect(within(selectedRow).getByText(/^example\.test/)).toBeVisible();
+    expect(within(selectedRow).getByText("已暂停")).toBeVisible();
     expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
       "已暂停 · 未命名任务",
     );
     act(() => publish(completed));
     expect(selectedRow).not.toBeInTheDocument();
     expect(
-      within(screen.getByRole("button", { name: /task-8/ })).getByText(/^example\.test · 已完成/),
+      within(screen.getByRole("button", { name: /task-8/ })).getByText(/^example\.test/),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole("button", { name: /task-8/ })).getByText("已完成"),
     ).toBeVisible();
     expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
       "已完成 · 未命名任务",
     );
     act(() => publish(initial));
     expect(
-      within(screen.getByRole("button", { name: /task-8/ })).getByText(/^example\.test · 已完成/),
+      within(screen.getByRole("button", { name: /task-8/ })).getByText(/^example\.test/),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole("button", { name: /task-8/ })).getByText("已完成"),
     ).toBeVisible();
     expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
       "已完成 · 未命名任务",

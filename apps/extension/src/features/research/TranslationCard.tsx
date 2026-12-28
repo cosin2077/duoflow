@@ -6,6 +6,7 @@ import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { SpeechPlaybackButtons } from "../audio/SpeechPlaybackButtons";
 import type { SpeechPlaybackController } from "../audio/use-speech-playback";
 import { copyText } from "../chat/conversation-download";
+import { presentError } from "../chat/error-presentation";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
 import type { ResearchPopoverPosition } from "./floating-position";
 import type { OverlapCandidate } from "./overlap-candidates";
@@ -403,11 +404,45 @@ export function TranslationCard({
             ) : null}
           </div>
         ) : null}
-        {error ? (
-          <p className="wa-inline-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+        {error
+          ? (() => {
+              const presented = presentError(error, locale);
+              const showDetail =
+                !presented.hideDetail &&
+                presented.detail.length > 0 &&
+                presented.detail !== presented.summary;
+              return (
+                <div className="wa-inline-error wa-xlate-error-card" role="alert">
+                  <p className="wa-xlate-error-summary">{presented.summary}</p>
+                  {presented.hint ? <p className="wa-xlate-error-hint">{presented.hint}</p> : null}
+                  {(presented.settingsRelated && onOpenModelSettings) || onRetry ? (
+                    <div className="wa-xlate-error-actions">
+                      {presented.settingsRelated && onOpenModelSettings ? (
+                        <button
+                          type="button"
+                          className="wa-xlate-slow-hint-btn"
+                          onClick={onOpenModelSettings}
+                        >
+                          {t("xlate.configureModel")}
+                        </button>
+                      ) : null}
+                      {onRetry ? (
+                        <button type="button" className="wa-xlate-slow-hint-btn" onClick={onRetry}>
+                          {t("common.retry")}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {showDetail ? (
+                    <details className="wa-xlate-error-detail">
+                      <summary>{t("chat.errorShowDetail")}</summary>
+                      <pre>{presented.detail}</pre>
+                    </details>
+                  ) : null}
+                </div>
+              );
+            })()
+          : null}
         {sections.map(({ title, content }) => (
           <section className="wa-xlate-sec" key={title}>
             <span className="wa-xlate-label">{title}</span>

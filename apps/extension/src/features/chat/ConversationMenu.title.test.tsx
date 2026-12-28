@@ -154,8 +154,8 @@ it("keeps row action labels concise with icons and places high-frequency actions
     "置顶会话",
     "重命名",
     "查看执行轨迹",
-    "查看最新请求",
-    "导出最新请求",
+    "查看请求预览",
+    "导出请求预览",
     "删除会话",
   ]);
   // Every row menu item has a leading icon and keeps accessible context without leaking the long title visibly.
@@ -164,7 +164,7 @@ it("keeps row action labels concise with icons and places high-frequency actions
     expect(item.textContent).not.toContain(longTitle);
   }
   expect(items[1]).toHaveAttribute("aria-label", `重命名 ${longTitle}`);
-  expect(items[3]).toHaveAttribute("aria-label", `查看会话 ${longTitle} 的最新请求`);
+  expect(items[3]).toHaveAttribute("aria-label", `查看会话 ${longTitle} 的请求预览`);
   expect(items[5]).toHaveAttribute("aria-label", `删除 ${longTitle}`);
   expect(items[2]).toHaveClass("wa-r9-secondary-action-first");
   expect(items[5]).toHaveClass("wa-conversation-delete");

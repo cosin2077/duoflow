@@ -1047,3 +1047,497 @@ test("trajectory summary falls back to body.taskOutcome when latestRun.outcome i
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("trajectory ingest and legacy v2 index rebuild reconcile preflight-failed tool messages without fabricating durationMs", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-trajectories-preflight-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+  const config = loadConfig(["--root", root, "--auth-file", authFile]);
+  const app = await buildApp({ config, logger: false });
+
+  try {
+    const templateRun = sampleTrajectory().runs[0]!;
+    const baseRun = {
+      ...templateRun,
+      tools: [],
+      metrics: {
+        ...templateRun.metrics,
+        toolCalls: 0,
+      },
+    };
+    const payload = sampleTrajectory({
+      runs: [baseRun],
+      toolCallRecords: [
+        {
+          id: "call_preflight_99",
+          runId: "run_test_001",
+          name: "read_page",
+          status: "failed",
+        },
+      ],
+      messages: [
+        {
+          id: "msg_tool_1",
+          role: "tool",
+          runId: "run_test_001",
+          toolResult: { toolCallId: "call_preflight_99", name: "read_page", isError: false },
+          content: JSON.stringify({ ok: false, error: { code: "RESTRICTED_PAGE" } }),
+        },
+      ],
+      diagnostics: {
+        toolCalls: 0,
+        toolFailureCount: 0,
+        signals: [],
+        hasIssues: false,
+      },
+    });
+
+    const upload = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+      payload,
+    });
+    assert.equal(upload.statusCode, 200);
+
+    const listRes = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(listRes.statusCode, 200);
+    const item = listRes.json().items[0];
+    assert.equal(item.toolCalls, 1);
+    assert.equal(item.toolFailures, 1);
+    assert.equal(item.hasIssues, true);
+    assert.ok(item.signals.includes("tool_failures"));
+    assert.deepEqual(item.toolStats, [
+      { name: "read_page", calls: 1, failures: 1, totalDurationMs: 0, timedCalls: 0 },
+    ]);
+
+    // Simulate legacy v2 .index.json with stale 0 counts -> server upgrades to v4 from disk JSON
+    const usersDir = path.join(root, "duoflow-data", "users");
+    const aliceDir = fs.readdirSync(usersDir).find((name) => name.startsWith("alice--"));
+    assert.ok(aliceDir);
+    const indexPath = path.join(usersDir, aliceDir, "trajectories", ".index.json");
+    fs.writeFileSync(
+      indexPath,
+      JSON.stringify({
+        version: 2,
+        items: [{ ...item, toolCalls: 0, toolFailures: 0, hasIssues: false, signals: [] }],
+      }),
+      "utf8",
+    );
+
+    const rebuiltList = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers: { authorization: "Bearer token-alice-1234567890" },
+    });
+    assert.equal(rebuiltList.statusCode, 200);
+    const rebuiltItem = rebuiltList.json().items[0];
+    assert.equal(rebuiltItem.toolCalls, 1);
+    assert.equal(rebuiltItem.toolFailures, 1);
+    assert.equal(rebuiltItem.hasIssues, true);
+    assert.ok(rebuiltItem.signals.includes("tool_failures"));
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("trajectory reconciliation handles real internal/external IDs, outer complete + inner failed, cross-run reused IDs, later ok:false, missing-duration avgDurationMs, distinct internal IDs with shared external alias, legacy unlinked multi-call, and v4->v5 index rebuild", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-trajectories-reconcile-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+  const config = loadConfig(["--root", root, "--auth-file", authFile]);
+  const app = await buildApp({ config, logger: false });
+  const headers = { authorization: "Bearer token-alice-1234567890" };
+
+  try {
+    const templateRun = sampleTrajectory().runs[0]!;
+
+    // 1. Real DuoFlow ID mapping (tool_int vs call_ext) + missing duration on second call
+    //    Should yield 2 read_page calls (1 timed 100ms, 1 untimed), 1 failure, avgDurationMs === 100
+    const upReal = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers,
+      payload: sampleTrajectory({
+        meta: {
+          uploadMode: "conversation-overwrite",
+          runId: "run_real_1",
+          traceId: "trace_real_1",
+          conversationId: "conv_real_1",
+          title: "Real IDs & untimed failure",
+          origin: "https://example.com",
+        },
+        runs: [
+          {
+            ...templateRun,
+            runId: "run_real_1",
+            tools: [
+              { callId: "tool_int_1", name: "read_page", status: "completed", durationMs: 100 },
+            ],
+          },
+        ],
+        toolCallRecords: [
+          {
+            id: "tool_int_1",
+            idempotencyKey: "call_ext_1",
+            runId: "run_real_1",
+            name: "read_page",
+            status: "completed",
+            durationMs: 100,
+          },
+          {
+            id: "tool_int_2",
+            idempotencyKey: "call_ext_2",
+            runId: "run_real_1",
+            name: "read_page",
+            status: "failed",
+          },
+        ],
+        messages: [
+          {
+            id: "msg_ok",
+            role: "tool",
+            status: "complete",
+            toolCallIds: ["tool_int_1"],
+            toolResult: { toolCallId: "call_ext_1", name: "read_page", status: "completed" },
+            content: JSON.stringify({ ok: true }),
+          },
+          {
+            id: "msg_inner_fail",
+            role: "tool",
+            status: "complete",
+            toolCallIds: ["tool_int_2"],
+            toolResult: { toolCallId: "call_ext_2", name: "read_page", status: "failed" },
+            content: "blocked by preflight",
+          },
+        ],
+        diagnostics: {
+          toolCalls: 4, // intentionally stale inflated count from old client
+          toolFailureCount: 2,
+          signals: ["tool_failures"],
+          hasIssues: true,
+        },
+      }),
+    });
+    assert.equal(upReal.statusCode, 200);
+
+    // 2. Cross-run reused callId + later ok:false payload + untimed-only tool ("guard_check")
+    const upMulti = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers,
+      payload: sampleTrajectory({
+        meta: {
+          uploadMode: "conversation-overwrite",
+          runId: "run_b",
+          traceId: "trace_multi",
+          conversationId: "conv_multi",
+          title: "Cross-run reused ID and later failure",
+          origin: "https://example.com",
+        },
+        runs: [
+          {
+            ...templateRun,
+            runId: "run_a",
+            tools: [
+              { callId: "shared_1", name: "click_element", status: "completed", durationMs: 200 },
+              { callId: "later_1", name: "type_text", status: "completed", durationMs: 120 },
+            ],
+          },
+          {
+            ...templateRun,
+            runId: "run_b",
+            tools: [
+              { callId: "shared_1", name: "click_element", status: "failed", durationMs: 100 },
+            ],
+          },
+        ],
+        messages: [
+          {
+            id: "msg_later_fail",
+            role: "tool",
+            runId: "run_a",
+            status: "complete",
+            toolCallIds: ["later_1"],
+            toolResult: { toolCallId: "later_1", name: "type_text", status: "completed" },
+            content: JSON.stringify({ ok: false, error: { code: "STALE_NODE" } }),
+          },
+          {
+            id: "msg_untimed_only",
+            role: "tool",
+            runId: "run_b",
+            status: "complete",
+            toolCallIds: ["tool_guard_1"],
+            toolResult: { toolCallId: "call_guard_1", name: "guard_check", status: "failed" },
+            content: "denied",
+          },
+        ],
+      }),
+    });
+    assert.equal(upMulti.statusCode, 200);
+
+    const listRes = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers,
+    });
+    assert.equal(listRes.statusCode, 200);
+    const items = listRes.json().items as Array<Record<string, unknown>>;
+    const realItem = items.find((it) => it.id === "conv-conv_real_1");
+    const multiItem = items.find((it) => it.id === "conv-conv_multi");
+    assert.ok(realItem);
+    assert.ok(multiItem);
+
+    assert.equal(realItem.toolCalls, 2);
+    assert.equal(realItem.toolFailures, 1);
+    assert.deepEqual(realItem.toolStats, [
+      { name: "read_page", calls: 2, failures: 1, totalDurationMs: 100, timedCalls: 1 },
+    ]);
+
+    assert.equal(multiItem.toolCalls, 4);
+    assert.equal(multiItem.toolFailures, 3);
+
+    // Analytics avgDurationMs must divide ONLY by timedCalls (missing duration does NOT dilute mean; 0 timedCalls => null)
+    const anRes = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/console/trajectories/analytics",
+      headers,
+    });
+    assert.equal(anRes.statusCode, 200);
+    const toolBreakdown = anRes.json().toolBreakdown as Array<{
+      name: string;
+      calls: number;
+      failures: number;
+      avgDurationMs: number | null;
+    }>;
+    const readPageRow = toolBreakdown.find((r) => r.name === "read_page");
+    const clickRow = toolBreakdown.find((r) => r.name === "click_element");
+    const typeRow = toolBreakdown.find((r) => r.name === "type_text");
+    const guardRow = toolBreakdown.find((r) => r.name === "guard_check");
+    assert.deepEqual(readPageRow, {
+      name: "read_page",
+      calls: 2,
+      failures: 1,
+      failureRate: 0.5,
+      totalDurationMs: 100,
+      timedCalls: 1,
+      avgDurationMs: 100,
+    });
+    assert.deepEqual(clickRow, {
+      name: "click_element",
+      calls: 2,
+      failures: 1,
+      failureRate: 0.5,
+      totalDurationMs: 300,
+      timedCalls: 2,
+      avgDurationMs: 150,
+    });
+    assert.deepEqual(typeRow, {
+      name: "type_text",
+      calls: 1,
+      failures: 1,
+      failureRate: 1,
+      totalDurationMs: 120,
+      timedCalls: 1,
+      avgDurationMs: 120,
+    });
+    assert.deepEqual(guardRow, {
+      name: "guard_check",
+      calls: 1,
+      failures: 1,
+      failureRate: 1,
+      totalDurationMs: 0,
+      timedCalls: 0,
+      avgDurationMs: null,
+    });
+
+    // Simulate legacy v4 .index.json with inflated counts -> upgrades to v5 from disk JSON
+    const usersDir = path.join(root, "duoflow-data", "users");
+    const aliceDir = fs.readdirSync(usersDir).find((name) => name.startsWith("alice--"));
+    assert.ok(aliceDir);
+    const indexPath = path.join(usersDir, aliceDir, "trajectories", ".index.json");
+    fs.writeFileSync(
+      indexPath,
+      JSON.stringify({
+        version: 4,
+        items: [
+          {
+            ...realItem,
+            toolCalls: 4,
+            toolFailures: 2,
+            toolStats: [{ name: "read_page", calls: 4, failures: 2, totalDurationMs: 100 }],
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    const rebuiltList = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers,
+    });
+    assert.equal(rebuiltList.statusCode, 200);
+    const rebuiltReal = (rebuiltList.json().items as Array<Record<string, unknown>>).find(
+      (it) => it.id === "conv-conv_real_1",
+    );
+    assert.ok(rebuiltReal);
+    assert.equal(rebuiltReal.toolCalls, 2);
+    assert.equal(rebuiltReal.toolFailures, 1);
+
+    const upgradedIndex = JSON.parse(fs.readFileSync(indexPath, "utf8")) as { version: number };
+    assert.equal(upgradedIndex.version, 5);
+
+    // Distinct internal IDs sharing an external alias ("one" & "two" -> "p") must NOT collapse into 1 call,
+    // and legacy unlinked multi-call same-name payloads ("t1"/"t2" vs "p1"/"p2") must NOT double-count into 4.
+    const upEdgeCases = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers,
+      payload: sampleTrajectory({
+        meta: {
+          uploadMode: "conversation-overwrite",
+          runId: "run_edge",
+          traceId: "trace_edge",
+          conversationId: "conv_edge",
+          title: "Shared alias & legacy unlinked",
+          origin: "https://example.com",
+        },
+        runs: [
+          {
+            ...templateRun,
+            runId: "run_edge",
+            traceId: "trace_edge",
+            outcome: "completed",
+            durationMs: 300,
+            tools: [
+              { callId: "t1", name: "legacy_read", status: "completed", durationMs: 100 },
+              { callId: "t2", name: "legacy_read", status: "completed", durationMs: 100 },
+            ],
+          },
+        ],
+        toolCallRecords: [
+          {
+            id: "one",
+            idempotencyKey: "p",
+            runId: "run_edge",
+            name: "shared_alias_click",
+            status: "committed",
+          },
+          {
+            id: "two",
+            idempotencyKey: "p",
+            runId: "run_edge",
+            name: "shared_alias_click",
+            status: "failed",
+          },
+        ],
+        messages: [
+          {
+            role: "tool",
+            status: "complete",
+            toolResult: {
+              toolCallId: "p1",
+              name: "legacy_read",
+              status: "completed",
+              result: "ok",
+            },
+            content: "ok",
+          },
+          {
+            role: "tool",
+            status: "complete",
+            toolResult: {
+              toolCallId: "p2",
+              name: "legacy_read",
+              status: "completed",
+              result: "ok",
+            },
+            content: "ok",
+          },
+          {
+            role: "tool",
+            status: "complete",
+            toolCallIds: ["one"],
+            toolResult: {
+              toolCallId: "p",
+              name: "shared_alias_click",
+              status: "completed",
+              result: "ok",
+            },
+            content: "ok",
+          },
+          {
+            role: "tool",
+            status: "complete",
+            toolCallIds: ["two"],
+            toolResult: {
+              toolCallId: "p",
+              name: "shared_alias_click",
+              status: "failed",
+              result: "bad",
+            },
+            content: "bad",
+          },
+        ],
+      }),
+    });
+    assert.equal(upEdgeCases.statusCode, 200);
+
+    const edgeList = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers,
+    });
+    const edgeItem = (edgeList.json().items as Array<Record<string, unknown>>).find(
+      (it) => it.id === "conv-conv_edge",
+    );
+    assert.ok(edgeItem);
+    assert.equal(edgeItem.toolCalls, 4);
+    assert.equal(edgeItem.toolFailures, 1);
+
+    const edgeAn = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/console/trajectories/analytics",
+      headers,
+    });
+    const edgeBreakdown = edgeAn.json().toolBreakdown as Array<{
+      name: string;
+      calls: number;
+      failures: number;
+      avgDurationMs: number | null;
+    }>;
+    assert.deepEqual(
+      edgeBreakdown.find((r) => r.name === "legacy_read"),
+      {
+        name: "legacy_read",
+        calls: 2,
+        failures: 0,
+        failureRate: 0,
+        totalDurationMs: 200,
+        timedCalls: 2,
+        avgDurationMs: 100,
+      },
+    );
+    assert.deepEqual(
+      edgeBreakdown.find((r) => r.name === "shared_alias_click"),
+      {
+        name: "shared_alias_click",
+        calls: 2,
+        failures: 1,
+        failureRate: 0.5,
+        totalDurationMs: 0,
+        timedCalls: 0,
+        avgDurationMs: null,
+      },
+    );
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
