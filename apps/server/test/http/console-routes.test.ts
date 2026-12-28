@@ -995,8 +995,25 @@ test("Console 启动加载态、异步骨架屏与总览看板动效/图标资�
 
   assert.equal(i18nRes.statusCode, 200);
   assert.match(i18nRes.body, /"loading\.boot"/);
+  assert.match(i18nRes.body, /"fleet\.registeredTabs"/);
   assert.equal(appRes.statusCode, 200);
   assert.match(appRes.body, /t\("loading\.boot"\)/);
+
+  const remoteRes = await app.inject({
+    method: "GET",
+    url: "/duoflow/console/assets/view-remote.js",
+  });
+  assert.equal(remoteRes.statusCode, 200);
+  assert.match(remoteRes.body, /data-toggle-agent-tabs=/);
+  assert.match(remoteRes.body, /df-agent-tabs-drawer/);
+  assert.ok(
+    cssRes.body.includes(".df-agent-tabs-drawer"),
+    "console.css 应包含 .df-agent-tabs-drawer",
+  );
+  assert.ok(
+    cssRes.body.includes(".df-agent-tabs-toggle"),
+    "console.css 应包含 .df-agent-tabs-toggle",
+  );
 });
 
 test("Console 独立 Admin Logo 与多端 Favicon 资源与 Client 端区分", async (t) => {
