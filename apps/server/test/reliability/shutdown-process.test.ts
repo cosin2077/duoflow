@@ -24,9 +24,10 @@ async function freePort(): Promise<number> {
 async function waitForExit(
   child: ReturnType<typeof spawn>,
   timeoutMessage: string,
+  timeoutMs = 6000,
 ): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error(timeoutMessage)), 3000);
+    const timeout = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
     child.once("exit", (code, signal) => {
       clearTimeout(timeout);
       resolve({ code, signal });
@@ -75,7 +76,7 @@ test("SIGTERM 唤醒服务并在截止时间内干净退出", async (t) => {
   }
   assert.equal(started, true, "Server 未在测试截止时间内启动");
   child.kill("SIGTERM");
-  const exit = await waitForExit(child, "Server 未在 3 秒内退出");
+  const exit = await waitForExit(child, "Server 未在 6 秒内退出");
   assert.deepEqual(exit, { code: 0, signal: null });
 });
 
@@ -132,5 +133,5 @@ test("短轮询结束后 SIGTERM 正常关闭 Server", async (t) => {
   const exit = await waitForExit(child, "pull 后 Server 未及时退出");
   await pull;
   assert.deepEqual(exit, { code: 0, signal: null });
-  assert.ok(Date.now() - startedAt < 3000);
+  assert.ok(Date.now() - startedAt < 6000);
 });

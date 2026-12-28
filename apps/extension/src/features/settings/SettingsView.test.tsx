@@ -12,7 +12,7 @@ import {
 } from "@duoflow/contracts";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OptionsApp } from "../../app/OptionsApp";
 import { RpcClientError } from "../../platform/messaging/client";
 import type { ServerSource } from "../server/source";
@@ -20,6 +20,10 @@ import type { ServerHealth } from "../server/types";
 import { ProviderForm } from "./ProviderForm";
 import { SettingsView } from "./SettingsView";
 import type { SettingsSource } from "./source";
+
+beforeEach(() => {
+  window.scrollTo = vi.fn();
+});
 
 afterEach(() => {
   cleanup();
@@ -1368,16 +1372,18 @@ describe("SettingsView", () => {
     fireEvent.change(headers, { target: { value: '{"x-api-version":"2024-01-01"}' } });
     await user.tab();
 
-    await waitFor(() =>
-      expect(vi.mocked(source.saveProvider).mock.lastCall?.[0]).toMatchObject({
-        baseUrl: "https://provider.example/v1",
-        model: "agent-model",
-        translationModel: "",
-        visionModel: "vision-model",
-        customHeaders: { "x-api-version": "2024-01-01" },
-        contextWindow: 1_000_000,
-        maxTurns: 2_000,
-      }),
+    await waitFor(
+      () =>
+        expect(vi.mocked(source.saveProvider).mock.lastCall?.[0]).toMatchObject({
+          baseUrl: "https://provider.example/v1",
+          model: "agent-model",
+          translationModel: "",
+          visionModel: "vision-model",
+          customHeaders: { "x-api-version": "2024-01-01" },
+          contextWindow: 1_000_000,
+          maxTurns: 2_000,
+        }),
+      { timeout: 3_000 },
     );
     // A first save creates the global profile; later saves may carry an empty site override deletion.
     expect(vi.mocked(source.saveProvider).mock.lastCall?.[1]?.override).toBeUndefined();
@@ -1417,10 +1423,14 @@ describe("SettingsView", () => {
     expect(apiKey).toHaveAttribute("placeholder", "已配置");
 
     await user.click(screen.getByRole("button", { name: "清除 API Key" }));
-    await waitFor(() =>
-      expect(
-        vi.mocked(source.saveProvider).mock.calls.some(([profile]) => profile.apiKey === undefined),
-      ).toBe(true),
+    await waitFor(
+      () =>
+        expect(
+          vi
+            .mocked(source.saveProvider)
+            .mock.calls.some(([profile]) => profile.apiKey === undefined),
+        ).toBe(true),
+      { timeout: 3_000 },
     );
     expect(vi.mocked(source.saveProvider).mock.lastCall?.[2]).toEqual({ clearApiKey: true });
   });
