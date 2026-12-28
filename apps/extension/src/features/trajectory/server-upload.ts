@@ -375,77 +375,132 @@ function computeDiagnostics(input: {
   let warmCacheReadTokens = 0;
 
   const toolEntries: ReconciledToolEntry[] = [];
-  const byScopedId = new Map<string, ReconciledToolEntry>();
-  const byUnscopedId = new Map<string, Set<ReconciledToolEntry>>();
+  const byScopedInternal = new Map<string, ReconciledToolEntry>();
+  const byScopedExternal = new Map<string, Set<ReconciledToolEntry>>();
+  const byUnscopedInternal = new Map<string, Set<ReconciledToolEntry>>();
+  const byUnscopedExternal = new Map<string, Set<ReconciledToolEntry>>();
 
-  const indexEntryId = (entry: ReconciledToolEntry, rawId: string | undefined): void => {
-    const cleanId = rawId?.trim() || "";
-    if (!cleanId) return;
-    if (entry.runId) {
-      byScopedId.set(`${entry.runId}:${cleanId}`, entry);
-    }
-    let set = byUnscopedId.get(cleanId);
+  const addToSetMap = (
+    map: Map<string, Set<ReconciledToolEntry>>,
+    key: string,
+    entry: ReconciledToolEntry,
+  ): void => {
+    let set = map.get(key);
     if (!set) {
       set = new Set();
-      byUnscopedId.set(cleanId, set);
+      map.set(key, set);
     }
     set.add(entry);
   };
 
-  const findEntry = (opts: {
-    runId?: string;
-    internalId?: string;
-    externalId?: string;
-    name?: string;
-    isFailure?: boolean;
-    fromMessage?: boolean;
-  }): ReconciledToolEntry | undefined => {
-    const cleanRun = opts.runId?.trim() || "";
-    const cleanInternal = opts.internalId?.trim() || "";
-    const cleanExternal = opts.externalId?.trim() || "";
-
-    if (cleanRun) {
-      if (cleanInternal) {
-        const hit = byScopedId.get(`${cleanRun}:${cleanInternal}`);
-        if (hit) return hit;
+  const indexEntryIds = (
+    entry: ReconciledToolEntry,
+    internalId: string,
+    externalId: string,
+  ): void => {
+    if (internalId) {
+      if (entry.runId) {
+        byScopedInternal.set(`${entry.runId}\0${internalId}`, entry);
       }
-      if (cleanExternal) {
-        const hit = byScopedId.get(`${cleanRun}:${cleanExternal}`);
+      addToSetMap(byUnscopedInternal, internalId, entry);
+    }
+    if (externalId) {
+      if (entry.runId) {
+        addToSetMap(byScopedExternal, `${entry.runId}\0${externalId}`, entry);
+      }
+      addToSetMap(byUnscopedExternal, externalId, entry);
+    }
+  };
+
+  const isCompatibleEntry = (
+    entry: ReconciledToolEntry,
+    runId: string,
+    internalId: string,
+  ): boolean => {
+    if (runId && entry.runId && entry.runId !== runId) return false;
+    if (internalId && entry.internalId && entry.internalId !== internalId) return false;
+    return true;
+  };
+
+  const pickUniqueCompatible = (
+    candidates: Set<ReconciledToolEntry> | undefined,
+    runId: string,
+    internalId: string,
+    requireEmptyInternal = false,
+  ): ReconciledToolEntry | undefined => {
+    if (!candidates || candidates.size === 0) return undefined;
+    const matched: ReconciledToolEntry[] = [];
+    for (const entry of candidates) {
+      if (!isCompatibleEntry(entry, runId, internalId)) continue;
+      if (requireEmptyInternal && entry.internalId) continue;
+      matched.push(entry);
+    }
+    return matched.length === 1 ? matched[0] : undefined;
+  };
+
+  const findEntry = (opts: {
+    runId: string;
+    internalId: string;
+    externalId: string;
+  }): ReconciledToolEntry | undefined => {
+    const { runId, internalId, externalId } = opts;
+
+    if (runId) {
+      if (internalId) {
+        const hit = byScopedInternal.get(`${runId}\0${internalId}`);
         if (hit) return hit;
+        if (externalId) {
+          return pickUniqueCompatible(
+            byScopedExternal.get(`${runId}\0${externalId}`),
+            runId,
+            internalId,
+            true,
+          );
+        }
+        return undefined;
+      }
+      if (externalId) {
+        const extHit = pickUniqueCompatible(
+          byScopedExternal.get(`${runId}\0${externalId}`),
+          runId,
+          "",
+        );
+        if (extHit) return extHit;
+        const intFallback = byScopedInternal.get(`${runId}\0${externalId}`);
+        if (intFallback && isCompatibleEntry(intFallback, runId, "")) return intFallback;
       }
       return undefined;
     }
 
-    const internalHits = cleanInternal ? byUnscopedId.get(cleanInternal) : undefined;
-    if (internalHits && internalHits.size === 1) {
-      return [...internalHits][0];
-    }
-    if (internalHits && internalHits.size > 1 && cleanExternal) {
-      const externalHits = byUnscopedId.get(cleanExternal);
-      if (externalHits) {
-        const narrowed = [...internalHits].filter((entry) => externalHits.has(entry));
-        if (narrowed.length === 1) return narrowed[0];
+    if (internalId) {
+      const intHits = byUnscopedInternal.get(internalId);
+      if (intHits && intHits.size > 0) {
+        const uniqueInt = pickUniqueCompatible(intHits, "", internalId);
+        if (uniqueInt) return uniqueInt;
+        if (externalId) {
+          const extHits = byUnscopedExternal.get(externalId);
+          if (extHits) {
+            const narrowed = [...intHits].filter(
+              (entry) => extHits.has(entry) && isCompatibleEntry(entry, "", internalId),
+            );
+            if (narrowed.length === 1) return narrowed[0];
+          }
+        }
+        return undefined;
       }
-    }
-    if (!internalHits?.size && cleanExternal) {
-      const externalHits = byUnscopedId.get(cleanExternal);
-      if (externalHits && externalHits.size === 1) {
-        return [...externalHits][0];
+      if (externalId) {
+        return pickUniqueCompatible(byUnscopedExternal.get(externalId), "", internalId, true);
       }
+      return undefined;
     }
 
-    // Cautious legacy fallback when message has no internalId (toolCallIds absent)
-    // and no externalId alias matched: pair only with a unique unpaired same-name/outcome entry.
-    if (opts.fromMessage && !cleanInternal && opts.name) {
-      const cleanName = opts.name.trim();
-      const candidates = toolEntries.filter(
-        (entry) =>
-          !entry.hasMessage &&
-          !entry.externalId &&
-          entry.name === cleanName &&
-          entry.isFailure === Boolean(opts.isFailure),
-      );
-      if (candidates.length === 1) return candidates[0];
+    if (externalId) {
+      const extHits = byUnscopedExternal.get(externalId);
+      const uniqueExt = pickUniqueCompatible(extHits, "", "");
+      if (uniqueExt) return uniqueExt;
+      if (!extHits || extHits.size === 0) {
+        return pickUniqueCompatible(byUnscopedInternal.get(externalId), "", "");
+      }
     }
     return undefined;
   };
@@ -457,12 +512,16 @@ function computeDiagnostics(input: {
     name?: string;
     isFailure: boolean;
     fromMessage?: boolean;
-  }): void => {
+  }): ReconciledToolEntry => {
     const cleanRun = opts.runId?.trim() || "";
     const cleanInternal = opts.internalId?.trim() || "";
     const cleanExternal = opts.externalId?.trim() || "";
     const cleanName = opts.name?.trim() || "";
-    let entry = findEntry(opts);
+    let entry = findEntry({
+      runId: cleanRun,
+      internalId: cleanInternal,
+      externalId: cleanExternal,
+    });
     if (!entry) {
       entry = {
         runId: cleanRun,
@@ -474,14 +533,16 @@ function computeDiagnostics(input: {
       };
       toolEntries.push(entry);
     } else {
+      if (!entry.runId && cleanRun) entry.runId = cleanRun;
       if (!entry.internalId && cleanInternal) entry.internalId = cleanInternal;
       if (!entry.externalId && cleanExternal) entry.externalId = cleanExternal;
       if (!entry.name && cleanName) entry.name = cleanName;
       if (opts.isFailure) entry.isFailure = true;
       if (opts.fromMessage) entry.hasMessage = true;
     }
-    indexEntryId(entry, cleanInternal);
-    indexEntryId(entry, cleanExternal);
+    indexEntryIds(entry, entry.internalId, entry.externalId);
+    indexEntryIds(entry, cleanInternal, cleanExternal);
+    return entry;
   };
 
   for (const run of runs) {
@@ -562,18 +623,82 @@ function computeDiagnostics(input: {
   }
 
   // Reconcile tool messages (linking message.toolCallIds[0] internal id and toolResult.toolCallId external id).
+  interface PendingLegacyMessage {
+    runId: string;
+    externalId: string;
+    name: string;
+    isFailure: boolean;
+  }
+  const pendingLegacyMessages: PendingLegacyMessage[] = [];
   for (const msg of messages) {
     if (msg.role !== "tool") continue;
+    const rawMsg = msg as unknown as Record<string, unknown>;
+    const runId = typeof rawMsg.runId === "string" ? rawMsg.runId.trim() : "";
     const internalId =
-      Array.isArray(msg.toolCallIds) && msg.toolCallIds.length > 0 ? msg.toolCallIds[0] : undefined;
-    const externalId = msg.toolResult?.toolCallId;
-    mergeToolEvidence({
-      ...(internalId ? { internalId } : {}),
-      ...(externalId ? { externalId } : {}),
-      ...(msg.toolResult?.name ? { name: msg.toolResult.name } : {}),
-      isFailure: isFailedToolMessage(msg),
-      fromMessage: true,
-    });
+      Array.isArray(msg.toolCallIds) && msg.toolCallIds.length > 0
+        ? msg.toolCallIds[0]?.trim() || ""
+        : "";
+    const externalId = msg.toolResult?.toolCallId?.trim() || "";
+    const name = msg.toolResult?.name?.trim() || "";
+    const isFailure = isFailedToolMessage(msg);
+    const matched = findEntry({ runId, internalId, externalId });
+    if (matched || internalId) {
+      mergeToolEvidence({
+        ...(runId ? { runId } : {}),
+        ...(internalId ? { internalId } : {}),
+        ...(externalId ? { externalId } : {}),
+        ...(name ? { name } : {}),
+        isFailure,
+        fromMessage: true,
+      });
+    } else {
+      pendingLegacyMessages.push({
+        runId,
+        externalId,
+        name: name || "tool",
+        isFailure,
+      });
+    }
+  }
+
+  // Reconcile unlinked legacy messages (no internal toolCallIds, provider ID unmapped to run.tools)
+  // by source cardinality per (runScope, name, isFailure) without fabricating ID links.
+  if (pendingLegacyMessages.length > 0) {
+    const legacyBuckets = new Map<string, PendingLegacyMessage[]>();
+    for (const msg of pendingLegacyMessages) {
+      const key = `${msg.runId}\0${msg.name}\0${msg.isFailure ? "1" : "0"}`;
+      const list = legacyBuckets.get(key) ?? [];
+      list.push(msg);
+      legacyBuckets.set(key, list);
+    }
+    for (const bucket of legacyBuckets.values()) {
+      const sample = bucket[0]!;
+      const candidates = toolEntries.filter(
+        (entry) =>
+          !entry.hasMessage &&
+          !entry.externalId &&
+          entry.name === sample.name &&
+          entry.isFailure === sample.isFailure &&
+          (!sample.runId || entry.runId === sample.runId),
+      );
+      const pairedCount = Math.min(candidates.length, bucket.length);
+      for (let i = 0; i < pairedCount; i += 1) {
+        candidates[i]!.hasMessage = true;
+      }
+      for (let i = pairedCount; i < bucket.length; i += 1) {
+        const excess = bucket[i]!;
+        const entry: ReconciledToolEntry = {
+          runId: excess.runId,
+          internalId: "",
+          externalId: excess.externalId,
+          name: excess.name,
+          isFailure: excess.isFailure,
+          hasMessage: true,
+        };
+        toolEntries.push(entry);
+        indexEntryIds(entry, "", excess.externalId);
+      }
+    }
   }
 
   const toolCalls = toolEntries.length;

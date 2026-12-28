@@ -264,7 +264,7 @@ export const TrajectoryIndexItemSchema = z
 export type TrajectoryIndexItem = z.infer<typeof TrajectoryIndexItemSchema>;
 
 const TrajectoryIndexFileSchema = z.object({
-  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
   items: z.array(TrajectoryIndexItemSchema),
 });
 
@@ -400,70 +400,133 @@ function extractToolStats(body: TrajectoryUploadBody): {
   hasToolEvidence: boolean;
 } {
   const entries: ReconciledServerToolEntry[] = [];
-  const byScopedId = new Map<string, ReconciledServerToolEntry>();
-  const byUnscopedId = new Map<string, Set<ReconciledServerToolEntry>>();
+  const byScopedInternal = new Map<string, ReconciledServerToolEntry>();
+  const byScopedExternal = new Map<string, Set<ReconciledServerToolEntry>>();
+  const byUnscopedInternal = new Map<string, Set<ReconciledServerToolEntry>>();
+  const byUnscopedExternal = new Map<string, Set<ReconciledServerToolEntry>>();
   const callNameById = new Map<string, string>();
 
-  const indexEntryId = (entry: ReconciledServerToolEntry, rawId: string): void => {
-    if (!rawId) return;
-    if (entry.runId) {
-      byScopedId.set(`${entry.runId}:${rawId}`, entry);
-    }
-    let set = byUnscopedId.get(rawId);
+  const addToSetMap = (
+    map: Map<string, Set<ReconciledServerToolEntry>>,
+    key: string,
+    entry: ReconciledServerToolEntry,
+  ): void => {
+    let set = map.get(key);
     if (!set) {
       set = new Set();
-      byUnscopedId.set(rawId, set);
+      map.set(key, set);
     }
     set.add(entry);
+  };
+
+  const indexEntryIds = (
+    entry: ReconciledServerToolEntry,
+    internalId: string,
+    externalId: string,
+  ): void => {
+    if (internalId) {
+      if (entry.runId) {
+        byScopedInternal.set(`${entry.runId}\0${internalId}`, entry);
+      }
+      addToSetMap(byUnscopedInternal, internalId, entry);
+    }
+    if (externalId) {
+      if (entry.runId) {
+        addToSetMap(byScopedExternal, `${entry.runId}\0${externalId}`, entry);
+      }
+      addToSetMap(byUnscopedExternal, externalId, entry);
+    }
+  };
+
+  const isCompatibleEntry = (
+    entry: ReconciledServerToolEntry,
+    runId: string,
+    internalId: string,
+  ): boolean => {
+    if (runId && entry.runId && entry.runId !== runId) return false;
+    if (internalId && entry.internalId && entry.internalId !== internalId) return false;
+    return true;
+  };
+
+  const pickUniqueCompatible = (
+    candidates: Set<ReconciledServerToolEntry> | undefined,
+    runId: string,
+    internalId: string,
+    requireEmptyInternal = false,
+  ): ReconciledServerToolEntry | undefined => {
+    if (!candidates || candidates.size === 0) return undefined;
+    const matched: ReconciledServerToolEntry[] = [];
+    for (const entry of candidates) {
+      if (!isCompatibleEntry(entry, runId, internalId)) continue;
+      if (requireEmptyInternal && entry.internalId) continue;
+      matched.push(entry);
+    }
+    return matched.length === 1 ? matched[0] : undefined;
   };
 
   const findEntry = (opts: {
     runId: string;
     internalId: string;
     externalId: string;
-    name: string;
-    isFailure: boolean;
-    fromMessage: boolean;
   }): ReconciledServerToolEntry | undefined => {
-    if (opts.runId) {
-      if (opts.internalId) {
-        const hit = byScopedId.get(`${opts.runId}:${opts.internalId}`);
+    const { runId, internalId, externalId } = opts;
+
+    if (runId) {
+      if (internalId) {
+        const hit = byScopedInternal.get(`${runId}\0${internalId}`);
         if (hit) return hit;
+        if (externalId) {
+          return pickUniqueCompatible(
+            byScopedExternal.get(`${runId}\0${externalId}`),
+            runId,
+            internalId,
+            true,
+          );
+        }
+        return undefined;
       }
-      if (opts.externalId) {
-        const hit = byScopedId.get(`${opts.runId}:${opts.externalId}`);
-        if (hit) return hit;
+      if (externalId) {
+        const extHit = pickUniqueCompatible(
+          byScopedExternal.get(`${runId}\0${externalId}`),
+          runId,
+          "",
+        );
+        if (extHit) return extHit;
+        const intFallback = byScopedInternal.get(`${runId}\0${externalId}`);
+        if (intFallback && isCompatibleEntry(intFallback, runId, "")) return intFallback;
       }
       return undefined;
     }
 
-    const internalHits = opts.internalId ? byUnscopedId.get(opts.internalId) : undefined;
-    if (internalHits && internalHits.size === 1) {
-      return [...internalHits][0];
-    }
-    if (internalHits && internalHits.size > 1 && opts.externalId) {
-      const externalHits = byUnscopedId.get(opts.externalId);
-      if (externalHits) {
-        const narrowed = [...internalHits].filter((entry) => externalHits.has(entry));
-        if (narrowed.length === 1) return narrowed[0];
+    if (internalId) {
+      const intHits = byUnscopedInternal.get(internalId);
+      if (intHits && intHits.size > 0) {
+        const uniqueInt = pickUniqueCompatible(intHits, "", internalId);
+        if (uniqueInt) return uniqueInt;
+        if (externalId) {
+          const extHits = byUnscopedExternal.get(externalId);
+          if (extHits) {
+            const narrowed = [...intHits].filter(
+              (entry) => extHits.has(entry) && isCompatibleEntry(entry, "", internalId),
+            );
+            if (narrowed.length === 1) return narrowed[0];
+          }
+        }
+        return undefined;
       }
-    }
-    if (!internalHits?.size && opts.externalId) {
-      const externalHits = byUnscopedId.get(opts.externalId);
-      if (externalHits && externalHits.size === 1) {
-        return [...externalHits][0];
+      if (externalId) {
+        return pickUniqueCompatible(byUnscopedExternal.get(externalId), "", internalId, true);
       }
+      return undefined;
     }
 
-    if (opts.fromMessage && !opts.internalId && opts.name) {
-      const candidates = entries.filter(
-        (entry) =>
-          !entry.hasMessage &&
-          !entry.externalId &&
-          entry.name === opts.name &&
-          entry.isFailure === opts.isFailure,
-      );
-      if (candidates.length === 1) return candidates[0];
+    if (externalId) {
+      const extHits = byUnscopedExternal.get(externalId);
+      const uniqueExt = pickUniqueCompatible(extHits, "", "");
+      if (uniqueExt) return uniqueExt;
+      if (!extHits || extHits.size === 0) {
+        return pickUniqueCompatible(byUnscopedInternal.get(externalId), "", "");
+      }
     }
     return undefined;
   };
@@ -476,7 +539,7 @@ function extractToolStats(body: TrajectoryUploadBody): {
     isFailure: boolean;
     durationMs?: unknown;
     fromMessage?: boolean;
-  }): void => {
+  }): ReconciledServerToolEntry => {
     const cleanRun = typeof opts.runId === "string" ? opts.runId.trim() : "";
     const cleanInternal = typeof opts.internalId === "string" ? opts.internalId.trim() : "";
     const cleanExternal = typeof opts.externalId === "string" ? opts.externalId.trim() : "";
@@ -488,9 +551,6 @@ function extractToolStats(body: TrajectoryUploadBody): {
       runId: cleanRun,
       internalId: cleanInternal,
       externalId: cleanExternal,
-      name: cleanName,
-      isFailure: opts.isFailure,
-      fromMessage,
     });
     if (!entry) {
       entry = {
@@ -504,6 +564,7 @@ function extractToolStats(body: TrajectoryUploadBody): {
       };
       entries.push(entry);
     } else {
+      if (!entry.runId && cleanRun) entry.runId = cleanRun;
       if (!entry.internalId && cleanInternal) entry.internalId = cleanInternal;
       if (!entry.externalId && cleanExternal) entry.externalId = cleanExternal;
       if (!entry.name && cleanName) entry.name = cleanName;
@@ -511,8 +572,9 @@ function extractToolStats(body: TrajectoryUploadBody): {
       if (entry.durationMs === null && dur !== null) entry.durationMs = dur;
       if (fromMessage) entry.hasMessage = true;
     }
-    indexEntryId(entry, cleanInternal);
-    indexEntryId(entry, cleanExternal);
+    indexEntryIds(entry, entry.internalId, entry.externalId);
+    indexEntryIds(entry, cleanInternal, cleanExternal);
+    return entry;
   };
 
   const rawRecord = body as Record<string, unknown>;
@@ -617,6 +679,15 @@ function extractToolStats(body: TrajectoryUploadBody): {
     });
   }
 
+  interface PendingLegacyMessage {
+    runId: string;
+    externalId: string;
+    name: string;
+    isFailure: boolean;
+    durationMs: number | null;
+  }
+  const pendingLegacyMessages: PendingLegacyMessage[] = [];
+
   for (const rawMsg of rawMessages) {
     if (!rawMsg || typeof rawMsg !== "object" || Array.isArray(rawMsg)) continue;
     const msg = rawMsg as Record<string, unknown>;
@@ -628,22 +699,25 @@ function extractToolStats(body: TrajectoryUploadBody): {
     const toolCallIds = Array.isArray(msg.toolCallIds)
       ? msg.toolCallIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
       : [];
-    const internalId = toolCallIds[0] ?? "";
-    const externalId =
+    const internalId = toolCallIds[0]?.trim() ?? "";
+    const externalId = (
       typeof toolResult?.toolCallId === "string"
         ? toolResult.toolCallId
         : typeof toolResult?.callId === "string"
           ? toolResult.callId
           : typeof msg.toolCallId === "string"
             ? msg.toolCallId
-            : "";
-    const toolName =
+            : ""
+    ).trim();
+    const runId = typeof msg.runId === "string" ? msg.runId.trim() : "";
+    const toolName = (
       (typeof toolResult?.name === "string" && toolResult.name.trim()) ||
       (typeof toolResult?.toolName === "string" && toolResult.toolName.trim()) ||
       (typeof msg.name === "string" && msg.name.trim()) ||
       callNameById.get(internalId) ||
       callNameById.get(externalId) ||
-      "tool";
+      "tool"
+    ).slice(0, 120);
     const toolResultStatus = String(toolResult?.status ?? "").toLowerCase();
     const outerStatus = String(msg.status ?? "").toLowerCase();
     const parsedResult = parseJsonObjectString(toolResult?.result);
@@ -660,15 +734,73 @@ function extractToolStats(body: TrajectoryUploadBody): {
       outerStatus === "uncertain" ||
       parsedResult?.ok === false ||
       parsedContent?.ok === false;
-    mergeEvidence({
-      runId: msg.runId,
-      internalId,
-      externalId,
-      name: toolName,
-      isFailure,
-      durationMs: toolResult?.durationMs,
-      fromMessage: true,
-    });
+    const dur = validToolDurationMs(toolResult?.durationMs);
+    const matched = findEntry({ runId, internalId, externalId });
+    if (matched || internalId) {
+      mergeEvidence({
+        runId,
+        internalId,
+        externalId,
+        name: toolName,
+        isFailure,
+        durationMs: dur,
+        fromMessage: true,
+      });
+    } else {
+      pendingLegacyMessages.push({
+        runId,
+        externalId,
+        name: toolName,
+        isFailure,
+        durationMs: dur,
+      });
+    }
+  }
+
+  // Reconcile unlinked legacy messages (no internal toolCallIds, provider ID unmapped to run.tools)
+  // by source cardinality per (runScope, name, isFailure) without fabricating ID links.
+  if (pendingLegacyMessages.length > 0) {
+    const legacyBuckets = new Map<string, PendingLegacyMessage[]>();
+    for (const msg of pendingLegacyMessages) {
+      const key = `${msg.runId}\0${msg.name}\0${msg.isFailure ? "1" : "0"}`;
+      const list = legacyBuckets.get(key) ?? [];
+      list.push(msg);
+      legacyBuckets.set(key, list);
+    }
+    for (const bucket of legacyBuckets.values()) {
+      const sample = bucket[0]!;
+      const candidates = entries.filter(
+        (entry) =>
+          !entry.hasMessage &&
+          !entry.externalId &&
+          entry.name === sample.name &&
+          entry.isFailure === sample.isFailure &&
+          (!sample.runId || entry.runId === sample.runId),
+      );
+      const pairedCount = Math.min(candidates.length, bucket.length);
+      for (let i = 0; i < pairedCount; i += 1) {
+        candidates[i]!.hasMessage = true;
+      }
+      if (candidates.length === 1 && bucket.length === 1) {
+        if (candidates[0]!.durationMs === null && bucket[0]!.durationMs !== null) {
+          candidates[0]!.durationMs = bucket[0]!.durationMs;
+        }
+      }
+      for (let i = pairedCount; i < bucket.length; i += 1) {
+        const excess = bucket[i]!;
+        const entry: ReconciledServerToolEntry = {
+          runId: excess.runId,
+          internalId: "",
+          externalId: excess.externalId,
+          name: excess.name,
+          isFailure: excess.isFailure,
+          durationMs: excess.durationMs,
+          hasMessage: true,
+        };
+        entries.push(entry);
+        indexEntryIds(entry, "", excess.externalId);
+      }
+    }
   }
 
   const byTool = new Map<string, TrajectoryToolStat>();
@@ -848,7 +980,7 @@ function summarizeTrajectory(
 
 async function readIndexFile(
   tenantBase: string,
-): Promise<{ version: 1 | 2 | 3 | 4; items: TrajectoryIndexItem[] } | undefined> {
+): Promise<{ version: 1 | 2 | 3 | 4 | 5; items: TrajectoryIndexItem[] } | undefined> {
   try {
     const raw = await fs.promises.readFile(trajectoryIndexPath(tenantBase), "utf8");
     const parsed = TrajectoryIndexFileSchema.safeParse(JSON.parse(raw));
@@ -915,16 +1047,19 @@ async function rebuildIndexFromDisk(tenantBase: string): Promise<TrajectoryIndex
 
 async function loadIndexItems(tenantBase: string): Promise<TrajectoryIndexItem[]> {
   const cached = await readIndexFile(tenantBase);
-  if (cached && cached.version === 4) return cached.items;
+  if (cached && cached.version === 5) return cached.items;
   const rebuilt = await rebuildIndexFromDisk(tenantBase);
   if (
-    (cached?.version === 1 || cached?.version === 2 || cached?.version === 3) &&
+    (cached?.version === 1 ||
+      cached?.version === 2 ||
+      cached?.version === 3 ||
+      cached?.version === 4) &&
     rebuilt.length > 0
   ) {
-    // Upgrade legacy v1/v2/v3 index on disk once so reconciled tool stats & timedCalls are ready immediately
+    // Upgrade legacy v1/v2/v3/v4 index on disk once so reconciled tool stats & timedCalls are ready immediately
     await atomicWriteUtf8(
       trajectoryIndexPath(tenantBase),
-      JSON.stringify({ version: 4 as const, items: rebuilt }),
+      JSON.stringify({ version: 5 as const, items: rebuilt }),
     ).catch(() => undefined);
   }
   return rebuilt;
@@ -1558,7 +1693,7 @@ export async function registerTrajectoryRoutes(
           const nextItems = [summary, ...remaining];
           const keptItems = nextItems.slice(0, MAX_TRAJECTORY_FILES);
           const evictedItems = [...nextItems.slice(MAX_TRAJECTORY_FILES), ...supersededLegacyItems];
-          const serializedIndex = JSON.stringify({ version: 4 as const, items: keptItems });
+          const serializedIndex = JSON.stringify({ version: 5 as const, items: keptItems });
 
           await atomicWriteUtf8(targetPath, serialized);
           await atomicWriteUtf8(indexPath, serializedIndex);
@@ -1822,7 +1957,7 @@ export async function registerTrajectoryRoutes(
         async () => {
           const existingItems = await loadIndexItems(tenant.paths.base);
           const nextItems = existingItems.filter((item) => item.id !== id);
-          const serializedIndex = JSON.stringify({ version: 4 as const, items: nextItems });
+          const serializedIndex = JSON.stringify({ version: 5 as const, items: nextItems });
           try {
             await fs.promises.unlink(targetPath);
             deleted = true;

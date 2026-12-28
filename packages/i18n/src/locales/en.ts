@@ -143,7 +143,7 @@ export const en = {
   "settings.export.format": "Export format",
   "settings.export.formatAria": "Conversation export format",
   "settings.export.formatHelp":
-    "JSON export uses recorded LLM requests and responses; enable LLM request recording first.",
+    "JSON export rebuilds the current conversation request preview on demand, and also includes recorded LLM requests and responses when LLM request recording is enabled.",
   "settings.export.includeExecution": "Include tool execution trace",
   "settings.export.includeExecutionHelp":
     "Includes tool arguments, results, and status; reasoning text is excluded.",

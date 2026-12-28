@@ -11,7 +11,7 @@ import {
   RefreshCw,
   Unplug,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
 import { Select } from "../../platform/ui/Select";
@@ -362,12 +362,26 @@ export function ServerView({
     setClientName(nextName);
     onRemoteClientNameChange?.(nextName);
   };
+  const resetPendingRequestsAndStatus = useCallback(() => {
+    requestGeneration.current += 1;
+    cloudRefreshGeneration.current += 1;
+    setBusy(undefined);
+    setError(undefined);
+    setProbeError(undefined);
+    setHealth(undefined);
+    setCloudStatus(undefined);
+    setCloudRefreshing(false);
+    setCloudError(undefined);
+    setToolCount(undefined);
+    setToolDiagnostics([]);
+  }, []);
   useEffect(() => {
     if (credentialResetSignalRef.current === resetSignal) return;
     credentialResetSignalRef.current = resetSignal;
+    resetPendingRequestsAndStatus();
     setTokenDraft("");
     setPasswordDraft("");
-  }, [resetSignal]);
+  }, [resetSignal, resetPendingRequestsAndStatus]);
   useEffect(() => {
     if (server.authMode !== "token") setTokenDraft("");
     if (server.authMode !== "basic") setPasswordDraft("");
@@ -379,25 +393,11 @@ export function ServerView({
   useEffect(() => {
     if (prevConnectionSignature.current === connectionSignature) return;
     prevConnectionSignature.current = connectionSignature;
-    requestGeneration.current += 1;
-    setHealth(undefined);
-    setProbeError(undefined);
-    setToolCount(undefined);
-    setToolDiagnostics([]);
-  }, [connectionSignature]);
+    resetPendingRequestsAndStatus();
+  }, [connectionSignature, resetPendingRequestsAndStatus]);
   const update = (next: Partial<typeof server>, immediate = false) => {
-    requestGeneration.current += 1;
-    setBusy(undefined);
-    setError(undefined);
-    setProbeError(undefined);
+    resetPendingRequestsAndStatus();
     setMessage(undefined);
-    setHealth(undefined);
-    setCloudStatus(undefined);
-    setCloudRefreshing(false);
-    setCloudError(undefined);
-    cloudRefreshGeneration.current += 1;
-    setToolCount(undefined);
-    setToolDiagnostics([]);
     const candidate = { ...server, ...next };
     if (immediate) commitNow(candidate);
     else setDraft(candidate);
@@ -806,7 +806,7 @@ export function ServerView({
   const hasAnyServerConfig = Boolean(
     server.url.trim() || server.token || server.password || server.username.trim(),
   );
-  const isServerConnected = Boolean(health) || (hasServerUrl && remoteControlEnabled);
+  const isServerConnected = Boolean(health);
   const handleDisconnectServer = () => {
     void (async () => {
       const confirmed = await confirmDialog(
@@ -814,9 +814,13 @@ export function ServerView({
           ? isZh
             ? "断开 DuoFlow Server 将清空本机保存的服务地址与鉴权凭据，并关闭 Remote Control；不会删除服务端已保存的云端备份与归档。确认断开？"
             : "Disconnect DuoFlow Server and clear the saved URL and credentials? Cloud backups on your server will stay intact."
-          : isZh
-            ? "将清空本机填写的 Server 地址与凭据；不会影响服务端已有数据。确认清空？"
-            : "Clear the locally entered Server URL and credentials? Remote server data will remain intact.",
+          : remoteControlEnabled
+            ? isZh
+              ? "将清空本机填写的 Server 地址与凭据，并关闭 Remote Control；不会影响服务端已有数据。确认清空？"
+              : "Clear the locally entered Server URL and credentials, and turn off Remote Control? Remote server data will remain intact."
+            : isZh
+              ? "将清空本机填写的 Server 地址与凭据；不会影响服务端已有数据。确认清空？"
+              : "Clear the locally entered Server URL and credentials? Remote server data will remain intact.",
       );
       if (!confirmed) return;
       setTokenDraft("");

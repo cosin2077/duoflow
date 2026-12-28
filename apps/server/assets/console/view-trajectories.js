@@ -31,8 +31,10 @@ import {
   isModelCallError,
   isToolCallError,
   isToolMessageError,
+  makeScopedToolLookupKey,
   normalizeUsage,
   projectLatestPayloadForDisplay,
+  resolveToolLookupForMessage,
   TRIAGE_TAG_PRESETS,
 } from "./traj-diagnostics.js";
 import {
@@ -3330,20 +3332,6 @@ export function summarizeToolResultPreview(contentText, parsedJson = null) {
   return compact(contentText, 96);
 }
 
-function resolveToolLookupForMessage(toolLookup, m) {
-  if (!toolLookup || !m || m.role !== "tool") return null;
-  const internalId =
-    Array.isArray(m.toolCallIds) && typeof m.toolCallIds[0] === "string"
-      ? m.toolCallIds[0].trim()
-      : "";
-  const externalId = String(
-    m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "",
-  ).trim();
-  return (
-    (internalId && toolLookup.get(internalId)) || (externalId && toolLookup.get(externalId)) || null
-  );
-}
-
 function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
   const dialogueOnly = Boolean(options.dialogueOnly);
   const displayNumber = options.displayNumber ?? i + 1;
@@ -3475,8 +3463,13 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
             ? `<div class="df-msg-toolcalls">
                 ${msgToolCalls
                   .map((tc, tcIdx) => {
-                    const tcId = String(tc.id || tc.callId || "");
-                    const tcLookup = tcId && toolLookup ? toolLookup.get(tcId) : null;
+                    const tcId = String(tc.id || tc.callId || "").trim();
+                    const msgRunId = typeof m.runId === "string" ? m.runId.trim() : "";
+                    const tcLookup =
+                      tcId && toolLookup
+                        ? (msgRunId && toolLookup.get(makeScopedToolLookupKey(msgRunId, tcId))) ||
+                          toolLookup.get(tcId)
+                        : null;
                     const tcName = String(tc.name || tc.function?.name || tcLookup?.name || "tool");
                     const tcArgs =
                       tc.arguments ?? tc.function?.arguments ?? tcLookup?.arguments ?? {};

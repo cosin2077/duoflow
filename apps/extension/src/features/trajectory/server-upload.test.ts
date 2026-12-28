@@ -1509,4 +1509,168 @@ describe("trajectory server auto-upload", () => {
     expect(payload.diagnostics.signals).toContain("tool_failures");
     expect(payload.diagnostics.hasIssues).toBe(true);
   });
+
+  it("keeps distinct internal IDs sharing an external alias separate and avoids double-counting legacy unlinked same-name calls", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    const userMsg = makeMessages(run.conversationId, "Run tools")[0]!;
+
+    // 1) Distinct internal IDs ("one", "two") sharing external alias "p" in same run -> 2 calls, 1 failure
+    const ctx = recorder.startRun({ run, messages: [userMsg] });
+    if (!ctx) throw new Error("expected ctx");
+    recorder.record(ctx, "tool.call", { callId: "t1", name: "read_page" });
+    recorder.record(ctx, "tool.result", {
+      callId: "t1",
+      name: "read_page",
+      status: "completed",
+      durationMs: 100,
+    });
+    recorder.record(ctx, "tool.call", { callId: "t2", name: "read_page" });
+    recorder.record(ctx, "tool.result", {
+      callId: "t2",
+      name: "read_page",
+      status: "completed",
+      durationMs: 100,
+    });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+
+    const trace = (await recorder.list())[0]!;
+    const snapshot = await recorder.snapshot(trace.id);
+    const capability = {
+      scope: "page" as const,
+      effect: "read" as const,
+      risk: "low" as const,
+      executor: "content" as const,
+      replay: "safe" as const,
+      permissions: [],
+    };
+    const internalOne = createId("tool");
+    const internalTwo = createId("tool");
+    const payload = buildServerTrajectoryPayload({
+      snapshot,
+      event: {
+        runId: run.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: run.conversationId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      settings,
+      conversationData: {
+        messages: [
+          userMsg,
+          // Legacy unlinked messages for t1/t2 (no toolCallIds, distinct provider ids p1/p2)
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: run.conversationId,
+            role: "tool",
+            content: "ok",
+            status: "complete",
+            toolResult: {
+              toolCallId: "p1",
+              name: "read_page",
+              status: "completed",
+              result: "ok",
+              outputTrust: "page",
+            },
+            createdAt: 1100,
+            updatedAt: 1100,
+          }),
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: run.conversationId,
+            role: "tool",
+            content: "ok",
+            status: "complete",
+            toolResult: {
+              toolCallId: "p2",
+              name: "read_page",
+              status: "completed",
+              result: "ok",
+              outputTrust: "page",
+            },
+            createdAt: 1101,
+            updatedAt: 1101,
+          }),
+          // Distinct internal IDs sharing external alias "p"
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: run.conversationId,
+            role: "tool",
+            content: "ok",
+            status: "complete",
+            toolCallIds: [internalOne],
+            toolResult: {
+              toolCallId: "p",
+              name: "click_element",
+              status: "completed",
+              result: "ok",
+              outputTrust: "page",
+            },
+            createdAt: 1102,
+            updatedAt: 1102,
+          }),
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId: run.conversationId,
+            role: "tool",
+            content: "bad",
+            status: "complete",
+            toolCallIds: [internalTwo],
+            toolResult: {
+              toolCallId: "p",
+              name: "click_element",
+              status: "failed",
+              result: "bad",
+              outputTrust: "page",
+            },
+            createdAt: 1103,
+            updatedAt: 1103,
+          }),
+        ],
+        runRecords: [run],
+        toolCallRecords: [
+          {
+            id: internalOne,
+            runId: run.id,
+            name: "click_element",
+            arguments: {},
+            capability,
+            definitionDigest: "a".repeat(64),
+            status: "committed",
+            idempotencyKey: "p",
+            artifactIds: [],
+            createdAt: 1102,
+            updatedAt: 1102,
+          },
+          {
+            id: internalTwo,
+            runId: run.id,
+            name: "click_element",
+            arguments: {},
+            capability,
+            definitionDigest: "a".repeat(64),
+            status: "failed",
+            idempotencyKey: "p",
+            artifactIds: [],
+            createdAt: 1103,
+            updatedAt: 1103,
+          },
+        ],
+        subAgentRuns: [],
+        artifacts: [],
+      },
+    });
+    if (!payload) throw new Error("expected payload");
+    // 2 legacy read_page calls (NOT 4) + 2 distinct click_element calls (NOT 1) = 4 calls, 1 failure
+    expect(payload.diagnostics.toolCalls).toBe(4);
+    expect(payload.diagnostics.toolFailureCount).toBe(1);
+  });
 });

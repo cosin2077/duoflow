@@ -1146,7 +1146,7 @@ test("trajectory ingest and legacy v2 index rebuild reconcile preflight-failed t
   }
 });
 
-test("trajectory reconciliation handles real internal/external IDs, outer complete + inner failed, cross-run reused IDs, later ok:false, missing-duration avgDurationMs, and v3->v4 index rebuild", async () => {
+test("trajectory reconciliation handles real internal/external IDs, outer complete + inner failed, cross-run reused IDs, later ok:false, missing-duration avgDurationMs, distinct internal IDs with shared external alias, legacy unlinked multi-call, and v4->v5 index rebuild", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-trajectories-reconcile-"));
   const authFile = path.join(root, "users.env");
   fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
@@ -1356,7 +1356,7 @@ test("trajectory reconciliation handles real internal/external IDs, outer comple
       avgDurationMs: null,
     });
 
-    // Simulate legacy v3 .index.json with inflated counts & missing timedCalls -> upgrades to v4 from disk JSON
+    // Simulate legacy v4 .index.json with inflated counts -> upgrades to v5 from disk JSON
     const usersDir = path.join(root, "duoflow-data", "users");
     const aliceDir = fs.readdirSync(usersDir).find((name) => name.startsWith("alice--"));
     assert.ok(aliceDir);
@@ -1364,7 +1364,7 @@ test("trajectory reconciliation handles real internal/external IDs, outer comple
     fs.writeFileSync(
       indexPath,
       JSON.stringify({
-        version: 3,
+        version: 4,
         items: [
           {
             ...realItem,
@@ -1391,7 +1391,151 @@ test("trajectory reconciliation handles real internal/external IDs, outer comple
     assert.equal(rebuiltReal.toolFailures, 1);
 
     const upgradedIndex = JSON.parse(fs.readFileSync(indexPath, "utf8")) as { version: number };
-    assert.equal(upgradedIndex.version, 4);
+    assert.equal(upgradedIndex.version, 5);
+
+    // Distinct internal IDs sharing an external alias ("one" & "two" -> "p") must NOT collapse into 1 call,
+    // and legacy unlinked multi-call same-name payloads ("t1"/"t2" vs "p1"/"p2") must NOT double-count into 4.
+    const upEdgeCases = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers,
+      payload: sampleTrajectory({
+        meta: {
+          uploadMode: "conversation-overwrite",
+          runId: "run_edge",
+          traceId: "trace_edge",
+          conversationId: "conv_edge",
+          title: "Shared alias & legacy unlinked",
+          origin: "https://example.com",
+        },
+        runs: [
+          {
+            ...templateRun,
+            runId: "run_edge",
+            traceId: "trace_edge",
+            outcome: "completed",
+            durationMs: 300,
+            tools: [
+              { callId: "t1", name: "legacy_read", status: "completed", durationMs: 100 },
+              { callId: "t2", name: "legacy_read", status: "completed", durationMs: 100 },
+            ],
+          },
+        ],
+        toolCallRecords: [
+          {
+            id: "one",
+            idempotencyKey: "p",
+            runId: "run_edge",
+            name: "shared_alias_click",
+            status: "committed",
+          },
+          {
+            id: "two",
+            idempotencyKey: "p",
+            runId: "run_edge",
+            name: "shared_alias_click",
+            status: "failed",
+          },
+        ],
+        messages: [
+          {
+            role: "tool",
+            status: "complete",
+            toolResult: {
+              toolCallId: "p1",
+              name: "legacy_read",
+              status: "completed",
+              result: "ok",
+            },
+            content: "ok",
+          },
+          {
+            role: "tool",
+            status: "complete",
+            toolResult: {
+              toolCallId: "p2",
+              name: "legacy_read",
+              status: "completed",
+              result: "ok",
+            },
+            content: "ok",
+          },
+          {
+            role: "tool",
+            status: "complete",
+            toolCallIds: ["one"],
+            toolResult: {
+              toolCallId: "p",
+              name: "shared_alias_click",
+              status: "completed",
+              result: "ok",
+            },
+            content: "ok",
+          },
+          {
+            role: "tool",
+            status: "complete",
+            toolCallIds: ["two"],
+            toolResult: {
+              toolCallId: "p",
+              name: "shared_alias_click",
+              status: "failed",
+              result: "bad",
+            },
+            content: "bad",
+          },
+        ],
+      }),
+    });
+    assert.equal(upEdgeCases.statusCode, 200);
+
+    const edgeList = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories",
+      headers,
+    });
+    const edgeItem = (edgeList.json().items as Array<Record<string, unknown>>).find(
+      (it) => it.id === "conv-conv_edge",
+    );
+    assert.ok(edgeItem);
+    assert.equal(edgeItem.toolCalls, 4);
+    assert.equal(edgeItem.toolFailures, 1);
+
+    const edgeAn = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/console/trajectories/analytics",
+      headers,
+    });
+    const edgeBreakdown = edgeAn.json().toolBreakdown as Array<{
+      name: string;
+      calls: number;
+      failures: number;
+      avgDurationMs: number | null;
+    }>;
+    assert.deepEqual(
+      edgeBreakdown.find((r) => r.name === "legacy_read"),
+      {
+        name: "legacy_read",
+        calls: 2,
+        failures: 0,
+        failureRate: 0,
+        totalDurationMs: 200,
+        timedCalls: 2,
+        avgDurationMs: 100,
+      },
+    );
+    assert.deepEqual(
+      edgeBreakdown.find((r) => r.name === "shared_alias_click"),
+      {
+        name: "shared_alias_click",
+        calls: 2,
+        failures: 1,
+        failureRate: 0.5,
+        totalDurationMs: 0,
+        timedCalls: 0,
+        avgDurationMs: null,
+      },
+    );
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

@@ -5160,18 +5160,6 @@ mark.wa-research-text.is-pending {
     pointer-events: auto;
   }
 }
-@media (pointer: coarse) {
-  .wa-sel-bar button {
-    min-height: 44px;
-  }
-  .wa-sel-bar .wa-sel-bar-disable,
-  .wa-sel-bar .wa-sel-bar-drag {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
 .wa-sel-bar.wa-selection-speech,
 .wa-sel-bar.wa-selection-speech:popover-open {
   flex-wrap: nowrap;
@@ -5238,6 +5226,18 @@ mark.wa-research-text.is-pending {
     min-height: 2rem;
     padding: var(--wa-xs) var(--wa-sm);
     font-size: var(--wa-font-xs);
+  }
+}
+@media (pointer: coarse) {
+  .wa-sel-bar button {
+    min-height: 44px;
+  }
+  .wa-sel-bar .wa-sel-bar-disable,
+  .wa-sel-bar .wa-sel-bar-drag {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

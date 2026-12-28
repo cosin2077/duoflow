@@ -135,7 +135,7 @@ export const zhCN = {
   "settings.export.format": "导出格式",
   "settings.export.formatAria": "对话导出格式",
   "settings.export.formatHelp":
-    "聊天中的 JSON 导出使用已记录的实际 LLM 请求和返回；需先开启 LLM 请求记录。",
+    "聊天中的 JSON 导出会按当前对话重建请求预览；开启 LLM 请求记录后还会自动附带已记录的实际请求和返回。",
   "settings.export.includeExecution": "包含工具执行过程",
   "settings.export.includeExecutionHelp": "包含工具参数、结果和状态；推理内容不会导出。",
   "settings.export.includeAttachments": "包含附件原文件",

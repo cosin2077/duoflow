@@ -385,7 +385,22 @@ test("Console reconcileToolCalls, buildToolLookup, and comparison stay consisten
     { toolCalls: 1, toolFailures: 1 },
   );
 
-  // 3. Reused callId across Run A (ok) and Run B (failed) -> 2 calls, 1 failure
+  // 3. Reused callId across Run A (ok) and Run B (failed) -> 2 calls, 1 failure,
+  //    AND Run B's failure must NEVER pollute Run A's detail/filter error flag (bare or run-scoped).
+  const reusedMessages = [
+    {
+      runId: "run_a",
+      role: "tool",
+      status: "complete",
+      toolResult: { toolCallId: "call_1", name: "read_page", status: "completed", result: "plain" },
+    },
+    {
+      runId: "run_b",
+      role: "tool",
+      status: "complete",
+      toolResult: { toolCallId: "call_1", name: "read_page", status: "failed", result: "plain" },
+    },
+  ];
   const reusedDoc = {
     runs: [
       {
@@ -397,11 +412,110 @@ test("Console reconcileToolCalls, buildToolLookup, and comparison stay consisten
         tools: [{ callId: "call_1", name: "read_page", status: "failed", durationMs: 100 }],
       },
     ],
-    messages: [],
+    messages: reusedMessages,
   };
   assert.deepEqual(diag.computeEffectiveToolCounts(reusedDoc, {}), {
     toolCalls: 2,
     toolFailures: 1,
+  });
+  const reusedLookup = diag.buildToolLookup(reusedDoc);
+  assert.deepEqual(
+    reusedMessages.map((m) =>
+      diag.isToolMessageError(m, undefined, reusedLookup.get(m.toolResult.toolCallId)),
+    ),
+    [false, true],
+  );
+  assert.deepEqual(
+    reusedMessages.map((m) =>
+      diag.isToolMessageError(m, undefined, diag.resolveToolLookupForMessage(reusedLookup, m)),
+    ),
+    [false, true],
+  );
+
+  // 3b. Run-scoped lookup distinguishes Run A failed only in run.tools vs Run B ok with same callId
+  const reusedRunToolOnlyFailDoc = {
+    runs: [
+      { runId: "run_a", tools: [{ callId: "reused", name: "read_page", status: "failed" }] },
+      { runId: "run_b", tools: [{ callId: "reused", name: "read_page", status: "completed" }] },
+    ],
+    messages: [
+      {
+        runId: "run_a",
+        role: "tool",
+        status: "complete",
+        toolResult: { toolCallId: "reused", name: "read_page", status: "completed", result: "ok" },
+      },
+      {
+        runId: "run_b",
+        role: "tool",
+        status: "complete",
+        toolResult: { toolCallId: "reused", name: "read_page", status: "completed", result: "ok" },
+      },
+    ],
+  };
+  const scopedLookup = diag.buildToolLookup(reusedRunToolOnlyFailDoc);
+  assert.deepEqual(
+    reusedRunToolOnlyFailDoc.messages.map((m) =>
+      diag.isToolMessageError(m, undefined, diag.resolveToolLookupForMessage(scopedLookup, m)),
+    ),
+    [true, false],
+  );
+
+  // 3c. Distinct internal IDs sharing an external alias ("one"/"two" -> "p") stay separate in counts & lookup
+  const sharedAliasDoc = {
+    runs: [{ runId: "internal", tools: [] }],
+    toolCallRecords: [
+      { id: "one", idempotencyKey: "p", runId: "internal", name: "click", status: "committed" },
+      { id: "two", idempotencyKey: "p", runId: "internal", name: "click", status: "failed" },
+    ],
+    messages: [
+      {
+        role: "tool",
+        status: "complete",
+        toolCallIds: ["one"],
+        toolResult: { toolCallId: "p", name: "click", status: "completed", result: "ok" },
+      },
+      {
+        role: "tool",
+        status: "complete",
+        toolCallIds: ["two"],
+        toolResult: { toolCallId: "p", name: "click", status: "failed", result: "bad" },
+      },
+    ],
+  };
+  assert.deepEqual(diag.computeEffectiveToolCounts(sharedAliasDoc, {}), {
+    toolCalls: 2,
+    toolFailures: 1,
+  });
+  const sharedAliasLookup = diag.buildToolLookup(sharedAliasDoc);
+  assert.deepEqual(
+    sharedAliasDoc.messages.map((m) =>
+      diag.isToolMessageError(m, undefined, diag.resolveToolLookupForMessage(sharedAliasLookup, m)),
+    ),
+    [false, true],
+  );
+
+  // 3d. Legacy unlinked two same-name calls without toolCallIds must count as 2, not 4
+  const legacySameNameDoc = {
+    runs: [
+      {
+        runId: "A",
+        tools: [
+          { callId: "t1", name: "read_page", status: "completed" },
+          { callId: "t2", name: "read_page", status: "completed" },
+        ],
+      },
+    ],
+    messages: ["p1", "p2"].map((toolCallId) => ({
+      role: "tool",
+      status: "complete",
+      toolResult: { toolCallId, name: "read_page", status: "completed", result: "ok" },
+    })),
+    diagnostics: { toolCalls: 2, toolFailureCount: 0 },
+  };
+  assert.deepEqual(diag.computeEffectiveToolCounts(legacySameNameDoc, {}), {
+    toolCalls: 2,
+    toolFailures: 0,
   });
 
   // 4. Later ok:false payload after run.tools completed -> 1 call, 1 failure, lookup reflects failure
@@ -442,7 +556,7 @@ test("Console reconcileToolCalls, buildToolLookup, and comparison stay consisten
   assert.equal(cmp.b.toolCalls, 1);
   assert.equal(cmp.b.toolFailures, 1);
 
-  // 6. view-trajectories resolves lookup across both toolCallIds[0] and toolResult.toolCallId for detail & only-errors filter
-  assert.match(viewSource, /function resolveToolLookupForMessage\(toolLookup, m\)/);
-  assert.match(viewSource, /resolveToolLookupForMessage\(toolLookup, m\)/);
+  // 6. view-trajectories imports & uses run-scoped resolveToolLookupForMessage and makeScopedToolLookupKey
+  assert.match(viewSource, /\bresolveToolLookupForMessage\b/);
+  assert.match(viewSource, /\bmakeScopedToolLookupKey\b/);
 });

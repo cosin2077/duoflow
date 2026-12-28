@@ -406,12 +406,20 @@ describe("ServerView probe failure", () => {
         />,
       );
 
-      fireEvent.click(screen.getByRole("button", { name: "断开连接" }));
+      // Before probing, remoteControlEnabled with a URL is NOT yet connected -> shows Clear config, not Disconnect
+      expect(screen.getByRole("button", { name: "清空配置" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "断开连接" })).not.toBeInTheDocument();
+
+      // After health probe succeeds, header button becomes Disconnect and requires confirmation
+      fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+      const disconnectBtn = await screen.findByRole("button", { name: "断开连接" });
+
+      fireEvent.click(disconnectBtn);
       await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
       expect(onSave).not.toHaveBeenCalled();
       expect(onRemoteControlChange).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole("button", { name: "断开连接" }));
+      fireEvent.click(disconnectBtn);
       await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
       await waitFor(() =>
         expect(onSave).toHaveBeenCalledWith({
@@ -659,5 +667,91 @@ describe("ServerView probe failure", () => {
     });
     expect(failed.className).toBe("is-error");
     expect(failed.text).toBe("连接失败");
+  });
+
+  it("clears busy state on external settings/resetSignal change while a probe is in flight and ignores stale responses", async () => {
+    let resolveFirst:
+      | ((value: {
+          health: { ok: true; version: string; capabilities: string[] };
+          toolCount: number;
+          toolDiagnostics: [];
+        }) => void)
+      | undefined;
+    let resolveSecond:
+      | ((value: {
+          health: { ok: true; version: string; capabilities: string[] };
+          toolCount: number;
+          toolDiagnostics: [];
+        }) => void)
+      | undefined;
+    const status = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    const source: ServerSource = {
+      health: vi.fn(async () => ({ ok: true as const, version: "0.27.0", capabilities: [] })),
+      status,
+    };
+
+    const renderView = (url: string, resetSignal: number) => (
+      <ServerView
+        settings={{
+          url,
+          authMode: "token",
+          token: "tok-1",
+          username: "",
+          password: "",
+        }}
+        resetSignal={resetSignal}
+        source={source}
+        onSave={async () => undefined}
+      />
+    );
+
+    const { rerender } = render(renderView("https://old.example", 1));
+    const testBtn = screen.getByRole("button", { name: "检测连接" });
+    fireEvent.click(testBtn);
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    expect(testBtn).toBeDisabled();
+
+    // External settings + resetSignal change must immediately clear busy and invalidate the in-flight probe
+    rerender(renderView("https://new.example", 2));
+    expect(testBtn).not.toBeDisabled();
+    expect(testBtn).toHaveAttribute("aria-busy", "false");
+
+    // Start a fresh probe on the new URL before the stale first probe resolves
+    fireEvent.click(testBtn);
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+    expect(testBtn).toBeDisabled();
+
+    // Late resolution of the first probe must NOT clear busy for the second probe or paint old version
+    resolveFirst?.({
+      health: { ok: true, version: "old-ver", capabilities: [] },
+      toolCount: 0,
+      toolDiagnostics: [],
+    });
+    await Promise.resolve();
+    expect(testBtn).toBeDisabled();
+    expect(screen.queryByText(/old-ver/)).not.toBeInTheDocument();
+
+    // Second probe resolves cleanly
+    resolveSecond?.({
+      health: { ok: true, version: "new-ver", capabilities: [] },
+      toolCount: 0,
+      toolDiagnostics: [],
+    });
+    expect(await screen.findByText("已连接 · new-ver")).toBeVisible();
+    expect(testBtn).not.toBeDisabled();
   });
 });
