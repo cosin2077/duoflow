@@ -171,6 +171,7 @@ export interface EvalJobStoreOptions {
   readonly root: string;
   readonly runnerOnlineTtlMs?: number;
   readonly jobHeartbeatTimeoutMs?: number;
+  readonly jobQueueTimeoutMs?: number;
 }
 
 export interface EvalJobStore {
@@ -208,6 +209,7 @@ export interface EvalJobStore {
 
 const DEFAULT_RUNNER_ONLINE_TTL_MS = 45_000;
 const DEFAULT_JOB_HEARTBEAT_TIMEOUT_MS = 5 * 60 * 1000;
+const DEFAULT_JOB_QUEUE_TIMEOUT_MS = 30 * 60 * 1000;
 const RUNNER_STALE_PRUNE_MS = 24 * 60 * 60 * 1000;
 const MAX_JOBS = 100;
 const MAX_LOGS_PER_JOB = 500;
@@ -274,6 +276,7 @@ export function createEvalJobStore(options: EvalJobStoreOptions): EvalJobStore {
   const jobsFile = path.join(options.root, "evals", JOBS_FILENAME);
   const runnerOnlineTtlMs = options.runnerOnlineTtlMs ?? DEFAULT_RUNNER_ONLINE_TTL_MS;
   const jobHeartbeatTimeoutMs = options.jobHeartbeatTimeoutMs ?? DEFAULT_JOB_HEARTBEAT_TIMEOUT_MS;
+  const jobQueueTimeoutMs = options.jobQueueTimeoutMs ?? DEFAULT_JOB_QUEUE_TIMEOUT_MS;
 
   const jobs = new Map<string, InternalEvalJob>();
   const runners = new Map<string, InternalEvalRunner>();
@@ -355,6 +358,28 @@ export function createEvalJobStore(options: EvalJobStoreOptions): EvalJobStore {
     }
 
     for (const job of jobs.values()) {
+      if (job.status === "queued" && jobQueueTimeoutMs > 0) {
+        if (now - job.createdAt > jobQueueTimeoutMs) {
+          const mins = Math.max(1, Math.round(jobQueueTimeoutMs / 60_000));
+          job.status = "failed";
+          job.error = `排队超时（超过 ${mins} 分钟无可用宿主机 Runner 认领）`;
+          job.finishedAt = now;
+          job.updatedAt = now;
+          job.progress.phase = "timeout";
+          job.logs.push({
+            seq: job.nextLogSeq++,
+            ts: now,
+            level: "error",
+            text: job.error,
+          });
+          if (job.logs.length > MAX_LOGS_PER_JOB) {
+            job.logs.splice(0, job.logs.length - MAX_LOGS_PER_JOB);
+          }
+          emit({ type: "job", job: toPublicJob(job) });
+          dirty = true;
+        }
+        continue;
+      }
       if (job.status === "running") {
         const lastBeat = job.lastHeartbeatAt ?? job.startedAt ?? job.updatedAt;
         if (now - lastBeat > jobHeartbeatTimeoutMs) {

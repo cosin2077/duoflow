@@ -2716,11 +2716,20 @@ function patchLiveCasesInDom(container, cases) {
   if (badge) badge.textContent = String(cases.length);
 }
 
+function getMatchingOnlineRunnersForJob(job) {
+  if (!job) return [];
+  return getOnlineRunners().filter(
+    (r) => (r.suites || []).includes(job.suite) && (!job.runnerId || r.runnerId === job.runnerId),
+  );
+}
+
 function renderActiveJobBannerHtml() {
   if (evalState.activeJobCount <= 0 || evalState.activeTab === "jobs") return "";
   const activeJob = (evalState.jobs || []).find((j) => !isJobTerminal(j.status));
   if (!activeJob) return "";
   const p = activeJob.progress || {};
+  const waitingNoRunner =
+    activeJob.status === "queued" && getMatchingOnlineRunnersForJob(activeJob).length === 0;
   const progText =
     p.total && p.total > 0
       ? `${p.completed || 0}/${p.total}`
@@ -2728,10 +2737,10 @@ function renderActiveJobBannerHtml() {
         ? `${p.completed} done`
         : jobStatusLabel(activeJob.status);
   return `
-    <div class="df-eval-active-banner" id="ev-active-banner" role="status">
+    <div class="df-eval-active-banner${waitingNoRunner ? " is-waiting" : ""}" id="ev-active-banner" role="status">
       <div class="df-eval-active-banner-left">
-        <span class="df-eval-runner-dot is-online" aria-hidden="true"></span>
-        <strong>${esc(t("evals.jobActiveBanner"))}</strong>
+        <span class="df-eval-runner-dot ${waitingNoRunner ? "" : "is-online"}" aria-hidden="true"></span>
+        <strong>${esc(t(waitingNoRunner ? "evals.jobQueuedWaitingBanner" : "evals.jobActiveBanner"))}</strong>
         <span class="df-pill ${jobStatusPillClass(activeJob.status)}">${esc(jobStatusLabel(activeJob.status))}</span>
         <span class="mono">${esc(suiteDisplayName(activeJob.suite))}</span>
         <span class="muted mono">${esc(progText)}${p.currentTaskId ? ` · #${esc(p.currentTaskId)}` : ""}</span>
@@ -2881,6 +2890,8 @@ function renderJobInspectorHtml(job) {
 
   const p = job.progress || {};
   const isActive = !isJobTerminal(job.status);
+  const matchingOnlineRunners = getMatchingOnlineRunnersForJob(job);
+  const queuedNoRunner = job.status === "queued" && matchingOnlineRunners.length === 0;
   const pct =
     p.total && p.total > 0
       ? Math.min(100, Math.round(((p.completed || 0) / p.total) * 100))
@@ -2889,10 +2900,16 @@ function renderJobInspectorHtml(job) {
         : job.status === "running"
           ? 28
           : job.status === "queued"
-            ? 6
+            ? 0
             : 100;
   const fillTone =
-    job.status === "completed" ? "is-done" : job.status === "failed" ? "is-failed" : "";
+    job.status === "completed"
+      ? "is-done"
+      : job.status === "failed"
+        ? "is-failed"
+        : job.status === "cancelled"
+          ? "is-cancelled"
+          : "";
   const logs = job.logs || [];
   const liveCases = job.liveCases || [];
   const elapsedSec =
@@ -2937,6 +2954,14 @@ function renderJobInspectorHtml(job) {
           : ""
       }
 
+      ${
+        queuedNoRunner
+          ? `<div class="df-eval-run-modal-warn" role="status">${icon("alertTriangle")}<span style="overflow-wrap:anywhere">${esc(t("evals.jobQueuedNoRunnerWarn"))}</span></div>`
+          : job.status === "queued"
+            ? `<div class="muted" style="font-size:12px">${esc(t("evals.jobQueuedWaitingBusy"))}</div>`
+            : ""
+      }
+
       <div class="df-eval-progress-wrap">
         <div class="df-eval-progress-head">
           <span class="mono">${esc(p.phase || job.status)}${p.currentTaskId ? ` · #${esc(p.currentTaskId)}` : ""}</span>
@@ -2945,7 +2970,7 @@ function renderJobInspectorHtml(job) {
             ${p.total ? ` (${p.completed || 0}/${p.total})` : p.completed ? ` (${p.completed})` : ""}
           </span>
         </div>
-        <div class="df-eval-progress-track">
+        <div class="df-eval-progress-track${job.status === "queued" ? " is-queued" : ""}">
           <div class="df-eval-progress-fill ${fillTone}" style="width:${pct}%"></div>
         </div>
       </div>

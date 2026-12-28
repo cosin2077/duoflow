@@ -50,6 +50,7 @@ const state = {
   prevSupportsDirect: null,
   offlineRailOpen: null,
   agentsFilter: "all", // all | online | offline | archived
+  expandedAgentTabs: new Set(),
   a2aGuideOpen: null,
   a2aGuideClientId: "",
   a2aGuideUrl: "",
@@ -179,6 +180,7 @@ export function resetRemoteState() {
   state.prevSupportsDirect = null;
   state.offlineRailOpen = null;
   state.agentsFilter = "all";
+  state.expandedAgentTabs.clear();
   state.a2aGuideOpen = null;
   state.a2aGuideClientId = "";
   state.a2aGuideUrl = "";
@@ -4388,7 +4390,15 @@ export function renderAgents(container, ctx, isPoll = false) {
            typeof warmRatio === "number" && Number.isFinite(warmRatio)
              ? `${Math.round(warmRatio * 100)}%`
              : "";
-         return `<div class="df-row ${isOnline ? "" : "is-muted-row"}"><div class="df-row-main">
+         const tabs = isOnline && Array.isArray(c.tabs) ? c.tabs : [];
+         const busyTabCount = tabs.filter((tab) =>
+           ["busy", "running", "loading"].includes(String(tab.state || "").toLowerCase()),
+         ).length;
+         const errorTabCount = tabs.filter(
+           (tab) => String(tab.state || "").toLowerCase() === "error",
+         ).length;
+         const tabsOpen = tabs.length > 0 && state.expandedAgentTabs.has(c.clientId);
+         return `<div class="df-agent-group ${tabsOpen ? "is-open" : ""}"><div class="df-row ${isOnline ? "" : "is-muted-row"}"><div class="df-row-main">
  <div class="df-row-title">
    <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
    <span class="truncate" title="${esc(c.clientName || c.clientId)}">${esc(label)}</span>
@@ -4402,20 +4412,73 @@ export function renderAgents(container, ctx, isPoll = false) {
  <div class="df-row-meta">
    ${!c.synthetic ? `<span class="mono" title="${esc(c.clientId)}">${esc(shortClientId(c.clientId))}</span>` : ""}
    ${c.platform ? `<span>${esc(c.platform)}</span>` : ""}
-   ${isOnline ? `<span>${esc(formatTabCount(c.tabs?.length || 0))}</span>` : ""}
+   ${
+     isOnline
+       ? tabs.length > 0
+         ? `<button type="button" class="df-agent-tabs-toggle ${tabsOpen ? "is-open" : ""}" data-toggle-agent-tabs="${esc(c.clientId)}" aria-expanded="${tabsOpen}">
+             <span>${esc(formatTabCount(tabs.length))}</span>
+             ${busyTabCount > 0 ? `<span class="df-agent-tabs-status is-busy">${busyTabCount} ${esc(t("fleet.tabsBusy"))}</span>` : ""}
+             ${errorTabCount > 0 ? `<span class="df-agent-tabs-status is-err">${errorTabCount} ${esc(t("fleet.tabsError"))}</span>` : ""}
+             <span class="df-agent-tabs-chevron" aria-hidden="true">${icon("chevron")}</span>
+           </button>`
+         : `<span>${esc(formatTabCount(0))}</span>`
+       : ""
+}
    ${lastTs ? `<span>${esc(t("fleet.lastSeen"))} ${esc(formatRelativeTime(lastTs, locale))}</span>` : ""}
    ${c.trajectoryCount > 0 ? `<span>${formatNumber(c.trajectoryCount)} ${esc(t("fleet.trajUnit"))}${c.trajectoryIssueCount > 0 ? ` · <strong style="color:var(--amber-text);font-weight:500">${formatNumber(c.trajectoryIssueCount)} ${esc(t("overview.issuesPill"))}</strong>` : ""}</span>` : ""}
    ${warmPct ? `<span class="mono">${esc(t("fleet.warmCache"))} ${esc(warmPct)}</span>` : ""}
    ${c.taskCount > 0 ? `<span>${formatNumber(c.taskCount)} ${esc(t("fleet.taskUnit"))}</span>` : ""}
  </div>
- ${isOnline ? (c.tabs || []).map((tab) => `<div class="df-row-meta">${esc(tab.title || tab.host || tab.tabId)} · ${esc(formatTabState(tab.state))}</div>`).join("") : ""}
  </div><div class="df-row-right">
    ${c.trajectoryCount > 0 ? `<button type="button" class="df-btn df-btn-sm" data-device-traj="${esc(c.clientId)}">${esc(t("fleet.viewTrajectories"))}</button>` : ""}
    ${!c.synthetic && (isOnline || c.taskCount > 0) ? `<button type="button" class="df-btn df-btn-sm" data-device-tasks="${esc(c.clientId)}">${esc(t("fleet.viewTasks"))}</button>` : ""}
    ${!isArchived ? `<button type="button" class="df-btn ${isOnline ? "df-btn-primary" : ""} df-btn-sm" data-control="${esc(c.clientId)}">${esc(isOnline ? t("nav.remote") : t("fleet.viewDetails"))}</button>` : ""}
    ${!isOnline && !isArchived ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-archive-client="${esc(c.clientId)}" data-archive-name="${esc(c.clientName || "")}">${esc(t("fleet.archive"))}</button>` : ""}
    ${isArchived ? `<button type="button" class="df-btn df-btn-sm" data-restore-client="${esc(c.clientId)}" data-archive-name="${esc(c.clientName || "")}">${esc(t("fleet.restore"))}</button>` : ""}
- </div></div>`;
+ </div></div>${
+   tabs.length > 0
+     ? `<div class="df-collapse ${tabsOpen ? "is-open" : ""}" data-agent-tabs-drawer="${esc(c.clientId)}" ${tabsOpen ? "" : "inert"}>
+   <div class="df-collapse-inner">
+     <div class="df-agent-tabs-drawer">
+       <div class="df-agent-tabs-head">
+         <span class="df-agent-tabs-head-label">${esc(t("fleet.registeredTabs"))} · ${tabs.length}</span>
+         <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-open-agent-tabs="${esc(c.clientId)}">${esc(t("fleet.manageTabs"))}</button>
+       </div>
+       <div class="df-agent-tabs-grid">
+         ${tabs
+           .map((tab) => {
+             const st = String(tab.state || "ready").toLowerCase();
+             const isBusy = st === "busy" || st === "running" || st === "loading";
+             const isErr = st === "error";
+             let hostLabel = tab.host || "";
+             if (!hostLabel && tab.url) {
+               try {
+                 hostLabel = new URL(tab.url).host;
+               } catch {
+                 hostLabel = "";
+               }
+             }
+             const titleText = tab.title || hostLabel || `#${tab.tabId}`;
+             const tooltip = [titleText, tab.url].filter(Boolean).join("\n");
+             return `<button type="button" class="df-agent-tab-chip ${isBusy ? "is-busy" : isErr ? "is-err" : ""}" data-agent-tab-client="${esc(c.clientId)}" data-agent-tab-id="${esc(tab.tabId)}" title="${esc(tooltip)}">
+               <span class="df-agent-tab-dot ${isBusy ? "is-busy" : isErr ? "is-err" : ""}" aria-hidden="true"></span>
+               <span class="df-agent-tab-title truncate">${esc(titleText)}</span>
+               ${
+                 isBusy || isErr
+                   ? `<span class="df-pill ${isErr ? "df-pill-red" : "df-pill-blue"}">${esc(formatTabState(tab.state))}</span>`
+                   : hostLabel
+                     ? `<span class="df-agent-tab-host mono truncate">${esc(hostLabel)}</span>`
+                     : ""
+}
+             </button>`;
+           })
+           .join("")}
+       </div>
+     </div>
+   </div>
+ </div>`
+     : ""
+}</div>`;
        })
        .join("") ||
      renderEmptyState({
@@ -4485,6 +4548,47 @@ export function renderAgents(container, ctx, isPoll = false) {
     });
   }
 
+  for (const btn of container.querySelectorAll("[data-toggle-agent-tabs]")) {
+    btn.onclick = () => {
+      const cid = btn.dataset.toggleAgentTabs;
+      if (!cid) return;
+      const nextOpen = !state.expandedAgentTabs.has(cid);
+      if (nextOpen) state.expandedAgentTabs.add(cid);
+      else state.expandedAgentTabs.delete(cid);
+      btn.classList.toggle("is-open", nextOpen);
+      btn.setAttribute("aria-expanded", String(nextOpen));
+      const group = btn.closest(".df-agent-group");
+      group?.classList.toggle("is-open", nextOpen);
+      const drawer = group?.querySelector(`[data-agent-tabs-drawer="${CSS.escape(cid)}"]`);
+      if (drawer) {
+        drawer.classList.toggle("is-open", nextOpen);
+        drawer.inert = !nextOpen;
+      }
+    };
+  }
+  for (const btn of container.querySelectorAll("[data-open-agent-tabs]")) {
+    btn.onclick = () => {
+      const cid = btn.dataset.openAgentTabs;
+      if (!cid) return;
+      selectRemoteClient(cid);
+      state.subTab = "tabs";
+      ctx.navigate("remote", { clientId: cid });
+    };
+  }
+  for (const btn of container.querySelectorAll("[data-agent-tab-client]")) {
+    btn.onclick = () => {
+      const cid = btn.dataset.agentTabClient;
+      const tid = btn.dataset.agentTabId;
+      if (!cid) return;
+      selectRemoteClient(cid);
+      state.subTab = "agent";
+      if (tid) {
+        state.tabId = String(tid);
+        state.tabModeExplicit = true;
+      }
+      ctx.navigate("remote", { clientId: cid });
+    };
+  }
   for (const btn of container.querySelectorAll("[data-agents-filter]")) {
     btn.onclick = () => {
       const next = btn.getAttribute("data-agents-filter") || "all";

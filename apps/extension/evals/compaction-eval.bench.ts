@@ -57,9 +57,20 @@ const getPageTextTool = ToolDefinitionSchema.parse({
 
 function isSummaryRequest(request: ModelRequest): boolean {
   const first = request.messages[0];
-  const content =
+  const firstContent =
     typeof first?.content === "string" ? first.content : JSON.stringify(first?.content ?? "");
-  return /对话摘要|handoff|摘要助手|compact/iu.test(content);
+  if (/对话摘要|handoff|摘要助手|compact/iu.test(firstContent)) {
+    return true;
+  }
+  const last = request.messages.at(-1);
+  if (last?.role === "user") {
+    const lastContent =
+      typeof last.content === "string" ? last.content : JSON.stringify(last.content ?? "");
+    if (/仅生成上下文压缩摘要模式|<compact_request>/u.test(lastContent)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function serializeMessages(messages: readonly ModelMessage[]): string {

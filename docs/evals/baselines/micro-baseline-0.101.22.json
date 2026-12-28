@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "suite": "agent-core-micro",
+  "generatedAt": "2026-12-27T11:23:58.857Z",
+  "gitSha": "23ea980b",
+  "buildId": "d91c8d343f0bcdab",
+  "extensionVersion": "0.101.22",
+  "model": null,
+  "summary": {
+    "total": 5,
+    "passed": 5,
+    "failed": 0,
+    "passRate": 1,
+    "medianElapsedMs": 20,
+    "p95ElapsedMs": 173,
+    "avgSnapshotBytes": 11126,
+    "avgSnapshotTokens": 2781,
+    "avgToolCalls": 6,
+    "avgLlmTurns": 6.5,
+    "byPhase": {
+      "P0": {
+        "total": 3,
+        "passed": 3,
+        "passRate": 1
+      },
+      "P2": {
+        "total": 2,
+        "passed": 2,
+        "passRate": 1
+      }
+    },
+    "syntheticPrefixHitRate": 1,
+    "toolSchemaTokens": 5130,
+    "noOpLoopTurns": 6
+  },
+  "cases": [
+    {
+      "id": "prompt-cache-screenshot-stability",
+      "phase": "P0",
+      "category": "prompt-cache",
+      "passed": true,
+      "elapsedMs": 24,
+      "error": null,
+      "metrics": {
+        "prefixTokenHitRate": 1,
+        "fullPrefixStabilityRate": 1,
+        "stablePrefixTransitions": 17,
+        "totalTransitions": 17
+      }
+    },
+    {
+      "id": "tool-schema-surface-and-consistency",
+      "phase": "P0",
+      "category": "tools",
+      "passed": true,
+      "elapsedMs": 0,
+      "error": null,
+      "metrics": {
+        "directToolCount": 38,
+        "estimatedToolSchemaTokens": 5130,
+        "mismatchedBrowserControlNames": [],
+        "staleCoreAliases": []
+      }
+    },
+    {
+      "id": "snapshot-density-and-recall",
+      "phase": "P0",
+      "category": "perception",
+      "passed": true,
+      "elapsedMs": 173,
+      "snapshotBytes": 11126,
+      "snapshotTokens": 2781,
+      "error": null,
+      "metrics": {
+        "nodeCount": 250,
+        "truncated": true,
+        "bytesPerNode": 45,
+        "hasBottomModalButton": true,
+        "hasHiddenFileInput": true,
+        "usesOutlineWireProjection": true
+      }
+    },
+    {
+      "id": "noop-loop-guard-efficiency",
+      "phase": "P2",
+      "category": "loop-guard",
+      "passed": true,
+      "elapsedMs": 20,
+      "llmTurns": 6,
+      "toolCalls": 6,
+      "error": null,
+      "metrics": {
+        "turnsBeforeHalt": 6,
+        "status": "incomplete-response",
+        "incompleteReason": "noop_loop"
+      }
+    },
+    {
+      "id": "progressing-loop-not-falsely-halted",
+      "phase": "P2",
+      "category": "loop-guard",
+      "passed": true,
+      "elapsedMs": 7,
+      "llmTurns": 7,
+      "toolCalls": 6,
+      "error": null,
+      "metrics": {
+        "turns": 7,
+        "status": "completed",
+        "incompleteReason": null
+      }
+    }
+  ]
+}

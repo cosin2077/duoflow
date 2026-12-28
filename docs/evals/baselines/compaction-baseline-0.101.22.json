@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "suite": "compaction-eval",
+  "generatedAt": "2026-12-27T11:26:10.067Z",
+  "gitSha": "23ea980b",
+  "buildId": "d91c8d343f0bcdab",
+  "extensionVersion": "0.101.22",
+  "model": null,
+  "summary": {
+    "total": 7,
+    "passed": 7,
+    "failed": 0,
+    "passRate": 1,
+    "medianElapsedMs": 192,
+    "p95ElapsedMs": 894,
+    "avgSnapshotBytes": null,
+    "avgSnapshotTokens": 39800.14,
+    "avgToolCalls": 0.57,
+    "avgLlmTurns": 6,
+    "byPhase": {
+      "COMPACT": {
+        "total": 7,
+        "passed": 7,
+        "passRate": 1
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "compact-500k-normal-multiturn",
+      "phase": "COMPACT",
+      "category": "normal",
+      "passed": true,
+      "elapsedMs": 252,
+      "snapshotBytes": null,
+      "snapshotTokens": 822,
+      "toolCalls": 1,
+      "llmTurns": 6,
+      "error": null,
+      "metrics": {
+        "contextWindow": 500000,
+        "compactionMode": "normal",
+        "preCompactEstimatedTokens": 6974,
+        "postCompactEstimatedTokens": 822,
+        "compressionRatio": 0.118,
+        "summaryCount": 1,
+        "summaryDurationMs": 0,
+        "allPairingClean": true,
+        "latestInstructionVisible": true,
+        "retainsConstraint": true,
+        "retainsFact": true,
+        "retainsTodo": true,
+        "mutationFailsAsExpected": true
+      }
+    },
+    {
+      "id": "compact-1m-super-page-switch",
+      "phase": "COMPACT",
+      "category": "super",
+      "passed": true,
+      "elapsedMs": 157,
+      "snapshotBytes": null,
+      "snapshotTokens": 822,
+      "toolCalls": 1,
+      "llmTurns": 6,
+      "error": null,
+      "metrics": {
+        "contextWindow": 1000000,
+        "compactionMode": "super",
+        "preCompactEstimatedTokens": 6974,
+        "postCompactEstimatedTokens": 822,
+        "compressionRatio": 0.118,
+        "summaryCount": 1,
+        "summaryDurationMs": 0,
+        "allPairingClean": true,
+        "latestInstructionVisible": true,
+        "retainsConstraint": true,
+        "retainsFact": true,
+        "retainsTodo": true,
+        "mutationFailsAsExpected": true
+      }
+    },
+    {
+      "id": "compact-500k-auto-threshold",
+      "phase": "COMPACT",
+      "category": "auto-threshold",
+      "passed": true,
+      "elapsedMs": 894,
+      "snapshotBytes": null,
+      "snapshotTokens": 597,
+      "toolCalls": 0,
+      "llmTurns": 7,
+      "error": null,
+      "metrics": {
+        "contextWindow": 500000,
+        "softThresholdTarget": 398976,
+        "peakEstimatedTokens": 371131,
+        "postAutoCompactTokens": 597,
+        "autoCompactCount": 2,
+        "retainsMarkerInHistory": true,
+        "latestVisible": true
+      }
+    },
+    {
+      "id": "compact-1m-auto-threshold",
+      "phase": "COMPACT",
+      "category": "auto-threshold",
+      "passed": true,
+      "elapsedMs": 470,
+      "snapshotBytes": null,
+      "snapshotTokens": 242470,
+      "toolCalls": 0,
+      "llmTurns": 6,
+      "error": null,
+      "metrics": {
+        "contextWindow": 1000000,
+        "softThresholdTarget": 798976,
+        "peakEstimatedTokens": 483977,
+        "postAutoCompactTokens": 242470,
+        "autoCompactCount": 1,
+        "retainsMarkerInHistory": true,
+        "latestVisible": true
+      }
+    },
+    {
+      "id": "compact-first-turn-tool-receipt-atomicity",
+      "phase": "COMPACT",
+      "category": "auto-compact",
+      "passed": true,
+      "elapsedMs": 91,
+      "snapshotBytes": null,
+      "snapshotTokens": 8231,
+      "toolCalls": 2,
+      "llmTurns": 4,
+      "error": null,
+      "metrics": {
+        "contextWindow": 18500,
+        "autoCompactTriggered": true,
+        "factVisibleInNextMain": true,
+        "userPromptVisibleInNextMain": true,
+        "pairingClean": true
+      }
+    },
+    {
+      "id": "compact-overflow-400-recovery-1m",
+      "phase": "COMPACT",
+      "category": "overflow-recovery",
+      "passed": true,
+      "elapsedMs": 66,
+      "snapshotBytes": null,
+      "snapshotTokens": 486,
+      "toolCalls": 0,
+      "llmTurns": 4,
+      "error": null,
+      "metrics": {
+        "contextWindow": 1000000,
+        "overflowTriggered": true,
+        "recovered": true,
+        "summaryCount": 1,
+        "latestVisible": true,
+        "retainsOverflowMarker": true
+      }
+    },
+    {
+      "id": "compact-repeat-trigger-stability",
+      "phase": "COMPACT",
+      "category": "stability",
+      "passed": true,
+      "elapsedMs": 192,
+      "snapshotBytes": null,
+      "snapshotTokens": 25173,
+      "toolCalls": 0,
+      "llmTurns": 9,
+      "error": null,
+      "metrics": {
+        "contextWindow": 32768,
+        "turns": 8,
+        "autoCompactCount": 1,
+        "peakEstimatedTokens": 25173
+      }
+    }
+  ]
+}

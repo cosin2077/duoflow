@@ -7,6 +7,7 @@ export default defineConfig({
     // userEvent sequence into the following test.
     testTimeout: 15_000,
     environment: "jsdom",
+    setupFiles: ["./tests/vitest-jsdom-perf.ts"],
     include: [
       "tests/**/*.test.ts",
       "src/**/*.test.ts",
