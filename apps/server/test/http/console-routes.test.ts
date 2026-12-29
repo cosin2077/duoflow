@@ -1015,6 +1015,25 @@ test("Console 启动加载态、异步骨架屏与总览看板动效/图标资�
     cssRes.body.includes(".df-agent-tabs-toggle"),
     "console.css 应包含 .df-agent-tabs-toggle",
   );
+  assert.ok(
+    cssRes.body.includes("--sidebar-collapsed-width"),
+    "console.css 应定义折叠侧栏宽度 token",
+  );
+  assert.ok(
+    cssRes.body.includes(".df-shell.is-sidebar-collapsed"),
+    "console.css 应支持桌面端侧栏折叠样式",
+  );
+  assert.ok(cssRes.body.includes(".df-sidebar-toggle"), "console.css 应包含侧栏折叠切换按钮样式");
+  assert.match(
+    cssRes.body,
+    /\.df-composer-bar-left\s*\{[^}]*flex:\s*1 1 auto;/s,
+    "远控输入工具栏左侧应使用 flex: 1 1 auto 避免与右侧定时/发送按钮重叠",
+  );
+  assert.match(appRes.body, /df-sidebar-toggle/);
+  assert.match(appRes.body, /df\.console\.sidebarCollapsed/);
+  assert.match(i18nRes.body, /"nav\.collapseSidebar"/);
+  assert.match(i18nRes.body, /"nav\.expandSidebar"/);
+  assert.match(i18nRes.body, /"shortcuts\.toggleSidebar"/);
 });
 
 test("Console 独立 Admin Logo 与多端 Favicon 资源与 Client 端区分", async (t) => {

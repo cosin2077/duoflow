@@ -11,12 +11,14 @@ import {
   formatRelativeTime,
   IS_MAC,
   icon,
+  positionTabIndicator,
   prefersReducedMotion,
   renderErrorBanner,
   safeGetStorage,
   safeSetStorage,
   setButtonBusy,
   showToast,
+  syncTabsScrollMask,
 } from "./utils.js";
 import { renderCollaboration } from "./view-collaboration.js";
 import {
@@ -74,6 +76,7 @@ const store = {
   loginBusy: false,
   view: "overview",
   navOpen: false,
+  sidebarCollapsed: safeGetStorage("df.console.sidebarCollapsed") === "1",
   theme: safeGetStorage("df.console.theme") === "light" ? "light" : "dark",
   cmdOpen: false,
   cmdQuery: "",
@@ -103,6 +106,7 @@ let untrapDrawer = null;
 let themeTransitionTimer = null;
 let chordTimer = null;
 let drawerCleanupTimer = null;
+let sidebarSyncTimer = null;
 let loginFieldsAnim = null;
 let loginErrorClearTimer = null;
 let authGeneration = 0;
@@ -197,6 +201,12 @@ function rebuildLoginForLocale(focusLangBtn = false) {
 window.addEventListener("storage", (e) => {
   if (e.key === "df.console.theme" && (e.newValue === "light" || e.newValue === "dark")) {
     if (e.newValue !== store.theme) applyTheme(e.newValue, false);
+  } else if (
+    e.key === "df.console.sidebarCollapsed" &&
+    (e.newValue === "0" || e.newValue === "1")
+  ) {
+    const nextCollapsed = e.newValue === "1";
+    if (nextCollapsed !== store.sidebarCollapsed) setSidebarCollapsed(nextCollapsed, false);
   } else if (e.key === "df.console.locale" && (e.newValue === "en" || e.newValue === "zh-CN")) {
     if (e.newValue !== getLocale()) {
       setLocale(e.newValue);
@@ -578,6 +588,42 @@ async function reloadTrajectories() {
     if (err?.status === 401) return;
     showToast(err.message || t("error.reloadFailed"), "error");
   }
+}
+
+function syncSidebarToggleButton() {
+  const btn = document.getElementById("df-sidebar-toggle");
+  if (!btn) return;
+  const collapsed = store.sidebarCollapsed;
+  const label = collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar");
+  btn.innerHTML = collapsed ? icon("panelLeftOpen") : icon("panelLeftClose");
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("title", `${label} ([)`);
+}
+
+function syncVisibleTabBars() {
+  document.querySelectorAll(".df-tabs").forEach((tabsBar) => {
+    positionTabIndicator(tabsBar, false);
+    syncTabsScrollMask(tabsBar);
+  });
+}
+
+function setSidebarCollapsed(collapsed, persist = true) {
+  const next = Boolean(collapsed);
+  store.sidebarCollapsed = next;
+  if (persist) {
+    safeSetStorage("df.console.sidebarCollapsed", next ? "1" : "0");
+  }
+  const shell = document.getElementById("df-shell");
+  shell?.classList.toggle("is-sidebar-collapsed", next);
+  syncSidebarToggleButton();
+  positionNavIndicator(false);
+  syncVisibleTabBars();
+  clearTimeout(sidebarSyncTimer);
+  sidebarSyncTimer = setTimeout(() => {
+    positionNavIndicator(false);
+    syncVisibleTabBars();
+  }, 220);
 }
 
 function setNavOpen(open) {
@@ -1116,16 +1162,21 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
   const user = store.auth?.user || { username: "admin" };
   const initial = (user.username || "A").slice(0, 1).toUpperCase();
   const ver = store.overview?.server?.version || store.auth?.serverVersion || "";
+  const roleLabel = store.auth?.multiUser ? t("role.tenantAdmin") : t("role.operator");
+  const brandTitle = ver ? `DuoFlow Admin v${ver}` : "DuoFlow Admin";
+  const sidebarToggleLabel = store.sidebarCollapsed
+    ? t("nav.expandSidebar")
+    : t("nav.collapseSidebar");
   const themeAria = store.theme === "dark" ? t("theme.switchToLight") : t("theme.switchToDark");
   const langAria = getLocale() === "zh-CN" ? t("a11y.switchLangToEn") : t("a11y.switchLangToZh");
   const isMobileDrawerOpen = store.navOpen && window.innerWidth <= 960;
 
   appEl.innerHTML = `
-    <div class="df-shell" id="df-shell">
+    <div class="df-shell ${store.sidebarCollapsed ? "is-sidebar-collapsed" : ""}" id="df-shell">
       <a class="df-skip-link" href="#df-view-root">${esc(t("a11y.skipToContent"))}</a>
       <div class="df-nav-backdrop ${store.navOpen ? "is-open" : ""}" id="df-nav-backdrop"></div>
       <aside class="df-sidebar ${store.navOpen ? "is-open" : ""}" id="df-sidebar" ${isMobileDrawerOpen ? 'role="dialog" aria-modal="true"' : ""} aria-label="${esc(t("a11y.primaryNav"))}">
-        <div class="df-brand-bar">
+        <div class="df-brand-bar" title="${esc(brandTitle)}">
           ${logoHref ? `<img src="${esc(logoHref)}" alt="DuoFlow Admin">` : ""}
           <span class="df-brand-name">DuoFlow</span>
           <span class="df-brand-role">Admin</span>
@@ -1135,7 +1186,7 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
           </button>
         </div>
 
-        <button type="button" class="df-cmd-trigger" id="df-open-cmd">
+        <button type="button" class="df-cmd-trigger" id="df-open-cmd" aria-label="${esc(t("nav.search"))} (${esc(CMD_SHORTCUT_LABEL)})" title="${esc(t("nav.search"))} (${esc(CMD_SHORTCUT_LABEL)})">
           ${icon("search")}
           <span class="truncate">${esc(t("nav.search"))}</span>
           <span class="df-kbd df-desktop-hint">${esc(CMD_SHORTCUT_LABEL)}</span>
@@ -1144,33 +1195,33 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
         <nav class="df-nav" id="df-nav">
           <span class="df-nav-indicator" id="df-nav-indicator" aria-hidden="true"></span>
           <div class="df-nav-section">${esc(t("nav.workspace"))}</div>
-          <button type="button" class="df-nav-item ${store.view === "overview" ? "is-active" : ""}" ${store.view === "overview" ? 'aria-current="page"' : ""} data-nav="overview">
+          <button type="button" class="df-nav-item ${store.view === "overview" ? "is-active" : ""}" ${store.view === "overview" ? 'aria-current="page"' : ""} data-nav="overview" aria-label="${esc(t("nav.overview"))}" title="${esc(t("nav.overview"))}">
             ${icon("overview")}
             <span>${esc(t("nav.overview"))}</span>
           </button>
-          ${["tasks", "agents", "collaboration", "access"].map((view) => `<button type="button" class="df-nav-item ${store.view === view ? "is-active" : ""}" ${store.view === view ? 'aria-current="page"' : ""} data-nav="${view}">${icon(view)}<span>${esc(t("nav." + view))}</span></button>`).join("")}
-          <button type="button" class="df-nav-item ${store.view === "remote" ? "is-active" : ""}" ${store.view === "remote" ? 'aria-current="page"' : ""} data-nav="remote">
+          ${["tasks", "agents", "collaboration", "access"].map((view) => `<button type="button" class="df-nav-item ${store.view === view ? "is-active" : ""}" ${store.view === view ? 'aria-current="page"' : ""} data-nav="${view}" aria-label="${esc(t("nav." + view))}" title="${esc(t("nav." + view))}">${icon(view)}<span>${esc(t("nav." + view))}</span></button>`).join("")}
+          <button type="button" class="df-nav-item ${store.view === "remote" ? "is-active" : ""}" ${store.view === "remote" ? 'aria-current="page"' : ""} data-nav="remote" aria-label="${esc(t("nav.remote"))}" title="${esc(t("nav.remote"))}">
             ${icon("remote")}
             <span>${esc(t("nav.remote"))}</span>
             <span class="df-nav-badge" id="df-badge-remote">0</span>
           </button>
-          <button type="button" class="df-nav-item ${store.view === "trajectories" ? "is-active" : ""}" ${store.view === "trajectories" ? 'aria-current="page"' : ""} data-nav="trajectories">
+          <button type="button" class="df-nav-item ${store.view === "trajectories" ? "is-active" : ""}" ${store.view === "trajectories" ? 'aria-current="page"' : ""} data-nav="trajectories" aria-label="${esc(t("nav.trajectories"))}" title="${esc(t("nav.trajectories"))}">
             ${icon("trajectories")}
             <span>${esc(t("nav.trajectories"))}</span>
             <span class="df-nav-badge" id="df-badge-traj">0</span>
           </button>
-          <button type="button" class="df-nav-item ${store.view === "evals" ? "is-active" : ""}" ${store.view === "evals" ? 'aria-current="page"' : ""} data-nav="evals">
+          <button type="button" class="df-nav-item ${store.view === "evals" ? "is-active" : ""}" ${store.view === "evals" ? 'aria-current="page"' : ""} data-nav="evals" aria-label="${esc(t("nav.evals"))}" title="${esc(t("nav.evals"))}">
             ${icon("evals")}
             <span>${esc(t("nav.evals"))}</span>
             <span class="df-nav-badge" id="df-badge-evals">0</span>
           </button>
-          <button type="button" class="df-nav-item ${store.view === "sync" ? "is-active" : ""}" ${store.view === "sync" ? 'aria-current="page"' : ""} data-nav="sync">
+          <button type="button" class="df-nav-item ${store.view === "sync" ? "is-active" : ""}" ${store.view === "sync" ? 'aria-current="page"' : ""} data-nav="sync" aria-label="${esc(t("nav.sync"))}" title="${esc(t("nav.sync"))}">
             ${icon("sync")}
             <span>${esc(t("nav.sync"))}</span>
           </button>
 
           <div class="df-nav-section">${esc(t("nav.resources"))}</div>
-          <a class="df-nav-item" href="${esc(DOCS_URL)}" target="_blank" rel="noopener">
+          <a class="df-nav-item" href="${esc(DOCS_URL)}" target="_blank" rel="noopener" aria-label="${esc(t("nav.apiDocs"))}" title="${esc(t("nav.apiDocs"))}">
             ${icon("docs")}
             <span>${esc(t("nav.apiDocs"))}</span>
             <span class="df-nav-ext" aria-hidden="true">${icon("externalLink")}</span>
@@ -1178,11 +1229,11 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
         </nav>
 
         <div class="df-sidebar-footer">
-          <div class="df-user-row">
+          <div class="df-user-row" title="${esc(`${user.username} · ${roleLabel}`)}">
             <div class="df-avatar">${esc(initial)}</div>
             <div class="df-user-meta">
               <div class="df-user-name truncate" title="${esc(user.username)}">${esc(user.username)}</div>
-              <div class="df-user-role">${esc(store.auth?.multiUser ? t("role.tenantAdmin") : t("role.operator"))}</div>
+              <div class="df-user-role">${esc(roleLabel)}</div>
             </div>
             ${
               store.auth?.authRequired
@@ -1196,7 +1247,8 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
               <span data-theme-label>${esc(store.theme === "dark" ? t("theme.light") : t("theme.dark"))}</span>
             </button>
             <button type="button" class="df-btn df-btn-sm" id="df-toggle-lang" aria-label="${esc(langAria)}" title="${esc(langAria)}">
-              ${getLocale() === "zh-CN" ? "EN" : "中文"}
+              <span class="df-lang-full">${getLocale() === "zh-CN" ? "EN" : "中文"}</span>
+              <span class="df-lang-short" aria-hidden="true">${getLocale() === "zh-CN" ? "EN" : "中"}</span>
             </button>
             <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-desktop-hint" id="df-open-shortcuts" aria-label="${esc(t("nav.shortcuts"))}" title="${esc(t("nav.shortcuts"))} (?)">
               ${icon("keyboard")}
@@ -1209,6 +1261,9 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
         <header class="df-topbar">
           <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-menu-btn" id="df-menu-btn" aria-label="${esc(t("nav.openMenu"))}" aria-controls="df-sidebar" aria-expanded="${String(store.navOpen)}" title="${esc(t("nav.openMenu"))}">
             ${icon("menu")}
+          </button>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-sidebar-toggle" id="df-sidebar-toggle" aria-label="${esc(sidebarToggleLabel)}" aria-controls="df-sidebar" aria-expanded="${String(!store.sidebarCollapsed)}" title="${esc(sidebarToggleLabel)} ([)">
+            ${store.sidebarCollapsed ? icon("panelLeftOpen") : icon("panelLeftClose")}
           </button>
           <div class="df-page-heading">
             <span class="df-page-icon" id="df-page-icon" aria-hidden="true">${icon(store.view)}</span>
@@ -1261,6 +1316,9 @@ function mountShell({ animateView = true, preserveScroll = false, focusId = "" }
 function bindShellEvents() {
   appEl.querySelector("#df-menu-btn")?.addEventListener("click", () => {
     setNavOpen(!store.navOpen);
+  });
+  appEl.querySelector("#df-sidebar-toggle")?.addEventListener("click", () => {
+    setSidebarCollapsed(!store.sidebarCollapsed);
   });
   appEl.querySelector("#df-drawer-close")?.addEventListener("click", () => setNavOpen(false));
   appEl.querySelector("#df-nav-backdrop")?.addEventListener("click", () => setNavOpen(false));
@@ -1348,20 +1406,34 @@ function patchShellBadges() {
   const trajTotal = store.overview?.trajectories?.total ?? store.trajectories.length;
 
   const remoteBadge = document.getElementById("df-badge-remote");
+  const remoteCountText =
+    totalCount > 0 && onlineCount !== totalCount
+      ? `${onlineCount}/${totalCount}`
+      : String(onlineCount);
   if (remoteBadge) {
-    remoteBadge.textContent =
-      totalCount > 0 && onlineCount !== totalCount
-        ? `${onlineCount}/${totalCount}`
-        : String(onlineCount);
+    remoteBadge.textContent = remoteCountText;
     remoteBadge.className = `df-nav-badge ${onlineCount > 0 ? "is-live" : ""}`;
+  }
+  const remoteNavBtn = document.querySelector('[data-nav="remote"]');
+  if (remoteNavBtn) {
+    remoteNavBtn.setAttribute("title", `${t("nav.remote")} (${remoteCountText})`);
   }
   const trajBadge = document.getElementById("df-badge-traj");
   if (trajBadge) {
     trajBadge.textContent = String(trajTotal);
   }
+  const trajNavBtn = document.querySelector('[data-nav="trajectories"]');
+  if (trajNavBtn) {
+    trajNavBtn.setAttribute("title", `${t("nav.trajectories")} (${trajTotal})`);
+  }
+  const evalsTotal = store.overview?.evals?.totalRuns ?? 0;
   const evalsBadge = document.getElementById("df-badge-evals");
   if (evalsBadge) {
-    evalsBadge.textContent = String(store.overview?.evals?.totalRuns ?? 0);
+    evalsBadge.textContent = String(evalsTotal);
+  }
+  const evalsNavBtn = document.querySelector('[data-nav="evals"]');
+  if (evalsNavBtn) {
+    evalsNavBtn.setAttribute("title", `${t("nav.evals")} (${evalsTotal})`);
   }
   const liveDot = document.getElementById("df-live-dot");
   if (liveDot) {
@@ -1583,6 +1655,14 @@ function buildCommandItems() {
             });
         }
       },
+    },
+    {
+      group: t("cmd.groupActions"),
+      iconName: store.sidebarCollapsed ? "panelLeftOpen" : "panelLeftClose",
+      label: store.sidebarCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar"),
+      keys: ["["],
+      restoreFocus: true,
+      run: () => setSidebarCollapsed(!store.sidebarCollapsed),
     },
     {
       group: t("cmd.groupActions"),
@@ -1878,6 +1958,7 @@ function openShortcutsModal() {
 
   const rows = [
     [t("shortcuts.palette"), [CMD_SHORTCUT_LABEL], " "],
+    [t("shortcuts.toggleSidebar"), ["["], " "],
     [t("shortcuts.goOverview"), ["G", "O"], " "],
     [t("shortcuts.goRemote"), ["G", "R"], " "],
     [t("shortcuts.goTraj"), ["G", "T"], " "],
@@ -2036,6 +2117,12 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "?") {
     e.preventDefault();
     openShortcutsModal();
+    return;
+  }
+
+  if (e.key === "[" && window.innerWidth > 960) {
+    e.preventDefault();
+    setSidebarCollapsed(!store.sidebarCollapsed);
     return;
   }
 
