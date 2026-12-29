@@ -16,6 +16,7 @@
   <a href="https://duoflow.baserun.link/en/"><img src="https://img.shields.io/badge/Website-duoflow.baserun.link-316bfa?style=flat-square" alt="Website" /></a>
   <a href="https://github.com/cosin2077/duoflow/releases"><img src="https://img.shields.io/badge/Releases-GitHub-1c1d1f?style=flat-square" alt="GitHub Releases" /></a>
   <img src="https://img.shields.io/badge/Chrome-138%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome 138+" />
+  <a href="https://doi.org/10.5281/zenodo.25746171"><img src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25746171-0f62fe?style=flat-square" alt="Zenodo Paper 1 DOI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
 </p>
 
@@ -24,9 +25,10 @@
 </p>
 
 > [!TIP]
-> **Recommended Reading · Deep-Dive Essay (ZH)**: A ~20k-character engineering retrospective on building DuoFlow from 16 core MV3 browser primitives to WebArena Hard 90.0% / Online-Mind2Web 88.3%, integrating real-time Omni video streams (Gemini Live), and unpacking the three paradigm shifts across Browser Use and Computer Use:
-> - **GitHub Blog**: [From Browser Use to Computer Use: Paradigm Shifts After Every Table Flip](https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md)
-> - **WeChat Official Account (公众号)**: [Read the WeChat edition](https://mp.weixin.qq.com/s/vv3ZGCOfx0oB8PQTc47NMg)
+> **Preprints & Deep-Dive Reading**:
+> - **Empirical Systems Paper (Zenodo)**: [*Hybrid Visual-DOM Browser Agents in Native Chrome MV3 Extensions*](https://doi.org/10.5281/zenodo.25746171) (`10.5281/zenodo.25746171`)
+> - **Position Report (Zenodo)**: [*Three Paradigm Shifts in Browser and Computer Use*](https://doi.org/10.5281/zenodo.25746216) (`10.5281/zenodo.25746216`)
+> - **Engineering Retrospective Essay (ZH)**: [GitHub Blog](https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md) · [WeChat Edition](https://mp.weixin.qq.com/s/vv3ZGCOfx0oB8PQTc47NMg)
 
 ---
 
@@ -164,6 +166,44 @@ pnpm audit:repo     # Repository credential & hygiene audit
 pnpm branding:check # Verify branding consistency
 pnpm website:dev    # Run local website preview
 ```
+
+---
+
+## Preprints & Citation
+
+DuoFlow's Four-Tier Evaluation Pyramid, same-model live KV cache ablation, disaggregated visual stream study, and Browser/Computer Use paradigm-shift analysis are published as two open-access (CC BY 4.0) preprints on Zenodo:
+
+- **Paper 1 (Empirical Systems Study)**: Kai Huang (2026). *Hybrid Visual-DOM Browser Agents in Native Chrome MV3 Extensions: An Empirical Study of Evaluation, Prompt Caching, and Visual Streams*. Zenodo, v5.0.0. DOI: [`10.5281/zenodo.25746171`](https://doi.org/10.5281/zenodo.25746171)
+- **Paper 2 (Perspective & Design Space Report)**: Kai Huang (2026). *Three Paradigm Shifts in Browser and Computer Use: From RPA and Code-Act to Omni Multimodal Live Streams*. Zenodo, v5.0.0. DOI: [`10.5281/zenodo.25746216`](https://doi.org/10.5281/zenodo.25746216)
+
+<details>
+<summary>BibTeX</summary>
+
+```bibtex
+@misc{huang2026duoflow,
+  author    = {Huang, Kai},
+  title     = {Hybrid Visual-DOM Browser Agents in Native Chrome MV3 Extensions: An Empirical Study of Evaluation, Prompt Caching, and Visual Streams},
+  year      = {2026},
+  month     = dec,
+  publisher = {Zenodo},
+  version   = {5.0.0},
+  doi       = {10.5281/zenodo.25746171},
+  url       = {https://doi.org/10.5281/zenodo.25746171}
+}
+
+@misc{huang2026paradigm,
+  author    = {Huang, Kai},
+  title     = {Three Paradigm Shifts in Browser and Computer Use: From RPA and Code-Act to Omni Multimodal Live Streams},
+  year      = {2026},
+  month     = dec,
+  publisher = {Zenodo},
+  version   = {5.0.0},
+  doi       = {10.5281/zenodo.25746216},
+  url       = {https://doi.org/10.5281/zenodo.25746216}
+}
+```
+
+</details>
 
 ---
 

@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+title: "DuoFlow: Human + AI Browser Workflow Duo (Native Chrome MV3 Extension)"
+message: "If you use DuoFlow or reference our empirical study and evaluation harnesses in your research, please cite the accompanying Zenodo preprint below."
+type: software
+authors:
+  - family-names: Huang
+    given-names: Kai
+    orcid: "https://orcid.org/0009-0008-1753-497X"
+repository-code: "https://github.com/cosin2077/duoflow"
+url: "https://duoflow.baserun.link"
+license: MIT
+preferred-citation:
+  type: report
+  title: "Hybrid Visual-DOM Browser Agents in Native Chrome MV3 Extensions: An Empirical Study of Evaluation, Prompt Caching, and Visual Streams"
+  authors:
+    - family-names: Huang
+      given-names: Kai
+      orcid: "https://orcid.org/0009-0008-1753-497X"
+  year: 2026
+  month: 12
+  version: "5.0.0"
+  doi: "10.5281/zenodo.25746171"
+  url: "https://doi.org/10.5281/zenodo.25746171"
+  publisher:
+    name: Zenodo
+references:
+  - type: report
+    title: "Three Paradigm Shifts in Browser and Computer Use: From RPA and Code-Act to Omni Multimodal Live Streams"
+    authors:
+      - family-names: Huang
+        given-names: Kai
+        orcid: "https://orcid.org/0009-0008-1753-497X"
+    year: 2026
+    month: 12
+    version: "5.0.0"
+    doi: "10.5281/zenodo.25746216"
+    url: "https://doi.org/10.5281/zenodo.25746216"
+    publisher:
+      name: Zenodo
