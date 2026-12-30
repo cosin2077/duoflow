@@ -16,6 +16,20 @@ export interface RemoteTaskExecutorDependencies {
   cancelExecution(taskId: string): Promise<void>;
 }
 
+function formatRemoteTaskError(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof (error as { message?: unknown }).message === "string" &&
+    (error as { message: string }).message.trim()
+  ) {
+    return (error as { message: string }).message;
+  }
+  return "Remote task execution failed";
+}
+
 export class RemoteTaskExecutor {
   constructor(private readonly dependencies: RemoteTaskExecutorDependencies) {}
 
@@ -75,10 +89,7 @@ export class RemoteTaskExecutor {
         await this.dependencies.cancelExecution(task.taskId);
         return;
       }
-      await this.dependencies.failExecution(
-        task.taskId,
-        error instanceof Error ? error.message : "Remote task execution failed",
-      );
+      await this.dependencies.failExecution(task.taskId, formatRemoteTaskError(error));
       return;
     }
     await this.dependencies.completeExecution(task.taskId);

@@ -527,3 +527,205 @@ test("sessionKey normalizes conversation.mode to session, preserves ephemeral, a
   assert.equal(loaded?.target.conversation.sessionKey, "admissions-flow-1");
   assert.equal(loaded?.target.conversation.ephemeral, true);
 });
+
+test("agent.steer 放行 waiting_model/waiting_tool 等活跃运行态并拒绝 idle", async () => {
+  const { store, endpoint } = await memoryStore();
+  await store.replaceClientEndpoints("browser", [
+    {
+      ...endpoint("tab-a", "doc-a"),
+      tab: { tabId: "tab-a", host: "example.test", url: "https://example.test/a", state: "idle" },
+    },
+  ]);
+
+  const steerIdle = await store.create({
+    action: "agent.steer",
+    target: { clientId: "browser", tabId: "tab-a", conversation: { mode: "id", id: "conv-1" } },
+    input: { text: "steer while idle" },
+  });
+  assert.equal(steerIdle.task.blockedReason, "waiting_target");
+  assert.deepEqual(await store.claimForClient("browser"), []);
+
+  for (const activeState of ["waiting_model", "waiting_tool", "waiting_document", "paused"]) {
+    await store.upsertEndpoint({
+      ...endpoint("tab-a", "doc-a"),
+      tab: {
+        tabId: "tab-a",
+        host: "example.test",
+        url: "https://example.test/a",
+        state: activeState,
+        activeConvId: "conv-1",
+      },
+    });
+    const steer = await store.create({
+      action: "agent.steer",
+      target: { clientId: "browser", tabId: "tab-a", conversation: { mode: "id", id: "conv-1" } },
+      input: { text: `steer during ${activeState}` },
+    });
+    assert.equal(steer.task.blockedReason, "", `expected ${activeState} to match agent.steer`);
+    const claimed = await store.claimForClient("browser");
+    assert.ok(
+      claimed.some((item) => item.task.taskId === steer.task.taskId),
+      `expected ${activeState} steer to be claimed`,
+    );
+  }
+});
+
+test("同会话多条 agent.run 按 FIFO 串行排队，且不阻塞 agent.steer 或其他会话", async () => {
+  const { store, endpoint, advance } = await memoryStore();
+  await store.replaceClientEndpoints("browser", [
+    {
+      ...endpoint("tab-a", "doc-a"),
+      tab: { tabId: "tab-a", host: "example.test", url: "https://example.test/a", state: "idle" },
+    },
+  ]);
+
+  // 一次性连续发送 3 条同一会话的 agent.run + 1 条不同会话的 agent.run
+  const t1 = await store.create({
+    action: "agent.run",
+    target: { clientId: "browser", tabId: "tab-a", conversation: { mode: "id", id: "conv-1" } },
+    input: { text: "turn 1" },
+  });
+  advance(10);
+  const t2 = await store.create({
+    action: "agent.run",
+    target: { clientId: "browser", tabId: "tab-a", conversation: { mode: "id", id: "conv-1" } },
+    input: { text: "turn 2" },
+  });
+  advance(10);
+  const t3 = await store.create({
+    action: "agent.run",
+    target: { clientId: "browser", tabId: "tab-a", conversation: { mode: "id", id: "conv-1" } },
+    input: { text: "turn 3" },
+  });
+  advance(10);
+  const other = await store.create({
+    action: "agent.run",
+    target: { clientId: "browser", tabId: "tab-a", conversation: { mode: "id", id: "conv-2" } },
+    input: { text: "other conv" },
+  });
+
+  // 首次 claimForClient 只能认领 conv-1 的第 1 条 + conv-2 的独立任务；t2/t3 保持 queued
+  const firstBatch = await store.claimForClient("browser");
+  assert.deepEqual(
+    firstBatch.map((item) => item.task.taskId),
+    [t1.task.taskId, other.task.taskId],
+  );
+  assert.equal((await store.get(t2.task.taskId))?.status, "queued");
+  assert.equal((await store.get(t3.task.taskId))?.status, "queued");
+
+  // t1 进入运行态，端点上报 waiting_model
+  const firstClaimed = firstBatch[0];
+  assert.ok(firstClaimed);
+  const acc1 = await store.accept(t1.task.taskId, firstClaimed.claimToken, {
+    clientId: "browser",
+    tabId: "tab-a",
+    documentId: "doc-a",
+    convId: "conv-1",
+  });
+  await store.transition(t1.task.taskId, acc1.executionToken, { sequence: 1, type: "running" });
+  advance(100);
+  await store.upsertEndpoint({
+    ...endpoint("tab-a", "doc-a"),
+    tab: {
+      tabId: "tab-a",
+      host: "example.test",
+      url: "https://example.test/a",
+      state: "waiting_model",
+      activeConvId: "conv-1",
+    },
+  });
+
+  // 中途插话 agent.steer 立即被认领，同时 t2 仍然排队不冲突
+  const steer = await store.create({
+    action: "agent.steer",
+    target: { clientId: "browser", tabId: "tab-a", conversation: { mode: "id", id: "conv-1" } },
+    input: { text: "顺便补充一点" },
+  });
+  const midBatch = await store.claimForClient("browser");
+  assert.deepEqual(
+    midBatch.map((item) => item.task.taskId),
+    [steer.task.taskId],
+  );
+  assert.equal((await store.get(t2.task.taskId))?.status, "queued");
+
+  // t1 完成（即使旧 endpoint 快照仍停留在 waiting_model），t2 立即按 FIFO 出队认领
+  advance(100);
+  await store.transition(t1.task.taskId, acc1.executionToken, {
+    sequence: 2,
+    type: "completed",
+    result: "done 1",
+  });
+  const secondBatch = await store.claimForClient("browser");
+  assert.deepEqual(
+    secondBatch.map((item) => item.task.taskId),
+    [t2.task.taskId],
+  );
+  assert.equal((await store.get(t3.task.taskId))?.status, "queued");
+
+  // t2 完成后 t3 出队
+  const secondClaimed = secondBatch[0];
+  assert.ok(secondClaimed);
+  const acc2 = await store.accept(t2.task.taskId, secondClaimed.claimToken, {
+    clientId: "browser",
+    tabId: "tab-a",
+    documentId: "doc-a",
+    convId: "conv-1",
+  });
+  await store.transition(t2.task.taskId, acc2.executionToken, { sequence: 1, type: "running" });
+  advance(100);
+  await store.transition(t2.task.taskId, acc2.executionToken, {
+    sequence: 2,
+    type: "completed",
+    result: "done 2",
+  });
+  const thirdBatch = await store.claimForClient("browser");
+  assert.deepEqual(
+    thirdBatch.map((item) => item.task.taskId),
+    [t3.task.taskId],
+  );
+});
+
+test("本地侧边栏正在运行同一会话时，远程 agent.run 等待其返回 idle 后再认领", async () => {
+  const { store, endpoint, advance } = await memoryStore();
+  await store.replaceClientEndpoints("browser", [
+    {
+      ...endpoint("tab-a", "doc-a"),
+      tab: {
+        tabId: "tab-a",
+        host: "example.test",
+        url: "https://example.test/a",
+        state: "waiting_model",
+        activeConvId: "conv-manual",
+      },
+    },
+  ]);
+
+  const queued = await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "browser",
+      tabId: "tab-a",
+      conversation: { mode: "id", id: "conv-manual" },
+    },
+    input: { text: "wait for manual run" },
+  });
+  assert.deepEqual(await store.claimForClient("browser"), []);
+  assert.equal((await store.get(queued.task.taskId))?.status, "queued");
+
+  advance(500);
+  await store.upsertEndpoint({
+    ...endpoint("tab-a", "doc-a"),
+    tab: {
+      tabId: "tab-a",
+      host: "example.test",
+      url: "https://example.test/a",
+      state: "idle",
+      activeConvId: "conv-manual",
+    },
+  });
+  const claimed = await store.claimForClient("browser");
+  assert.deepEqual(
+    claimed.map((item) => item.task.taskId),
+    [queued.task.taskId],
+  );
+});
