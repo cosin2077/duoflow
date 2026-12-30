@@ -16,6 +16,7 @@
   <a href="https://duoflow.baserun.link"><img src="https://img.shields.io/badge/Website-duoflow.baserun.link-316bfa?style=flat-square" alt="Website" /></a>
   <a href="https://github.com/cosin2077/duoflow/releases"><img src="https://img.shields.io/badge/Releases-GitHub-1c1d1f?style=flat-square" alt="GitHub Releases" /></a>
   <img src="https://img.shields.io/badge/Chrome-138%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome 138+" />
+  <a href="https://doi.org/10.5281/zenodo.25746171"><img src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25746171-0f62fe?style=flat-square" alt="Zenodo Paper 1 DOI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" /></a>
 </p>
 
@@ -24,9 +25,10 @@
 </p>
 
 > [!TIP]
-> **推荐阅读**：
-> - **GitHub Blog 长文版**：[万字长文 | 从 RPA、Code-Act 到 Skydive 与 Gemini Live：Browser Use 与 Computer Use 的三次范式转移](https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md)
-> - **微信公众号版**：[点击阅读公众号全文](https://mp.weixin.qq.com/s/vv3ZGCOfx0oB8PQTc47NMg)
+> **推荐阅读与学术预印本**：
+> - **实证系统论文（Zenodo Preprint）**：[*Hybrid Visual-DOM Browser Agents in Native Chrome MV3 Extensions*](https://doi.org/10.5281/zenodo.25746171)（DOI: `10.5281/zenodo.25746171`）
+> - **范式转变报告（Zenodo Preprint）**：[*Three Paradigm Shifts in Browser and Computer Use*](https://doi.org/10.5281/zenodo.25746216)（DOI: `10.5281/zenodo.25746216`）
+> - **中文复盘长文**：[GitHub Blog 全文](https://github.com/cosin2077/blog/blob/main/posts/01-browser-computer-use-paradigm-shift/README.md) · [微信公众号版](https://mp.weixin.qq.com/s/vv3ZGCOfx0oB8PQTc47NMg)
 
 ---
 
@@ -166,6 +168,44 @@ pnpm audit:repo     # 仓库凭据与安全审计
 pnpm branding:check # 品牌一致性校验
 pnpm website:dev    # 启动官网本地开发预览
 ```
+
+---
+
+## 学术预印本与引用（Preprints & Citation）
+
+DuoFlow 的四层评测体系、同模型 KV Cache 消融、视觉流研究以及 Browser/Computer Use 范式演进分析已以两篇开放获取（CC BY 4.0）预印本形式发布于 Zenodo：
+
+- **Paper 1（系统实证论文）**：Kai Huang (2026). *Hybrid Visual-DOM Browser Agents in Native Chrome MV3 Extensions: An Empirical Study of Evaluation, Prompt Caching, and Visual Streams*. Zenodo, v5.0.0. DOI: [`10.5281/zenodo.25746171`](https://doi.org/10.5281/zenodo.25746171)
+- **Paper 2（范式演进长报告）**：Kai Huang (2026). *Three Paradigm Shifts in Browser and Computer Use: From RPA and Code-Act to Omni Multimodal Live Streams*. Zenodo, v5.0.0. DOI: [`10.5281/zenodo.25746216`](https://doi.org/10.5281/zenodo.25746216)
+
+<details>
+<summary>展开 BibTeX 引用</summary>
+
+```bibtex
+@misc{huang2026duoflow,
+  author    = {Huang, Kai},
+  title     = {Hybrid Visual-DOM Browser Agents in Native Chrome MV3 Extensions: An Empirical Study of Evaluation, Prompt Caching, and Visual Streams},
+  year      = {2026},
+  month     = dec,
+  publisher = {Zenodo},
+  version   = {5.0.0},
+  doi       = {10.5281/zenodo.25746171},
+  url       = {https://doi.org/10.5281/zenodo.25746171}
+}
+
+@misc{huang2026paradigm,
+  author    = {Huang, Kai},
+  title     = {Three Paradigm Shifts in Browser and Computer Use: From RPA and Code-Act to Omni Multimodal Live Streams},
+  year      = {2026},
+  month     = dec,
+  publisher = {Zenodo},
+  version   = {5.0.0},
+  doi       = {10.5281/zenodo.25746216},
+  url       = {https://doi.org/10.5281/zenodo.25746216}
+}
+```
+
+</details>
 
 ---
 
