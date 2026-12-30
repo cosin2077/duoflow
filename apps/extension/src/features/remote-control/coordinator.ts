@@ -30,6 +30,7 @@ import type { AgentWorkflow } from "../agent/workflow";
 import { type BackgroundState, backgroundState } from "../runtime/background-run";
 import { cancelPersistedRun } from "../runtime/background-tab-task";
 import type { RuntimeEventBus } from "../runtime/event-bus";
+import { serverSettingsIdentity } from "../server/types";
 import {
   type DocumentBinding,
   type DocumentRegistry,
@@ -319,6 +320,8 @@ export class RemoteControlCoordinator {
   private readonly preparedTargets: PreparedRemoteTargetStore;
   private readonly executor: RemoteTaskExecutor;
   private transport: RemoteControlTransport | undefined;
+  private transportFingerprint: string | undefined;
+  private transportServerIdentity: string | undefined;
   private readonly recoveredExecutions = new Map<string, AbortController>();
   private readonly activeRemoteRuns = new Map<RunId, { taskId: string; executionToken: string }>();
   private readonly nonRemoteRuns = new Set<string>();
@@ -395,7 +398,17 @@ export class RemoteControlCoordinator {
     return this.transport !== undefined;
   }
 
-  sendTelemetryEvents(events: readonly LiveTelemetryEvent[]): boolean {
+  sendTelemetryEvents(
+    events: readonly LiveTelemetryEvent[],
+    expectedServerIdentity?: string,
+  ): boolean {
+    if (
+      expectedServerIdentity &&
+      this.transportServerIdentity &&
+      expectedServerIdentity !== this.transportServerIdentity
+    ) {
+      return false;
+    }
     return this.transport?.sendTelemetryEvents?.(events) ?? false;
   }
 
@@ -665,13 +678,16 @@ export class RemoteControlCoordinator {
   async reconcile(): Promise<void> {
     const generation = ++this.generation;
     const snapshot = await this.options.loadSettings();
+    const currentFingerprint = await remoteControlConnectionFingerprint(snapshot.services.server);
+    const currentServerIdentity = serverSettingsIdentity(snapshot.services.server);
     const authorized =
       snapshot.permissions.remoteControl.enabled &&
-      snapshot.permissions.remoteControl.connectionFingerprint ===
-        (await remoteControlConnectionFingerprint(snapshot.services.server));
+      snapshot.permissions.remoteControl.connectionFingerprint === currentFingerprint;
     if (!authorized) {
       const previous = this.transport;
       this.transport = undefined;
+      this.transportFingerprint = undefined;
+      this.transportServerIdentity = undefined;
       this.pendingRecoveryTaskIds.clear();
       this.activeRemoteRuns.clear();
       this.publishedStates.clear();
@@ -682,9 +698,20 @@ export class RemoteControlCoordinator {
       this.recoveredExecutions.clear();
       return;
     }
-    if (this.transport !== undefined && !this.transport.isStopped?.()) return;
-    if (this.transport?.isStopped?.()) {
+    if (
+      this.transport !== undefined &&
+      !this.transport.isStopped?.() &&
+      this.transportFingerprint === currentFingerprint &&
+      this.transportServerIdentity === currentServerIdentity
+    ) {
+      return;
+    }
+    if (this.transport !== undefined) {
+      const previous = this.transport;
       this.transport = undefined;
+      this.transportFingerprint = undefined;
+      this.transportServerIdentity = undefined;
+      previous.stop();
     }
     const clientId = await getOrCreateRemoteClientId(
       this.options.clientIdStorage,
@@ -695,6 +722,8 @@ export class RemoteControlCoordinator {
     if (generation !== this.generation) return;
     const transport = this.createTransport(clientId);
     this.transport = transport;
+    this.transportFingerprint = currentFingerprint;
+    this.transportServerIdentity = currentServerIdentity;
     try {
       await transport.start(async () => {
         this.pendingRecoveryTaskIds = new Set(await this.recoverState(transport));

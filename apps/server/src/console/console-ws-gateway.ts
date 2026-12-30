@@ -161,7 +161,10 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       return;
     }
     const serialized = JSON.stringify(payload);
-    if (socket.bufferedAmount + Buffer.byteLength(serialized, "utf8") > maxOutboundBufferedBytes) {
+    if (
+      socket.bufferedAmount > 0 &&
+      socket.bufferedAmount + Buffer.byteLength(serialized, "utf8") > maxOutboundBufferedBytes
+    ) {
       options.log.warn(
         { bufferedAmount: socket.bufferedAmount, limit: maxOutboundBufferedBytes },
         "Closing slow console WebSocket consumer before exceeding outbound buffer limit",
@@ -560,11 +563,13 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
                 if (!job || socket.readyState !== WebSocket.OPEN || !conn.topics.has(topic)) {
                   return;
                 }
+                // Send compact summary snapshot over shared WS; full logs/cases are fetched via HTTP
+                // and streamed incrementally via eval.log / eval.case events.
                 sendJson(socket, {
                   type: "event",
                   topic,
                   ts: now(),
-                  data: { kind: "job", job },
+                  data: { kind: "job", job: summarizeEvalJob(job) },
                 });
               })
               .catch(() => undefined);

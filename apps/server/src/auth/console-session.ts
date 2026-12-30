@@ -171,18 +171,37 @@ export function createConsoleSessionStore(
     persistPromise = run();
   };
 
+  const revokedListeners = new Set<(idHash: string) => void>();
+  const notifyRevoked = (idHash: string): void => {
+    for (const listener of revokedListeners) {
+      try {
+        listener(idHash);
+      } catch {
+        // Isolate listener failures.
+      }
+    }
+  };
+
+  const deleteSessionHash = (idHash: string, notifyEvenIfMissing = false): boolean => {
+    const deleted = sessions.delete(idHash);
+    if (deleted || notifyEvenIfMissing) {
+      notifyRevoked(idHash);
+    }
+    return deleted;
+  };
+
   const prune = (timestamp: number): boolean => {
     let changed = false;
     for (const [idHash, record] of sessions) {
       if (record.expiresAt <= timestamp) {
-        sessions.delete(idHash);
+        deleteSessionHash(idHash);
         changed = true;
       }
     }
     while (sessions.size > MAX_SESSIONS) {
       const oldestKey = sessions.keys().next().value;
       if (!oldestKey) break;
-      sessions.delete(oldestKey);
+      deleteSessionHash(oldestKey);
       changed = true;
     }
     return changed;
@@ -252,7 +271,7 @@ export function createConsoleSessionStore(
     if (!stored) return null;
     const timestamp = now();
     if (stored.expiresAt <= timestamp) {
-      sessions.delete(idHash);
+      deleteSessionHash(idHash);
       schedulePersist();
       return null;
     }
@@ -277,17 +296,6 @@ export function createConsoleSessionStore(
     };
   };
 
-  const revokedListeners = new Set<(idHash: string) => void>();
-  const notifyRevoked = (idHash: string): void => {
-    for (const listener of revokedListeners) {
-      try {
-        listener(idHash);
-      } catch {
-        // Isolate listener failures.
-      }
-    }
-  };
-
   const getByRequest = (
     request: FastifyRequest,
   ): { stored: StoredConsoleSession; session: ConsoleSessionRecord } | null =>
@@ -300,9 +308,8 @@ export function createConsoleSessionStore(
     if (!resolved) return null;
     const user = findMatchingUser(resolved.stored);
     if (!user) {
-      sessions.delete(resolved.stored.idHash);
+      deleteSessionHash(resolved.stored.idHash);
       schedulePersist();
-      notifyRevoked(resolved.stored.idHash);
       return null;
     }
     return { user, session: resolved.session };
@@ -350,16 +357,14 @@ export function createConsoleSessionStore(
       if (!stored) return false;
       const timestamp = now();
       if (stored.expiresAt <= timestamp) {
-        sessions.delete(idHash);
+        deleteSessionHash(idHash);
         schedulePersist();
-        notifyRevoked(idHash);
         return false;
       }
       const user = findMatchingUser(stored);
       if (!user) {
-        sessions.delete(idHash);
+        deleteSessionHash(idHash);
         schedulePersist();
-        notifyRevoked(idHash);
         return false;
       }
       return true;
@@ -380,10 +385,9 @@ export function createConsoleSessionStore(
       const sid = cookies[CONSOLE_SESSION_COOKIE];
       if (!sid) return;
       const idHash = hashSessionId(sid);
-      if (sessions.delete(idHash)) {
+      if (deleteSessionHash(idHash, true)) {
         schedulePersist();
       }
-      notifyRevoked(idHash);
     },
     setCookie(request, reply, session) {
       const remainingSeconds = Math.max(1, Math.round((session.expiresAt - now()) / 1000));

@@ -775,4 +775,45 @@ test("Console WS 代理信任 (M1)、重连恢复不重复步骤 (M2)、严格�
     liveRunsAfterUpload.map((r) => r.runId),
     ["run_B"],
   );
+
+  // R2-03: Simulate worker restart on run_B (new epoch run.start with seq=1 after higher seq) -> subsequent steps & run.end succeed
+  ext2.ws.send(
+    JSON.stringify({
+      type: "telemetry.events",
+      events: [
+        { runId: "run_B", seq: 6, eventType: "tool.call", ts: now + 100, data: { name: "click" } },
+        { runId: "run_B", seq: 1, eventType: "run.start", ts: now + 200 },
+        { runId: "run_B", seq: 2, eventType: "tool.call", ts: now + 250, data: { name: "read" } },
+        {
+          runId: "run_B",
+          seq: 3,
+          eventType: "run.end",
+          ts: now + 300,
+          data: { status: "completed" },
+        },
+      ],
+    }),
+  );
+  const runBEnded = await adminQueue.next(
+    (m) =>
+      m.type === "event" &&
+      m.topic === "live-runs" &&
+      (m.data as { run?: { runId?: string; status?: string } })?.run?.runId === "run_B" &&
+      (m.data as { run?: { status?: string } })?.run?.status === "completed",
+  );
+  assert.equal((runBEnded.data as { run: { status: string } }).run.status, "completed");
+
+  // R2-09: Unsubscribing last watcher clears unwatched runs so finished runs never linger as stale
+  adminWs.send(JSON.stringify({ type: "unsubscribe", topics: ["live-runs"] }));
+  await ext2.queue.next((m) => m.type === "telemetry.watch" && m.enabled === false);
+  const afterUnwatch = (
+    (
+      await app.inject({
+        method: "GET",
+        url: `${API}/console/live-runs`,
+        headers: { authorization: "Bearer secret-token" },
+      })
+    ).json() as { items: unknown[] }
+  ).items;
+  assert.equal(afterUnwatch.length, 0);
 });

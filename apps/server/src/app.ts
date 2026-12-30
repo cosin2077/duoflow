@@ -521,6 +521,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     corsOrigins: config.a2aOrigin ? [...config.corsOrigins, config.a2aOrigin] : config.corsOrigins,
     trustProxy: config.trustProxy,
     onLiveWatchChange: (username, watched) => {
+      if (!watched) {
+        tenants.get(username)?.consoleEvents.clearUnwatchedRuns();
+      }
       wsGateway.setTelemetryWatch(username, watched);
     },
   });

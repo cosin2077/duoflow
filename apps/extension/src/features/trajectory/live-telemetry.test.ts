@@ -111,9 +111,11 @@ describe("LiveTelemetryForwarder", () => {
     });
     vi.advanceTimersByTime(500);
     expect(sent).toHaveLength(1);
+    expect(forwarder.isWatched()).toBe(false);
     expect(forwarder.runIdForSession("sess_2")).toBeUndefined();
 
-    // Revoking authorization clears buffered events.
+    // New server explicitly enables watch, then revoking authorization clears buffered events.
+    forwarder.setWatched(true);
     forwarder.onRunStarted({
       run: makeRun({ id: "run_3" as AgentRun["id"], sessionId: "sess_3" as AgentRun["sessionId"] }),
       messages: [makeUserMsg("Another prompt")],
@@ -292,7 +294,7 @@ describe("LiveTelemetryForwarder", () => {
     expect(sent).toHaveLength(0);
   });
 
-  it("sanitizes URLs to origin and redacts inline secrets", () => {
+  it("sanitizes URLs to origin and redacts inline and JSON secrets (R2-02)", () => {
     expect(sanitizeUrlToOrigin("https://u:p@example.com:8443/a/b?token=123#sec")).toBe(
       "https://example.com:8443",
     );
@@ -302,5 +304,69 @@ describe("LiveTelemetryForwarder", () => {
         "Bearer abcdef1234567890 sk-abcdef1234567890 https://a.test/cb?access_token=xyz12345",
       ),
     ).toBe("[REDACTED] [REDACTED] https://a.test");
+    const redactedJson = redactTelemetryText('{"password":"hunter2","api_key":"secret999"}');
+    expect(redactedJson).not.toContain("hunter2");
+    expect(redactedJson).not.toContain("secret999");
+    expect(redactedJson).toContain('"[REDACTED]"');
+  });
+
+  it("blocks old-run events after server switch (R2-01), masks sensitive tool failure observations (R2-02), and preserves seq on approval resume (R2-03)", () => {
+    vi.useFakeTimers();
+    const sent: Array<{ batch: LiveTelemetryEvent[]; serverIdentity?: string | undefined }> = [];
+    const forwarder = new LiveTelemetryForwarder({
+      extensionVersion: "0.101.29",
+      sendEvents: (batch, serverIdentity) => {
+        sent.push({ batch, serverIdentity });
+        return true;
+      },
+      now: () => 10_000,
+      flushIntervalMs: 100,
+    });
+
+    // Authorize server A and start run_1
+    forwarder.setPolicy({ enabled: true, serverIdentity: "server-a" });
+    forwarder.setWatched(true);
+    forwarder.onRunStarted({ run: makeRun(), messages: [makeUserMsg("Start")] });
+    forwarder.onModelEvent("run_1", "model.start", { model: "gpt-5.4" });
+    forwarder.onTrajectoryEvent("run_1", "tool.result", {
+      callId: "tc_fill",
+      name: "browser_fill",
+      result: { ok: false, observation: "secret-form-value-123" },
+    });
+    vi.advanceTimersByTime(150);
+
+    // R2-02: sensitive tool failure never leaks observation into error or resultPreview
+    const fillResultEv = sent.flatMap((x) => x.batch).find((e) => e.eventType === "tool.result");
+    expect(fillResultEv?.data?.error).toBe("Tool execution failed");
+    expect(JSON.stringify(fillResultEv)).not.toContain("secret-form-value-123");
+
+    // R2-03: approval resume calls onRunStarted again -> preserves nextSeq (> 3)
+    const maxSeqBeforeResume = Math.max(...sent.flatMap((x) => x.batch).map((e) => e.seq ?? 0));
+    forwarder.onRunStarted({ run: makeRun(), messages: [makeUserMsg("Resumed")] });
+    forwarder.onModelEvent("run_1", "model.response", {
+      model: "gpt-5.4",
+      usage: { inputTokens: 10, outputTokens: 5 },
+    });
+    vi.advanceTimersByTime(150);
+    const postResumeModelEv = sent
+      .flatMap((x) => x.batch)
+      .find((e) => e.eventType === "model.response");
+    expect(postResumeModelEv?.seq).toBeGreaterThan(maxSeqBeforeResume);
+
+    // R2-01: switch to server B -> drops watched & activeRuns; old run_1 can NEVER emit again
+    const countBeforeSwitch = sent.length;
+    forwarder.setPolicy({ enabled: true, serverIdentity: "server-b" });
+    expect(forwarder.isWatched()).toBe(false);
+    expect(forwarder.isActive()).toBe(false);
+    forwarder.onModelEvent("run_1", "model.response", { model: "gpt-5.4", text: "leaked" });
+    forwarder.onRunTerminal("run_1", "completed");
+    vi.advanceTimersByTime(200);
+    expect(sent).toHaveLength(countBeforeSwitch);
+
+    // Even after server B sends telemetry.watch: true, old run_1 still cannot emit
+    forwarder.setWatched(true);
+    forwarder.onModelEvent("run_1", "model.response", { model: "gpt-5.4", text: "still leaked" });
+    vi.advanceTimersByTime(200);
+    expect(sent).toHaveLength(countBeforeSwitch);
   });
 });

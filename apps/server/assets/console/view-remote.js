@@ -106,6 +106,7 @@ const state = {
   streamStartedAt: 0,
   streamEndedAt: 0,
   streamClock: null,
+  streamTaskId: null,
   eventSource: null,
   wsTaskUnsub: null,
   wsStatusUnsub: null,
@@ -199,6 +200,12 @@ function clearPerClientState() {
 
 export function resetRemoteState() {
   closeRemoteStream();
+  if (state.wsTasksRefreshTimer) {
+    clearTimeout(state.wsTasksRefreshTimer);
+    state.wsTasksRefreshTimer = null;
+  }
+  state.activeTaskOnTerminal = null;
+  state.activeTaskTerminalHandledId = null;
   clearPerClientState();
   state.selectedClientId = null;
   state.lastRenderedClientId = null;
@@ -749,6 +756,10 @@ export function getSelectedRemoteClientId() {
   return state.selectedClientId;
 }
 
+function hasActiveRemoteStream() {
+  return Boolean(state.eventSource || state.wsTaskUnsub);
+}
+
 export function closeRemoteStream() {
   if (state.streamRaf) {
     cancelAnimationFrame(state.streamRaf);
@@ -782,6 +793,7 @@ export function closeRemoteStream() {
     }
     state.wsStatusUnsub = null;
   }
+  state.streamTaskId = null;
   if (state.streamStartedAt && !state.streamEndedAt) {
     state.streamEndedAt = Date.now();
   }
@@ -1531,7 +1543,18 @@ function scheduleTasksRefreshFromWs() {
 }
 
 function attachTaskStream(taskId, onTerminal) {
+  if (
+    state.streamStatus !== "closed" &&
+    state.streamTaskId === taskId &&
+    hasActiveRemoteStream()
+  ) {
+    if (typeof onTerminal === "function") {
+      state.activeTaskOnTerminal = onTerminal;
+    }
+    return;
+  }
   closeRemoteStream();
+  state.streamTaskId = taskId;
   state.activeTaskOnTerminal = typeof onTerminal === "function" ? onTerminal : null;
   state.activeTaskTerminalHandledId = null;
   state.streamText = "";
@@ -2485,7 +2508,7 @@ export function renderRemoteView(container, ctx, opts = {}) {
         container.querySelector("#rc-prompt")?.focus();
       });
     }
-    if (state.activeTask && isTaskActive(state.activeTask) && !state.eventSource) {
+    if (state.activeTask && isTaskActive(state.activeTask) && !hasActiveRemoteStream()) {
       const cid = selectedClient.clientId;
       attachTaskStream(state.activeTask.taskId, (doneTask) =>
         handleActiveTaskTerminal(doneTask, cid, ctx),
@@ -3708,7 +3731,7 @@ function renderRecentTasksCard(locale) {
                     state.lastContainer?.dataset.view === "remote" &&
                     Boolean(state.selectedClientId) &&
                     (state.activeTask?.taskId !== task.taskId ||
-                      !state.eventSource ||
+                      !hasActiveRemoteStream() ||
                       state.streamStatus === "closed");
                   return `
                     <div class="df-task-group ${isOpen ? "is-open" : ""}">
@@ -3801,12 +3824,10 @@ function bindRecentTasksCard(container, ctx) {
     state.offset = offset;
     ctx.onFilterChange?.();
     if (state.wsTasksRefreshTimer) {
-    clearTimeout(state.wsTasksRefreshTimer);
-    state.wsTasksRefreshTimer = null;
-  }
-  state.activeTaskOnTerminal = null;
-  state.activeTaskTerminalHandledId = null;
-  state.tasksReqSeq++;
+      clearTimeout(state.wsTasksRefreshTimer);
+      state.wsTasksRefreshTimer = null;
+    }
+    state.tasksReqSeq++;
     state.tasksLoading = false;
     state.tasksLoaded = false;
     state.tasks = [];
@@ -5366,8 +5387,6 @@ export function selectTaskScope(scope = {}) {
     clearTimeout(state.wsTasksRefreshTimer);
     state.wsTasksRefreshTimer = null;
   }
-  state.activeTaskOnTerminal = null;
-  state.activeTaskTerminalHandledId = null;
   state.tasksReqSeq++;
   state.tasksLoading = false;
   state.tasksLoaded = false;

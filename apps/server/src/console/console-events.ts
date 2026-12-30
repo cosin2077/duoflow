@@ -113,6 +113,7 @@ export interface ConsoleEventBus {
     events: readonly LiveTelemetryEvent[],
   ): void;
   markClientDisconnected(clientId: string): void;
+  clearUnwatchedRuns(): void;
   listLiveRuns(): LiveRunSummary[];
   getLiveRun(runId: string): LiveRunDetail | null;
   shutdown(): void;
@@ -454,12 +455,23 @@ export function createConsoleEventBus(options: {
         }
 
         // Deduplicate replayed numbered events (seq > 0) for an existing run.
+        // Never drop terminal `run.end`, and allow a new worker epoch (`run.start` with seq=1 and
+        // resumed !== true, e.g. after service worker restart) to reset `lastEventSeq`.
         const evSeq =
           typeof ev.seq === "number" && Number.isFinite(ev.seq) && ev.seq > 0
             ? Math.trunc(ev.seq)
             : undefined;
-        if (existed && evSeq !== undefined && evSeq <= run.lastEventSeq) {
-          if (ev.eventType !== "run.end" && run.status === "disconnected") {
+        const isNewWorkerEpochStart =
+          existed && ev.eventType === "run.start" && evSeq === 1 && data.resumed !== true;
+        if (isNewWorkerEpochStart) {
+          run.lastEventSeq = 1;
+        } else if (
+          existed &&
+          ev.eventType !== "run.end" &&
+          evSeq !== undefined &&
+          evSeq <= run.lastEventSeq
+        ) {
+          if (run.status === "disconnected") {
             run.status = "running";
             run.endedAt = null;
             run.revision += 1;
@@ -467,8 +479,7 @@ export function createConsoleEventBus(options: {
             emit({ type: "live_run.updated", run: toSummary(run, tsNow), ts: tsNow });
           }
           continue;
-        }
-        if (evSeq !== undefined && evSeq > run.lastEventSeq) {
+        } else if (evSeq !== undefined && evSeq > run.lastEventSeq) {
           run.lastEventSeq = evSeq;
         }
 
@@ -588,6 +599,12 @@ export function createConsoleEventBus(options: {
         run.lastStepSummary = "设备连接已断开";
         emit({ type: "live_run.updated", run: toSummary(run, ts), ts });
       }
+    },
+    clearUnwatchedRuns() {
+      // When no admin watcher remains, extensions stop sending telemetry. Clear cached runs so
+      // runs that finish while unwatched can never reappear as stale "running" entries; truly
+      // active runs re-populate immediately when the next watcher subscribes via telemetry.watch.
+      liveRuns.clear();
     },
     listLiveRuns() {
       pruneLiveRuns();

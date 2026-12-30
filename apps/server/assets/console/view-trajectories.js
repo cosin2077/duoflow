@@ -959,27 +959,110 @@ export function invalidateTrajectoryDetailCache(id, overwritten = false) {
   }
 }
 
+function syncLiveRunClock(runId) {
+  const isRunningSelected =
+    state.rightMode === "live" &&
+    state.selectedLiveRunId === runId &&
+    state.liveRunDetail?.runId === runId &&
+    state.liveRunDetail.status === "running" &&
+    !state.liveRunDetail._removed;
+  if (!isRunningSelected) {
+    if (state.liveRunClock) {
+      clearInterval(state.liveRunClock);
+      state.liveRunClock = null;
+    }
+    return;
+  }
+  if (state.liveRunClock) return;
+  state.liveRunClock = setInterval(() => {
+    const activeContainer = state.lastContainer;
+    if (
+      !activeContainer?.isConnected ||
+      state.rightMode !== "live" ||
+      state.selectedLiveRunId !== runId ||
+      !state.liveRunDetail ||
+      state.liveRunDetail.status !== "running" ||
+      state.liveRunDetail._removed
+    ) {
+      if (state.liveRunClock) {
+        clearInterval(state.liveRunClock);
+        state.liveRunClock = null;
+      }
+      return;
+    }
+    const durEl = activeContainer.querySelector("#tr-live-duration-val");
+    if (durEl) {
+      const elapsed = Math.max(0, Date.now() - Number(state.liveRunDetail.startedAt || Date.now()));
+      durEl.textContent = formatDuration(elapsed);
+    }
+  }, 1000);
+}
+
+function markSelectedLiveRunRemoved(finalizedTrajectoryId) {
+  // Invalidate any in-flight HTTP getLiveRun fetch so a late response cannot restore "running".
+  state.liveRunLoadSeq += 1;
+  state.liveRunLoading = false;
+  if (finalizedTrajectoryId) {
+    state.liveRunFinalizedId = finalizedTrajectoryId;
+  }
+  if (state.liveRunDetail) {
+    state.liveRunDetail = {
+      ...state.liveRunDetail,
+      _removed: true,
+      revision: Number(state.liveRunDetail.revision ?? 0) + 1,
+      status:
+        state.liveRunDetail.status === "running" && finalizedTrajectoryId
+          ? "completed"
+          : state.liveRunDetail.status,
+      endedAt: state.liveRunDetail.endedAt || Date.now(),
+      ...(finalizedTrajectoryId ? { finalizedTrajectoryId } : {}),
+    };
+  }
+  syncLiveRunClock(state.selectedLiveRunId);
+}
+
+function reconcileSelectedLiveRun(ctx) {
+  if (state.rightMode !== "live" || !state.selectedLiveRunId) return "none";
+  const runId = state.selectedLiveRunId;
+  const stillActive = (ctx?.liveRuns || []).some((r) => r.runId === runId);
+  if (stillActive) return "active";
+  const archived = (ctx?.trajectories || []).find((it) => it?.runId === runId);
+  if (archived?.id) {
+    markSelectedLiveRunRemoved(archived.id);
+    return "archived";
+  }
+  if (state.liveRunFinalizedId) {
+    markSelectedLiveRunRemoved(state.liveRunFinalizedId);
+    return "archived";
+  }
+  closeLiveRunSubscription();
+  state.selectedLiveRunId = null;
+  state.liveRunDetail = null;
+  state.liveRunFinalizedId = null;
+  state.rightMode = state.selectedId ? "inspector" : "analytics";
+  return "cleared";
+}
+
 export function handleLiveRunEventFromWs(ev, ctx) {
   if (ctx) state.lastCtx = ctx;
   const container = state.lastContainer;
+  if (ev?.kind === "snapshot") {
+    const outcome = reconcileSelectedLiveRun(state.lastCtx || ctx);
+    if (container?.isConnected && container.dataset.view === "trajectories") {
+      renderListOnly(container, state.lastCtx || ctx);
+      if (outcome !== "none") {
+        syncMobilePaneClass(container);
+        renderRightPane(container, state.lastCtx || ctx);
+      }
+    }
+    return;
+  }
   if (
     ev?.kind === "removed" &&
     state.rightMode === "live" &&
     state.selectedLiveRunId === ev.runId
   ) {
-    state.liveRunFinalizedId = ev.finalizedTrajectoryId || null;
-    if (state.liveRunDetail && state.liveRunDetail.status === "running") {
-      state.liveRunDetail = {
-        ...state.liveRunDetail,
-        status: ev.finalizedTrajectoryId ? "completed" : state.liveRunDetail.status,
-        endedAt: state.liveRunDetail.endedAt || Date.now(),
-        ...(ev.finalizedTrajectoryId ? { finalizedTrajectoryId: ev.finalizedTrajectoryId } : {}),
-      };
-    }
-    if (state.liveRunClock) {
-      clearInterval(state.liveRunClock);
-      state.liveRunClock = null;
-    }
+    markSelectedLiveRunRemoved(ev.finalizedTrajectoryId || null);
     if (container?.isConnected && container.dataset.view === "trajectories") {
       renderListOnly(container, state.lastCtx || ctx);
       renderRightPane(container, state.lastCtx || ctx);
@@ -1022,6 +1105,7 @@ function mergeLiveRunSnapshotToState(incomingRun) {
   if (!incomingRun?.runId) return;
   const existing = state.liveRunDetail;
   if (existing && existing.runId === incomingRun.runId) {
+    if (existing._removed) return;
     const existingRev = Number(existing.revision ?? 0);
     const incomingRev = Number(incomingRun.revision ?? 0);
     if (incomingRev > 0 && existingRev > 0 && incomingRev < existingRev) {
@@ -1058,16 +1142,14 @@ function mergeLiveRunSnapshotToState(incomingRun) {
   if (incomingRun.finalizedTrajectoryId) {
     state.liveRunFinalizedId = incomingRun.finalizedTrajectoryId;
   }
-  if (incomingRun.status !== "running" && state.liveRunClock) {
-    clearInterval(state.liveRunClock);
-    state.liveRunClock = null;
-  }
+  syncLiveRunClock(incomingRun.runId);
 }
 
 function applyLiveRunUpdateToState(runSummary, step) {
   if (!runSummary) return;
   const existing = state.liveRunDetail;
   if (existing && existing.runId === runSummary.runId) {
+    if (existing._removed) return;
     const existingRev = Number(existing.revision ?? 0);
     const incomingRev = Number(runSummary.revision ?? 0);
     if (incomingRev > 0 && existingRev > 0 && incomingRev < existingRev) {
@@ -1092,10 +1174,7 @@ function applyLiveRunUpdateToState(runSummary, step) {
   if (runSummary.finalizedTrajectoryId) {
     state.liveRunFinalizedId = runSummary.finalizedTrajectoryId;
   }
-  if (runSummary.status !== "running" && state.liveRunClock) {
-    clearInterval(state.liveRunClock);
-    state.liveRunClock = null;
-  }
+  syncLiveRunClock(runSummary.runId);
 }
 
 function formatLiveStatusLabel(status) {
@@ -1139,23 +1218,7 @@ function attachLiveRunSubscription(runId, container, ctx) {
     }
   });
 
-  state.liveRunClock = setInterval(() => {
-    const activeContainer = state.lastContainer || container;
-    if (
-      !activeContainer?.isConnected ||
-      state.rightMode !== "live" ||
-      state.selectedLiveRunId !== runId ||
-      !state.liveRunDetail ||
-      state.liveRunDetail.status !== "running"
-    ) {
-      return;
-    }
-    const durEl = activeContainer.querySelector("#tr-live-duration-val");
-    if (durEl) {
-      const elapsed = Math.max(0, Date.now() - Number(state.liveRunDetail.startedAt || Date.now()));
-      durEl.textContent = formatDuration(elapsed);
-    }
-  }, 1000);
+  syncLiveRunClock(runId);
 
   void api
     .getLiveRun(runId)
@@ -1296,14 +1359,11 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
     state.rightMode = "analytics";
   }
 
-  // Re-attach live run detail subscription when returning to the trajectories view.
+  // Re-attach or reconcile live run detail subscription when returning to the trajectories view.
   if (state.rightMode === "live" && state.selectedLiveRunId && !state.liveRunUnsub) {
-    const stillActive = (ctx.liveRuns || []).some((r) => r.runId === state.selectedLiveRunId);
-    if (stillActive) {
+    const outcome = reconcileSelectedLiveRun(ctx);
+    if (outcome === "active") {
       attachLiveRunSubscription(state.selectedLiveRunId, container, ctx);
-    } else if (!state.liveRunFinalizedId && !state.liveRunDetail) {
-      state.selectedLiveRunId = null;
-      state.rightMode = state.selectedId ? "inspector" : "analytics";
     }
   }
 

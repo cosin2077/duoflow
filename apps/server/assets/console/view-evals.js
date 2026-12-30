@@ -117,11 +117,14 @@ function closeJobEventSourceOnly() {
   jobStreamId = "";
 }
 
+let jobsPollIntervalMs = 0;
+
 function stopJobsPolling() {
   if (jobsPollTimer) {
     clearInterval(jobsPollTimer);
     jobsPollTimer = null;
   }
+  jobsPollIntervalMs = 0;
 }
 
 function detachEvalsWs() {
@@ -2580,28 +2583,25 @@ function syncJobsPolling(container, ctx) {
         closeEvalJobStream();
         return;
       }
-      if (status === "connected") {
-        stopJobsPolling();
-        if (meta?.isReconnect) {
-          void loadEvalJobs(container, ctx, { silent: true });
-        }
-      } else {
-        syncJobsPolling(container, ctx);
+      if (status === "connected" && meta?.isReconnect) {
+        void loadEvalJobs(container, ctx, { silent: true });
       }
+      syncJobsPolling(container, ctx);
     });
   }
-  if (consoleWs.isConnected()) {
-    stopJobsPolling();
-    return;
-  }
-  if (jobsPollTimer) return;
+  // Keep a low-frequency 30s reconciliation poll when WS is connected so runner online status
+  // and server-side timeout expirations (pruneAndExpire) never stall indefinitely.
+  const desiredIntervalMs = consoleWs.isConnected() ? 30_000 : 5_000;
+  if (jobsPollTimer && jobsPollIntervalMs === desiredIntervalMs) return;
+  stopJobsPolling();
+  jobsPollIntervalMs = desiredIntervalMs;
   jobsPollTimer = setInterval(() => {
     if (!container?.isConnected || document.visibilityState !== "visible") {
       if (!container?.isConnected) closeEvalJobStream();
       return;
     }
     void loadEvalJobs(container, ctx, { silent: true });
-  }, 5000);
+  }, desiredIntervalMs);
 }
 
 async function loadEvalJobs(container, ctx, { silent = false } = {}) {

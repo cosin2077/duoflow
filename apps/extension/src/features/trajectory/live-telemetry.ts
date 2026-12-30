@@ -23,6 +23,9 @@ const INLINE_SECRET_PATTERN =
 const INLINE_KV_SECRET_PATTERN =
   /\b((?:access|refresh|id|auth|session|csrf|api)?_?(?:token|key|secret|password|passwd|pwd|cookie|authorization|credential))\s*([=:])\s*([^\s"'&,;)}\]]{4,})/giu;
 
+const JSON_KV_SECRET_PATTERN =
+  /(["'])((?:access|refresh|id|auth|session|csrf|api)?_?(?:token|key|secret|password|passwd|pwd|cookie|authorization|credential))\1(\s*:\s*)(["'])([^"'\r\n]*)\4/giu;
+
 const INLINE_URL_PATTERN = /\bhttps?:\/\/[^\s"'<>()[\]{}]+/giu;
 
 const SENSITIVE_TOOL_NAME_PATTERN =
@@ -94,7 +97,7 @@ export interface LiveTelemetryPolicy {
 
 export interface LiveTelemetryForwarderOptions {
   readonly extensionVersion: string;
-  readonly sendEvents: (events: LiveTelemetryEvent[]) => boolean;
+  readonly sendEvents: (events: LiveTelemetryEvent[], serverIdentity?: string) => boolean;
   readonly now?: () => number;
   readonly flushIntervalMs?: number;
   /** Default authorization state before updateSettings/setPolicy is called (defaults to false). */
@@ -103,6 +106,7 @@ export interface LiveTelemetryForwarderOptions {
 
 interface ActiveRunMeta {
   runId: AgentRun["id"];
+  serverIdentity: string;
   sessionId: string;
   conversationId?: string;
   title: string;
@@ -154,6 +158,7 @@ export function redactTelemetryText(value: string, secrets: readonly string[] = 
     if (lower.startsWith("basic ")) return "Basic [REDACTED]";
     return "[REDACTED]";
   });
+  out = out.replace(JSON_KV_SECRET_PATTERN, "$1$2$1$3$4[REDACTED]$4");
   out = out.replace(INLINE_KV_SECRET_PATTERN, "$1$2[REDACTED]");
   return out;
 }
@@ -240,13 +245,10 @@ function previewToolResult(
     return typeof value === "object" ? "[redacted tool observation]" : "[REDACTED]";
   }
   if (typeof value === "string") {
-    // Avoid dumping raw webpage/DOM content from string observations; only keep short redacted summary.
+    // Never forward raw webpage/DOM/form string observations in live telemetry.
     const trimmed = value.trim();
     if (!trimmed) return undefined;
-    if (trimmed.length > 240 || /<[a-z!/]/iu.test(trimmed)) {
-      return `[observation: ${trimmed.length} chars]`;
-    }
-    return truncate(redactTelemetryText(trimmed, secrets), 200);
+    return `[observation: ${trimmed.length} chars]`;
   }
   if (typeof value !== "object" || Array.isArray(value)) {
     return Array.isArray(value) ? `[items: ${value.length}]` : undefined;
@@ -399,6 +401,9 @@ export class LiveTelemetryForwarder {
     this.authorized = nextEnabled;
 
     if (!nextEnabled || serverChanged) {
+      // On revocation or server switch, immediately drop watch state, queued events, and active run metadata
+      // so old runs can never leak to a newly configured server before that server explicitly requests watch.
+      this.watched = false;
       this.clearBufferedState(true);
       return;
     }
@@ -437,8 +442,38 @@ export class LiveTelemetryForwarder {
           ? Math.max(0, Math.trunc(run.createdAt))
           : this.now();
 
+      const existing = this.activeRuns.get(run.id);
+      if (existing && existing.serverIdentity === this.serverIdentity) {
+        // Approval resume / re-entry in the same worker: preserve monotonic nextSeq!
+        existing.sessionId = run.sessionId;
+        if (run.conversationId) existing.conversationId = run.conversationId;
+        existing.title = title;
+        if (origin) existing.origin = origin;
+        if (input.model) existing.model = truncate(input.model, 200);
+        if (run.mode) existing.mode = truncate(run.mode, 64);
+        if (run.source) existing.source = truncate(run.source, 64);
+        if (prompt) existing.prompt = prompt;
+        if (run.sessionId) {
+          this.sessionToRunId.set(run.sessionId, run.id);
+        }
+        if (this.watched) {
+          this.enqueue(
+            this.buildEvent(
+              existing,
+              "run.start",
+              this.now(),
+              { resumed: true, ...(existing.prompt ? { prompt: existing.prompt } : {}) },
+              0,
+            ),
+          );
+          this.flushNow();
+        }
+        return;
+      }
+
       const meta: ActiveRunMeta = {
         runId: run.id,
+        serverIdentity: this.serverIdentity,
         sessionId: run.sessionId,
         ...(run.conversationId ? { conversationId: run.conversationId } : {}),
         title,
@@ -480,17 +515,18 @@ export class LiveTelemetryForwarder {
   onModelEvent(runId: string, type: string, data: unknown, secrets: readonly string[] = []): void {
     try {
       if (!this.authorized) return;
+      const meta = this.activeRuns.get(runId);
+      if (!meta || meta.serverIdentity !== this.serverIdentity) return;
       const rec = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const model =
         typeof rec.model === "string" && rec.model.trim() ? truncate(rec.model, 200) : undefined;
-      const meta = this.activeRuns.get(runId);
-      if (meta && model) {
+      if (model) {
         meta.model = model;
       }
       if (!this.watched) return;
 
       const mergedSecrets = this.mergeSecrets(secrets);
-      const targetMeta = meta ?? this.fallbackMeta(runId, model);
+      const targetMeta = meta;
 
       if (type === "model.start") {
         this.enqueue(
@@ -589,12 +625,14 @@ export class LiveTelemetryForwarder {
         return;
       }
       const meta = this.activeRuns.get(runId);
-      const targetMeta = meta ?? this.fallbackMeta(runId);
+      if (!meta || meta.serverIdentity !== this.serverIdentity) return;
+      const targetMeta = meta;
       const rec = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       const callId =
         typeof rec.callId === "string" && rec.callId.trim() ? truncate(rec.callId, 128) : undefined;
       const name =
         typeof rec.name === "string" && rec.name.trim() ? truncate(rec.name, 128) : undefined;
+      const isSensitiveTool = Boolean(name && SENSITIVE_TOOL_NAME_PATTERN.test(name));
       const secrets = this.settingsSecrets;
 
       if (type === "tool.call") {
@@ -632,8 +670,11 @@ export class LiveTelemetryForwarder {
           resultObj.observation ?? resultObj.result,
           secrets,
         );
+        // Never fall back to raw observation text as error (especially for sensitive input/form/DOM tools).
         const error = !ok
-          ? extractErrorText(resultObj.error ?? resultObj.observation, secrets)
+          ? isSensitiveTool
+            ? "Tool execution failed"
+            : extractErrorText(resultObj.error, secrets)
           : undefined;
         this.enqueue(
           this.buildEvent(
@@ -657,7 +698,9 @@ export class LiveTelemetryForwarder {
       }
 
       if (type === "tool.failure") {
-        const error = extractErrorText(rec.error, secrets);
+        const error = isSensitiveTool
+          ? "Tool execution failed"
+          : extractErrorText(rec.error, secrets);
         this.enqueue(
           this.buildEvent(
             targetMeta,
@@ -689,13 +732,14 @@ export class LiveTelemetryForwarder {
           this.sessionToRunId.delete(meta.sessionId);
         }
       }
+      if (!meta || meta.serverIdentity !== this.serverIdentity) return;
       if (!this.authorized || !this.watched) return;
       const cleanedReason = reason
         ? truncate(redactTelemetryText(reason, this.settingsSecrets), MAX_ERROR_CHARS)
         : undefined;
       this.enqueue(
         this.buildEvent(
-          meta ?? this.fallbackMeta(runId),
+          meta,
           "run.end",
           this.now(),
           {
@@ -719,7 +763,7 @@ export class LiveTelemetryForwarder {
     if (!this.authorized || !this.watched || this.queue.length === 0) return;
     while (this.queue.length > 0) {
       const batch = this.queue.splice(0, MAX_BATCH_SIZE);
-      const sent = this.options.sendEvents(batch);
+      const sent = this.options.sendEvents(batch, this.serverIdentity);
       if (!sent) {
         // Transport unavailable; stop draining and drop unsent telemetry (best-effort).
         this.queue.length = 0;
@@ -777,17 +821,6 @@ export class LiveTelemetryForwarder {
   private nextSeqFor(meta: ActiveRunMeta | undefined): number | undefined {
     if (!meta) return undefined;
     return meta.nextSeq++;
-  }
-
-  private fallbackMeta(runId: string, model?: string): ActiveRunMeta {
-    return {
-      runId: runId as AgentRun["id"],
-      sessionId: "",
-      title: runId,
-      ...(model ? { model } : {}),
-      startedAt: this.now(),
-      nextSeq: 1,
-    };
   }
 
   private buildEvent(

@@ -776,15 +776,19 @@ export default defineBackground(() => {
   let activeTrajectoryRecorder: TrajectoryRecorder | undefined;
   let sendLiveTelemetryEvents: (
     events: Parameters<RemoteControlCoordinator["sendTelemetryEvents"]>[0],
+    expectedServerIdentity?: string,
   ) => boolean = () => false;
   const liveTelemetry = new LiveTelemetryForwarder({
     extensionVersion: DUOFLOW_VERSION,
-    sendEvents: (events) => sendLiveTelemetryEvents(events),
+    sendEvents: (events, serverIdentity) => sendLiveTelemetryEvents(events, serverIdentity),
   });
   let liveTelemetryWatchSeq = 0;
+  let liveTelemetrySettingsSeq = 0;
+  const initialPolicySeq = ++liveTelemetrySettingsSeq;
   void settings
     .getSnapshot()
     .then((snapshot) => {
+      if (initialPolicySeq !== liveTelemetrySettingsSeq) return;
       liveTelemetry.updateSettings(snapshot);
     })
     .catch(() => undefined);
@@ -831,6 +835,7 @@ export default defineBackground(() => {
       extensionEnabled: parsed.data.agent.extensionEnabled,
       excludedSitePatterns: parsed.data.agent.excludedSitePatterns,
     };
+    liveTelemetrySettingsSeq += 1;
     liveTelemetry.updateSettings(parsed.data);
     void nativeHttp.pruneDisallowed().catch(() => undefined);
     void trajectoryRecorder
@@ -1359,11 +1364,14 @@ export default defineBackground(() => {
         liveTelemetry.setWatched(false);
         return;
       }
+      const settingsSeq = ++liveTelemetrySettingsSeq;
       void settings
         .getSnapshot()
         .then((snapshot) => {
           if (seq !== liveTelemetryWatchSeq) return;
-          liveTelemetry.updateSettings(snapshot);
+          if (settingsSeq === liveTelemetrySettingsSeq) {
+            liveTelemetry.updateSettings(snapshot);
+          }
           liveTelemetry.setWatched(true);
         })
         .catch(() => undefined);
@@ -1674,7 +1682,8 @@ export default defineBackground(() => {
     createConversationRepository: (source) => new ConversationRepository(source),
   });
   remoteControlCoordinator.start();
-  sendLiveTelemetryEvents = (events) => remoteControlCoordinator.sendTelemetryEvents(events);
+  sendLiveTelemetryEvents = (events, serverIdentity) =>
+    remoteControlCoordinator.sendTelemetryEvents(events, serverIdentity);
   void applyManagedBootstrap(settings, chrome.storage.local, chrome.storage.managed)
     .catch((error) => {
       console.warn("[duoflow] Managed bootstrap failed", error);
