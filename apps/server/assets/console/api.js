@@ -324,4 +324,8 @@ export const api = {
     }),
   openEvalJobStream: (jobId) =>
     new EventSource(`${API_BASE}/console/evals/jobs/${encodeURIComponent(jobId)}/stream`),
+
+  // Live Running Trajectories (Phase 2)
+  listLiveRuns: () => apiRequest("/console/live-runs"),
+  getLiveRun: (runId) => apiRequest(`/console/live-runs/${encodeURIComponent(runId)}`),
 };

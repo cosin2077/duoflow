@@ -2,6 +2,7 @@ import type { FastifyRequest } from "fastify";
 import type { AuthConfig, Authenticator, AuthUser } from "../auth/auth-tenant.js";
 import type { ConsoleSessionStore } from "../auth/console-session.js";
 import type { ServerConfig } from "../config/config.js";
+import type { ConsoleEventBus } from "../console/console-events.js";
 import type { DriveAuthBrokerLike } from "../drive-auth/drive-auth-broker.js";
 import type { EvalJobStore } from "../evals/job-store.js";
 import type { FetchGateway } from "../fetch/fetch-gateway.js";
@@ -21,6 +22,7 @@ export interface TenantModules {
   readonly files: FileWorkspace;
   readonly remote: RemoteTaskStore;
   readonly evalJobs: EvalJobStore;
+  readonly consoleEvents: ConsoleEventBus;
   readonly paths: ReturnType<typeof storagePaths>;
   readonly storagePolicy: StoragePolicy;
 }

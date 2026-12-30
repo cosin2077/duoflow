@@ -35,6 +35,7 @@ import {
 } from "./view-evals.js";
 import { renderOverviewView } from "./view-overview.js";
 import {
+  applyTaskUpdateFromWs,
   closeRemoteStream,
   getSelectedRemoteClientId,
   getSelectedRemoteConvId,
@@ -50,9 +51,12 @@ import {
 } from "./view-remote.js";
 import { loadSyncData, renderSyncView, resetSyncState } from "./view-sync.js";
 import {
+  closeLiveRunSubscription,
   focusTrajectorySearch,
   getSelectedTrajectoryId,
   getTrajectoryFilters,
+  handleLiveRunEventFromWs,
+  invalidateTrajectoryDetailCache,
   refreshTrajectoryDetails,
   renderTrajectoriesView,
   resetTrajectoriesState,
@@ -60,6 +64,7 @@ import {
   setTrajectoryFilters,
   stepTrajectorySelection,
 } from "./view-trajectories.js";
+import { consoleWs } from "./ws-client.js";
 
 const appEl = document.getElementById("app");
 const logoHref =
@@ -88,6 +93,8 @@ const store = {
   clients: [],
   allClients: [],
   trajectories: [],
+  liveRuns: [],
+  wsStatus: "offline",
   refreshing: false,
   traceId: "",
   lastDataSignature: "",
@@ -97,6 +104,9 @@ const store = {
 
 let pollTimer = null;
 let syncLabelTimer = null;
+let wsUnsubs = [];
+let wsClientsRefreshTimer = null;
+let wsOverviewRefreshTimer = null;
 let shellMounted = false;
 let loginMounted = false;
 let pendingLoginLocaleRebuild = false;
@@ -369,7 +379,10 @@ window.addEventListener("hashchange", () => {
   }
 });
 
-/* ==================== Polling & Data ==================== */
+/* ==================== Polling & Realtime WS ==================== */
+const POLL_INTERVAL_FALLBACK_MS = 6_000;
+const POLL_INTERVAL_WS_RECONCILE_MS = 60_000;
+
 function stopPolling() {
   if (pollTimer) {
     clearInterval(pollTimer);
@@ -383,6 +396,9 @@ function stopPolling() {
 
 function startPolling() {
   stopPolling();
+  const intervalMs = consoleWs.isConnected()
+    ? POLL_INTERVAL_WS_RECONCILE_MS
+    : POLL_INTERVAL_FALLBACK_MS;
   pollTimer = setInterval(() => {
     if (
       document.visibilityState === "visible" &&
@@ -392,12 +408,239 @@ function startPolling() {
     ) {
       void refreshLiveData(false);
     }
-  }, 6000);
+  }, intervalMs);
   syncLabelTimer = setInterval(() => {
-    if (shellMounted && store.lastSyncedAt && store.pollErrors.length === 0) {
+    if (
+      shellMounted &&
+      (store.lastSyncedAt || consoleWs.isConnected()) &&
+      store.pollErrors.length === 0
+    ) {
       patchSyncFreshness();
     }
   }, 5000);
+}
+
+function sortLiveRuns(items) {
+  return [...items].sort((a, b) => {
+    const aRunning = a?.status === "running" ? 1 : 0;
+    const bRunning = b?.status === "running" ? 1 : 0;
+    if (aRunning !== bRunning) return bRunning - aRunning;
+    return Number(b?.startedAt || 0) - Number(a?.startedAt || 0);
+  });
+}
+
+function scheduleClientsRefreshFromWs() {
+  if (wsClientsRefreshTimer) return;
+  wsClientsRefreshTimer = setTimeout(() => {
+    wsClientsRefreshTimer = null;
+    if (!store.auth?.authenticated) return;
+    const gen = authGeneration;
+    void Promise.allSettled([
+      api.overview(),
+      api.listConsoleClients(),
+      ["remote", "tasks"].includes(store.view) ? refreshTasks() : null,
+    ]).then(([ovRes, cliRes]) => {
+      if (gen !== authGeneration || !store.auth?.authenticated) return;
+      let changed = false;
+      if (ovRes.status === "fulfilled") {
+        store.overview = ovRes.value;
+        changed = true;
+      }
+      if (cliRes.status === "fulfilled") {
+        const rawClients = Array.isArray(cliRes.value?.clients)
+          ? cliRes.value.clients.filter((c) => c && typeof c === "object")
+          : [];
+        store.allClients = rawClients;
+        store.clients = rawClients.filter((c) => !c.archived);
+        changed = true;
+      }
+      if (changed && shellMounted) {
+        store.lastSyncedAt = Date.now();
+        store.lastDataSignature = computeDataSignature(
+          store.overview,
+          store.allClients,
+          store.trajectories,
+        );
+        patchShellBadges();
+        patchSyncFreshness();
+        if (
+          ["overview", "remote", "agents", "tasks", "collaboration", "access"].includes(store.view)
+        ) {
+          renderCurrentView({ isPoll: true, animate: false });
+        }
+      }
+    });
+  }, 200);
+}
+
+function scheduleOverviewRefreshFromWs() {
+  if (wsOverviewRefreshTimer) return;
+  wsOverviewRefreshTimer = setTimeout(() => {
+    wsOverviewRefreshTimer = null;
+    if (!store.auth?.authenticated) return;
+    const gen = authGeneration;
+    void api
+      .overview()
+      .then((ov) => {
+        if (gen !== authGeneration || !store.auth?.authenticated) return;
+        store.overview = ov;
+        store.lastSyncedAt = Date.now();
+        patchShellBadges();
+        patchSyncFreshness();
+        if (store.view === "overview") {
+          renderCurrentView({ isPoll: true, animate: false });
+        }
+      })
+      .catch(() => undefined);
+  }, 280);
+}
+
+function stopRealtimeSession() {
+  if (wsClientsRefreshTimer) {
+    clearTimeout(wsClientsRefreshTimer);
+    wsClientsRefreshTimer = null;
+  }
+  if (wsOverviewRefreshTimer) {
+    clearTimeout(wsOverviewRefreshTimer);
+    wsOverviewRefreshTimer = null;
+  }
+  for (const unsub of wsUnsubs) {
+    try {
+      unsub();
+    } catch {
+      // ignore
+    }
+  }
+  wsUnsubs = [];
+  consoleWs.disconnect();
+  store.wsStatus = "offline";
+  store.liveRuns = [];
+}
+
+function startRealtimeSession() {
+  stopRealtimeSession();
+  const gen = authGeneration;
+
+  wsUnsubs.push(
+    consoleWs.onStatusChange((status, meta) => {
+      if (gen !== authGeneration || !store.auth?.authenticated) return;
+      store.wsStatus = status;
+      startPolling();
+      if (shellMounted) patchSyncFreshness();
+      if (status === "connected" && meta?.isReconnect) {
+        void refreshLiveData(false);
+      }
+    }),
+  );
+
+  wsUnsubs.push(
+    consoleWs.subscribe("clients", () => {
+      if (gen !== authGeneration || !store.auth?.authenticated) return;
+      scheduleClientsRefreshFromWs();
+    }),
+  );
+
+  wsUnsubs.push(
+    consoleWs.subscribe("tasks", (ev) => {
+      if (gen !== authGeneration || !store.auth?.authenticated) return;
+      if (
+        ev?.task &&
+        (ev.kind === "created" || ev.kind === "updated" || ev.kind === "cancel_requested")
+      ) {
+        applyTaskUpdateFromWs(ev.task);
+        store.lastSyncedAt = Date.now();
+        scheduleOverviewRefreshFromWs();
+        if (shellMounted && ["tasks", "remote", "collaboration"].includes(store.view)) {
+          renderCurrentView({ isPoll: true, animate: false });
+        }
+      }
+    }),
+  );
+
+  wsUnsubs.push(
+    consoleWs.subscribe("trajectories", (ev) => {
+      if (gen !== authGeneration || !store.auth?.authenticated) return;
+      if (ev?.kind === "upserted" && ev.item) {
+        const item = ev.item;
+        const prevLen = store.trajectories.length;
+        const existed = store.trajectories.some((it) => it.id === item.id);
+        const nextList = [item, ...store.trajectories.filter((it) => it.id !== item.id)]
+          .sort((a, b) => Number(b.receivedAt || 0) - Number(a.receivedAt || 0))
+          .slice(0, 500);
+        store.trajectories = nextList;
+        if (
+          !existed &&
+          store.overview?.trajectories &&
+          typeof store.overview.trajectories.total === "number"
+        ) {
+          store.overview.trajectories.total = Math.max(
+            prevLen + 1,
+            store.overview.trajectories.total + 1,
+          );
+        }
+        store.lastSyncedAt = Date.now();
+        store.lastDataSignature = computeDataSignature(
+          store.overview,
+          store.allClients,
+          store.trajectories,
+        );
+        invalidateTrajectoryDetailCache(item.id, Boolean(ev.overwritten));
+        scheduleOverviewRefreshFromWs();
+        if (shellMounted) {
+          patchShellBadges();
+          patchSyncFreshness();
+          if (store.view === "trajectories" || store.view === "overview") {
+            renderCurrentView({ isPoll: true, animate: false });
+          }
+        }
+      } else if (ev?.kind === "deleted" && ev.id) {
+        const before = store.trajectories.length;
+        store.trajectories = store.trajectories.filter((it) => it.id !== ev.id);
+        if (
+          store.trajectories.length < before &&
+          store.overview?.trajectories &&
+          typeof store.overview.trajectories.total === "number"
+        ) {
+          store.overview.trajectories.total = Math.max(0, store.overview.trajectories.total - 1);
+        }
+        store.lastSyncedAt = Date.now();
+        scheduleOverviewRefreshFromWs();
+        if (shellMounted) {
+          patchShellBadges();
+          patchSyncFreshness();
+          if (store.view === "trajectories" || store.view === "overview") {
+            renderCurrentView({ isPoll: true, animate: false });
+          }
+        }
+      }
+    }),
+  );
+
+  wsUnsubs.push(
+    consoleWs.subscribe("live-runs", (ev) => {
+      if (gen !== authGeneration || !store.auth?.authenticated) return;
+      if (ev?.kind === "snapshot") {
+        store.liveRuns = sortLiveRuns(Array.isArray(ev.items) ? ev.items : []);
+      } else if (ev?.kind === "updated" && ev.run) {
+        store.liveRuns = sortLiveRuns([
+          ev.run,
+          ...store.liveRuns.filter((r) => r.runId !== ev.run.runId),
+        ]);
+      } else if (ev?.kind === "removed" && ev.runId) {
+        store.liveRuns = store.liveRuns.filter((r) => r.runId !== ev.runId);
+      } else {
+        return;
+      }
+      if (shellMounted) {
+        patchShellBadges();
+        if (store.view === "trajectories") {
+          handleLiveRunEventFromWs(ev, buildViewCtx());
+        }
+      }
+    }),
+  );
+
+  consoleWs.connect();
 }
 
 function setRefreshingState(active) {
@@ -702,6 +945,9 @@ function navigate(nextView, opts = {}) {
     releaseEvalDrawerTrap();
     closeEvalJobStream();
   }
+  if (nextView !== "trajectories" && store.view === "trajectories") {
+    closeLiveRunSubscription();
+  }
   if ((viewChanged || opts.fromHash) && ["tasks", "remote"].includes(nextView))
     selectTaskScope(opts.taskScope);
   store.traceId = nextView === "collaboration" ? opts.taskScope?.task || "" : "";
@@ -756,7 +1002,9 @@ function navigate(nextView, opts = {}) {
 function resetAuthenticatedSessionState({ loginError = "", loginErrorKey = "" } = {}) {
   authGeneration += 1;
   stopPolling();
+  stopRealtimeSession();
   closeRemoteStream();
+  closeLiveRunSubscription();
   closeCommandPalette(false);
   closeShortcutsModal(false);
   dismissAllDialogs();
@@ -944,6 +1192,7 @@ function mountLoginShell(opts = {}) {
         setEvalRouteState(initialRoute.evalRoute);
       }
       syncHashFromState(true);
+      startRealtimeSession();
       startPolling();
       await refreshLiveData(false);
     } catch (err) {
@@ -1382,7 +1631,9 @@ function bindShellEvents() {
     setButtonBusy(btn, true);
     authGeneration += 1;
     stopPolling();
+    stopRealtimeSession();
     closeRemoteStream();
+    closeLiveRunSubscription();
     try {
       await api.logout();
     } catch {
@@ -1433,8 +1684,11 @@ function patchShellBadges() {
     remoteNavBtn.setAttribute("title", `${t("nav.remote")} (${remoteCountText})`);
   }
   const trajBadge = document.getElementById("df-badge-traj");
+  const activeLiveCount = store.liveRuns.filter((r) => r.status === "running").length;
   if (trajBadge) {
-    trajBadge.textContent = String(trajTotal);
+    trajBadge.textContent =
+      activeLiveCount > 0 ? `${activeLiveCount} · ${trajTotal}` : String(trajTotal);
+    trajBadge.className = `df-nav-badge ${activeLiveCount > 0 ? "is-live" : ""}`;
   }
   const trajNavBtn = document.querySelector('[data-nav="trajectories"]');
   if (trajNavBtn) {
@@ -1485,6 +1739,17 @@ function patchSyncFreshness() {
       el.hidden = false;
       el.className = "df-sync-meta is-error";
       el.textContent = `${t("common.syncPaused")} · ${t("common.retry")}`;
+    } else if (consoleWs.isConnected()) {
+      el.hidden = false;
+      el.className = "df-sync-meta is-live";
+      const rel = store.lastSyncedAt
+        ? ` · ${formatRelativeTime(store.lastSyncedAt, getLocale())}`
+        : "";
+      el.innerHTML = `<span class="df-ws-dot" aria-hidden="true"></span><span>${esc(t("common.wsLive"))}${esc(rel)}</span>`;
+    } else if (store.wsStatus === "reconnecting") {
+      el.hidden = false;
+      el.className = "df-sync-meta";
+      el.innerHTML = `<span class="df-ws-dot is-reconnecting" aria-hidden="true"></span><span>${esc(t("common.wsReconnecting"))}</span>`;
     } else if (store.lastSyncedAt) {
       el.hidden = false;
       el.className = "df-sync-meta";
@@ -1508,12 +1773,8 @@ function patchSyncFreshness() {
   }
 }
 
-function renderCurrentView({ isPoll = false, animate = false } = {}) {
-  const content = document.getElementById("df-view-root");
-  if (!content) return;
-  content.dataset.view = store.view;
-
-  const ctx = {
+function buildViewCtx() {
+  return {
     get overview() {
       return store.overview;
     },
@@ -1526,6 +1787,13 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
     get trajectories() {
       return store.trajectories;
     },
+    get liveRuns() {
+      return store.liveRuns;
+    },
+    get wsStatus() {
+      return store.wsStatus;
+    },
+    consoleWs,
     getClients: () => store.clients,
     navigate,
     refreshAll: () => refreshLiveData(true),
@@ -1562,6 +1830,14 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
     onEvalRouteChange: (push = false) => syncHashFromState(!push),
     onFilterChange: () => syncHashFromState(true),
   };
+}
+
+function renderCurrentView({ isPoll = false, animate = false } = {}) {
+  const content = document.getElementById("df-view-root");
+  if (!content) return;
+  content.dataset.view = store.view;
+
+  const ctx = buildViewCtx();
 
   if (animate) {
     content.classList.remove("df-view-enter");
@@ -2215,7 +2491,7 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-setUnauthorizedHandler(() => {
+const handleAuthExpired = () => {
   const wasAuthenticated = Boolean(store.auth?.authenticated);
   // Idempotent guard: concurrent 401s (e.g. parallel polls or SSE reconcile) must not wipe the expired banner!
   if (!wasAuthenticated && loginMounted) return;
@@ -2224,7 +2500,10 @@ setUnauthorizedHandler(() => {
     loginErrorKey: wasAuthenticated ? "error.sessionExpired" : "",
   });
   renderLogin("auto");
-});
+};
+
+setUnauthorizedHandler(handleAuthExpired);
+consoleWs.setAuthFailureHandler(handleAuthExpired);
 
 /* ==================== Boot ==================== */
 async function boot() {
@@ -2252,6 +2531,7 @@ async function boot() {
         setEvalRouteState(initialRoute.evalRoute);
       }
       syncHashFromState(true);
+      startRealtimeSession();
       startPolling();
       await refreshLiveData(false);
     } else {

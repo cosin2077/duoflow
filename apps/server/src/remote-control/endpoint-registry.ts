@@ -10,7 +10,7 @@ export interface EndpointRegistry {
   upsert(endpoint: RemoteEndpoint): void;
   replaceClient(clientId: string, nextEndpoints: RemoteEndpoint[]): void;
   touchClient(clientId: string): void;
-  sweep(): void;
+  sweep(): number;
   closed(): boolean;
   all(): RemoteEndpoint[];
   disconnect(clientId: string, tabId?: string, documentId?: string): void;
@@ -24,7 +24,8 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
   const documents = new Map<string, { sequence: number; documentId: string; seenAt: number }>();
   let closed = false;
   const key = (endpoint: RemoteEndpoint) => JSON.stringify([endpoint.clientId, endpoint.tab.tabId]);
-  const sweep = () => {
+  const sweep = (): number => {
+    let removed = 0;
     for (const [id, document] of documents) {
       if (!endpoints.has(id) && now() - document.seenAt > ENDPOINT_TTL) documents.delete(id);
     }
@@ -32,8 +33,10 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
       if (now() - endpoint.updatedAt > ENDPOINT_TTL) {
         endpoints.delete(id);
         polls.get(id)?.abort();
+        removed += 1;
       }
     }
+    return removed;
   };
   const begin = (endpoint: RemoteEndpoint, signal?: AbortSignal) => {
     sweep();

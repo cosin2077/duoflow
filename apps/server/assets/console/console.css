@@ -9105,3 +9105,177 @@ h6.df-md-h {
     bottom: 10px;
   }
 }
+
+/* ==================== Console WebSocket & Live Running Trajectories ==================== */
+.df-sync-meta.is-live {
+  color: var(--text-2);
+}
+
+.df-ws-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--green);
+  margin-right: 5px;
+  vertical-align: middle;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 55%, transparent);
+  animation: df-live-pulse 2s ease-out infinite;
+}
+
+.df-ws-dot.is-reconnecting {
+  background: var(--amber);
+  animation: none;
+}
+
+@keyframes df-live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.df-live-runs-section {
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--green) 5%, var(--bg-panel));
+  padding: 6px 0 4px;
+}
+
+.df-live-runs-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--green);
+}
+
+.df-live-run-row {
+  border-left: 2px solid var(--green);
+}
+
+.df-live-run-row.is-terminal {
+  border-left-color: var(--text-3);
+}
+
+.df-live-run-step-preview {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.df-live-inspector {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.df-live-inspector-head {
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.df-live-inspector-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.df-live-inspector-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.df-live-finalized-banner {
+  margin: 12px 20px 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--green) 35%, var(--border));
+  background: color-mix(in srgb, var(--green) 10%, var(--bg-panel));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.df-live-steps-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.df-live-step-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+
+.df-live-step-card.is-error {
+  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
+}
+
+.df-live-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+  flex-wrap: wrap;
+}
+
+.df-live-step-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.df-live-step-pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs, 4px);
+  background: var(--bg-code, var(--bg-base));
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .df-ws-dot {
+    animation: none;
+  }
+}

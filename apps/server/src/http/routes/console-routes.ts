@@ -31,6 +31,7 @@ const STATIC_ASSET_TYPES: Readonly<Record<string, string>> = {
   "console.css": "text/css; charset=utf-8",
   "app.js": "application/javascript; charset=utf-8",
   "api.js": "application/javascript; charset=utf-8",
+  "ws-client.js": "application/javascript; charset=utf-8",
   "i18n.js": "application/javascript; charset=utf-8",
   "utils.js": "application/javascript; charset=utf-8",
   "markdown.js": "application/javascript; charset=utf-8",
@@ -832,6 +833,46 @@ export async function registerConsoleRoutes(
           ? { hasIssues: request.query.hasIssues === "true" }
           : {}),
       });
+    },
+  );
+
+  // Live running trajectories snapshot & detail (Phase 2).
+  api.get(
+    `${apiMount}/console/live-runs`,
+    {
+      schema: {
+        hide: true,
+      },
+    },
+    async (request) => {
+      const tenant = context.getTenant(request);
+      return {
+        ok: true,
+        items: tenant.consoleEvents.listLiveRuns(),
+      };
+    },
+  );
+
+  api.get(
+    `${apiMount}/console/live-runs/:runId`,
+    {
+      schema: {
+        hide: true,
+        params: z.object({
+          runId: z.string().trim().min(1).max(200),
+        }),
+      },
+    },
+    async (request) => {
+      const tenant = context.getTenant(request);
+      const run = tenant.consoleEvents.getLiveRun(request.params.runId);
+      if (!run) {
+        throw new AppError(404, "LIVE_RUN_NOT_FOUND", "指定的运行中轨迹不存在或已结束");
+      }
+      return {
+        ok: true,
+        run,
+      };
     },
   );
 }

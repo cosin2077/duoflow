@@ -465,6 +465,36 @@ export const RemoteWsRpcMethodSchema = z.enum([
 ]);
 export type RemoteWsRpcMethod = z.infer<typeof RemoteWsRpcMethodSchema>;
 
+export const LiveTelemetryEventTypeSchema = z.enum([
+  "run.start",
+  "model.request",
+  "model.response",
+  "model.failure",
+  "tool.call",
+  "tool.result",
+  "tool.failure",
+  "run.end",
+]);
+export type LiveTelemetryEventType = z.infer<typeof LiveTelemetryEventTypeSchema>;
+
+export const LiveTelemetryEventSchema = z
+  .object({
+    runId: RemoteIdSchema,
+    conversationId: RemoteIdSchema.optional(),
+    title: z.string().max(300).optional(),
+    origin: z.string().max(500).optional(),
+    siteUrl: z.string().max(1000).optional(),
+    model: z.string().max(200).optional(),
+    mode: z.string().max(64).optional(),
+    source: z.string().max(64).optional(),
+    extensionVersion: z.string().max(64).optional(),
+    eventType: LiveTelemetryEventTypeSchema,
+    ts: TimestampSchema,
+    data: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+export type LiveTelemetryEvent = z.infer<typeof LiveTelemetryEventSchema>;
+
 export const RemoteWsServerMessageSchema = z.discriminatedUnion("type", [
   z
     .object({
@@ -494,6 +524,12 @@ export const RemoteWsServerMessageSchema = z.discriminatedUnion("type", [
       requestId: RemoteIdSchema,
       method: RemoteWsRpcMethodSchema,
       params: z.record(z.string(), z.unknown()).default({}),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("telemetry.watch"),
+      enabled: z.boolean(),
     })
     .strict(),
   z

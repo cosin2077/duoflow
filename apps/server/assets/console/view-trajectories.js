@@ -64,6 +64,7 @@ import {
   showToast,
   statusPillClass,
 } from "./utils.js";
+import { consoleWs } from "./ws-client.js";
 
 const MAX_DETAIL_CACHE_ENTRIES = 8;
 const TIMELINE_INITIAL_ITEMS = 36;
@@ -119,8 +120,16 @@ const state = {
   triageStatus: "",
   sortBy: "newest", // newest | duration | tokens | failures | cacheAsc
   filtersExpanded: false,
-  // Right-pane mode: "analytics" | "inspector" | "compare"
+  // Right-pane mode: "analytics" | "inspector" | "compare" | "live"
   rightMode: "analytics",
+  selectedLiveRunId: null,
+  liveRunDetail: null,
+  liveRunLoading: false,
+  liveRunError: "",
+  liveRunFinalizedId: null,
+  liveRunUnsub: null,
+  liveRunClock: null,
+  liveRunLoadSeq: 0,
   analyticsDays: 0,
   analyticsData: null,
   analyticsLoading: false,
@@ -200,7 +209,23 @@ function clearInspectorRegistries() {
   state.timelineRenderedCount = 0;
 }
 
+export function closeLiveRunSubscription() {
+  if (state.liveRunUnsub) {
+    try {
+      state.liveRunUnsub();
+    } catch {
+      // ignore
+    }
+    state.liveRunUnsub = null;
+  }
+  if (state.liveRunClock) {
+    clearInterval(state.liveRunClock);
+    state.liveRunClock = null;
+  }
+}
+
 export function resetTrajectoriesState() {
+  closeLiveRunSubscription();
   clearTimeout(state.skeletonTimer);
   state.skeletonTimer = null;
   clearTimeout(state.searchDebounceTimer);
@@ -217,6 +242,12 @@ export function resetTrajectoriesState() {
   state.sortBy = "newest";
   state.filtersExpanded = false;
   state.rightMode = "analytics";
+  state.selectedLiveRunId = null;
+  state.liveRunDetail = null;
+  state.liveRunLoading = false;
+  state.liveRunError = "";
+  state.liveRunFinalizedId = null;
+  state.liveRunLoadSeq += 1;
   state.analyticsDays = 0;
   state.analyticsData = null;
   state.analyticsLoading = false;
@@ -252,6 +283,12 @@ export function resetTrajectoriesState() {
 
 export function selectTrajectoryId(id) {
   const next = id || null;
+  if (next) {
+    closeLiveRunSubscription();
+    state.selectedLiveRunId = null;
+    state.liveRunDetail = null;
+    state.liveRunFinalizedId = null;
+  }
   if (state.selectedId !== next) {
     state.selectedId = next;
     state.timelineFilter = "all";
@@ -902,6 +939,284 @@ function hasAnyActiveFilter() {
   );
 }
 
+export function invalidateTrajectoryDetailCache(id, overwritten = false) {
+  if (!id) return;
+  if (overwritten) {
+    state.detailCache.delete(id);
+    state.errorCache.delete(id);
+    state.revisions.delete(id);
+    if (
+      state.rightMode === "inspector" &&
+      state.selectedId === id &&
+      state.lastContainer?.isConnected
+    ) {
+      void loadDetail(id, true);
+    }
+  }
+}
+
+export function handleLiveRunEventFromWs(ev, ctx) {
+  if (ctx) state.lastCtx = ctx;
+  const container = state.lastContainer;
+  if (
+    ev?.kind === "removed" &&
+    state.rightMode === "live" &&
+    state.selectedLiveRunId === ev.runId
+  ) {
+    state.liveRunFinalizedId = ev.finalizedTrajectoryId || null;
+    if (state.liveRunDetail && state.liveRunDetail.status === "running") {
+      state.liveRunDetail = {
+        ...state.liveRunDetail,
+        status: ev.finalizedTrajectoryId ? "completed" : state.liveRunDetail.status,
+        endedAt: state.liveRunDetail.endedAt || Date.now(),
+        ...(ev.finalizedTrajectoryId ? { finalizedTrajectoryId: ev.finalizedTrajectoryId } : {}),
+      };
+    }
+    if (state.liveRunClock) {
+      clearInterval(state.liveRunClock);
+      state.liveRunClock = null;
+    }
+    if (container?.isConnected && container.dataset.view === "trajectories") {
+      renderListOnly(container, state.lastCtx || ctx);
+      renderRightPane(container, state.lastCtx || ctx);
+    }
+    return;
+  }
+  if (
+    ev?.kind === "updated" &&
+    state.rightMode === "live" &&
+    state.selectedLiveRunId === ev.run?.runId
+  ) {
+    applyLiveRunUpdateToState(ev.run, ev.step);
+    if (container?.isConnected && container.dataset.view === "trajectories") {
+      renderListOnly(container, state.lastCtx || ctx);
+      renderRightPane(container, state.lastCtx || ctx);
+    }
+    return;
+  }
+  if (container?.isConnected && container.dataset.view === "trajectories") {
+    const splitRoot = container.querySelector("#tr-split-root");
+    if (splitRoot) {
+      const hasAny =
+        (state.lastCtx?.trajectories?.length || 0) > 0 ||
+        (state.lastCtx?.liveRuns?.length || 0) > 0;
+      splitRoot.classList.toggle("is-empty-dataset", !hasAny);
+    }
+    renderListOnly(container, state.lastCtx || ctx);
+  }
+}
+
+function applyLiveRunUpdateToState(runSummary, step) {
+  if (!runSummary) return;
+  const existing = state.liveRunDetail;
+  const prevSteps =
+    existing && existing.runId === runSummary.runId && Array.isArray(existing.steps)
+      ? existing.steps
+      : [];
+  let nextSteps = prevSteps;
+  if (step && step.id && !prevSteps.some((s) => s.id === step.id)) {
+    nextSteps = [...prevSteps, step];
+    if (nextSteps.length > 120) {
+      nextSteps = nextSteps.slice(nextSteps.length - 120);
+    }
+  }
+  state.liveRunDetail = {
+    ...runSummary,
+    steps: nextSteps,
+  };
+  if (runSummary.finalizedTrajectoryId) {
+    state.liveRunFinalizedId = runSummary.finalizedTrajectoryId;
+  }
+  if (runSummary.status !== "running" && state.liveRunClock) {
+    clearInterval(state.liveRunClock);
+    state.liveRunClock = null;
+  }
+}
+
+function formatLiveStatusLabel(status) {
+  if (status === "running") return t("traj.liveStatusRunning");
+  if (status === "completed") return t("traj.liveStatusCompleted");
+  if (status === "failed") return t("traj.liveStatusFailed");
+  if (status === "aborted") return t("traj.liveStatusAborted");
+  if (status === "disconnected") return t("traj.liveStatusDisconnected");
+  return String(status || "");
+}
+
+function liveStatusPillClass(status) {
+  if (status === "running") return "df-pill-green";
+  if (status === "completed") return "df-pill-blue";
+  if (status === "failed") return "df-pill-red";
+  if (status === "aborted" || status === "disconnected") return "df-pill-amber";
+  return "";
+}
+
+function openLiveRun(runId, container, ctx) {
+  if (!runId) return;
+  closeLiveRunSubscription();
+  state.selectedLiveRunId = runId;
+  state.selectedId = null;
+  state.rightMode = "live";
+  state.liveRunError = "";
+  const listSummary = (ctx?.liveRuns || []).find((r) => r.runId === runId) || null;
+  state.liveRunDetail = listSummary ? { ...listSummary, steps: [] } : null;
+  state.liveRunFinalizedId = listSummary?.finalizedTrajectoryId || null;
+  state.liveRunLoading = true;
+  state.mobilePane = "detail";
+  syncMobilePaneClass(container);
+  updateModeButtons(container);
+  renderListOnly(container, ctx);
+  renderRightPane(container, ctx);
+
+  const seq = ++state.liveRunLoadSeq;
+  state.liveRunUnsub = consoleWs.subscribe(`live-run:${runId}`, (ev) => {
+    if (state.rightMode !== "live" || state.selectedLiveRunId !== runId) return;
+    if (ev?.kind === "snapshot" && ev.run) {
+      state.liveRunDetail = ev.run;
+      state.liveRunLoading = false;
+      state.liveRunError = "";
+      if (ev.run.finalizedTrajectoryId) {
+        state.liveRunFinalizedId = ev.run.finalizedTrajectoryId;
+      }
+      renderRightPane(container, state.lastCtx || ctx);
+    } else if (ev?.kind === "updated" && ev.run) {
+      applyLiveRunUpdateToState(ev.run, ev.step);
+      state.liveRunLoading = false;
+      renderRightPane(container, state.lastCtx || ctx);
+    } else if (ev?.kind === "removed") {
+      handleLiveRunEventFromWs(ev, state.lastCtx || ctx);
+    }
+  });
+
+  state.liveRunClock = setInterval(() => {
+    if (
+      state.rightMode !== "live" ||
+      state.selectedLiveRunId !== runId ||
+      !state.liveRunDetail ||
+      state.liveRunDetail.status !== "running"
+    ) {
+      return;
+    }
+    const durEl = container.querySelector("#tr-live-duration-val");
+    if (durEl) {
+      const elapsed = Math.max(0, Date.now() - Number(state.liveRunDetail.startedAt || Date.now()));
+      durEl.textContent = formatDuration(elapsed);
+    }
+  }, 1000);
+
+  void api
+    .getLiveRun(runId)
+    .then((res) => {
+      if (seq !== state.liveRunLoadSeq || state.selectedLiveRunId !== runId) return;
+      state.liveRunLoading = false;
+      if (res?.run) {
+        state.liveRunDetail = res.run;
+        if (res.run.finalizedTrajectoryId) {
+          state.liveRunFinalizedId = res.run.finalizedTrajectoryId;
+        }
+      }
+      if (state.lastContainer?.isConnected && state.rightMode === "live") {
+        renderRightPane(state.lastContainer, state.lastCtx || ctx);
+      }
+    })
+    .catch((err) => {
+      if (seq !== state.liveRunLoadSeq || state.selectedLiveRunId !== runId) return;
+      state.liveRunLoading = false;
+      if (!state.liveRunDetail) {
+        state.liveRunError =
+          err?.status === 404 ? t("traj.liveNotFound") : err?.message || t("error.loadFailed");
+      }
+      if (state.lastContainer?.isConnected && state.rightMode === "live") {
+        renderRightPane(state.lastContainer, state.lastCtx || ctx);
+      }
+    });
+}
+
+function renderLiveRunsSectionHtml(ctx) {
+  const liveRuns = Array.isArray(ctx?.liveRuns) ? ctx.liveRuns : [];
+  if (liveRuns.length === 0) return "";
+  const locale = getLocale();
+  const runningCount = liveRuns.filter((r) => r.status === "running").length;
+  return `
+    <div class="df-live-runs-section" id="tr-live-runs-section">
+      <div class="df-live-runs-head">
+        <span class="df-ws-dot" aria-hidden="true"></span>
+        <span>${esc(t("traj.liveSectionTitle"))}</span>
+        <span class="df-nav-badge is-live" style="margin-left:auto">${runningCount || liveRuns.length}</span>
+      </div>
+      ${liveRuns
+        .map((run) => {
+          const isSelected = state.rightMode === "live" && state.selectedLiveRunId === run.runId;
+          const isRunning = run.status === "running";
+          const elapsed = isRunning
+            ? Math.max(0, Date.now() - Number(run.startedAt || Date.now()))
+            : Number(run.durationMs || 0);
+          return `
+            <div class="df-row is-clickable df-live-run-row ${isRunning ? "" : "is-terminal"} ${isSelected ? "is-selected" : ""}" role="option" aria-selected="${isSelected}" tabindex="0" data-live-run-id="${esc(run.runId)}">
+              <div class="df-row-main">
+                <div class="df-row-title">
+                  <span class="df-pill ${liveStatusPillClass(run.status)}">${esc(formatLiveStatusLabel(run.status))}</span>
+                  <span class="truncate" title="${esc(run.title || run.runId)}">${esc(run.title || run.runId)}</span>
+                </div>
+                <div class="df-row-meta">
+                  ${run.clientName ? `<span class="df-client-badge-inline"><span class="df-live-dot ${isRunning ? "" : "is-off"}"></span><span class="truncate">${esc(run.clientName)}</span></span>` : ""}
+                  ${run.model ? `<span class="mono truncate" style="max-width:120px">${esc(run.model)}</span>` : ""}
+                  <span class="mono">${esc(formatDuration(elapsed))}</span>
+                  <span>M:${Number(run.modelCalls || 0)} · T:${Number(run.toolCalls || 0)}</span>
+                  <span>${esc(formatRelativeTime(run.updatedAt || run.startedAt, locale))}</span>
+                </div>
+                ${run.lastStepSummary ? `<div class="df-live-run-step-preview mono" title="${esc(run.lastStepSummary)}">${esc(run.lastStepSummary)}</div>` : ""}
+              </div>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+function renderLiveStepCard(step) {
+  const isError =
+    step.eventType === "model.failure" ||
+    step.eventType === "tool.failure" ||
+    step.status === "failed";
+  const badgeClass = isError
+    ? "df-pill-red"
+    : step.eventType === "run.start" || step.eventType === "run.end"
+      ? "df-pill-green"
+      : step.eventType.startsWith("model.")
+        ? "df-pill-blue"
+        : "df-pill-accent";
+  const bodyParts = [];
+  if (step.prompt) {
+    bodyParts.push(`<pre class="df-live-step-pre">${esc(step.prompt)}</pre>`);
+  }
+  if (step.argsPreview) {
+    bodyParts.push(`<pre class="df-live-step-pre">${esc(step.argsPreview)}</pre>`);
+  }
+  if (step.resultPreview) {
+    bodyParts.push(`<pre class="df-live-step-pre">${esc(step.resultPreview)}</pre>`);
+  }
+  if (step.error) {
+    bodyParts.push(
+      `<pre class="df-live-step-pre" style="color:var(--red)">${esc(step.error)}</pre>`,
+    );
+  }
+  return `
+    <div class="df-live-step-card ${isError ? "is-error" : ""}">
+      <div class="df-live-step-head">
+        <span class="df-pill ${badgeClass} mono">${esc(step.eventType)}</span>
+        ${step.name ? `<strong class="mono">${esc(step.name)}</strong>` : ""}
+        ${step.model ? `<span class="df-pill mono">${esc(step.model)}</span>` : ""}
+        ${step.status ? `<span class="df-pill">${esc(step.status)}</span>` : ""}
+        ${typeof step.durationMs === "number" ? `<span class="muted mono">${esc(formatDuration(step.durationMs))}</span>` : ""}
+        ${typeof step.tokens === "number" && step.tokens > 0 ? `<span class="muted mono">${formatNumber(step.tokens)} tok</span>` : ""}
+        <span class="muted mono" style="margin-left:auto">${esc(formatTime(step.ts))}</span>
+      </div>
+      ${bodyParts.length > 0 ? `<div class="df-live-step-body">${bodyParts.join("")}</div>` : ""}
+    </div>
+  `;
+}
+
 export function renderTrajectoriesView(container, ctx, opts = {}) {
   state.lastContainer = container;
   state.lastCtx = ctx;
@@ -914,9 +1229,10 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
 
   const splitRoot = container.querySelector("#tr-split-root");
   const hasMounted = Boolean(splitRoot);
+  const liveCount = Array.isArray(ctx.liveRuns) ? ctx.liveRuns.length : 0;
   if (opts.isPoll && hasMounted) {
     const wasEmpty = splitRoot.classList.contains("is-empty-dataset");
-    const isEmpty = allItems.length === 0;
+    const isEmpty = allItems.length === 0 && liveCount === 0;
     splitRoot.classList.toggle("is-empty-dataset", isEmpty);
     syncMobilePaneClass(container);
     syncFacetSelects(container, allItems);
@@ -932,6 +1248,8 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
     }
     if (state.rightMode === "analytics") {
       void loadAnalytics(true);
+    } else if (state.rightMode === "live") {
+      renderRightPane(container, ctx);
     } else if (wasEmpty !== isEmpty || !state.selectedId) {
       renderRightPane(container, ctx);
     }
@@ -952,7 +1270,7 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
   const initialCompareActive = initialModeActive && state.rightMode === "compare";
 
   container.innerHTML = `
-    <div class="df-split ${allItems.length === 0 ? "is-empty-dataset" : ""} ${state.mobilePane === "detail" && (state.selectedId || state.rightMode !== "inspector") ? "is-mobile-detail" : ""}" id="tr-split-root">
+    <div class="df-split ${allItems.length === 0 && liveCount === 0 ? "is-empty-dataset" : ""} ${state.mobilePane === "detail" && (state.selectedId || state.rightMode !== "inspector") ? "is-mobile-detail" : ""}" id="tr-split-root">
       <div class="df-split-left">
         <div class="df-filter-bar">
           <div class="df-traj-mode-row">
@@ -1106,6 +1424,8 @@ function bindFilterChrome(container, ctx) {
 
   container.querySelector("#tr-open-analytics")?.addEventListener("click", () => {
     const activeCtx = getCtx();
+    closeLiveRunSubscription();
+    state.selectedLiveRunId = null;
     state.rightMode = "analytics";
     state.mobilePane = "detail";
     syncMobilePaneClass(container);
@@ -1117,6 +1437,8 @@ function bindFilterChrome(container, ctx) {
 
   container.querySelector("#tr-toggle-compare")?.addEventListener("click", () => {
     const activeCtx = getCtx();
+    closeLiveRunSubscription();
+    state.selectedLiveRunId = null;
     if (state.rightMode === "compare") {
       state.rightMode = state.selectedId ? "inspector" : "analytics";
       state.compareIds = [];
@@ -1365,18 +1687,38 @@ function renderListOnly(container, ctx) {
   }
 
   const prevScroll = listEl.scrollTop;
+  const liveSectionHtml = renderLiveRunsSectionHtml(ctx);
+  const bindLiveRunRows = () => {
+    listEl.querySelectorAll("[data-live-run-id]").forEach((row) => {
+      const activateLive = () => {
+        const runId = row.getAttribute("data-live-run-id");
+        if (!runId) return;
+        openLiveRun(runId, container, state.lastCtx || ctx);
+      };
+      row.addEventListener("click", activateLive);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          activateLive();
+        }
+      });
+    });
+  };
 
   if (allItems.length === 0) {
-    listEl.innerHTML = `<div class="df-list-quiet-empty">${esc(t("traj.emptyShort"))}</div>`;
+    listEl.innerHTML = `${liveSectionHtml}<div class="df-list-quiet-empty">${esc(t("traj.emptyShort"))}</div>`;
+    bindLiveRunRows();
     return;
   }
 
   if (filtered.length === 0) {
-    listEl.innerHTML = renderEmptyState({
-      iconName: "search",
-      title: t("traj.filteredEmptyTitle"),
-      hint: selectedHiddenByFilter ? t("traj.hiddenByFilters") : "",
-      actionHtml: `
+    listEl.innerHTML =
+      liveSectionHtml +
+      renderEmptyState({
+        iconName: "search",
+        title: t("traj.filteredEmptyTitle"),
+        hint: selectedHiddenByFilter ? t("traj.hiddenByFilters") : "",
+        actionHtml: `
         <button type="button" class="df-btn df-btn-sm" id="tr-reset-empty">${esc(t("common.resetFilters"))}</button>
         ${
           selectedHiddenByFilter
@@ -1384,8 +1726,9 @@ function renderListOnly(container, ctx) {
             : ""
         }
       `,
-      compact: true,
-    });
+        compact: true,
+      });
+    bindLiveRunRows();
     listEl
       .querySelector("#tr-reset-empty")
       ?.addEventListener("click", () => resetFilters(container, ctx));
@@ -1406,6 +1749,7 @@ function renderListOnly(container, ctx) {
   const knownClients = ctx.allClients || ctx.clients || [];
 
   listEl.innerHTML =
+    liveSectionHtml +
     bannerHtml +
     filtered
       .map((item) => {
@@ -1461,6 +1805,7 @@ function renderListOnly(container, ctx) {
       .join("");
 
   listEl.scrollTop = prevScroll;
+  bindLiveRunRows();
   listEl
     .querySelector("#tr-clear-hidden-selection")
     ?.addEventListener("click", () => clearTrajectorySelection(container, ctx));
@@ -1472,6 +1817,8 @@ function renderListOnly(container, ctx) {
       const activeCtx = state.lastCtx || ctx;
       const id = row.getAttribute("data-traj-id");
       if (!id) return;
+      closeLiveRunSubscription();
+      state.selectedLiveRunId = null;
 
       if (state.rightMode === "compare") {
         const idx = state.compareIds.indexOf(id);
@@ -1590,6 +1937,115 @@ function renderRightPane(container, ctx, previous) {
       (targetRow || container.querySelector("#tr-search"))?.focus();
     });
   };
+
+  // Mode 0: Live Running Trajectory Inspector (Phase 2)
+  if (state.rightMode === "live") {
+    state.lastRenderedDocId = null;
+    const detail = state.liveRunDetail;
+    const finalizedId = state.liveRunFinalizedId || detail?.finalizedTrajectoryId || null;
+    if (state.liveRunLoading && !detail) {
+      pane.innerHTML =
+        renderMobileBackBar(t("traj.liveInspectorTitle")) + renderInspectorSkeleton();
+      bindBackBtn();
+      return;
+    }
+    if (!detail) {
+      pane.innerHTML =
+        renderMobileBackBar(t("traj.liveInspectorTitle")) +
+        renderEmptyState({
+          iconName: "trajectories",
+          title: state.liveRunError || t("traj.liveNotFound"),
+          actionHtml: finalizedId
+            ? `<button type="button" class="df-btn df-btn-primary df-btn-sm" id="tr-open-finalized">${esc(t("traj.liveOpenArchived"))}</button>`
+            : "",
+        });
+      bindBackBtn();
+      pane.querySelector("#tr-open-finalized")?.addEventListener("click", () => {
+        if (!finalizedId) return;
+        closeLiveRunSubscription();
+        state.selectedLiveRunId = null;
+        state.selectedId = finalizedId;
+        state.rightMode = "inspector";
+        const activeCtx = state.lastCtx || ctx;
+        activeCtx.onSelectTrajectory?.(finalizedId);
+        renderListOnly(container, activeCtx);
+        selectAndLoadDetail(finalizedId, container, activeCtx);
+      });
+      return;
+    }
+
+    const isRunning = detail.status === "running";
+    const elapsed = isRunning
+      ? Math.max(0, Date.now() - Number(detail.startedAt || Date.now()))
+      : Number(detail.durationMs || 0);
+    const steps = Array.isArray(detail.steps) ? detail.steps : [];
+    const prevStepsScroll = pane.querySelector("#tr-live-steps-scroll");
+    const stickBottom =
+      !prevStepsScroll ||
+      prevStepsScroll.scrollHeight - prevStepsScroll.scrollTop - prevStepsScroll.clientHeight < 64;
+    const savedScrollTop = prevStepsScroll ? prevStepsScroll.scrollTop : 0;
+
+    pane.innerHTML = `
+      ${renderMobileBackBar(detail.title || detail.runId)}
+      <div class="df-live-inspector">
+        <div class="df-live-inspector-head">
+          <div class="df-live-inspector-title-row">
+            ${isRunning ? `<span class="df-ws-dot" aria-hidden="true"></span>` : ""}
+            <span class="df-pill ${liveStatusPillClass(detail.status)}">${esc(formatLiveStatusLabel(detail.status))}</span>
+            <h2 class="df-live-inspector-title">${esc(detail.title || detail.runId)}</h2>
+          </div>
+          <div class="df-row-meta" style="font-size:12px">
+            ${detail.clientName ? `<span class="df-client-badge-inline"><span class="df-live-dot ${isRunning ? "" : "is-off"}"></span><span>${esc(detail.clientName)}</span></span>` : ""}
+            ${detail.model ? `<span class="df-pill mono">${esc(detail.model)}</span>` : ""}
+            ${detail.mode ? `<span class="df-pill">${esc(formatExecutionMode(detail.mode))}</span>` : ""}
+            ${detail.origin ? `<span class="mono truncate" title="${esc(detail.siteUrl || detail.origin)}">${esc(detail.origin)}</span>` : ""}
+            ${detail.extensionVersion ? `<span class="mono muted">v${esc(detail.extensionVersion)}</span>` : ""}
+            <span class="mono muted" style="margin-left:auto">${esc(detail.runId)}</span>
+          </div>
+          <div class="df-inspector-stats" style="margin:4px -20px -12px;padding:10px 20px">
+            <div class="df-stat-cell"><div class="df-stat-label">${esc(t("traj.liveDuration"))}</div><div class="df-stat-val mono" id="tr-live-duration-val">${esc(formatDuration(elapsed))}</div></div>
+            <div class="df-stat-cell"><div class="df-stat-label">${esc(t("traj.liveModelCalls"))}</div><div class="df-stat-val mono">${formatNumber(detail.modelCalls || 0)}</div></div>
+            <div class="df-stat-cell"><div class="df-stat-label">${esc(t("traj.liveToolCalls"))}</div><div class="df-stat-val mono">${formatNumber(detail.toolCalls || 0)}</div></div>
+            <div class="df-stat-cell"><div class="df-stat-label">${esc(t("traj.liveToolFailures"))}</div><div class="df-stat-val mono" style="${detail.toolFailureCount > 0 ? "color:var(--red)" : ""}">${formatNumber(detail.toolFailureCount || 0)}</div></div>
+            <div class="df-stat-cell"><div class="df-stat-label">${esc(t("traj.liveTokens"))}</div><div class="df-stat-val mono">${formatCompactNumber(detail.totalTokens || 0)}</div></div>
+            <div class="df-stat-cell"><div class="df-stat-label">${esc(t("traj.liveSteps"))}</div><div class="df-stat-val mono">${formatNumber(detail.stepCount || steps.length)}</div></div>
+          </div>
+        </div>
+        ${
+          finalizedId
+            ? `<div class="df-live-finalized-banner">
+                <span>${esc(t("traj.liveFinalizedBanner"))}</span>
+                <button type="button" class="df-btn df-btn-primary df-btn-sm" id="tr-open-finalized">${esc(t("traj.liveOpenArchived"))}</button>
+              </div>`
+            : ""
+        }
+        <div class="df-live-steps-scroll" id="tr-live-steps-scroll">
+          ${
+            steps.length === 0
+              ? `<div class="muted" style="font-size:12.5px;padding:12px 0">${esc(t("traj.liveWaitingSteps"))}</div>`
+              : steps.map(renderLiveStepCard).join("")
+          }
+        </div>
+      </div>
+    `;
+    bindBackBtn();
+    pane.querySelector("#tr-open-finalized")?.addEventListener("click", () => {
+      if (!finalizedId) return;
+      closeLiveRunSubscription();
+      state.selectedLiveRunId = null;
+      state.selectedId = finalizedId;
+      state.rightMode = "inspector";
+      const activeCtx = state.lastCtx || ctx;
+      activeCtx.onSelectTrajectory?.(finalizedId);
+      renderListOnly(container, activeCtx);
+      selectAndLoadDetail(finalizedId, container, activeCtx);
+    });
+    const nextScroll = pane.querySelector("#tr-live-steps-scroll");
+    if (nextScroll) {
+      nextScroll.scrollTop = stickBottom ? nextScroll.scrollHeight : savedScrollTop;
+    }
+    return;
+  }
 
   // Mode 1: Compare Mode
   if (state.rightMode === "compare") {

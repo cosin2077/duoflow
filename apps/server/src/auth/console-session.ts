@@ -48,6 +48,9 @@ export interface ConsoleSessionStore {
   create(user: AuthUser): ConsoleSessionRecord;
   get(request: FastifyRequest): ConsoleSessionRecord | null;
   resolveUser(request: FastifyRequest): { user: AuthUser; session: ConsoleSessionRecord } | null;
+  resolveUserFromCookieHeader(
+    cookieHeader: string | undefined,
+  ): { user: AuthUser; session: ConsoleSessionRecord } | null;
   verifyCsrf(request: FastifyRequest, session: ConsoleSessionRecord): boolean;
   destroy(request: FastifyRequest): void;
   setCookie(request: FastifyRequest, reply: FastifyReply, session: ConsoleSessionRecord): void;
@@ -233,10 +236,10 @@ export function createConsoleSessionStore(
 
   loadFromDisk();
 
-  const getByRequest = (
-    request: FastifyRequest,
+  const getByCookieHeader = (
+    cookieHeader: string | undefined,
   ): { stored: StoredConsoleSession; session: ConsoleSessionRecord } | null => {
-    const cookies = parseCookieHeader(request.headers.cookie);
+    const cookies = parseCookieHeader(cookieHeader);
     const sid = cookies[CONSOLE_SESSION_COOKIE];
     if (!sid || sid.length < 32 || sid.length > 128) return null;
     const idHash = hashSessionId(sid);
@@ -266,6 +269,25 @@ export function createConsoleSessionStore(
         expiresAt: stored.expiresAt,
       },
     };
+  };
+
+  const getByRequest = (
+    request: FastifyRequest,
+  ): { stored: StoredConsoleSession; session: ConsoleSessionRecord } | null =>
+    getByCookieHeader(request.headers.cookie);
+
+  const resolveFromCookieHeader = (
+    cookieHeader: string | undefined,
+  ): { user: AuthUser; session: ConsoleSessionRecord } | null => {
+    const resolved = getByCookieHeader(cookieHeader);
+    if (!resolved) return null;
+    const user = findMatchingUser(resolved.stored);
+    if (!user) {
+      sessions.delete(resolved.stored.idHash);
+      schedulePersist();
+      return null;
+    }
+    return { user, session: resolved.session };
   };
 
   return {
@@ -298,15 +320,10 @@ export function createConsoleSessionStore(
       return getByRequest(request)?.session ?? null;
     },
     resolveUser(request) {
-      const resolved = getByRequest(request);
-      if (!resolved) return null;
-      const user = findMatchingUser(resolved.stored);
-      if (!user) {
-        sessions.delete(resolved.stored.idHash);
-        schedulePersist();
-        return null;
-      }
-      return { user, session: resolved.session };
+      return resolveFromCookieHeader(request.headers.cookie);
+    },
+    resolveUserFromCookieHeader(cookieHeader) {
+      return resolveFromCookieHeader(cookieHeader);
     },
     verifyCsrf(request, session) {
       const supplied = request.headers[CONSOLE_CSRF_HEADER];

@@ -471,4 +471,68 @@ describe("RemoteControlWsClient", () => {
     expect(hello.endpoints?.some((ep) => ep.tab.tabId === "bad")).toBe(false);
     client.stop();
   });
+
+  it("toggles telemetry watch state on server message and resets on close/stop", async () => {
+    const ws = new MockWebSocket();
+    const watchStates: boolean[] = [];
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, ticket: "wst_telemetry", expiresAt: Date.now() + 30_000 }),
+    });
+
+    const client = new RemoteControlWsClient({
+      clientId: "ext:client-telemetry",
+      settings: async () => SETTINGS,
+      endpoints: async () => [makeEndpoint()],
+      persistClaim: async () => undefined,
+      prepareTarget: async () => ({ tabId: "101", convId: "conv-1" }),
+      openTarget: async () => undefined,
+      openingTaskId: () => "",
+      clearOpeningTaskId: async () => undefined,
+      commitAcceptance: async () => undefined,
+      discardPrepared: async () => undefined,
+      allocateSequence: async () => 1,
+      execute: async () => undefined,
+      onTelemetryWatchChange: (enabled) => watchStates.push(enabled),
+      fetch: fetchMock as unknown as typeof fetch,
+      createWebSocket: () => {
+        queueMicrotask(() => ws.open());
+        return ws;
+      },
+    });
+
+    const startPromise = client.start();
+    await vi.waitFor(() => {
+      expect(ws.sent.some((m) => m.type === "client.hello")).toBe(true);
+    });
+    const hello = ws.sent.find((m) => m.type === "client.hello") as { requestId?: string };
+    ws.emitMessage({
+      type: "ack",
+      requestId: hello?.requestId,
+      ok: true,
+      data: { clientId: "ext:client-telemetry", count: 1 },
+    });
+    await startPromise;
+
+    ws.emitMessage({ type: "telemetry.watch", enabled: true });
+    expect(watchStates).toEqual([true]);
+
+    const sentOk = client.sendTelemetryEvents([
+      {
+        runId: "run_t1",
+        eventType: "run.start",
+        ts: Date.now(),
+      },
+    ]);
+    expect(sentOk).toBe(true);
+    expect(ws.sent.some((m) => m.type === "telemetry.events")).toBe(true);
+
+    ws.emitMessage({ type: "telemetry.watch", enabled: false });
+    expect(watchStates).toEqual([true, false]);
+
+    ws.emitMessage({ type: "telemetry.watch", enabled: true });
+    client.stop();
+    expect(watchStates).toEqual([true, false, true, false]);
+  });
 });

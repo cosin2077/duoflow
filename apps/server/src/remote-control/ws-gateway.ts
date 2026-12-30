@@ -5,7 +5,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import type { Authenticator, AuthUser } from "../auth/auth-tenant.js";
-import { RemoteEndpointSchema } from "../http/contracts.js";
+import { LiveTelemetryEventSchema, RemoteEndpointSchema } from "../http/contracts.js";
 import type { TenantModules } from "../http/route-context.js";
 import { AppError, errorMessage } from "../shared/errors.js";
 import { SERVER_VERSION } from "../version.js";
@@ -135,6 +135,12 @@ const WsClientMessageSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
+      type: z.literal("telemetry.events"),
+      events: z.array(LiveTelemetryEventSchema).min(1).max(50),
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal("ping"),
       ts: z.number().int().nonnegative().optional(),
     })
@@ -150,6 +156,7 @@ export interface RemoteWsGatewayOptions {
   readonly now?: () => number;
   readonly heartbeatMs?: number;
   readonly zombieTimeoutMs?: number;
+  readonly isTelemetryWatched?: (username: string) => boolean;
 }
 
 export type RemoteWsRpcMethod =
@@ -174,6 +181,7 @@ export type RemoteWsRpcMethod =
   | "tabs.console";
 
 export interface RemoteWsGateway {
+  readonly wsPath: string;
   issueTicket(user: AuthUser): { ticket: string; expiresAt: number };
   callClientRpc(
     username: string,
@@ -182,14 +190,17 @@ export interface RemoteWsGateway {
     params: Record<string, unknown>,
     timeoutMs?: number,
   ): Promise<Record<string, unknown>>;
+  setTelemetryWatch(username: string, enabled: boolean): void;
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   shutdown(): void;
 }
 
 interface ActiveWsClient {
   readonly socket: WebSocket;
+  readonly username: string;
   readonly tenant: TenantModules;
   clientId: string | undefined;
+  clientName: string;
   lastSeenAt: number;
 }
 
@@ -315,7 +326,14 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
 
   const handleConnection = (socket: WebSocket, user: AuthUser): void => {
     const tenant = options.tenantFor(user);
-    const conn: ActiveWsClient = { socket, tenant, clientId: undefined, lastSeenAt: now() };
+    const conn: ActiveWsClient = {
+      socket,
+      username: user.username,
+      tenant,
+      clientId: undefined,
+      clientName: "",
+      lastSeenAt: now(),
+    };
     allConnections.add(conn);
 
     socket.on("error", (err) => {
@@ -410,12 +428,16 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
             }
             case "client.hello": {
               bindClient(conn, user.username, msg.clientId);
+              if (msg.clientName) conn.clientName = msg.clientName;
               await tenant.remote.replaceClientEndpoints(
                 msg.clientId,
                 msg.endpoints,
                 msg.clientName,
               );
               replyOk(msg.requestId, { clientId: msg.clientId, count: msg.endpoints.length });
+              if (options.isTelemetryWatched?.(user.username)) {
+                sendJson(socket, { type: "telemetry.watch", enabled: true });
+              }
               await dispatchPending(conn, msg.clientId);
               return;
             }
@@ -429,7 +451,11 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
               }
               if (!conn.clientId) {
                 bindClient(conn, user.username, msg.endpoint.clientId);
+                if (options.isTelemetryWatched?.(user.username)) {
+                  sendJson(socket, { type: "telemetry.watch", enabled: true });
+                }
               }
+              if (msg.endpoint.clientName) conn.clientName = msg.endpoint.clientName;
               await tenant.remote.upsertEndpoint(msg.endpoint);
               replyOk(msg.requestId);
               await dispatchPending(conn, msg.endpoint.clientId);
@@ -518,6 +544,15 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
               }
               return;
             }
+            case "telemetry.events": {
+              if (!conn.clientId) return;
+              tenant.consoleEvents.ingestLiveTelemetry(
+                conn.clientId,
+                conn.clientName || conn.clientId,
+                msg.events,
+              );
+              return;
+            }
           }
         } catch (error) {
           const reqId = "requestId" in msg ? msg.requestId : undefined;
@@ -541,6 +576,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
       const key = clientKey(user.username, conn.clientId);
       if (activeClients.get(key) === conn) {
         activeClients.delete(key);
+        tenant.consoleEvents.markClientDisconnected(conn.clientId);
         // Only clean up immediately on explicit normal close (1000/1005); abnormal drops (e.g. MV3 Worker restart 1006)
         // rely on the 90s endpoint TTL so in-flight tasks can recover when the Worker reconnects.
         if (code === 1000 || code === 1005) {
@@ -627,6 +663,13 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
     });
   };
 
+  const setTelemetryWatch = (username: string, enabled: boolean): void => {
+    for (const conn of allConnections) {
+      if (conn.username !== username || !conn.clientId) continue;
+      sendJson(conn.socket, { type: "telemetry.watch", enabled });
+    }
+  };
+
   const shutdown = (): void => {
     clearInterval(sweepTimer);
     for (const [id, pending] of pendingRpc) {
@@ -643,5 +686,5 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
     wss.close();
   };
 
-  return { issueTicket, callClientRpc, handleUpgrade, shutdown };
+  return { wsPath, issueTicket, callClientRpc, setTelemetryWatch, handleUpgrade, shutdown };
 }

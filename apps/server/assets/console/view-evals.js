@@ -18,6 +18,7 @@ import {
   setButtonBusy,
   showToast,
 } from "./utils.js";
+import { consoleWs } from "./ws-client.js";
 
 const BUILTIN_SUITES = [
   "agent-core-micro",
@@ -82,6 +83,10 @@ let drawerReturnFocus = null;
 let pendingScrollToCases = false;
 let jobStream = null;
 let jobStreamId = "";
+let jobWsUnsub = null;
+let jobWsStatusUnsub = null;
+let evalsTopicUnsub = null;
+let evalsStatusUnsub = null;
 let jobsPollTimer = null;
 
 function closeJobEventSourceOnly() {
@@ -93,6 +98,22 @@ function closeJobEventSourceOnly() {
     }
     jobStream = null;
   }
+  if (jobWsUnsub) {
+    try {
+      jobWsUnsub();
+    } catch {
+      // ignore
+    }
+    jobWsUnsub = null;
+  }
+  if (jobWsStatusUnsub) {
+    try {
+      jobWsStatusUnsub();
+    } catch {
+      // ignore
+    }
+    jobWsStatusUnsub = null;
+  }
   jobStreamId = "";
 }
 
@@ -103,9 +124,29 @@ function stopJobsPolling() {
   }
 }
 
+function detachEvalsWs() {
+  if (evalsTopicUnsub) {
+    try {
+      evalsTopicUnsub();
+    } catch {
+      // ignore
+    }
+    evalsTopicUnsub = null;
+  }
+  if (evalsStatusUnsub) {
+    try {
+      evalsStatusUnsub();
+    } catch {
+      // ignore
+    }
+    evalsStatusUnsub = null;
+  }
+}
+
 export function closeEvalJobStream() {
   closeJobEventSourceOnly();
   stopJobsPolling();
+  detachEvalsWs();
 }
 
 export function releaseEvalDrawerTrap() {
@@ -2461,6 +2502,46 @@ function syncJobsPolling(container, ctx) {
     (evalState.activeTab === "jobs" || evalState.activeJobCount > 0);
   if (!shouldPoll) {
     stopJobsPolling();
+    detachEvalsWs();
+    return;
+  }
+  if (!evalsTopicUnsub) {
+    evalsTopicUnsub = consoleWs.subscribe("evals", (ev) => {
+      if (!container?.isConnected) {
+        closeEvalJobStream();
+        return;
+      }
+      if (ev?.kind === "job" && ev.job) {
+        upsertJobRecord(ev.job);
+        patchJobListOnly(container, ctx);
+        patchTopbarJobIndicators(container, ctx);
+        if (evalState.selectedJobId === ev.job.jobId) {
+          patchJobInspectorOnly(container, ctx);
+        }
+        if (isJobTerminal(ev.job.status) && ev.job.status === "completed") {
+          void loadEvalsData(container, ctx, { force: true });
+        }
+      }
+    });
+  }
+  if (!evalsStatusUnsub) {
+    evalsStatusUnsub = consoleWs.onStatusChange((status, meta) => {
+      if (!container?.isConnected) {
+        closeEvalJobStream();
+        return;
+      }
+      if (status === "connected") {
+        stopJobsPolling();
+        if (meta?.isReconnect) {
+          void loadEvalJobs(container, ctx, { silent: true });
+        }
+      } else {
+        syncJobsPolling(container, ctx);
+      }
+    });
+  }
+  if (consoleWs.isConnected()) {
+    stopJobsPolling();
     return;
   }
   if (jobsPollTimer) return;
@@ -2559,22 +2640,19 @@ async function loadJobDetail(jobId, container, ctx) {
 
 function connectJobStream(jobId, container, ctx) {
   if (!jobId || evalState.activeTab !== "jobs") return;
-  if (typeof EventSource !== "function") return;
-  if (jobStream && jobStreamId === jobId && jobStream.readyState !== EventSource.CLOSED) return;
+  if (
+    jobStreamId === jobId &&
+    ((jobWsUnsub !== null && consoleWs.isConnected()) ||
+      (jobStream && jobStream.readyState !== EventSource.CLOSED))
+  ) {
+    return;
+  }
 
   closeJobEventSourceOnly();
-  const es = api.openEvalJobStream(jobId);
-  jobStream = es;
   jobStreamId = jobId;
 
-  es.addEventListener("job", (ev) => {
-    if (jobStream !== es || evalState.selectedJobId !== jobId) return;
-    let nextJob;
-    try {
-      nextJob = JSON.parse(ev.data);
-    } catch {
-      return;
-    }
+  const handleJobFrame = (nextJob) => {
+    if (!nextJob || evalState.selectedJobId !== jobId) return;
     const prevStatus =
       evalState.selectedJobDetail?.jobId === jobId ? evalState.selectedJobDetail.status : null;
     upsertJobRecord(nextJob);
@@ -2594,16 +2672,10 @@ function connectJobStream(jobId, container, ctx) {
         }
       }
     }
-  });
+  };
 
-  es.addEventListener("log", (ev) => {
-    if (jobStream !== es || evalState.selectedJobId !== jobId) return;
-    let entry;
-    try {
-      entry = JSON.parse(ev.data);
-    } catch {
-      return;
-    }
+  const handleLogFrame = (entry) => {
+    if (!entry || evalState.selectedJobId !== jobId) return;
     if (!evalState.selectedJobDetail || evalState.selectedJobDetail.jobId !== jobId) return;
     const logs = evalState.selectedJobDetail.logs || [];
     if (logs.some((l) => l.seq === entry.seq)) return;
@@ -2611,16 +2683,10 @@ function connectJobStream(jobId, container, ctx) {
     if (logs.length > 500) logs.splice(0, logs.length - 500);
     evalState.selectedJobDetail.logs = logs;
     appendLogLineToDom(container, entry);
-  });
+  };
 
-  es.addEventListener("case", (ev) => {
-    if (jobStream !== es || evalState.selectedJobId !== jobId) return;
-    let liveCase;
-    try {
-      liveCase = JSON.parse(ev.data);
-    } catch {
-      return;
-    }
+  const handleCaseFrame = (liveCase) => {
+    if (!liveCase || evalState.selectedJobId !== jobId) return;
     if (!evalState.selectedJobDetail || evalState.selectedJobDetail.jobId !== jobId) return;
     const cases = evalState.selectedJobDetail.liveCases || [];
     const idx = cases.findIndex((c) => c.taskId === liveCase.taskId);
@@ -2628,15 +2694,79 @@ function connectJobStream(jobId, container, ctx) {
     else cases.push(liveCase);
     evalState.selectedJobDetail.liveCases = cases;
     patchLiveCasesInDom(container, cases);
-  });
-
-  es.onerror = () => {
-    if (jobStream !== es) return;
-    const cur = evalState.selectedJobDetail;
-    if (cur && cur.jobId === jobId && isJobTerminal(cur.status)) {
-      closeJobEventSourceOnly();
-    }
   };
+
+  const attachEventSource = () => {
+    if (typeof EventSource !== "function") return;
+    if (jobStream || jobStreamId !== jobId) return;
+    const es = api.openEvalJobStream(jobId);
+    jobStream = es;
+
+    es.addEventListener("job", (ev) => {
+      if (jobStream !== es || evalState.selectedJobId !== jobId) return;
+      try {
+        handleJobFrame(JSON.parse(ev.data));
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener("log", (ev) => {
+      if (jobStream !== es || evalState.selectedJobId !== jobId) return;
+      try {
+        handleLogFrame(JSON.parse(ev.data));
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener("case", (ev) => {
+      if (jobStream !== es || evalState.selectedJobId !== jobId) return;
+      try {
+        handleCaseFrame(JSON.parse(ev.data));
+      } catch {
+        // ignore
+      }
+    });
+
+    es.onerror = () => {
+      if (jobStream !== es) return;
+      const cur = evalState.selectedJobDetail;
+      if (cur && cur.jobId === jobId && isJobTerminal(cur.status)) {
+        closeJobEventSourceOnly();
+      }
+    };
+  };
+
+  if (consoleWs.isConnected()) {
+    jobWsUnsub = consoleWs.subscribe(`eval:${jobId}`, (ev) => {
+      if (jobStreamId !== jobId || evalState.selectedJobId !== jobId) return;
+      if (ev?.kind === "job") {
+        handleJobFrame(ev.job);
+      } else if (ev?.kind === "log") {
+        handleLogFrame(ev.entry);
+      } else if (ev?.kind === "case") {
+        handleCaseFrame(ev.liveCase);
+      }
+    });
+    jobWsStatusUnsub = consoleWs.onStatusChange((status) => {
+      if (jobStreamId !== jobId) return;
+      if (status !== "connected") {
+        if (jobWsUnsub) {
+          jobWsUnsub();
+          jobWsUnsub = null;
+        }
+        if (jobWsStatusUnsub) {
+          jobWsStatusUnsub();
+          jobWsStatusUnsub = null;
+        }
+        attachEventSource();
+      }
+    });
+    return;
+  }
+
+  attachEventSource();
 }
 
 function openJobInspector(jobId, container, ctx, { skipRouteSync = false } = {}) {

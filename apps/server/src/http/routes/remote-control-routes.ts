@@ -108,6 +108,7 @@ export async function registerRemoteControlRoutes(
           resolve();
         };
         const unsubscribe = store.subscribe((event) => {
+          if (event.type === "clients.changed") return;
           if (event.task.taskId !== request.params.taskId) return;
           if (event.type === "task.delta") {
             writeEvent("delta", { taskId: event.task.taskId, ...event.delta });

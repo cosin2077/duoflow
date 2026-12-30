@@ -1076,6 +1076,20 @@ async function loadIndexItems(tenantBase: string): Promise<TrajectoryIndexItem[]
   return rebuilt;
 }
 
+function hydrateTrajectoryItem(
+  item: TrajectoryIndexItem,
+  ann: TrajectoryAnnotation | undefined,
+): TrajectoryIndexItem {
+  if (!ann) return item;
+  return {
+    ...item,
+    triageStatus: ann.triageStatus,
+    ...(ann.tags.length > 0 ? { triageTags: ann.tags } : {}),
+    ...(ann.note ? { triageNote: ann.note } : {}),
+    triageUpdatedAt: ann.updatedAt,
+  };
+}
+
 export async function loadHydratedTrajectoryItems(
   tenantBase: string,
 ): Promise<TrajectoryIndexItem[]> {
@@ -1083,17 +1097,7 @@ export async function loadHydratedTrajectoryItems(
     loadIndexItems(tenantBase),
     readAnnotationsMap(tenantBase),
   ]);
-  return items.map((item) => {
-    const ann = annotations[item.id];
-    if (!ann) return item;
-    return {
-      ...item,
-      triageStatus: ann.triageStatus,
-      ...(ann.tags.length > 0 ? { triageTags: ann.tags } : {}),
-      ...(ann.note ? { triageNote: ann.note } : {}),
-      triageUpdatedAt: ann.updatedAt,
-    };
-  });
+  return items.map((item) => hydrateTrajectoryItem(item, annotations[item.id]));
 }
 
 function percentile(sortedAsc: readonly number[], p: number): number | null {
@@ -1675,6 +1679,7 @@ export async function registerTrajectoryRoutes(
       const existingIndexStat = await fs.promises.stat(indexPath).catch(() => undefined);
       const estimatedIndexBytes = (existingIndexStat?.size ?? 64) + 1024;
       let overwritten = false;
+      let evictedIds: string[] = [];
 
       await tenant.storagePolicy.withWrites(
         [
@@ -1704,6 +1709,7 @@ export async function registerTrajectoryRoutes(
           const nextItems = [summary, ...remaining];
           const keptItems = nextItems.slice(0, MAX_TRAJECTORY_FILES);
           const evictedItems = [...nextItems.slice(MAX_TRAJECTORY_FILES), ...supersededLegacyItems];
+          evictedIds = evictedItems.map((item) => item.id);
           const serializedIndex = JSON.stringify({ version: 5 as const, items: keptItems });
 
           await atomicWriteUtf8(targetPath, serialized);
@@ -1733,6 +1739,15 @@ export async function registerTrajectoryRoutes(
             seenAt: receivedAt,
           })
           .catch(() => undefined);
+      }
+
+      const existingAnnotations = await readAnnotationsMap(tenant.paths.base).catch(
+        () => ({}) as Record<string, TrajectoryAnnotation>,
+      );
+      const hydratedSummary = hydrateTrajectoryItem(summary, existingAnnotations[id]);
+      tenant.consoleEvents.emitTrajectoryUpserted(id, hydratedSummary, overwritten);
+      for (const evictedId of evictedIds) {
+        tenant.consoleEvents.emitTrajectoryDeleted(evictedId);
       }
 
       request.log.info(
@@ -1935,6 +1950,18 @@ export async function registerTrajectoryRoutes(
         },
       );
 
+      const indexItems = await loadIndexItems(tenant.paths.base).catch(
+        () => [] as TrajectoryIndexItem[],
+      );
+      const baseItem = indexItems.find((item) => item.id === id);
+      if (baseItem) {
+        tenant.consoleEvents.emitTrajectoryUpserted(
+          id,
+          hydrateTrajectoryItem(baseItem, annotation),
+          true,
+        );
+      }
+
       return { ok: true as const, id, annotation };
     },
   );
@@ -1987,6 +2014,10 @@ export async function registerTrajectoryRoutes(
           }
         },
       );
+
+      if (deleted) {
+        tenant.consoleEvents.emitTrajectoryDeleted(id);
+      }
 
       return { ok: true as const, deleted };
     },

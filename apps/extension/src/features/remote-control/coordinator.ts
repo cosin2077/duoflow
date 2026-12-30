@@ -2,6 +2,7 @@ import {
   type AgentRun,
   ConversationIdSchema,
   isRemoteAgentTabId,
+  type LiveTelemetryEvent,
   MessageIdSchema,
   matchesExcludedSitePattern,
   REMOTE_AGENT_TAB_ID,
@@ -216,6 +217,7 @@ interface RemoteControlTransport {
       detail?: Record<string, unknown>;
     },
   ): void;
+  sendTelemetryEvents?(events: readonly LiveTelemetryEvent[]): boolean;
 }
 
 interface RemoteControlTabs {
@@ -308,6 +310,7 @@ interface RemoteControlCoordinatorOptions {
   tabs: RemoteControlTabs;
   createConversationRepository(database: DuoFlowDatabase): Pick<ConversationRepository, "get">;
   createClient?(options: RemoteControlClientOptions): RemoteControlTransport;
+  onTelemetryWatchChange?(enabled: boolean): void;
   /** 后台失败的统一出口；默认写一条 runtimeEvent，便于排障而不改变控制流。 */
   reportDiagnostic?(stage: string, error: unknown): void;
 }
@@ -390,6 +393,10 @@ export class RemoteControlCoordinator {
 
   isStarted(): boolean {
     return this.transport !== undefined;
+  }
+
+  sendTelemetryEvents(events: readonly LiveTelemetryEvent[]): boolean {
+    return this.transport?.sendTelemetryEvents?.(events) ?? false;
   }
 
   async pull(): Promise<void> {
@@ -1439,6 +1446,7 @@ export class RemoteControlCoordinator {
           this.report("remote-control:ws-connect", error);
         },
         onFatalAuthError: (reason) => this.report("remote-control:auth-failed", new Error(reason)),
+        onTelemetryWatchChange: (enabled) => this.options.onTelemetryWatchChange?.(enabled),
         handleRpc: (method, params) => this.handleClientRpc(method, params),
       })
     );

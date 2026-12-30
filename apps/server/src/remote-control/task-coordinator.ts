@@ -71,6 +71,10 @@ export type RemoteStoreEvent =
         readonly executionToken: string;
         readonly tabId: string;
       };
+    }
+  | {
+      readonly type: "clients.changed";
+      readonly clientId?: string;
     };
 
 export interface RemoteTaskListOptions {
@@ -601,7 +605,10 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   const sweepLocked = async (): Promise<{ changed: number }> => {
     const timestamp = now();
     let changed = 0;
-    registry.sweep();
+    const removedEndpoints = registry.sweep();
+    if (removedEndpoints > 0) {
+      emit({ type: "clients.changed" });
+    }
     for (const task of [...tasks.values()]) {
       const next = applySweep(task, timestamp);
       if (!next) continue;
@@ -1396,6 +1403,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           tasks.set(next.taskId, next);
           changed += 1;
         }
+        emit({ type: "clients.changed", clientId: id });
         return { disconnected: true, changed };
       });
     },
@@ -1427,6 +1435,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           await persist(refreshed);
           tasks.set(refreshed.taskId, refreshed);
         }
+        emit({ type: "clients.changed", clientId: endpoint.clientId });
       });
     },
     async replaceClientEndpoints(clientId, rawEndpoints, clientName) {
@@ -1466,6 +1475,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           await persist(refreshed);
           tasks.set(refreshed.taskId, refreshed);
         }
+        emit({ type: "clients.changed", clientId });
       });
     },
     touchClient(clientId) {
@@ -1486,7 +1496,11 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     },
     async setClientArchived(clientId, archived, fallbackName) {
       await initialize();
-      return serialize(() => clientDirectory.setArchived(clientId, archived, fallbackName));
+      const updated = await serialize(() =>
+        clientDirectory.setArchived(clientId, archived, fallbackName),
+      );
+      emit({ type: "clients.changed", clientId });
+      return updated;
     },
     async claimForClient(clientId) {
       await initialize();

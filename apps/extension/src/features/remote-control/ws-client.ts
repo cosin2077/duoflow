@@ -1,5 +1,6 @@
 import {
   isRemoteAgentTabId,
+  type LiveTelemetryEvent,
   type RemoteEndpoint,
   RemoteEndpointSchema,
   RemotePublicTaskSchema,
@@ -88,6 +89,7 @@ export interface RemoteControlWsClientOptions extends RemoteControlClientOptions
   readonly onReconnect?: () => Promise<void> | void;
   readonly onConnectError?: (error: unknown) => void;
   readonly onFatalAuthError?: (reason: string) => void;
+  readonly onTelemetryWatchChange?: (enabled: boolean) => void;
   readonly handleRpc?: (
     method: RemoteWsRpcMethod,
     params: Record<string, unknown>,
@@ -106,6 +108,7 @@ export class RemoteControlWsClient {
   >();
   private readonly sequences = new Map<string, number>();
   private readonly eventQueues = new Map<string, Promise<void>>();
+  private telemetryWatched = false;
 
   constructor(private readonly options: RemoteControlWsClientOptions) {
     this.httpFallback = new RemoteControlClient({
@@ -135,6 +138,9 @@ export class RemoteControlWsClient {
       onMessage: (raw) => {
         void this.handleServerMessage(raw);
       },
+      onClose: () => {
+        this.setTelemetryWatched(false);
+      },
       ...(options.onConnectError ? { onConnectError: options.onConnectError } : {}),
       ...(options.onFatalAuthError ? { onFatalError: options.onFatalAuthError } : {}),
     });
@@ -153,6 +159,7 @@ export class RemoteControlWsClient {
   }
 
   stop(): void {
+    this.setTelemetryWatched(false);
     this.transport.stop("Remote Control permission was revoked");
     for (const { controller } of this.active.values()) {
       controller?.abort(this.transport.signal.reason);
@@ -355,6 +362,25 @@ export class RemoteControlWsClient {
     });
   }
 
+  sendTelemetryEvents(events: readonly LiveTelemetryEvent[]): boolean {
+    if (events.length === 0 || !this.transport.isOpen()) return false;
+    return this.transport.sendRaw({
+      type: "telemetry.events",
+      events,
+    });
+  }
+
+  private setTelemetryWatched(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (next === this.telemetryWatched) return;
+    this.telemetryWatched = next;
+    try {
+      this.options.onTelemetryWatchChange?.(next);
+    } catch {
+      // Never let telemetry observer failures affect remote control transport.
+    }
+  }
+
   private async resolveWsUrl(signal: AbortSignal) {
     const settings = await this.options.settings();
     if (!settings.url || signal.aborted) {
@@ -453,6 +479,9 @@ export class RemoteControlWsClient {
       case "task.cancel":
         this.active.get(msg.taskId)?.controller?.abort();
         this.options.cancel?.(msg.taskId);
+        return;
+      case "telemetry.watch":
+        this.setTelemetryWatched(msg.enabled);
         return;
       case "rpc.call": {
         void (async () => {

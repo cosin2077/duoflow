@@ -7,6 +7,8 @@ import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod
 import { type AuthUser, createAuthenticator, loadAuthConfig } from "./auth/auth-tenant.js";
 import { createConsoleSessionStore } from "./auth/console-session.js";
 import type { ServerConfig } from "./config/config.js";
+import { createConsoleEventBus } from "./console/console-events.js";
+import { type ConsoleWsGateway, createConsoleWsGateway } from "./console/console-ws-gateway.js";
 import { DriveAuthBroker, type DriveAuthBrokerLike } from "./drive-auth/drive-auth-broker.js";
 import { createEvalJobStore } from "./evals/job-store.js";
 import { FetchGateway } from "./fetch/fetch-gateway.js";
@@ -272,6 +274,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       const storagePolicy =
         options.storagePolicyFactory?.(storagePolicyOptions) ??
         new StoragePolicy(storagePolicyOptions);
+      const remote = createRemoteTaskStore({
+        root: paths.remoteControl,
+        storagePolicy,
+        warn: (message) => app.log.warn({ user: user.username }, message),
+      });
+      const evalJobs = createEvalJobStore({
+        root: paths.base,
+      });
+      const consoleEvents = createConsoleEventBus({
+        remote,
+        evalJobs,
+      });
       tenant = {
         user,
         paths,
@@ -282,14 +296,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           authConfig.multiUser ? [] : [paths.base],
           storagePolicy,
         ),
-        remote: createRemoteTaskStore({
-          root: paths.remoteControl,
-          storagePolicy,
-          warn: (message) => app.log.warn({ user: user.username }, message),
-        }),
-        evalJobs: createEvalJobStore({
-          root: paths.base,
-        }),
+        remote,
+        evalJobs,
+        consoleEvents,
       };
       tenants.set(user.username, tenant);
     }
@@ -494,12 +503,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return user;
   };
   const getTenant = (request: FastifyRequest): TenantModules => tenantFor(getUser(request));
+  let consoleWsGateway: ConsoleWsGateway | undefined;
   const wsGateway = createRemoteWsGateway({
     apiMount,
     authenticator,
     tenantFor,
     log: app.log,
     corsOrigins: config.corsOrigins,
+    isTelemetryWatched: (username) => consoleWsGateway?.isLiveWatched(username) ?? false,
+  });
+  consoleWsGateway = createConsoleWsGateway({
+    apiMount,
+    authenticator,
+    consoleSessions,
+    tenantFor,
+    log: app.log,
+    corsOrigins: config.corsOrigins,
+    onLiveWatchChange: (username, watched) => {
+      wsGateway.setTelemetryWatch(username, watched);
+    },
   });
   const issueRemoteWsTicket = (request: FastifyRequest) => wsGateway.issueTicket(getUser(request));
   const callRemoteClientRpc = async (
@@ -638,17 +660,39 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     ) {
       request.url = `${config.basePath}${request.url}`;
     }
-    wsGateway.handleUpgrade(request, socket, head);
+    const parsedUrl = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (parsedUrl.pathname === consoleWsGateway.wsPath) {
+      consoleWsGateway.handleUpgrade(request, socket, head);
+      return;
+    }
+    if (parsedUrl.pathname === wsGateway.wsPath) {
+      wsGateway.handleUpgrade(request, socket, head);
+      return;
+    }
+    socket.destroy();
+  });
+
+  let wsShutDown = false;
+  const shutdownWsGateways = (): void => {
+    if (wsShutDown) return;
+    wsShutDown = true;
+    consoleWsGateway.shutdown();
+    wsGateway.shutdown();
+  };
+
+  app.addHook("preClose", async () => {
+    shutdownWsGateways();
   });
 
   app.addHook("onClose", async () => {
-    wsGateway.shutdown();
+    shutdownWsGateways();
     await drainApp(app);
   });
   let drainPromise: Promise<void> | undefined;
   appDrainers.set(app, () => {
     drainPromise ??= Promise.all([
       consoleSessions.flush(),
+      ...[...tenants.values()].map((tenant) => tenant.consoleEvents.shutdown()),
       ...[...tenants.values()].map((tenant) => tenant.remote.shutdown()),
       ...[...tenants.values()].map((tenant) => tenant.evalJobs.shutdown()),
     ]).then(() => undefined);

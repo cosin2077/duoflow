@@ -306,6 +306,7 @@ import type { ToolRegistry } from "../src/features/tools/registry";
 import { createSessionToolCallProtection } from "../src/features/tools/tool-call-protection";
 import { buildTrajectoryZip, trajectoryFilename } from "../src/features/trajectory/export";
 import { buildExportedLlmRequestPayload } from "../src/features/trajectory/export-latest-request";
+import { LiveTelemetryForwarder } from "../src/features/trajectory/live-telemetry";
 import { ObservationCoordinator } from "../src/features/trajectory/observation-coordinator";
 import { instrumentModelProvider } from "../src/features/trajectory/provider";
 import {
@@ -773,6 +774,13 @@ export default defineBackground(() => {
       return recorder;
     });
   let activeTrajectoryRecorder: TrajectoryRecorder | undefined;
+  let sendLiveTelemetryEvents: (
+    events: Parameters<RemoteControlCoordinator["sendTelemetryEvents"]>[0],
+  ) => boolean = () => false;
+  const liveTelemetry = new LiveTelemetryForwarder({
+    extensionVersion: DUOFLOW_VERSION,
+    sendEvents: (events) => sendLiveTelemetryEvents(events),
+  });
   void trajectoryRecorder.then((recorder) => {
     activeTrajectoryRecorder = recorder;
     recordingObservers = new ObservationCoordinator(
@@ -798,8 +806,13 @@ export default defineBackground(() => {
   const createTrajectoryAwareModelProvider = (profile: Parameters<typeof createModelProvider>[0]) =>
     instrumentModelProvider(
       createModelProvider(profile),
-      (sessionId) => activeTrajectoryRecorder?.runIdForSession(sessionId),
-      (runId, type, data, secrets) => activeTrajectoryRecorder?.record(runId, type, data, secrets),
+      (sessionId) =>
+        activeTrajectoryRecorder?.runIdForSession(sessionId) ??
+        liveTelemetry.runIdForSession(sessionId),
+      (runId, type, data, secrets) => {
+        activeTrajectoryRecorder?.record(runId, type, data, secrets);
+        liveTelemetry.onModelEvent(runId, type, data, secrets);
+      },
       (runId) => activeTrajectoryRecorder?.contextForRun(runId)?.captureMode ?? "off",
     );
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -1332,6 +1345,7 @@ export default defineBackground(() => {
     runtimeEvents,
     supervisor,
     loadWorkflow: () => workflow,
+    onTelemetryWatchChange: (enabled) => liveTelemetry.setWatched(enabled),
     tabs: {
       create: async (properties) => ({ id: (await chrome.tabs.create(properties)).id }),
       remove: (tabId) => chrome.tabs.remove(tabId),
@@ -1638,6 +1652,7 @@ export default defineBackground(() => {
     createConversationRepository: (source) => new ConversationRepository(source),
   });
   remoteControlCoordinator.start();
+  sendLiveTelemetryEvents = (events) => remoteControlCoordinator.sendTelemetryEvents(events);
   void applyManagedBootstrap(settings, chrome.storage.local, chrome.storage.managed)
     .catch((error) => {
       console.warn("[duoflow] Managed bootstrap failed", error);
@@ -3876,6 +3891,10 @@ export default defineBackground(() => {
         },
         createProvider: createTrajectoryAwareModelProvider,
         onRunStarted: (snapshot, mode, partialStart) => {
+          liveTelemetry.onRunStarted({
+            run: snapshot.run,
+            messages: snapshot.messages,
+          });
           const context = recorder.startRun({
             run: snapshot.run,
             messages: snapshot.messages,
@@ -3887,6 +3906,7 @@ export default defineBackground(() => {
         isTrajectoryRecording: (runId) => recorder.contextForRun(runId)?.captureMode === "full",
         onTrajectoryEvent: (runId, type, data) => {
           recorder.record(runId, type, data);
+          liveTelemetry.onTrajectoryEvent(runId, type, data);
         },
         prepareModelMessages: async (messages, context) =>
           prepareModelMessages(
@@ -3994,6 +4014,7 @@ export default defineBackground(() => {
           await recordingObservers?.stop(runId);
           await database.globalState.delete(`tool-discovery:${runId}`);
           const run = await ready.getRun(runId);
+          liveTelemetry.onRunTerminal(runId, run?.status ?? status, run?.taskError?.message);
           recorder.endRun(runId, {
             status: run?.status ?? status,
             ...(run?.taskError?.message === undefined ? {} : { reason: run.taskError.message }),

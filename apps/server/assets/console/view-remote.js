@@ -40,6 +40,7 @@ import {
   statusPillClass,
   syncTabsScrollMask,
 } from "./utils.js";
+import { consoleWs } from "./ws-client.js";
 
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const MAX_SCHEDULE_AHEAD_MS = 6 * 24 * 60 * 60 * 1000;
@@ -103,6 +104,8 @@ const state = {
   streamEndedAt: 0,
   streamClock: null,
   eventSource: null,
+  wsTaskUnsub: null,
+  wsStatusUnsub: null,
   streamRaf: null,
   taskClient: "",
   taskQuery: "",
@@ -759,6 +762,22 @@ export function closeRemoteStream() {
       // ignore
     }
     state.eventSource = null;
+  }
+  if (state.wsTaskUnsub) {
+    try {
+      state.wsTaskUnsub();
+    } catch {
+      // ignore
+    }
+    state.wsTaskUnsub = null;
+  }
+  if (state.wsStatusUnsub) {
+    try {
+      state.wsStatusUnsub();
+    } catch {
+      // ignore
+    }
+    state.wsStatusUnsub = null;
   }
   if (state.streamStartedAt && !state.streamEndedAt) {
     state.streamEndedAt = Date.now();
@@ -1460,96 +1479,149 @@ function attachTaskStream(taskId, onTerminal) {
   state.streamStatus = "live";
   state.streamStartedAt = Date.now();
   state.streamEndedAt = 0;
-  const es = api.openTaskStream(taskId);
-  state.eventSource = es;
 
   state.streamClock = setInterval(() => {
     if (state.streamStatus !== "closed") patchStreamDom();
   }, 1000);
 
-  es.onopen = () => {
-    if (state.eventSource !== es) return;
+  const handleTaskFrame = (task) => {
+    if (!task) return;
+    state.activeTask = task;
+    upsertTask(task);
+    syncActiveTaskToChat(task);
     state.streamStatus = "live";
-    scheduleStreamPatch();
-  };
-
-  es.addEventListener("task", (e) => {
-    if (state.eventSource !== es) return;
-    try {
-      const data = JSON.parse(e.data);
-      const task = data?.task || (data?.taskId ? data : null);
-      if (task) {
-        state.activeTask = task;
-        upsertTask(task);
-        syncActiveTaskToChat(task);
-        state.streamStatus = "live";
-        if (task.finishedAt != null || TERMINAL_STATUSES.has(task.status)) {
-          closeRemoteStream();
-          patchStreamDom();
-          if (task.status === "failed") {
-            showToast(task.error || t("remote.toastTaskFailed"), "error");
-          } else if (task.status === "cancelled") {
-            showToast(t("remote.toastTaskCancelled"), "warning");
-          } else if (task.status === "completed") {
-            showToast(t("remote.toastTaskCompleted"), "success");
-          } else {
-            showToast(t("remote.uncertainHint"), "error");
-          }
-          onTerminal?.(task);
-          return;
-        }
-        scheduleStreamPatch();
-      }
-    } catch {
-      // ignore malformed frame
-    }
-  });
-
-  es.addEventListener("delta", (e) => {
-    if (state.eventSource !== es) return;
-    try {
-      const data = JSON.parse(e.data);
-      const d = data?.delta || data || {};
-      state.streamStatus = "live";
-      if (d.kind === "text" && typeof d.text === "string") {
-        state.streamText += d.text;
-      } else if (
-        d.kind === "thinking" ||
-        d.kind === "reasoning" ||
-        d.kind === "tool" ||
-        d.kind === "tool_call" ||
-        d.kind === "status"
-      ) {
-        applyStreamDeltaEvent(d);
-      }
-      scheduleStreamPatch();
-    } catch {
-      // ignore
-    }
-  });
-
-  es.addEventListener("done", () => {
-    if (state.eventSource !== es) return;
-    closeRemoteStream();
-    patchStreamDom();
-    if (state.activeTask?.taskId === taskId && isTaskActive(state.activeTask)) {
-      void reconcileTaskAfterStreamClose(taskId, () => onTerminal?.(state.activeTask));
-    } else {
-      onTerminal?.(state.activeTask);
-    }
-  });
-
-  es.onerror = () => {
-    if (state.eventSource !== es || state.streamStatus === "closed") return;
-    if (es.readyState === EventSource.CLOSED) {
+    if (task.finishedAt != null || TERMINAL_STATUSES.has(task.status)) {
       closeRemoteStream();
       patchStreamDom();
-      void reconcileTaskAfterStreamClose(taskId, () => onTerminal?.(state.activeTask));
+      if (task.status === "failed") {
+        showToast(task.error || t("remote.toastTaskFailed"), "error");
+      } else if (task.status === "cancelled") {
+        showToast(t("remote.toastTaskCancelled"), "warning");
+      } else if (task.status === "completed") {
+        showToast(t("remote.toastTaskCompleted"), "success");
+      } else {
+        showToast(t("remote.uncertainHint"), "error");
+      }
+      onTerminal?.(task);
       return;
     }
-    state.streamStatus = "reconnecting";
     scheduleStreamPatch();
   };
+
+  const handleDeltaFrame = (d) => {
+    if (!d || typeof d !== "object") return;
+    state.streamStatus = "live";
+    if (d.kind === "text" && typeof d.text === "string") {
+      state.streamText += d.text;
+    } else if (
+      d.kind === "thinking" ||
+      d.kind === "reasoning" ||
+      d.kind === "tool" ||
+      d.kind === "tool_call" ||
+      d.kind === "status"
+    ) {
+      applyStreamDeltaEvent(d);
+    }
+    scheduleStreamPatch();
+  };
+
+  const attachEventSource = () => {
+    if (state.streamStatus === "closed" || state.eventSource) return;
+    const es = api.openTaskStream(taskId);
+    state.eventSource = es;
+
+    es.onopen = () => {
+      if (state.eventSource !== es) return;
+      state.streamStatus = "live";
+      scheduleStreamPatch();
+    };
+
+    es.addEventListener("task", (e) => {
+      if (state.eventSource !== es) return;
+      try {
+        const data = JSON.parse(e.data);
+        const task = data?.task || (data?.taskId ? data : null);
+        handleTaskFrame(task);
+      } catch {
+        // ignore malformed frame
+      }
+    });
+
+    es.addEventListener("delta", (e) => {
+      if (state.eventSource !== es) return;
+      try {
+        const data = JSON.parse(e.data);
+        handleDeltaFrame(data?.delta || data || {});
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener("done", () => {
+      if (state.eventSource !== es) return;
+      closeRemoteStream();
+      patchStreamDom();
+      if (state.activeTask?.taskId === taskId && isTaskActive(state.activeTask)) {
+        void reconcileTaskAfterStreamClose(taskId, () => onTerminal?.(state.activeTask));
+      } else {
+        onTerminal?.(state.activeTask);
+      }
+    });
+
+    es.onerror = () => {
+      if (state.eventSource !== es || state.streamStatus === "closed") return;
+      if (es.readyState === EventSource.CLOSED) {
+        closeRemoteStream();
+        patchStreamDom();
+        void reconcileTaskAfterStreamClose(taskId, () => onTerminal?.(state.activeTask));
+        return;
+      }
+      state.streamStatus = "reconnecting";
+      scheduleStreamPatch();
+    };
+  };
+
+  if (consoleWs.isConnected()) {
+    const topic = `task:${taskId}`;
+    state.wsTaskUnsub = consoleWs.subscribe(topic, (ev) => {
+      if (state.streamStatus === "closed") return;
+      if (ev?.kind === "task" && ev.task) {
+        handleTaskFrame(ev.task);
+      } else if (ev?.kind === "delta" && ev.delta) {
+        handleDeltaFrame(ev.delta);
+      }
+    });
+    state.wsStatusUnsub = consoleWs.onStatusChange((status) => {
+      if (state.streamStatus === "closed") return;
+      if (status !== "connected") {
+        // WS disconnected mid-task: cleanly fall back to SSE and reconcile once.
+        if (state.wsTaskUnsub) {
+          state.wsTaskUnsub();
+          state.wsTaskUnsub = null;
+        }
+        if (state.wsStatusUnsub) {
+          state.wsStatusUnsub();
+          state.wsStatusUnsub = null;
+        }
+        state.streamStatus = "reconnecting";
+        scheduleStreamPatch();
+        attachEventSource();
+      }
+    });
+    return;
+  }
+
+  attachEventSource();
+}
+
+export function applyTaskUpdateFromWs(task) {
+  if (!task?.taskId) return;
+  upsertTask(task);
+  if (state.activeTask?.taskId === task.taskId) {
+    state.activeTask = task;
+    syncActiveTaskToChat(task);
+    scheduleStreamPatch();
+  }
 }
 
 function upsertTask(task) {
