@@ -52,8 +52,16 @@ async function startServer(t, env = {}) {
   const headers = env.WA_AUTH_TOKEN ? { authorization: `Bearer ${env.WA_AUTH_TOKEN}` } : {};
   await waitForServer(baseUrl, headers);
   t.after(async () => {
-    child.kill("SIGTERM");
-    await rm(root, { recursive: true, force: true });
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGTERM");
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 3000))]);
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGKILL");
+        await new Promise((resolve) => child.once("exit", resolve));
+      }
+    }
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
   return { baseUrl, wsBaseUrl, headers };
 }
@@ -816,4 +824,10 @@ test("Remote Control WS: 同会话连续多条自动排队、waiting_model 中�
     (m) => m.type === "task.dispatch" && m.task.taskId === task2.taskId,
   );
   assert.equal(dispatch2.task.taskId, task2.taskId);
+
+  if (ws.readyState === WebSocket.OPEN) {
+    const closed = new Promise((resolve) => ws.once("close", resolve));
+    ws.close();
+    await closed;
+  }
 });
