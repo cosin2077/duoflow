@@ -1181,6 +1181,301 @@ describe("RemoteControlCoordinator", () => {
     }
   });
 
+  it("emits incremental thinking deltas, enriched tool deltas, and returns reasoning in conversations.get", async () => {
+    const database = new DuoFlowDatabase(`remote-rich-delta-${crypto.randomUUID()}`);
+    const server = {
+      url: "https://server.example",
+      authMode: "token" as const,
+      username: "",
+      password: "",
+      token: "token",
+    };
+    const clientId = "extension-id:client-rich";
+    const runId = createId("run");
+    const conversationId = createId("conversation");
+    const messageId = createId("message");
+    const toolCallId = createId("tool");
+    const run = AgentRunSchema.parse({
+      id: runId,
+      sessionId: createId("session"),
+      conversationId,
+      mode: "autonomous",
+      source: "server-remote",
+      fullAccessEnabled: true,
+      status: "running",
+      target: {
+        tabId: 7,
+        frameId: 0,
+        documentId: "doc-1",
+        url: "https://example.com/",
+      },
+      revision: 1,
+      eventSequence: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await database.runs.put(run);
+    await database.conversations.put({
+      id: conversationId,
+      title: "Rich Conv",
+      currentRunId: runId,
+      messageIds: [messageId],
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    } as never);
+    await database.messages.put({
+      id: messageId,
+      conversationId,
+      role: "assistant",
+      reasoning: "先分析页面结构",
+      content: "",
+      status: "streaming",
+      createdAt: 1,
+      updatedAt: 1,
+    } as never);
+    await database.toolCalls.put({
+      id: toolCallId,
+      runId,
+      name: "read_page",
+      arguments: { url: "https://example.com/docs" },
+      capability: { executor: "page", effect: "read", scope: "page", risk: "low" },
+      definitionDigest: `sha256:${"a".repeat(64)}`,
+      status: "dispatched",
+      idempotencyKey: "idem-rich-1",
+      artifactIds: [],
+      createdAt: 1,
+      updatedAt: 1,
+    } as never);
+
+    const task = RemoteTaskSchema.parse({
+      v: 1,
+      taskId: "rich-delta-task",
+      idempotencyKey: "rich-delta-key",
+      action: "agent.run",
+      target: {
+        clientId,
+        tabId: "7",
+        host: "example.com",
+        conversation: { mode: "id", id: conversationId },
+      },
+      input: { text: "分析页面", url: "" },
+      resolvedClientId: clientId,
+      resolvedTabId: "7",
+      resolvedConvId: conversationId,
+      status: "running",
+      blockedReason: "",
+      claim: null,
+      execution: {
+        id: "execution-rich",
+        phase: "running",
+        origin: "https://example.com",
+        navigation: null,
+        clientId,
+        tabId: "7",
+        convId: conversationId,
+        acceptedAt: 1,
+        lastEventAt: 2,
+        lastSequence: 1,
+        lastEventHash: "hash",
+      },
+      result: "",
+      error: "",
+      createdAt: 1,
+      updatedAt: 2,
+      expiresAt: Date.now() + 60_000,
+      finishedAt: null,
+      claimToken: "claim-rich",
+      executionToken: "exec-rich-token",
+    });
+    const repository = new RemoteControlTaskRepository(database);
+    await repository.prepare(
+      { ...task, status: "claimed", executionToken: undefined },
+      runId,
+      false,
+    );
+    await repository.receive(task);
+    await repository.claimExecution(task.taskId);
+
+    const emitted: Array<{ taskId: string; token: string; delta: Record<string, unknown> }> = [];
+    let snapshotListener: ((r: typeof run, event: Record<string, unknown>) => void) | undefined;
+    const documents = new DocumentRegistry();
+    documents.registerNew({
+      tabId: 7,
+      frameId: 0,
+      documentId: "doc-1",
+      url: "https://example.com/",
+      registeredAt: 1,
+    });
+    const snapshot = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: {
+        remoteControl: {
+          enabled: true,
+          acknowledgedAt: 1,
+          clientName: "Chrome Ext",
+          connectionFingerprint: await remoteControlConnectionFingerprint(server),
+        },
+      },
+      services: { server },
+    });
+
+    const coordinator = new RemoteControlCoordinator({
+      database,
+      documents,
+      extensionId: "extension-id",
+      clientIdStorage: {
+        get: async (key) => ({ [key]: clientId }),
+        set: async () => undefined,
+      },
+      loadSettings: async () => snapshot,
+      remoteTasks: repository,
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async () => run,
+        transition: async () => run,
+        subscribeSnapshots: (listener) => {
+          snapshotListener = listener as never;
+          return () => undefined;
+        },
+      }),
+      loadWorkflow: async () => ({ recoverRun: async () => undefined }) as never,
+      tabs: {
+        create: async () => ({ id: 7 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "Example" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: (source) => new ConversationRepository(source),
+      createClient: () => ({
+        start: async () => undefined,
+        stop: () => undefined,
+        report: async () => 1,
+        release: () => undefined,
+        recoverAcceptance: async () => task,
+        heartbeat: async () => undefined,
+        pull: async () => undefined,
+        emitDelta: (taskId, token, delta) => {
+          emitted.push({ taskId, token, delta });
+        },
+      }),
+    });
+
+    try {
+      coordinator.start();
+      await vi.waitFor(() => {
+        expect(snapshotListener).toBeDefined();
+        expect(coordinator.isStarted()).toBe(true);
+      });
+
+      snapshotListener?.(run, {
+        id: createId("event"),
+        runId,
+        sequence: 2,
+        type: "transcript_updated",
+        payload: { messageId },
+        createdAt: 2,
+      });
+      await vi.waitFor(() => {
+        expect(emitted.length).toBe(1);
+      });
+      expect(emitted[0]?.delta).toEqual({
+        kind: "thinking",
+        text: "先分析页面结构",
+        detail: { messageId },
+      });
+
+      snapshotListener?.(run, {
+        id: createId("event"),
+        runId,
+        sequence: 3,
+        type: "tool_dispatched",
+        payload: { toolCallId },
+        createdAt: 3,
+      });
+      await vi.waitFor(() => {
+        expect(emitted.length).toBe(2);
+      });
+      expect(emitted[1]?.delta).toMatchObject({
+        kind: "tool",
+        text: "read_page · url: https://example.com/docs",
+        detail: {
+          event: "tool_dispatched",
+          toolCallId,
+          toolName: "read_page",
+          argsSummary: "url: https://example.com/docs",
+        },
+      });
+
+      await database.toolCalls.update(toolCallId, {
+        status: "committed",
+        observation: "Extracted 3 sections",
+      });
+      snapshotListener?.(run, {
+        id: createId("event"),
+        runId,
+        sequence: 4,
+        type: "tool_committed",
+        payload: { toolCallId, ok: true },
+        createdAt: 4,
+      });
+      await vi.waitFor(() => {
+        expect(emitted.length).toBe(3);
+      });
+      expect(emitted[2]?.delta).toMatchObject({
+        kind: "tool",
+        detail: {
+          event: "tool_committed",
+          toolCallId,
+          toolName: "read_page",
+          ok: true,
+          resultSummary: "Extracted 3 sections",
+        },
+      });
+
+      await database.messages.update(messageId, {
+        reasoning: "先分析页面结构，再总结结果",
+        content: "已完成分析",
+      });
+      snapshotListener?.(run, {
+        id: createId("event"),
+        runId,
+        sequence: 5,
+        type: "transcript_updated",
+        payload: { messageId },
+        createdAt: 5,
+      });
+      await vi.waitFor(() => {
+        expect(emitted.length).toBe(5);
+      });
+      expect(emitted[3]?.delta).toEqual({
+        kind: "thinking",
+        text: "，再总结结果",
+        detail: { messageId },
+      });
+      expect(emitted[4]?.delta).toEqual({
+        kind: "text",
+        text: "已完成分析",
+        detail: { messageId },
+      });
+
+      const rpcResult = (await (
+        coordinator as unknown as {
+          handleClientRpc: (
+            method: "conversations.get",
+            params: Record<string, unknown>,
+          ) => Promise<{ messages: Array<{ reasoning?: string; content: string }> }>;
+        }
+      ).handleClientRpc("conversations.get", { convId: conversationId })) as {
+        messages: Array<{ reasoning?: string; content: string }>;
+      };
+      expect(rpcResult.messages[0]?.reasoning).toBe("先分析页面结构，再总结结果");
+      expect(rpcResult.messages[0]?.content).toBe("已完成分析");
+    } finally {
+      database.close();
+    }
+  });
+
   it("bounds conversations.get RPC response within the WebSocket payload budget", async () => {
     const database = new DuoFlowDatabase(`remote-rpc-bound-${crypto.randomUUID()}`);
     const conversationId = createId("conversation");

@@ -899,22 +899,23 @@ export class AgentWorkflow {
       ...defaultAgentSettings,
       ...(await this.options.loadAgentSettings?.()),
     });
+    const isRemoteControlRun = source === "server-remote" && remoteChannel !== "a2a";
     const policyMode =
       remoteChannel === "a2a"
         ? policySettings.executionMode === "read_only" ||
           snapshot.conversation.executionMode === "read_only"
           ? "read_only"
           : "guarded"
-        : (snapshot.conversation.executionMode ??
-          (source === "server-remote" && policySettings.executionMode !== "read_only"
-            ? "autonomous"
-            : policySettings.executionMode));
-    const policyFullAccess =
-      source === "user" &&
-      (snapshot.conversation.executionMode === undefined ||
-        snapshot.conversation.executionMode === "autonomous") &&
-      policySettings.fullAccessEnabled &&
-      policyMode === "autonomous";
+        : isRemoteControlRun
+          ? "autonomous"
+          : (snapshot.conversation.executionMode ?? policySettings.executionMode);
+    const policyFullAccess = isRemoteControlRun
+      ? true
+      : source === "user" &&
+        (snapshot.conversation.executionMode === undefined ||
+          snapshot.conversation.executionMode === "autonomous") &&
+        policySettings.fullAccessEnabled &&
+        policyMode === "autonomous";
     const taskCycleId = currentTaskCycleId(snapshot.messages);
     const provider = this.options.createProvider(profile);
     const continuesTaskCycle = isContinuationOnlyUserText(stripDeepResearchCommand(prompt));
@@ -3010,11 +3011,16 @@ export class AgentWorkflow {
       ...defaultAgentSettings,
       ...(await this.options.loadAgentSettings?.()),
     });
-    const fullAccessEnabled =
+    const isRemoteFullAccess =
+      initial.run.source === "server-remote" &&
       initial.run.mode === "autonomous" &&
-      (initial.conversation.executionMode === undefined ||
-        initial.conversation.executionMode === "autonomous") &&
-      (initial.run.fullAccessEnabled ?? runSettings.fullAccessEnabled) === true;
+      initial.run.fullAccessEnabled === true;
+    const fullAccessEnabled =
+      isRemoteFullAccess ||
+      (initial.run.mode === "autonomous" &&
+        (initial.conversation.executionMode === undefined ||
+          initial.conversation.executionMode === "autonomous") &&
+        (initial.run.fullAccessEnabled ?? runSettings.fullAccessEnabled) === true);
     const acquired =
       conversationLeaseAcquired ||
       (await this.durableConversationLease.acquire(conversationId, "running"));

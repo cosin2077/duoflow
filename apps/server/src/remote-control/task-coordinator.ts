@@ -58,7 +58,7 @@ export type RemoteStoreEvent =
       readonly type: "task.delta";
       readonly task: PublicRemoteTask;
       readonly delta: {
-        readonly kind: "text" | "tool" | "status";
+        readonly kind: "text" | "thinking" | "tool" | "status";
         readonly text?: string;
         readonly detail?: Record<string, unknown>;
       };
@@ -151,7 +151,11 @@ export interface RemoteTaskStore {
   emitDelta(
     taskId: string,
     executionToken: string,
-    delta: { kind: "text" | "tool" | "status"; text?: string; detail?: Record<string, unknown> },
+    delta: {
+      kind: "text" | "thinking" | "tool" | "status";
+      text?: string;
+      detail?: Record<string, unknown>;
+    },
   ): Promise<void>;
   subscribe(listener: (event: RemoteStoreEvent) => void): () => void;
   accept(

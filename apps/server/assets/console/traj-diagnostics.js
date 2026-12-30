@@ -16,15 +16,28 @@ export const TRIAGE_TAG_PRESETS = [
   "ux_issue",
 ];
 
+export function hasJsonOkFalse(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value.ok === false;
+  }
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("{")) return false;
+  const parsed = parseToolMessageJson(trimmed);
+  if (parsed) return parsed.ok === false;
+  // Handle upload payload budget truncation (`...[truncated N chars]...`) that breaks JSON closing brace
+  return /^\{\s*"ok"\s*:\s*false(?:\s*[,}])/u.test(trimmed);
+}
+
 export function isToolCallError(tc) {
   const status = String(tc?.status || "").toLowerCase();
-  const resultObj = tc?.result && typeof tc.result === "object" ? tc.result : null;
   return (
     tc?.ok === false ||
     status === "failed" ||
     status === "error" ||
     status === "uncertain" ||
-    resultObj?.ok === false ||
+    hasJsonOkFalse(tc?.result) ||
+    hasJsonOkFalse(tc?.observation) ||
     Boolean(tc?.error) ||
     (Array.isArray(tc?.errors) && tc.errors.length > 0)
   );
@@ -37,6 +50,14 @@ export function getToolCallErrorValue(tc) {
   }
   if (tc?.result && typeof tc.result === "object" && tc.result.ok === false && tc.result.error) {
     return tc.result.error;
+  }
+  const parsedResult = parseToolMessageJson(tc?.result);
+  if (parsedResult?.ok === false && parsedResult.error) {
+    return parsedResult.error;
+  }
+  const parsedObs = parseToolMessageJson(tc?.observation);
+  if (parsedObs?.ok === false && parsedObs.error) {
+    return parsedObs.error;
   }
   return null;
 }
@@ -106,10 +127,11 @@ export function isToolMessageError(m, parsedToolJson = undefined, toolLookupInfo
     return true;
   }
   if (toolLookupInfo && isToolCallError(toolLookupInfo)) return true;
-  const parsedResult = parseToolMessageJson(m.toolResult?.result);
-  if (parsedResult && parsedResult.ok === false) return true;
-  const parsed = parsedToolJson !== undefined ? parsedToolJson : parseToolMessageJson(m.content);
-  return Boolean(parsed && typeof parsed === "object" && parsed.ok === false);
+  if (hasJsonOkFalse(m.toolResult?.result)) return true;
+  if (parsedToolJson && typeof parsedToolJson === "object" && parsedToolJson.ok === false) {
+    return true;
+  }
+  return hasJsonOkFalse(m.content);
 }
 
 function validDurationMs(raw) {
@@ -572,6 +594,7 @@ export function buildToolLookup(doc) {
         arguments: tc.arguments,
         status: tc.status,
         durationMs: validDurationMs(tc.durationMs),
+        ...(hasJsonOkFalse(tc.observation) ? { ok: false } : {}),
         error: tc.error,
       };
       const scope = { runId, internalId };
@@ -590,7 +613,7 @@ export function buildToolLookup(doc) {
           arguments: tc.arguments,
           status: tc.status,
           durationMs: validDurationMs(tc.durationMs),
-          ok: tc.ok,
+          ok: hasJsonOkFalse(tc.result) || hasJsonOkFalse(tc.observation) ? false : tc.ok,
           error: tc.error,
           errors: tc.errors,
         };
@@ -969,9 +992,43 @@ export function computeLineDiff(textA, textB, maxContextLines = 3) {
 }
 
 /**
+ * Return failed `doc.toolCallRecords` that are not yet represented by a visible
+ * error `run.tools` step or error `role === "tool"` message, so the Errors-only
+ * timeline never hides failures that only exist in persisted DB tool records.
+ */
+export function collectSupplementalFailedToolRecords(doc, coveredKeys = new Set()) {
+  const records = Array.isArray(doc?.toolCallRecords)
+    ? doc.toolCallRecords.filter((tc) => tc && typeof tc === "object")
+    : [];
+  if (records.length === 0) return [];
+  const sorted = [...records].sort((a, b) => {
+    const ta = typeof a.createdAt === "number" ? a.createdAt : Number.MAX_SAFE_INTEGER;
+    const tb = typeof b.createdAt === "number" ? b.createdAt : Number.MAX_SAFE_INTEGER;
+    return ta - tb;
+  });
+  const out = [];
+  const seen = new Set();
+  for (const tc of sorted) {
+    if (!isToolCallError(tc)) continue;
+    const runId = typeof tc.runId === "string" ? tc.runId.trim() : "";
+    const internalId = String(tc.id || tc.callId || "").trim();
+    const externalId = String(tc.idempotencyKey || "").trim();
+    const candidateKeys = [];
+    if (runId && internalId) candidateKeys.push(makeScopedToolLookupKey(runId, internalId));
+    if (internalId) candidateKeys.push(internalId);
+    if (runId && externalId) candidateKeys.push(makeScopedToolLookupKey(runId, externalId));
+    if (externalId) candidateKeys.push(`ext:${externalId}`);
+    if (candidateKeys.some((k) => coveredKeys.has(k) || seen.has(k))) continue;
+    for (const k of candidateKeys) seen.add(k);
+    out.push(tc);
+  }
+  return out;
+}
+
+/**
  * Interleave a run's LLM calls, tool calls, and matching sub-agent runs into causal order.
  */
-export function buildRunCausalSteps(run, subAgentRuns = []) {
+export function buildRunCausalSteps(run, subAgentRuns = [], toolLookup = null) {
   const calls = Array.isArray(run?.calls)
     ? run.calls.filter((c) => c && typeof c === "object" && !isGhostModelCall(c))
     : [];
@@ -1009,20 +1066,35 @@ export function buildRunCausalSteps(run, subAgentRuns = []) {
     });
   });
 
+  const runId = typeof run?.runId === "string" ? run.runId.trim() : "";
   tools.forEach((tool, idx) => {
     const ts =
       typeof tool.startedAt === "number" && Number.isFinite(tool.startedAt)
         ? tool.startedAt
         : Number.MAX_SAFE_INTEGER - 50_000 + idx * 10;
     const attachedSubs = tool.callId ? subByToolId.get(tool.callId) || [] : [];
+    let mergedLookup = null;
+    if (toolLookup) {
+      const internalId = String(tool.callId || tool.id || "").trim();
+      const externalId = String(tool.idempotencyKey || tool.toolCallId || "").trim();
+      const candidates = [
+        runId && internalId ? toolLookup.get(makeScopedToolLookupKey(runId, internalId)) : null,
+        runId && externalId ? toolLookup.get(makeScopedToolLookupKey(runId, externalId)) : null,
+        internalId ? toolLookup.get(internalId) : null,
+        externalId ? toolLookup.get(externalId) : null,
+      ];
+      mergedLookup = candidates.find((c) => c && !c.ambiguous) || null;
+    }
+    const isErr = isToolCallError(tool) || Boolean(mergedLookup && isToolCallError(mergedLookup));
     events.push({
       kind: "tool",
       ts,
       order: idx * 2 + 1,
       idx,
       tool,
+      mergedLookup,
       subAgents: attachedSubs,
-      isError: isToolCallError(tool),
+      isError: isErr,
     });
   });
 
@@ -1505,6 +1577,32 @@ export function buildTrajectoryInsights(doc, indexItem) {
         ? "接近模型上下文上限易引发截断或注意力退化，建议查看“最占上下文消息 Top 榜”精简大体积工具输出。"
         : "Approaching context limit risks truncation or degraded recall; check Top Context-Heavy Messages to trim verbose tool outputs.",
       action: { type: "tab-diag", label: zh ? "定位重型消息" : "Check heavy msgs" },
+    });
+  }
+
+  // 2b. Tool call failures summary (reconciled across run.tools, toolCallRecords, and tool messages)
+  const reconciledTools = reconcileToolCalls(doc);
+  const effectiveToolCounts = computeEffectiveToolCounts(doc, indexItem);
+  if (effectiveToolCounts.toolFailures > 0) {
+    const topFailedTools = [...reconciledTools.byName.entries()]
+      .filter(([, agg]) => agg.failures > 0)
+      .sort((a, b) => b[1].failures - a[1].failures || b[1].calls - a[1].calls)
+      .slice(0, 4)
+      .map(([name, agg]) => `${name} (×${agg.failures})`)
+      .join(", ");
+    insights.push({
+      severity: "error",
+      title: zh
+        ? `检测到 ${effectiveToolCounts.toolFailures} 次工具调用失败`
+        : `${effectiveToolCounts.toolFailures} tool call failure(s) detected`,
+      detail: topFailedTools
+        ? zh
+          ? `失败集中在：${topFailedTools}。点击右侧按钮可筛出全部报错工具、入参与返回观测。`
+          : `Failed tools: ${topFailedTools}. Filter errors to inspect arguments, errors, and observations.`
+        : zh
+          ? "存在工具调用执行失败或未确认状态，点击右侧按钮查看错误详情。"
+          : "One or more tool calls failed or ended uncertain; inspect the error filter for details.",
+      action: { type: "filter-errors", label: zh ? "查看失败详情" : "Inspect errors" },
     });
   }
 

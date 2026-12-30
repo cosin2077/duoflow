@@ -340,7 +340,11 @@ export class RemoteControlWsClient {
   emitDelta(
     taskId: string,
     executionToken: string,
-    delta: { kind: "text" | "tool" | "status"; text?: string; detail?: Record<string, unknown> },
+    delta: {
+      kind: "text" | "thinking" | "tool" | "status";
+      text?: string;
+      detail?: Record<string, unknown>;
+    },
   ): void {
     if (!executionToken) return;
     this.transport.sendRaw({

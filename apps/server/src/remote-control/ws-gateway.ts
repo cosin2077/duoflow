@@ -115,7 +115,7 @@ const WsClientMessageSchema = z.discriminatedUnion("type", [
       type: z.literal("task.delta"),
       taskId: NonEmptyIdSchema,
       executionToken: z.string().min(1).max(512),
-      kind: z.enum(["text", "tool", "status"]),
+      kind: z.enum(["text", "thinking", "tool", "status"]),
       text: z
         .string()
         .max(16 * 1024)

@@ -58,7 +58,7 @@ export async function evaluateCommitActionApproval(
   if (
     context.fullAccessEnabled === true &&
     (context.surface ?? "agent") === "agent" &&
-    context.source === "user"
+    (context.source === "user" || context.source === "server-remote")
   ) {
     return false;
   }

@@ -906,10 +906,10 @@ describe("full access policy", () => {
     expect(approvalGranted).toBe(true);
   });
 
-  it("keeps read-only and remote runs outside full access", async () => {
+  it("keeps read-only and untrusted runs outside full access while allowing server-remote full access", async () => {
     const write = definition("write_fixture");
     const registry = new ToolRegistry();
-    registry.register(write, async () => ({ observation: "unexpected" }));
+    registry.register(write, async () => ({ observation: "ok" }));
     const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
     const call = await callFor(write);
 
@@ -940,6 +940,16 @@ describe("full access policy", () => {
         source: "server-remote",
         surface: "agent",
       }),
+    ).toBe(false);
+
+    expect(
+      await dispatcher.requiresApproval(call, {
+        mode: "guarded",
+        site: "https://example.test",
+        fullAccessEnabled: false,
+        source: "server-remote",
+        surface: "agent",
+      }),
     ).toBe(true);
 
     expect(
@@ -952,7 +962,7 @@ describe("full access policy", () => {
     ).toBe(true);
   });
 
-  it("allows user-autonomous configuration writes but retains confirmation for guarded and remote runs", async () => {
+  it("allows user and server-remote autonomous configuration writes while retaining confirmation for guarded or unknown sources", async () => {
     const config = ToolDefinitionSchema.parse({
       ...definition("manage_agent_config"),
       parameters: {
@@ -967,7 +977,7 @@ describe("full access policy", () => {
       },
     });
     const registry = new ToolRegistry();
-    registry.register(config, async () => ({ observation: "unexpected" }));
+    registry.register(config, async () => ({ observation: "ok" }));
     const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
     const call = await callFor(config, { action: "set", scope: "global", changes: {} });
     const context = {
@@ -977,11 +987,19 @@ describe("full access policy", () => {
       source: "user" as const,
       surface: "agent" as const,
     };
-    expect(await dispatcher.requiresApproval(call, context)).toBe(false);
-    await expect(dispatcher.dispatch(call, context)).resolves.toMatchObject({ ok: true });
+    for (const allowed of [context, { ...context, source: "server-remote" as const }]) {
+      expect(await dispatcher.requiresApproval(call, allowed)).toBe(false);
+      await expect(dispatcher.dispatch(call, allowed)).resolves.toMatchObject({ ok: true });
+    }
     for (const restricted of [
       { ...context, mode: "guarded" as const, fullAccessEnabled: false },
-      { ...context, source: "server-remote" as const },
+      {
+        ...context,
+        mode: "guarded" as const,
+        fullAccessEnabled: false,
+        source: "server-remote" as const,
+      },
+      { ...context, source: "runtime" as const },
     ]) {
       expect(await dispatcher.requiresApproval(call, restricted)).toBe(true);
       await expect(dispatcher.dispatch(call, restricted)).resolves.toMatchObject({

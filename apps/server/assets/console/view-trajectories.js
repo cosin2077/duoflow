@@ -19,6 +19,7 @@ import {
   buildToolLookup,
   buildTrajectoryInsights,
   buildWaterfallData,
+  collectSupplementalFailedToolRecords,
   computeEffectiveToolCounts,
   computeLineDiff,
   detectRepeatedToolCalls,
@@ -660,6 +661,34 @@ function resolveClientForTrajectory(item, clients) {
     if (byName.length === 1) return byName[0];
   }
   return null;
+}
+
+export function resolveTrajectoryContinueTarget(doc, indexItem, renderedId, clients) {
+  const meta = doc?.meta && typeof doc.meta === "object" ? doc.meta : {};
+  const rawConvId =
+    meta.conversationId ||
+    indexItem?.conversationId ||
+    (typeof renderedId === "string" && renderedId.startsWith("conv-") ? renderedId.slice(5) : "");
+  const conversationId = String(rawConvId || "").trim();
+  const rawClientId = String(meta.clientId || indexItem?.clientId || "").trim();
+  const rawClientName = String(meta.clientName || indexItem?.clientName || "").trim();
+  const matchedClient = resolveClientForTrajectory(
+    { clientId: rawClientId, clientName: rawClientName },
+    clients,
+  );
+  const resolvedClientId = String(
+    (!matchedClient?.synthetic ? matchedClient?.clientId : "") || rawClientId || "",
+  ).trim();
+  const isSynthetic =
+    Boolean(matchedClient?.synthetic) || !resolvedClientId || resolvedClientId.startsWith("name:");
+  const canContinue = Boolean(conversationId && !isSynthetic);
+  return {
+    canContinue,
+    conversationId,
+    clientId: isSynthetic ? "" : resolvedClientId,
+    online: Boolean(matchedClient && !matchedClient.synthetic && matchedClient.online),
+    title: String(meta.title || indexItem?.title || "").trim(),
+  };
 }
 
 function matchesClientFilter(item, filterKey, clients) {
@@ -1931,6 +1960,7 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
   const knownClients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
   const matchedClient = resolveClientForTrajectory({ clientId, clientName }, knownClients);
   const clientFilterKey = matchedClient?.clientId || trajectoryClientKey({ clientId, clientName });
+  const continueTarget = resolveTrajectoryContinueTarget(doc, indexItem, renderedId, knownClients);
   const insights = buildTrajectoryInsights(doc, indexItem);
 
   return `
@@ -1966,6 +1996,11 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
         }
       </div>
       <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap">
+        ${
+          continueTarget.canContinue
+            ? `<button type="button" class="df-btn ${continueTarget.online ? "df-btn-primary" : "df-btn-accent-subtle"} df-btn-sm" id="tr-continue-chat" title="${esc(continueTarget.online ? t("traj.continueChat") : t("traj.continueChatOfflineHint"))}">${icon(continueTarget.online ? "messageSquare" : "clock")}<span>${esc(continueTarget.online ? t("traj.continueChat") : t("traj.continueChatOffline"))}</span></button>`
+            : ""
+        }
         <button type="button" class="df-btn df-btn-sm" id="tr-copy-id">${icon("copy")}<span>${esc(t("common.copyId"))}</span></button>
         <button type="button" class="df-btn df-btn-sm" id="tr-start-compare"><span>${esc(t("traj.compareBtn"))}</span></button>
         <button type="button" class="df-btn df-btn-sm" id="tr-export">${icon("download")}<span>${esc(t("common.exportJson"))}</span></button>
@@ -2081,7 +2116,7 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
 }
 
 function renderDetailTabBody(doc, indexItem, renderedId) {
-  if (state.detailTab === "timeline") return renderTimelineTab(doc, renderedId);
+  if (state.detailTab === "timeline") return renderTimelineTab(doc, renderedId, indexItem);
   if (state.detailTab === "diag") return renderDiagnosticsTab(doc, renderedId);
   if (state.detailTab === "defs") return renderDefsTab(doc, renderedId);
   if (state.detailTab === "payload") return renderLatestPayloadTab(doc, renderedId);
@@ -2120,6 +2155,18 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
         });
       } else if (ins.action.type === "tab-diag") {
         switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "diag");
+      } else if (ins.action.type === "filter-errors") {
+        state.timelineFilter = "errors";
+        state.timelineLimit = TIMELINE_INITIAL_ITEMS;
+        if (state.detailTab !== "timeline") {
+          switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "timeline");
+        } else {
+          swapDetailBody(pane, selectedDoc, selectedItem, renderedId);
+        }
+        pane.querySelector(".df-timeline-toolbar")?.scrollIntoView({
+          block: "start",
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+        });
       } else if (ins.action.type === "jump-anchor" && ins.action.anchor) {
         if (state.detailTab !== "timeline") {
           switchDetailTab(pane, selectedDoc, selectedItem, renderedId, "timeline");
@@ -2146,6 +2193,23 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
     btn.textContent = state.mobileKpiExpanded
       ? t("traj.mobileKpiCollapse")
       : t("traj.mobileKpiExpand");
+  });
+
+  pane.querySelector("#tr-continue-chat")?.addEventListener("click", () => {
+    const activeCtx = state.lastCtx || ctx;
+    const knownClients = activeCtx?.allClients || activeCtx?.clients || [];
+    const target = resolveTrajectoryContinueTarget(
+      selectedDoc,
+      selectedItem,
+      renderedId,
+      knownClients,
+    );
+    if (!target.canContinue) return;
+    activeCtx.navigate("remote", {
+      clientId: target.clientId,
+      convId: target.conversationId,
+      convTitle: target.title,
+    });
   });
 
   pane.querySelector("#tr-start-compare")?.addEventListener("click", () => {
@@ -2620,6 +2684,19 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
 
       if (target.closest("#tr-tl-show-all")) {
         appendTimelineItems(activePane, state.timelineItems.length);
+        return;
+      }
+
+      if (target.closest("#tr-tl-continue-chat")) {
+        const knownClients = activeCtx?.allClients || activeCtx?.clients || [];
+        const continueTarget = resolveTrajectoryContinueTarget(doc, item, docId, knownClients);
+        if (continueTarget.canContinue) {
+          activeCtx.navigate("remote", {
+            clientId: continueTarget.clientId,
+            convId: continueTarget.conversationId,
+            convTitle: continueTarget.title,
+          });
+        }
         return;
       }
 
@@ -3205,10 +3282,10 @@ function renderLlmCallDetails(c, rIdx, cIdx, docKey) {
   });
 }
 
-function renderToolCallDetails(tc, rIdx, origIdx, docKey, subAgents = []) {
+function renderToolCallDetails(tc, rIdx, origIdx, docKey, subAgents = [], mergedLookup = null) {
   const toolKey = `${docKey}:run:${rIdx}:tool:${origIdx}`;
   const anchor = `step-run-${rIdx}-tool-${origIdx}`;
-  const isErr = isToolCallError(tc);
+  const isErr = isToolCallError(tc) || Boolean(mergedLookup && isToolCallError(mergedLookup));
 
   const summaryHtml = `
     ${icon("chevron")}
@@ -3225,11 +3302,12 @@ function renderToolCallDetails(tc, rIdx, origIdx, docKey, subAgents = []) {
     attrs: `data-step-anchor="${esc(anchor)}"`,
     summaryHtml,
     renderBody: () => {
-      const argsVal = tc.arguments ?? tc.args ?? tc.input ?? {};
+      const argsVal = tc.arguments ?? tc.args ?? tc.input ?? mergedLookup?.arguments ?? {};
       const argsStr = prettyJson(argsVal);
-      const resultVal = tc.result ?? tc.output;
+      const resultVal = tc.result ?? tc.output ?? tc.observation;
       const resultStr = resultVal !== undefined && resultVal !== null ? prettyJson(resultVal) : "";
-      const errVal = getToolCallErrorValue(tc);
+      const errVal =
+        getToolCallErrorValue(tc) ?? (mergedLookup ? getToolCallErrorValue(mergedLookup) : null);
       const errStr = errVal ? prettyJson(errVal) : "";
       const argsCopyKey = registerCopyText(argsStr);
       const fullCopyKey = registerCopyText(() =>
@@ -3278,6 +3356,81 @@ function renderToolCallDetails(tc, rIdx, origIdx, docKey, subAgents = []) {
         }
       `;
     },
+  });
+}
+
+function renderFailedToolRecordCard(tc, idx, docKey, defaultOpen = true) {
+  const recKey = `${docKey}:tcrec:${idx}`;
+  const name = tc.name || tc.toolName || "tool";
+  const status = String(tc.status || "failed");
+  const runId = typeof tc.runId === "string" ? tc.runId.trim() : "";
+  const callId = String(tc.id || tc.callId || tc.idempotencyKey || "").trim();
+  const dur =
+    typeof tc.durationMs === "number"
+      ? tc.durationMs
+      : typeof tc.createdAt === "number" &&
+          typeof tc.updatedAt === "number" &&
+          tc.updatedAt >= tc.createdAt
+        ? tc.updatedAt - tc.createdAt
+        : null;
+  const ts = typeof tc.createdAt === "number" ? formatTime(tc.createdAt) : "";
+
+  const argsVal = tc.arguments ?? tc.args ?? {};
+  const argsStr = prettyJson(argsVal);
+  const errVal = getToolCallErrorValue(tc);
+  const errStr = errVal ? prettyJson(errVal) : "";
+  const obsVal = tc.observation ?? tc.result ?? tc.output;
+  const obsStr =
+    typeof obsVal === "string"
+      ? obsVal
+      : obsVal !== undefined && obsVal !== null
+        ? prettyJson(obsVal)
+        : "";
+  const argsCopyKey = registerCopyText(argsStr);
+  const errCopyKey = errStr ? registerCopyText(errStr) : "";
+  const obsCopyKey = obsStr ? registerCopyText(obsStr) : "";
+
+  return renderLazyDetails({
+    key: recKey,
+    cls: "df-details df-step-card is-tool is-err",
+    defaultOpen,
+    summaryHtml: `
+      ${icon("chevron")}
+      <span class="df-pill df-pill-red">ERR</span>
+      <span class="df-pill">${esc(t("traj.failedToolRecordLabel"))}</span>
+      <span class="mono truncate" style="font-weight:600">${esc(name)}</span>
+      ${status && status !== "failed" ? `<span class="df-pill df-pill-amber">${esc(status)}</span>` : ""}
+      ${runId ? `<span class="muted mono df-desktop-hint" style="font-size:10.5px">${esc(runId.slice(0, 14))}</span>` : ""}
+      ${callId ? `<span class="muted mono df-desktop-hint" style="font-size:10.5px">${esc(callId.slice(0, 12))}</span>` : ""}
+      <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+        ${dur !== null && dur > 0 ? `${esc(formatDuration(dur))}${ts ? " · " : ""}` : ""}${esc(ts)}
+      </span>
+    `,
+    renderBody: () => `
+      <div class="df-tool-section-head">
+        <span>${esc(t("traj.argsLabel"))}</span>
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(argsCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+      </div>
+      ${renderTruncatablePre(argsStr, `${recKey}:args`)}
+      ${
+        errStr
+          ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-top:8px">
+              <span>${esc(t("traj.errorLabel"))}</span>
+              <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(errCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+            </div>
+            ${renderTruncatablePre(errStr, `${recKey}:err`)}`
+          : ""
+      }
+      ${
+        obsStr
+          ? `<div class="df-tool-section-head" style="margin-top:8px">
+              <span>${esc(t("traj.resultLabel"))}</span>
+              <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-copy-key="${esc(obsCopyKey)}" style="padding:2px 7px;font-size:11px">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
+            </div>
+            ${renderTruncatablePre(obsStr, `${recKey}:obs`)}`
+          : ""
+      }
+    `,
   });
 }
 
@@ -3556,7 +3709,7 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
   `;
 }
 
-function renderTimelineTab(doc, renderedId) {
+function renderTimelineTab(doc, renderedId, indexItem = null) {
   const rawMessages = Array.isArray(doc.messages)
     ? doc.messages
     : Array.isArray(doc.conversation?.messages)
@@ -3622,7 +3775,7 @@ function renderTimelineTab(doc, renderedId) {
       const ghostCount = (Array.isArray(run.calls) ? run.calls : []).filter(
         isGhostModelCall,
       ).length;
-      const causalSteps = buildRunCausalSteps(run, subAgentRuns);
+      const causalSteps = buildRunCausalSteps(run, subAgentRuns, toolLookup);
       const allCallsCount = causalSteps.filter((s) => s.kind === "llm").length;
       const allToolsCount = causalSteps.filter((s) => s.kind === "tool").length;
       const runErrors = Array.isArray(run.errors) ? run.errors : [];
@@ -3657,7 +3810,14 @@ function renderTimelineTab(doc, renderedId) {
                     return renderLlmCallDetails(step.call, rIdx, step.idx, docKey);
                   }
                   if (step.kind === "tool") {
-                    return renderToolCallDetails(step.tool, rIdx, step.idx, docKey, step.subAgents);
+                    return renderToolCallDetails(
+                      step.tool,
+                      rIdx,
+                      step.idx,
+                      docKey,
+                      step.subAgents,
+                      step.mergedLookup,
+                    );
                   }
                   return renderSubAgentCard(step.sub, `${docKey}:run:${rIdx}:sub:${step.idx}`);
                 })
@@ -3692,6 +3852,7 @@ function renderTimelineTab(doc, renderedId) {
         run,
         runId,
         runIdx: rIdx,
+        visibleSteps,
         startedAt: typeof run.startedAt === "number" ? run.startedAt : Number.MAX_SAFE_INTEGER,
         renderCard() {
           return `
@@ -3850,19 +4011,77 @@ function renderTimelineTab(doc, renderedId) {
       }
     } else {
       if (state.timelineFilter === "errors") {
+        const coveredToolKeys = new Set();
+        const coveredSubIds = new Set();
+        for (const rc of runCards) {
+          const rcRunId = typeof rc.run?.runId === "string" ? rc.run.runId.trim() : "";
+          for (const step of rc.visibleSteps || []) {
+            if (step.kind === "tool" && step.tool) {
+              const intId = String(step.tool.callId || step.tool.id || "").trim();
+              const extId = String(step.tool.idempotencyKey || step.tool.toolCallId || "").trim();
+              if (rcRunId && intId) coveredToolKeys.add(makeScopedToolLookupKey(rcRunId, intId));
+              if (intId) coveredToolKeys.add(intId);
+              if (rcRunId && extId) coveredToolKeys.add(makeScopedToolLookupKey(rcRunId, extId));
+              if (extId) coveredToolKeys.add(`ext:${extId}`);
+              for (const sub of step.subAgents || []) {
+                if (sub?.id) coveredSubIds.add(sub.id);
+              }
+            } else if (step.kind === "subagent" && step.sub?.id) {
+              coveredSubIds.add(step.sub.id);
+            }
+          }
+        }
+
         // Also surface messages with traceError / incompleteReason / unexecutedToolCalls / failed tool outputs
         messages.forEach((m, i) => {
           const toolLookupInfo = resolveToolLookupForMessage(toolLookup, m);
+          const isToolErr = isToolMessageError(m, undefined, toolLookupInfo);
           if (
             m.traceError ||
             m.incompleteReason ||
             (Array.isArray(m.unexecutedToolCalls) && m.unexecutedToolCalls.length > 0) ||
-            isToolMessageError(m, undefined, toolLookupInfo)
+            isToolErr
           ) {
+            if (isToolErr) {
+              const mRunId = typeof m.runId === "string" ? m.runId.trim() : "";
+              const intId =
+                Array.isArray(m.toolCallIds) && typeof m.toolCallIds[0] === "string"
+                  ? m.toolCallIds[0].trim()
+                  : "";
+              const extId = String(
+                m.toolResult?.toolCallId || m.toolResult?.callId || m.toolCallId || "",
+              ).trim();
+              if (mRunId && intId) coveredToolKeys.add(makeScopedToolLookupKey(mRunId, intId));
+              if (intId) coveredToolKeys.add(intId);
+              if (mRunId && extId) coveredToolKeys.add(makeScopedToolLookupKey(mRunId, extId));
+              if (extId) coveredToolKeys.add(`ext:${extId}`);
+            }
             timelineItems.push({
               kind: "msg",
               msgIndex: i,
               render: () => renderMessageCard(m, i, docKey, toolLookup),
+            });
+          }
+        });
+
+        // Surface failed toolCallRecords not yet covered by run.tools or tool messages
+        const supplementalFailed = collectSupplementalFailedToolRecords(doc, coveredToolKeys);
+        const autoOpenFailedRecords = supplementalFailed.length <= 5;
+        supplementalFailed.forEach((tc, idx) => {
+          timelineItems.push({
+            kind: "tcrec",
+            render: () => renderFailedToolRecordCard(tc, idx, docKey, autoOpenFailedRecords),
+          });
+        });
+
+        // Surface orphan failed sub-agent runs whose parent run was not recorded in doc.runs
+        subAgentRuns.forEach((sub, idx) => {
+          if (!sub || typeof sub !== "object") return;
+          if (sub.id && coveredSubIds.has(sub.id)) return;
+          if (sub.status === "failed" || sub.status === "error") {
+            timelineItems.push({
+              kind: "subagent",
+              render: () => renderSubAgentCard(sub, `${docKey}:orphan-sub:${idx}`),
             });
           }
         });
@@ -3882,17 +4101,27 @@ function renderTimelineTab(doc, renderedId) {
 
   if (timelineItems.length === 0) {
     state.timelineRenderedCount = 0;
+    const effectiveTools = computeEffectiveToolCounts(doc, indexItem);
+    const hasUnrecordedFailureSignal =
+      state.timelineFilter === "errors" &&
+      (effectiveTools.toolFailures > 0 ||
+        (Array.isArray(doc.diagnostics?.signals) &&
+          doc.diagnostics.signals.includes("tool_failures")) ||
+        (Array.isArray(indexItem?.signals) && indexItem.signals.includes("tool_failures")));
     const emptyTitle =
       state.timelineFilter === "errors"
-        ? t("traj.emptyErrors")
+        ? hasUnrecordedFailureSignal
+          ? t("traj.emptyErrorsUnrecordedTitle")
+          : t("traj.emptyErrors")
         : state.timelineFilter === "runs"
           ? t("traj.emptyRuns")
           : t("traj.emptyTimeline");
+    const emptyHint = hasUnrecordedFailureSignal ? t("traj.emptyErrorsUnrecordedHint") : "";
     const resetAction =
       state.timelineFilter !== "all"
         ? `<button type="button" class="df-btn df-btn-sm" id="tr-tl-reset">${esc(t("traj.showAllEvents"))}</button>`
         : "";
-    return `<div class="df-timeline">${toolbarHtml}${renderEmptyState({ title: emptyTitle, actionHtml: resetAction, compact: true })}</div>`;
+    return `<div class="df-timeline">${toolbarHtml}${renderEmptyState({ title: emptyTitle, hint: emptyHint, actionHtml: resetAction, compact: true })}</div>`;
   }
 
   const initialCount = Math.min(timelineItems.length, Math.max(1, state.timelineLimit));
@@ -3902,8 +4131,22 @@ function renderTimelineTab(doc, renderedId) {
   }
   state.timelineRenderedCount = initialCount;
   const pagerHtml = renderTimelinePagerHtml(initialCount, timelineItems.length);
+  const knownClients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
+  const continueTarget = resolveTrajectoryContinueTarget(doc, indexItem, renderedId, knownClients);
+  const continueBarHtml = continueTarget.canContinue
+    ? `<div class="df-tl-continue-bar">
+        <span class="df-tl-continue-text">
+          <span class="df-live-dot ${continueTarget.online ? "" : "is-off"}"></span>
+          <span>${esc(t("traj.continueChatTimelineHint"))}</span>
+        </span>
+        <button type="button" class="df-btn ${continueTarget.online ? "df-btn-primary" : "df-btn-accent-subtle"} df-btn-sm" id="tr-tl-continue-chat">
+          ${icon(continueTarget.online ? "messageSquare" : "clock")}
+          <span>${esc(continueTarget.online ? t("traj.continueChat") : t("traj.continueChatOffline"))}</span>
+        </button>
+      </div>`
+    : "";
 
-  return `<div class="df-timeline">${toolbarHtml}${initialHtml.join("")}${pagerHtml}</div>`;
+  return `<div class="df-timeline">${toolbarHtml}${initialHtml.join("")}${pagerHtml}${continueBarHtml}</div>`;
 }
 
 function renderDiagnosticsTab(doc, renderedId) {

@@ -37,12 +37,14 @@ import { renderOverviewView } from "./view-overview.js";
 import {
   closeRemoteStream,
   getSelectedRemoteClientId,
+  getSelectedRemoteConvId,
   refreshTasks,
   renderAgents,
   renderRemoteView,
   renderTaskCenter,
   resetRemoteState,
   selectRemoteClient,
+  selectRemoteConversation,
   selectTaskScope,
   taskScopeHash,
 } from "./view-remote.js";
@@ -244,12 +246,13 @@ function parseHashRoute() {
   if (first === "remote") {
     const decoded = parts[1] ? safeDecode(parts[1]) : null;
     if (parts[1] && decoded === null) {
-      return { view: "remote", recognized: false, clientId: null };
+      return { view: "remote", recognized: false, clientId: null, convId: "" };
     }
     return {
       view: "remote",
       recognized: true,
       clientId: decoded,
+      convId: params.get("conv") || "",
     };
   }
   if (first === "trajectories") {
@@ -304,7 +307,9 @@ function syncHashFromState(replace = false) {
           : "#/overview";
   if (store.view === "remote") {
     const cid = getSelectedRemoteClientId();
-    nextHash = cid ? `#/remote/${encodeURIComponent(cid)}` : "#/remote";
+    const convId = getSelectedRemoteConvId();
+    const base = cid ? `#/remote/${encodeURIComponent(cid)}` : "#/remote";
+    nextHash = cid && convId ? `${base}?conv=${encodeURIComponent(convId)}` : base;
   } else if (store.view === "trajectories") {
     const tid = getSelectedTrajectoryId();
     const base = tid ? `#/trajectories/${encodeURIComponent(tid)}` : "#/trajectories";
@@ -345,6 +350,9 @@ window.addEventListener("hashchange", () => {
   dismissAllDialogs();
   const route = parseHashRoute();
   if (route.clientId) selectRemoteClient(route.clientId);
+  if (route.view === "remote" && route.convId) {
+    selectRemoteConversation(route.convId, "", { focusPrompt: false });
+  }
   if (route.view === "trajectories") {
     selectTrajectoryId(route.trajectoryId || null);
     if (route.filters) setTrajectoryFilters(route.filters);
@@ -701,6 +709,9 @@ function navigate(nextView, opts = {}) {
   setNavOpen(false);
 
   if (opts.clientId) selectRemoteClient(opts.clientId);
+  if (nextView === "remote" && opts.convId) {
+    selectRemoteConversation(opts.convId, opts.convTitle || "", { focusPrompt: !opts.fromHash });
+  }
   if (opts.trajectoryId) selectTrajectoryId(opts.trajectoryId);
   if (
     opts.evalSuite !== undefined ||
@@ -922,6 +933,9 @@ function mountLoginShell(opts = {}) {
       store.view = initialRoute.view;
       if (store.view === "tasks") selectTaskScope(initialRoute.taskScope);
       if (initialRoute.clientId) selectRemoteClient(initialRoute.clientId);
+      if (initialRoute.view === "remote" && initialRoute.convId) {
+        selectRemoteConversation(initialRoute.convId, "", { focusPrompt: false });
+      }
       if (initialRoute.view === "trajectories") {
         selectTrajectoryId(initialRoute.trajectoryId || null);
         if (initialRoute.filters) setTrajectoryFilters(initialRoute.filters);
@@ -1543,6 +1557,7 @@ function renderCurrentView({ isPoll = false, animate = false } = {}) {
       );
     },
     onSelectClient: () => syncHashFromState(true),
+    onSelectConv: () => syncHashFromState(true),
     onSelectTrajectory: () => syncHashFromState(true),
     onEvalRouteChange: (push = false) => syncHashFromState(!push),
     onFilterChange: () => syncHashFromState(true),
@@ -2226,6 +2241,9 @@ async function boot() {
       store.view = initialRoute.view;
       if (store.view === "tasks") selectTaskScope(initialRoute.taskScope);
       if (initialRoute.clientId) selectRemoteClient(initialRoute.clientId);
+      if (initialRoute.view === "remote" && initialRoute.convId) {
+        selectRemoteConversation(initialRoute.convId, "", { focusPrompt: false });
+      }
       if (initialRoute.view === "trajectories") {
         selectTrajectoryId(initialRoute.trajectoryId || null);
         if (initialRoute.filters) setTrajectoryFilters(initialRoute.filters);

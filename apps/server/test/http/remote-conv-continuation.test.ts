@@ -246,3 +246,119 @@ test("view-remote clears per-client conversation/parent state on switch and pres
   // Desktop 1280px stays two-column (scroll threshold tightened to <= 1024)
   assert.match(source, /window\.innerWidth <= 1024/);
 });
+
+test("renderSafeMarkdown renders markdown safely, neutralizes XSS, and handles unclosed fences", async () => {
+  const md = await import(new URL("../../assets/console/markdown.js", import.meta.url).href);
+
+  const rendered = md.renderSafeMarkdown(
+    [
+      "# Heading One",
+      "",
+      "Paragraph with **bold**, *italic*, ~~strike~~, `code`, and [safe link](https://example.com/a?b=1&c=2).",
+      "",
+      "Evil link: [click](javascript:alert(1)) and <script>alert(1)</script>.",
+      "",
+      "| Col A | Col B |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+      "",
+      "- [x] Done item",
+      "- [ ] Todo item",
+      "",
+      "```ts",
+      "const x = 1 < 2;",
+    ].join("\n"),
+  );
+
+  assert.match(rendered, /<h1 class="df-md-h df-md-h1">Heading One<\/h1>/);
+  assert.match(rendered, /<strong>bold<\/strong>/);
+  assert.match(rendered, /<em>italic<\/em>/);
+  assert.match(rendered, /<del>strike<\/del>/);
+  assert.match(rendered, /<code class="df-md-code">code<\/code>/);
+  assert.match(rendered, /href="https:\/\/example\.com\/a\?b=1&amp;c=2"/);
+  assert.doesNotMatch(rendered, /javascript:/i);
+  assert.match(rendered, /Evil link: click and &lt;script&gt;alert\(1\)&lt;\/script&gt;\./);
+  assert.doesNotMatch(rendered, /<script>/i);
+  assert.match(rendered, /<table class="df-md-table">/);
+  assert.match(rendered, /df-md-check is-checked/);
+  // Unclosed streaming code fence still renders safely
+  assert.match(rendered, /<pre class="df-md-pre"><code>const x = 1 &lt; 2;<\/code><\/pre>/);
+});
+
+test("resolveTrajectoryContinueTarget resolves conversationId, clientId, online status and fallback", async (t) => {
+  await loadConsoleModules(t);
+  const traj = await import(
+    new URL("../../assets/console/view-trajectories.js", import.meta.url).href
+  );
+
+  const onlineClient = { clientId: "ext:mac-1", clientName: "Mac Chrome", online: true };
+  const offlineClient = { clientId: "ext:win-2", clientName: "Win Chrome", online: false };
+
+  const resOnline = traj.resolveTrajectoryContinueTarget(
+    {
+      meta: {
+        conversationId: "conversation_abc123",
+        title: "Demo Task",
+        clientId: "ext:mac-1",
+        clientName: "Mac Chrome",
+      },
+    },
+    null,
+    "conv-conversation_abc123",
+    [onlineClient, offlineClient],
+  );
+  assert.deepEqual(resOnline, {
+    canContinue: true,
+    conversationId: "conversation_abc123",
+    clientId: "ext:mac-1",
+    online: true,
+    title: "Demo Task",
+  });
+
+  const resOffline = traj.resolveTrajectoryContinueTarget(
+    { meta: { title: "Offline Task", clientId: "ext:win-2" } },
+    null,
+    "conv-conversation_xyz789",
+    [onlineClient, offlineClient],
+  );
+  assert.equal(resOffline.canContinue, true);
+  assert.equal(resOffline.conversationId, "conversation_xyz789");
+  assert.equal(resOffline.online, false);
+
+  const resNoClient = traj.resolveTrajectoryContinueTarget(
+    { meta: { title: "Orphan" } },
+    null,
+    "conv-conversation_only",
+    [onlineClient],
+  );
+  assert.equal(resNoClient.canContinue, false);
+  assert.equal(resNoClient.clientId, "");
+});
+
+test("renderRemoteTraceHtml renders collapsible reasoning and tool steps", async (t) => {
+  const { remote, i18n } = await loadConsoleModules(t);
+  i18n.setLocale("zh-CN");
+
+  const html = remote.renderRemoteTraceHtml({
+    reasoning: "需要先读取页面标题再做总结",
+    steps: [
+      {
+        kind: "tool",
+        name: "read_page",
+        detail: "url: https://example.com",
+        status: "ok",
+        rawArgs: '{"url":"https://example.com"}',
+        rawResult: "Example Domain",
+      },
+    ],
+    streaming: false,
+    open: false,
+    elapsedMs: 1200,
+  });
+
+  assert.match(html, /df-trace-box/);
+  assert.match(html, /需要先读取页面标题再做总结/);
+  assert.match(html, /read_page/);
+  assert.match(html, /Example Domain/);
+  assert.equal(remote.renderRemoteTraceHtml({ reasoning: "", steps: [], streaming: false }), "");
+});

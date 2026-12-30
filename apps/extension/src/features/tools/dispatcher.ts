@@ -282,7 +282,7 @@ function isFullAccessContext(context: DispatchContext): boolean {
     context.fullAccessEnabled === true &&
     context.mode !== "read_only" &&
     (context.surface ?? "agent") === "agent" &&
-    context.source === "user"
+    (context.source === "user" || context.source === "server-remote")
   );
 }
 
@@ -290,7 +290,7 @@ function isUserAutonomous(context: DispatchContext): boolean {
   return (
     context.mode === "autonomous" &&
     (context.surface ?? "agent") === "agent" &&
-    context.source === "user"
+    (context.source === "user" || context.source === "server-remote")
   );
 }
 

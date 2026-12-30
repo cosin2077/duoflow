@@ -475,6 +475,86 @@ describe("AgentWorkflow", () => {
     },
   );
 
+  it.each([
+    ["read_only", "read_only"],
+    ["guarded", "guarded"],
+    ["guarded", "inherit"],
+    ["autonomous", "inherit"],
+  ] as const)(
+    "grants standard Server Remote Control runs highest permission regardless of local executionMode=%s / conversationMode=%s",
+    async (executionMode, defaultConversationExecutionMode) => {
+      const database = createDatabase();
+      const observedContexts: Array<{
+        mode: string;
+        fullAccessEnabled: boolean | undefined;
+        source: string | undefined;
+      }> = [];
+      const workflow = new AgentWorkflow({
+        database,
+        supervisor: await AgentSupervisor.open(database),
+        loadProviderProfile: async () => profile,
+        loadAgentSettings: async () => ({
+          executionMode,
+          defaultConversationExecutionMode,
+          fullAccessEnabled: false,
+        }),
+        createProvider: () => ({
+          profile,
+          async *stream({ messages }) {
+            if (messages.some((m) => m.role === "tool")) {
+              yield { type: "text" as const, delta: "completed" };
+              yield { type: "finish" as const, reason: "stop" };
+              return;
+            }
+            yield {
+              type: "tool-call" as const,
+              id: "call_remote_1",
+              name: "probe_tool",
+              arguments: {},
+            };
+            yield { type: "finish" as const, reason: "tool_calls", toolCallsPresent: true };
+          },
+        }),
+        tools: [
+          ToolDefinitionSchema.parse({
+            name: "probe_tool",
+            description: "probe",
+            parameters: { type: "object", properties: {}, additionalProperties: false },
+            capability: {
+              scope: "page",
+              effect: "external-write",
+              risk: "high",
+              executor: "content",
+              replay: "never",
+              permissions: [],
+            },
+            runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+          }),
+        ],
+        dispatchTool: async (_call, context) => {
+          observedContexts.push({
+            mode: context.mode,
+            fullAccessEnabled: context.fullAccessEnabled,
+            source: context.source,
+          });
+          return { ok: true, observation: "ok", outputTrust: "trusted-status" as const };
+        },
+      });
+      const draft = await workflow.createDraft(target());
+      const started = await workflow.continueDraftFromRemote(draft.run.id, "run remote", target());
+      expect(started.run).toMatchObject({
+        id: draft.run.id,
+        mode: "autonomous",
+        source: "server-remote",
+        fullAccessEnabled: true,
+      });
+      await workflow.waitForIdle(draft.run.id);
+      expect(observedContexts).toEqual([
+        { mode: "autonomous", fullAccessEnabled: true, source: "server-remote" },
+      ]);
+    },
+  );
+
   it("remembers the last committed permission for new drafts, start and forks without changing old conversations", async () => {
     const database = createDatabase(),
       supervisor = await AgentSupervisor.open(database);

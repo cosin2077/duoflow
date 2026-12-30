@@ -560,3 +560,94 @@ test("Console reconcileToolCalls, buildToolLookup, and comparison stay consisten
   assert.match(viewSource, /\bresolveToolLookupForMessage\b/);
   assert.match(viewSource, /\bmakeScopedToolLookupKey\b/);
 });
+
+test("Errors-only timeline surfaces toolCallRecords failures, truncated ok:false JSON, cross-source lookup errors, and failure insight", async (t) => {
+  mockBrowserGlobals(t);
+  const diag = await import(
+    new URL("../../assets/console/traj-diagnostics.js", import.meta.url).href
+  );
+
+  // 1. Budget-truncated JSON starting with {"ok":false is still detected as tool error
+  const truncatedErr =
+    '{"ok":false,"code":"DOM_TIMEOUT","error":"Element not found\n...[truncated 5000 chars]...\nend"}';
+  assert.equal(diag.hasJsonOkFalse(truncatedErr), true);
+  assert.equal(
+    diag.isToolMessageError({
+      role: "tool",
+      status: "complete",
+      toolResult: { status: "completed" },
+      content: truncatedErr,
+    }),
+    true,
+  );
+  assert.equal(
+    diag.isToolCallError({
+      name: "click_element",
+      status: "committed",
+      observation: truncatedErr,
+    }),
+    true,
+  );
+
+  // 2. collectSupplementalFailedToolRecords returns failed toolCallRecords omitted from run.tools/messages
+  const doc = {
+    runs: [
+      {
+        runId: "run_1",
+        outcome: "completed",
+        tools: [{ callId: "tool_covered", name: "read_page", status: "completed" }],
+      },
+    ],
+    toolCallRecords: [
+      {
+        id: "tool_covered",
+        runId: "run_1",
+        name: "read_page",
+        status: "failed",
+        arguments: { url: "https://example.com" },
+        observation: '{"ok":false,"error":"HTTP 500"}',
+        createdAt: 100,
+      },
+      {
+        id: "tool_orphan_fail",
+        runId: "run_old_sw",
+        name: "click_element",
+        status: "failed",
+        arguments: { idx: 12 },
+        observation: '{"ok":false,"error":"Stale element"}',
+        createdAt: 50,
+      },
+      {
+        id: "tool_ok",
+        runId: "run_old_sw",
+        name: "wait",
+        status: "committed",
+        arguments: { ms: 500 },
+        observation: '{"ok":true}',
+        createdAt: 60,
+      },
+    ],
+    messages: [],
+  };
+
+  // Cross-source enrichment in buildRunCausalSteps flags run_1's tool_covered via toolLookup
+  const lookup = diag.buildToolLookup(doc);
+  const steps = diag.buildRunCausalSteps(doc.runs[0], [], lookup);
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].isError, true);
+
+  // Once tool_covered is marked covered, only tool_orphan_fail is returned as supplemental
+  const covered = new Set([diag.makeScopedToolLookupKey("run_1", "tool_covered"), "tool_covered"]);
+  const supplemental = diag.collectSupplementalFailedToolRecords(doc, covered);
+  assert.equal(supplemental.length, 1);
+  assert.equal(supplemental[0].id, "tool_orphan_fail");
+
+  // Automated insights emit an actionable tool failure summary pointing to filter-errors
+  const insights = diag.buildTrajectoryInsights(doc, {});
+  const failInsight = insights.find((ins: DiagnosticInsight) =>
+    /工具调用失败|tool call failure/i.test(ins.title),
+  );
+  assert.ok(failInsight);
+  assert.equal(failInsight.severity, "error");
+  assert.equal(failInsight.action?.type, "filter-errors");
+});

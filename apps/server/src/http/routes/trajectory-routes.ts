@@ -379,6 +379,18 @@ function parseJsonObjectString(raw: unknown): Record<string, unknown> | null {
   }
 }
 
+function hasJsonOkFalse(raw: unknown): boolean {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return (raw as Record<string, unknown>).ok === false;
+  }
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) return false;
+  const parsed = parseJsonObjectString(trimmed);
+  if (parsed) return parsed.ok === false;
+  return /^\{\s*"ok"\s*:\s*false(?:\s*[,}])/u.test(trimmed);
+}
+
 interface ReconciledServerToolEntry {
   runId: string;
   internalId: string;
@@ -631,16 +643,13 @@ function extractToolStats(body: TrajectoryUploadBody): {
       if (externalId && rawName) callNameById.set(externalId, rawName);
       if (!rawName && !callId && !externalId) continue;
       const status = typeof rec.status === "string" ? rec.status.toLowerCase() : "";
-      const resultRec =
-        rec.result && typeof rec.result === "object" && !Array.isArray(rec.result)
-          ? (rec.result as Record<string, unknown>)
-          : null;
       const isFailure =
         rec.ok === false ||
         status === "failed" ||
         status === "error" ||
         status === "uncertain" ||
-        resultRec?.ok === false ||
+        hasJsonOkFalse(rec.result) ||
+        hasJsonOkFalse(rec.observation) ||
         Boolean(rec.error) ||
         (Array.isArray(rec.errors) && rec.errors.length > 0);
       mergeEvidence({
@@ -668,7 +677,11 @@ function extractToolStats(body: TrajectoryUploadBody): {
     if (externalId && name && !callNameById.has(externalId)) callNameById.set(externalId, name);
     const status = typeof rec.status === "string" ? rec.status.toLowerCase() : "";
     const isFailure =
-      status === "failed" || status === "error" || status === "uncertain" || Boolean(rec.error);
+      status === "failed" ||
+      status === "error" ||
+      status === "uncertain" ||
+      hasJsonOkFalse(rec.observation) ||
+      Boolean(rec.error);
     mergeEvidence({
       runId: rec.runId,
       internalId: callId,
@@ -720,8 +733,6 @@ function extractToolStats(body: TrajectoryUploadBody): {
     ).slice(0, 120);
     const toolResultStatus = String(toolResult?.status ?? "").toLowerCase();
     const outerStatus = String(msg.status ?? "").toLowerCase();
-    const parsedResult = parseJsonObjectString(toolResult?.result);
-    const parsedContent = parseJsonObjectString(msg.content);
     const isFailure =
       toolResult?.isError === true ||
       toolResultStatus === "failed" ||
@@ -732,8 +743,8 @@ function extractToolStats(body: TrajectoryUploadBody): {
       outerStatus === "error" ||
       outerStatus === "aborted" ||
       outerStatus === "uncertain" ||
-      parsedResult?.ok === false ||
-      parsedContent?.ok === false;
+      hasJsonOkFalse(toolResult?.result) ||
+      hasJsonOkFalse(msg.content);
     const dur = validToolDurationMs(toolResult?.durationMs);
     const matched = findEntry({ runId, internalId, externalId });
     if (matched || internalId) {

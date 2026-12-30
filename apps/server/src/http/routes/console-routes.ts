@@ -33,6 +33,7 @@ const STATIC_ASSET_TYPES: Readonly<Record<string, string>> = {
   "api.js": "application/javascript; charset=utf-8",
   "i18n.js": "application/javascript; charset=utf-8",
   "utils.js": "application/javascript; charset=utf-8",
+  "markdown.js": "application/javascript; charset=utf-8",
   "view-overview.js": "application/javascript; charset=utf-8",
   "view-collaboration.js": "application/javascript; charset=utf-8",
   "view-remote.js": "application/javascript; charset=utf-8",

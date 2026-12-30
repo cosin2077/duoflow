@@ -12,6 +12,7 @@ import {
   type RunEvent,
   type RunId,
   type SettingsSnapshot,
+  ToolCallIdSchema,
 } from "@duoflow/contracts";
 import type {
   DuoFlowDatabase,
@@ -61,6 +62,61 @@ const MAX_REMOTE_CONV_ID_CHARS = 200;
 
 function truncateText(value: string, maxChars: number): string {
   return value.length <= maxChars ? value : value.slice(0, maxChars);
+}
+
+const MAX_TOOL_DELTA_SUMMARY_CHARS = 160;
+const MAX_TOOL_DELTA_PREVIEW_CHARS = 2_048;
+
+function summarizeToolArgsForDelta(args: unknown): {
+  argsSummary?: string;
+  argsPreview?: string;
+} {
+  if (!args || typeof args !== "object") return {};
+  const record = args as Record<string, unknown>;
+  let argsSummary: string | undefined;
+  const preferredKeys = [
+    "url",
+    "query",
+    "command",
+    "selector",
+    "path",
+    "filePath",
+    "text",
+    "title",
+    "action",
+    "name",
+  ];
+  for (const key of preferredKeys) {
+    const val = record[key];
+    if (typeof val === "string" && val.trim()) {
+      const compact = val.trim().replace(/\s+/g, " ");
+      argsSummary = truncateText(`${key}: ${compact}`, MAX_TOOL_DELTA_SUMMARY_CHARS);
+      break;
+    }
+  }
+  let argsPreview: string | undefined;
+  try {
+    const json = JSON.stringify(record);
+    if (json && json !== "{}") {
+      argsPreview = truncateText(json, MAX_TOOL_DELTA_PREVIEW_CHARS);
+      if (!argsSummary) {
+        argsSummary = truncateText(json, MAX_TOOL_DELTA_SUMMARY_CHARS);
+      }
+    }
+  } catch {
+    // Best-effort preview only.
+  }
+  return {
+    ...(argsSummary ? { argsSummary } : {}),
+    ...(argsPreview ? { argsPreview } : {}),
+  };
+}
+
+function summarizeToolObservationForDelta(observation: unknown): string | undefined {
+  if (typeof observation !== "string") return undefined;
+  const trimmed = observation.trim();
+  if (!trimmed) return undefined;
+  return truncateText(trimmed, MAX_TOOL_DELTA_PREVIEW_CHARS);
 }
 
 function safeHostFromUrl(rawUrl: string): string {
@@ -154,7 +210,11 @@ interface RemoteControlTransport {
   emitDelta?(
     taskId: string,
     executionToken: string,
-    delta: { kind: "text" | "tool" | "status"; text?: string; detail?: Record<string, unknown> },
+    delta: {
+      kind: "text" | "thinking" | "tool" | "status";
+      text?: string;
+      detail?: Record<string, unknown>;
+    },
   ): void;
 }
 
@@ -2181,6 +2241,7 @@ export class RemoteControlCoordinator {
         id: string;
         role: string;
         content: string;
+        reasoning?: string;
         status?: string;
         toolCalls?: unknown[];
         toolResult?: unknown;
@@ -2202,6 +2263,9 @@ export class RemoteControlCoordinator {
       id: msg.id,
       role: msg.role,
       content: msg.content,
+      ...(includeToolCalls && typeof msg.reasoning === "string" && msg.reasoning
+        ? { reasoning: msg.reasoning }
+        : {}),
       status: msg.status ?? "complete",
       ...(includeToolCalls && msg.toolCalls !== undefined ? { toolCalls: msg.toolCalls } : {}),
       ...(includeToolCalls && msg.toolResult !== undefined ? { toolResult: msg.toolResult } : {}),
@@ -2339,9 +2403,36 @@ export class RemoteControlCoordinator {
     }
 
     if (event.type === "tool_dispatched" || event.type === "tool_committed") {
+      const detail: Record<string, unknown> = { event: event.type, ...event.payload };
+      const parsedToolCallId = ToolCallIdSchema.safeParse(event.payload.toolCallId);
+      if (parsedToolCallId.success) {
+        const storedCall = await this.options.database.toolCalls
+          .get(parsedToolCallId.data)
+          .catch(() => undefined);
+        if (storedCall) {
+          detail.toolName = storedCall.name;
+          const argInfo = summarizeToolArgsForDelta(storedCall.arguments);
+          if (argInfo.argsSummary) detail.argsSummary = argInfo.argsSummary;
+          if (argInfo.argsPreview) detail.argsPreview = argInfo.argsPreview;
+          if (event.type === "tool_committed") {
+            if (typeof detail.ok !== "boolean") {
+              detail.ok = storedCall.status === "committed";
+            }
+            const resultSummary = summarizeToolObservationForDelta(storedCall.observation);
+            if (resultSummary) detail.resultSummary = resultSummary;
+          }
+        }
+      }
+      const deltaText =
+        typeof detail.toolName === "string" && detail.toolName
+          ? typeof detail.argsSummary === "string" && detail.argsSummary
+            ? truncateText(`${detail.toolName} · ${detail.argsSummary}`, 240)
+            : detail.toolName
+          : undefined;
       const delta = {
         kind: "tool" as const,
-        detail: { event: event.type, ...event.payload },
+        ...(deltaText ? { text: deltaText } : {}),
+        detail,
       };
       for (const { task } of matching) {
         if (task.executionToken) emitDelta(task.taskId, task.executionToken, delta);
@@ -2360,17 +2451,33 @@ export class RemoteControlCoordinator {
     const MAX_DELTA_CHARS = 16 * 1024;
     for (const { task } of matching) {
       if (!task.executionToken) continue;
+      if (typeof message.reasoning === "string" && message.reasoning.length > 0) {
+        const reasoningKey = `${task.taskId}:${messageId}:reasoning`;
+        const prevReasoningOffset = this.deltaOffsets.get(reasoningKey) ?? 0;
+        if (message.reasoning.length > prevReasoningOffset) {
+          const appendedReasoning = message.reasoning.slice(prevReasoningOffset);
+          this.deltaOffsets.set(reasoningKey, message.reasoning.length);
+          for (let offset = 0; offset < appendedReasoning.length; offset += MAX_DELTA_CHARS) {
+            emitDelta(task.taskId, task.executionToken, {
+              kind: "thinking",
+              text: appendedReasoning.slice(offset, offset + MAX_DELTA_CHARS),
+              detail: { messageId },
+            });
+          }
+        }
+      }
       const key = `${task.taskId}:${messageId}`;
       const previousOffset = this.deltaOffsets.get(key) ?? 0;
-      if (message.content.length <= previousOffset) continue;
-      const appended = message.content.slice(previousOffset);
-      this.deltaOffsets.set(key, message.content.length);
-      for (let offset = 0; offset < appended.length; offset += MAX_DELTA_CHARS) {
-        emitDelta(task.taskId, task.executionToken, {
-          kind: "text",
-          text: appended.slice(offset, offset + MAX_DELTA_CHARS),
-          detail: { messageId },
-        });
+      if (message.content.length > previousOffset) {
+        const appended = message.content.slice(previousOffset);
+        this.deltaOffsets.set(key, message.content.length);
+        for (let offset = 0; offset < appended.length; offset += MAX_DELTA_CHARS) {
+          emitDelta(task.taskId, task.executionToken, {
+            kind: "text",
+            text: appended.slice(offset, offset + MAX_DELTA_CHARS),
+            detail: { messageId },
+          });
+        }
       }
     }
   }
