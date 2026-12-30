@@ -50,6 +50,7 @@ import {
 import { isDeepResearchRequest, stripDeepResearchCommand } from "./research-mode";
 import { skillExecutionPrefix } from "./skill-execution";
 import { taskOutcomeConversationPrefix } from "./task-outcome";
+import { toolDiscoveryKey } from "./tool-discovery";
 import { AUTO_STEER_PROMPT_MAX_CHARS } from "./workflow-auto-steering";
 import { conversationSiteOrigin } from "./workflow-context";
 import {
@@ -915,8 +916,10 @@ export class WorkflowConversationManager {
           this.host.options.database.runs,
           this.host.options.database.runEvents,
           this.host.options.database.toolCalls,
+          this.host.options.database.globalState,
         ],
         async () => {
+          await this.host.options.database.globalState.delete(toolDiscoveryKey(conversationId));
           await this.host.options.database.messages
             .where("conversationId")
             .equals(conversationId)
@@ -1097,6 +1100,9 @@ export class WorkflowConversationManager {
           .where("key")
           .startsWith(skillExecutionPrefix(snapshot.conversation.id))
           .delete();
+        await this.host.options.database.globalState.delete(
+          toolDiscoveryKey(snapshot.conversation.id),
+        );
         if (guard) {
           const [current, anchor] = await Promise.all([
             this.host.options.database.conversations.get(snapshot.conversation.id),

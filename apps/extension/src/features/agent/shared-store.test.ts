@@ -287,4 +287,33 @@ describe("SharedStoreService", () => {
       "sharedTaskId",
     );
   });
+
+  it("returns an actionable format hint when namespace is invalid", async () => {
+    const { SharedMemoActionSchema, SharedStoreActionSchema } = await import("./shared-store");
+    const memoParsed = SharedMemoActionSchema.safeParse({
+      action: "save",
+      namespace: "demo",
+      title: "test",
+      content: "body",
+      expectedRevision: null,
+    });
+    expect(memoParsed.success).toBe(false);
+    if (!memoParsed.success) {
+      const msg = memoParsed.error.issues.map((issue) => issue.message).join("; ");
+      expect(msg).toContain("global");
+      expect(msg).toContain("task:<id>");
+      expect(msg).toContain("site:<origin>");
+    }
+
+    const storeParsed = SharedStoreActionSchema.safeParse({
+      action: "list",
+      namespace: "demo",
+    });
+    expect(storeParsed.success).toBe(false);
+    if (!storeParsed.success) {
+      const msg = storeParsed.error.issues.map((issue) => issue.message).join("; ");
+      expect(msg).toContain("task:<id>");
+      expect(msg).toContain("site:<origin>");
+    }
+  });
 });

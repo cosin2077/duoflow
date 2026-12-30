@@ -1062,6 +1062,7 @@ describe("AgentWorkflow", () => {
           validationCode: "invalid_arguments",
         }),
       }));
+      const trajectoryEvents: Array<{ runId: string; type: string; data: unknown }> = [];
       const workflow = new AgentWorkflow({
         database,
         supervisor,
@@ -1089,6 +1090,9 @@ describe("AgentWorkflow", () => {
         preflightTool: preflight,
         requiresToolApproval: policy,
         dispatchTool: execute,
+        onTrajectoryEvent: (runId, type, data) => {
+          trajectoryEvents.push({ runId, type, data });
+        },
       });
       const started = await workflow.start({ prompt: "验证参数", target: target() });
       await workflow.waitForIdle(started.run.id);
@@ -1107,6 +1111,23 @@ describe("AgentWorkflow", () => {
           status: "failed",
           observation: expect.stringContaining("ratio below minimum"),
         }),
+      );
+      expect(trajectoryEvents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            runId: started.run.id,
+            type: "tool.call",
+            data: expect.objectContaining({ name: "run_js" }),
+          }),
+          expect.objectContaining({
+            runId: started.run.id,
+            type: "tool.result",
+            data: expect.objectContaining({
+              name: "run_js",
+              result: expect.objectContaining({ ok: false }),
+            }),
+          }),
+        ]),
       );
     },
   );

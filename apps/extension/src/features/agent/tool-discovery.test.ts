@@ -144,6 +144,48 @@ describe("ToolDiscoveryService", () => {
       code: "STALE_TOOL_DEFINITION",
     });
   });
+
+  it("reuses discovery across runs in the same conversation and document while rejecting other conversations or documents", async () => {
+    const { database, context } = fixture();
+    const conversationId = createId("conversation");
+    const firstRunContext = { ...context, conversationId };
+    const nextRunContext = { ...context, conversationId, parentRunId: createId("run") };
+    const otherConversationContext = {
+      ...context,
+      conversationId: createId("conversation"),
+      parentRunId: createId("run"),
+    };
+    const service = new ToolDiscoveryService(database, async () => [definition]);
+
+    await service.search({ query: "write_report" }, firstRunContext);
+    expect((await database.globalState.toArray()).map(({ key }) => key)).toEqual([
+      `tool-discovery:${conversationId}`,
+    ]);
+
+    // Subsequent user turn in the same conversation on the same document does not need re-search.
+    await expect(
+      service.resolve({ name: "write_report", arguments: { content: "turn-2" } }, nextRunContext),
+    ).resolves.toEqual({ name: "write_report", arguments: { content: "turn-2" } });
+
+    // A different conversation or navigated document must still be rejected.
+    await expect(
+      service.resolve({ name: "write_report", arguments: {} }, otherConversationContext),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(
+      service.resolve(
+        { name: "write_report", arguments: {} },
+        { ...nextRunContext, target: { ...nextRunContext.target, documentId: "doc-2" } },
+      ),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+
+    // Definition drift still invalidates the cached grant.
+    const changed = new ToolDiscoveryService(database, async () => [
+      { ...definition, description: "changed" },
+    ]);
+    await expect(
+      changed.resolve({ name: "write_report", arguments: {} }, nextRunContext),
+    ).rejects.toMatchObject({ code: "STALE_TOOL_DEFINITION" });
+  });
   it("blocks non-main callers and recursive proxy discovery", async () => {
     const { database, context } = fixture();
     const service = new ToolDiscoveryService(database, async () => [

@@ -2315,6 +2315,21 @@ export class AgentWorkflow {
       let executionCall = call;
       if (preflightFailure) {
         result = preflightFailure;
+        try {
+          this.options.onTrajectoryEvent?.(runId, "tool.call", {
+            callId: call.id,
+            name: call.name,
+            arguments: projectExtensionCallArguments(call.name, call.arguments) ?? call.arguments,
+            status: call.status,
+          });
+          this.options.onTrajectoryEvent?.(runId, "tool.result", {
+            callId: call.id,
+            name: call.name,
+            result,
+          });
+        } catch {
+          // Trajectory recording is best-effort.
+        }
       } else if (decision === "reject") {
         await this.options.onToolApprovalRejected?.(pending);
         const feedback = selection?.feedback?.trim();
@@ -3517,15 +3532,38 @@ export class AgentWorkflow {
         verifyWriteLease: () => this.durableConversationLease.verify(run.conversationId),
       };
     };
+    const recordImmediateToolRejection = (call: ToolCall, result: DispatchResult): void => {
+      try {
+        this.options.onTrajectoryEvent?.(run.id, "tool.call", {
+          callId: call.id,
+          name: call.name,
+          arguments: projectExtensionCallArguments(call.name, call.arguments) ?? call.arguments,
+          status: call.status,
+        });
+        this.options.onTrajectoryEvent?.(run.id, "tool.result", {
+          callId: call.id,
+          name: call.name,
+          result,
+        });
+      } catch {
+        // Trajectory recording is best-effort.
+      }
+    };
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
       await currentRun();
       const context = dispatchContext();
       if (call.name !== REQUEST_LIVE_HANDOFF_TOOL_NAME) {
         call = await this.withEffectiveCapability(call, context);
         const invalid = await this.options.preflightTool?.(call, context);
-        if (invalid) return invalid;
+        if (invalid) {
+          recordImmediateToolRejection(call, invalid);
+          return invalid;
+        }
         const tabOccupied = await this.checkTabOccupancyForTool(call, run, context);
-        if (tabOccupied) return tabOccupied;
+        if (tabOccupied) {
+          recordImmediateToolRejection(call, tabOccupied);
+          return tabOccupied;
+        }
       }
       let approvalRequirement =
         call.name === REQUEST_LIVE_HANDOFF_TOOL_NAME

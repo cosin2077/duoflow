@@ -17,21 +17,26 @@ import {
 } from "./global-state-mutation-lock";
 
 const RevisionSchema = z.string().regex(/^shared_[A-Za-z0-9_-]{1,100}$/u);
+const NAMESPACE_FORMAT_HINT =
+  "namespace 仅支持 'global'（默认）、'task:<id>'（如 'task:batch_1'）或 'site:<origin>'（如 'site:https://example.com'）";
 const NamespaceSchema = z
   .string()
   .max(256)
-  .refine((value) => {
-    if (value === "global" || /^task:[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u.test(value)) return true;
-    if (!value.startsWith("site:")) return false;
-    try {
-      const url = new URL(value.slice(5));
-      return (
-        (url.protocol === "http:" || url.protocol === "https:") && url.origin === value.slice(5)
-      );
-    } catch {
-      return false;
-    }
-  });
+  .refine(
+    (value) => {
+      if (value === "global" || /^task:[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u.test(value)) return true;
+      if (!value.startsWith("site:")) return false;
+      try {
+        const url = new URL(value.slice(5));
+        return (
+          (url.protocol === "http:" || url.protocol === "https:") && url.origin === value.slice(5)
+        );
+      } catch {
+        return false;
+      }
+    },
+    { message: NAMESPACE_FORMAT_HINT },
+  );
 const KeySchema = z
   .string()
   .regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/u)

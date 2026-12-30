@@ -1495,6 +1495,13 @@ const browserWrite = {
   runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent"] },
 } as const;
 
+const sharedNamespaceParameter = {
+  type: "string",
+  maxLength: 256,
+  description:
+    "可选命名空间，默认 'global'；仅支持 'global'、'task:<id>'（字母数字/_/-）或 'site:<origin>'（如 'site:https://example.com'）",
+} as const;
+
 const globalStoreRequirementsDescription =
   describeDiscriminatedActionRequirements(SharedStoreActionSchema);
 
@@ -1505,7 +1512,7 @@ const globalStoreParameters = objectParameters(
       enum: ["info", "list", "search", "get", "set", "delete", "link_task"],
       description: `操作类型（${globalStoreRequirementsDescription}）`,
     },
-    namespace: { type: "string", maxLength: 256 },
+    namespace: sharedNamespaceParameter,
     key: { type: "string" },
     value: {},
     description: { type: "string", maxLength: 500 },
@@ -1547,7 +1554,7 @@ const memoParameters = objectParameters(
       enum: ["list", "search", "save", "get", "delete"],
       description: `操作类型（${memoRequirementsDescription}）`,
     },
-    namespace: { type: "string", maxLength: 256 },
+    namespace: sharedNamespaceParameter,
     title: { type: "string", maxLength: 160 },
     description: { type: "string", maxLength: 500 },
     content: { type: "string", maxLength: 600_000 },

@@ -27,6 +27,9 @@ const capability = {
 } as const;
 
 const PROXY_TOOL_NAMES = ["search_tools", "call_tool"];
+export function toolDiscoveryKey(scopeId: string): string {
+  return `tool-discovery:${scopeId}`;
+}
 // CJK 没有空格分词，「翻译网页」整串不会作为连续子串出现在英文 name/description 里；
 // 只按空白切分再要求 every() 命中，中文查询必然被过滤成空列表。
 const CJK_RUN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+/gu;
@@ -218,8 +221,9 @@ export class ToolDiscoveryService {
     if (!context.target?.documentId) {
       throw domainError("PERMISSION_DENIED", "当前对话未绑定网页文档，无法使用工具发现");
     }
+    const scopeId = context.conversationId?.trim() || context.parentRunId;
     return {
-      key: `tool-discovery:${context.parentRunId}`,
+      key: toolDiscoveryKey(scopeId),
       binding: JSON.stringify([
         context.site,
         context.target.tabId,
@@ -326,7 +330,7 @@ export class ToolDiscoveryService {
       instruction: relaxed
         ? "没有工具命中当前用词，这里按名称列出候选工具，尚未授权调用；请用目标工具的准确名称再次搜索后再调用 call_tool。"
         : alreadyDiscovered
-          ? "这些工具在本次运行中已发现并授权，无需重复 search_tools；请直接调用 call_tool({ name, arguments }) 执行目标工具。"
+          ? "这些工具在当前会话和当前文档中已发现并授权，无需重复 search_tools；请直接调用 call_tool({ name, arguments }) 执行目标工具。"
           : "按完整参数定义调用 call_tool；审批、权限与取消规则仍按真实目标工具执行。",
     };
   }
@@ -347,7 +351,7 @@ export class ToolDiscoveryService {
     )
       throw domainError(
         "PERMISSION_DENIED",
-        "先在本次运行和当前文档中通过 search_tools 发现目标工具",
+        "先在当前会话和当前文档中通过 search_tools 发现目标工具",
       );
     const definition = (await this.definitions(context)).find((item) => item.name === args.name);
     if (
@@ -368,7 +372,7 @@ export function registerToolDiscovery(
   registry.register(
     defineTool(
       "search_tools",
-      "搜索当前运行可用工具并读取完整定义；发现绑定运行和文档，下一步用 call_tool 调用。",
+      "搜索当前可用工具并读取完整定义；发现绑定当前会话和文档，下一步用 call_tool 调用。",
       objectParameters(
         {
           query: { type: "string" },
@@ -390,7 +394,7 @@ export function registerToolDiscovery(
   return registry.register(
     defineTool(
       "call_tool",
-      "调用本次运行和当前文档中已通过 search_tools 发现的工具；参数、权限、审批和恢复按实际目标工具执行。",
+      "调用当前会话和当前文档中已通过 search_tools 发现的工具；参数、权限、审批和恢复按实际目标工具执行。",
       objectParameters({ name: { type: "string" }, arguments: { type: "object" } }, [
         "name",
         "arguments",
@@ -404,7 +408,7 @@ export function registerToolDiscovery(
     async () => {
       throw domainError(
         "PERMISSION_DENIED",
-        "工具尚未通过当前运行的发现与版本检查，请重新 search_tools",
+        "工具尚未通过当前会话和当前文档的发现与版本检查，请重新 search_tools",
       );
     },
   );
