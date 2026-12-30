@@ -16,6 +16,7 @@ const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
 export interface ConsoleSessionRecord {
   readonly id: string;
+  readonly idHash: string;
   readonly username: string;
   readonly csrfToken: string;
   readonly createdAt: number;
@@ -51,6 +52,10 @@ export interface ConsoleSessionStore {
   resolveUserFromCookieHeader(
     cookieHeader: string | undefined,
   ): { user: AuthUser; session: ConsoleSessionRecord } | null;
+  /** Non-sliding session validity check for active WebSockets (never extends expiresAt). */
+  isSessionHashValid(idHash: string): boolean;
+  /** Subscribe to explicit session revocations (logout, credential mismatch, expiry eviction). */
+  onRevoked(listener: (idHash: string) => void): () => void;
   verifyCsrf(request: FastifyRequest, session: ConsoleSessionRecord): boolean;
   destroy(request: FastifyRequest): void;
   setCookie(request: FastifyRequest, reply: FastifyReply, session: ConsoleSessionRecord): void;
@@ -263,12 +268,24 @@ export function createConsoleSessionStore(
       stored,
       session: {
         id: sid,
+        idHash: stored.idHash,
         username: stored.username,
         csrfToken: stored.csrfToken,
         createdAt: stored.createdAt,
         expiresAt: stored.expiresAt,
       },
     };
+  };
+
+  const revokedListeners = new Set<(idHash: string) => void>();
+  const notifyRevoked = (idHash: string): void => {
+    for (const listener of revokedListeners) {
+      try {
+        listener(idHash);
+      } catch {
+        // Isolate listener failures.
+      }
+    }
   };
 
   const getByRequest = (
@@ -285,6 +302,7 @@ export function createConsoleSessionStore(
     if (!user) {
       sessions.delete(resolved.stored.idHash);
       schedulePersist();
+      notifyRevoked(resolved.stored.idHash);
       return null;
     }
     return { user, session: resolved.session };
@@ -310,6 +328,7 @@ export function createConsoleSessionStore(
       schedulePersist();
       return {
         id,
+        idHash,
         username: stored.username,
         csrfToken: stored.csrfToken,
         createdAt: stored.createdAt,
@@ -325,6 +344,32 @@ export function createConsoleSessionStore(
     resolveUserFromCookieHeader(cookieHeader) {
       return resolveFromCookieHeader(cookieHeader);
     },
+    isSessionHashValid(idHash) {
+      if (!idHash) return false;
+      const stored = sessions.get(idHash);
+      if (!stored) return false;
+      const timestamp = now();
+      if (stored.expiresAt <= timestamp) {
+        sessions.delete(idHash);
+        schedulePersist();
+        notifyRevoked(idHash);
+        return false;
+      }
+      const user = findMatchingUser(stored);
+      if (!user) {
+        sessions.delete(idHash);
+        schedulePersist();
+        notifyRevoked(idHash);
+        return false;
+      }
+      return true;
+    },
+    onRevoked(listener) {
+      revokedListeners.add(listener);
+      return () => {
+        revokedListeners.delete(listener);
+      };
+    },
     verifyCsrf(request, session) {
       const supplied = request.headers[CONSOLE_CSRF_HEADER];
       if (typeof supplied !== "string" || !supplied) return false;
@@ -338,6 +383,7 @@ export function createConsoleSessionStore(
       if (sessions.delete(idHash)) {
         schedulePersist();
       }
+      notifyRevoked(idHash);
     },
     setCookie(request, reply, session) {
       const remainingSeconds = Math.max(1, Math.round((session.expiresAt - now()) / 1000));

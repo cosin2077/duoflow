@@ -136,7 +136,7 @@ export type ServerTrajectoryUploadResult =
   | { uploaded: true; response: unknown }
   | { uploaded: false; reason: "disabled" | "subagent" | "empty" | "error"; error?: unknown };
 
-function collectSettingsSecrets(settings: SettingsSnapshot): string[] {
+export function collectSettingsSecrets(settings: SettingsSnapshot): string[] {
   const candidates: string[] = [];
   for (const profile of settings.providers.profiles) {
     if (profile.apiKey?.trim()) candidates.push(profile.apiKey.trim());
@@ -173,7 +173,7 @@ function collectSettingsSecrets(settings: SettingsSnapshot): string[] {
     .sort((left, right) => right.length - left.length);
 }
 
-function sanitizeString(
+export function sanitizeString(
   value: string,
   secrets: readonly string[],
   counters?: { omittedDataUris: number },

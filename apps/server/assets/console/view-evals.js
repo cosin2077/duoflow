@@ -2477,20 +2477,62 @@ function recomputeActiveJobCount() {
   evalState.activeJobCount = (evalState.jobs || []).filter((j) => !isJobTerminal(j.status)).length;
 }
 
-function upsertJobRecord(job) {
-  if (!job?.jobId) return;
-  const idx = evalState.jobs.findIndex((j) => j.jobId === job.jobId);
-  if (idx >= 0) {
-    evalState.jobs[idx] = { ...evalState.jobs[idx], ...job };
-  } else {
-    evalState.jobs.unshift(job);
+const notifiedTerminalJobIds = new Set();
+
+function recordTerminalJobNotified(jobId) {
+  if (!jobId) return false;
+  if (notifiedTerminalJobIds.has(jobId)) return false;
+  notifiedTerminalJobIds.add(jobId);
+  if (notifiedTerminalJobIds.size > 100) {
+    const oldest = notifiedTerminalJobIds.values().next().value;
+    if (oldest !== undefined) notifiedTerminalJobIds.delete(oldest);
   }
-  if (evalState.selectedJobId === job.jobId) {
-    const prev = evalState.selectedJobDetail;
+  return true;
+}
+
+function handleJobTerminalTransition(job, prevStatus, container, ctx) {
+  if (!job?.jobId || !isJobTerminal(job.status)) return;
+  if (!prevStatus || isJobTerminal(prevStatus)) return;
+  if (!recordTerminalJobNotified(job.jobId)) return;
+  if (job.status === "completed") {
+    showToast(t("evals.jobCompletedToast"), "success");
+    void loadEvalsData(container, ctx, { force: true });
+    void ctx?.refreshSilently?.();
+  } else {
+    void loadEvalJobs(container, ctx, { silent: true });
+  }
+}
+
+function upsertJobRecord(job, { updateSelectedDetail = true } = {}) {
+  if (!job?.jobId) return;
+  const { summaryOnly: _summaryOnly, ...cleanJob } = job;
+  const idx = evalState.jobs.findIndex((j) => j.jobId === cleanJob.jobId);
+  if (idx >= 0) {
+    const prev = evalState.jobs[idx];
+    evalState.jobs[idx] = {
+      ...prev,
+      ...cleanJob,
+      ...(Array.isArray(cleanJob.logs)
+        ? { logs: cleanJob.logs }
+        : prev.logs
+          ? { logs: prev.logs }
+          : {}),
+      ...(Array.isArray(cleanJob.liveCases)
+        ? { liveCases: cleanJob.liveCases }
+        : prev.liveCases
+          ? { liveCases: prev.liveCases }
+          : {}),
+    };
+  } else {
+    evalState.jobs.unshift(cleanJob);
+  }
+  if (updateSelectedDetail && evalState.selectedJobId === cleanJob.jobId) {
+    const prev = evalState.selectedJobDetail?.jobId === cleanJob.jobId ? evalState.selectedJobDetail : null;
     evalState.selectedJobDetail = {
-      ...job,
-      logs: Array.isArray(job.logs) ? job.logs : prev?.logs || [],
-      liveCases: Array.isArray(job.liveCases) ? job.liveCases : prev?.liveCases || [],
+      ...(prev || {}),
+      ...cleanJob,
+      logs: Array.isArray(cleanJob.logs) ? cleanJob.logs : prev?.logs || [],
+      liveCases: Array.isArray(cleanJob.liveCases) ? cleanJob.liveCases : prev?.liveCases || [],
     };
   }
   recomputeActiveJobCount();
@@ -2512,14 +2554,22 @@ function syncJobsPolling(container, ctx) {
         return;
       }
       if (ev?.kind === "job" && ev.job) {
-        upsertJobRecord(ev.job);
+        const isStreamedSelected =
+          evalState.selectedJobId === ev.job.jobId &&
+          jobStreamId === ev.job.jobId &&
+          (jobWsUnsub !== null || (jobStream && jobStream.readyState !== EventSource.CLOSED));
+        const prevListJob = evalState.jobs.find((j) => j.jobId === ev.job.jobId);
+        const prevStatus = prevListJob?.status ?? null;
+        // Let the dedicated `eval:<jobId>` stream own selectedJobDetail & terminal transitions
+        // to avoid duplicate inspector renders or swallowing the terminal toast.
+        upsertJobRecord(ev.job, { updateSelectedDetail: !isStreamedSelected });
         patchJobListOnly(container, ctx);
         patchTopbarJobIndicators(container, ctx);
-        if (evalState.selectedJobId === ev.job.jobId) {
-          patchJobInspectorOnly(container, ctx);
-        }
-        if (isJobTerminal(ev.job.status) && ev.job.status === "completed") {
-          void loadEvalsData(container, ctx, { force: true });
+        if (!isStreamedSelected) {
+          if (evalState.selectedJobId === ev.job.jobId) {
+            patchJobInspectorOnly(container, ctx);
+          }
+          handleJobTerminalTransition(ev.job, prevStatus, container, ctx);
         }
       }
     });
@@ -2655,22 +2705,14 @@ function connectJobStream(jobId, container, ctx) {
     if (!nextJob || evalState.selectedJobId !== jobId) return;
     const prevStatus =
       evalState.selectedJobDetail?.jobId === jobId ? evalState.selectedJobDetail.status : null;
-    upsertJobRecord(nextJob);
+    upsertJobRecord(nextJob, { updateSelectedDetail: true });
     patchJobInspectorOnly(container, ctx);
     patchJobListOnly(container, ctx);
     patchTopbarJobIndicators(container, ctx);
 
     if (isJobTerminal(nextJob.status)) {
       closeJobEventSourceOnly();
-      if (prevStatus && !isJobTerminal(prevStatus)) {
-        if (nextJob.status === "completed") {
-          showToast(t("evals.jobCompletedToast"), "success");
-          void loadEvalsData(container, ctx, { force: true });
-          void ctx?.refreshSilently?.();
-        } else {
-          void loadEvalJobs(container, ctx, { silent: true });
-        }
-      }
+      handleJobTerminalTransition(nextJob, prevStatus, container, ctx);
     }
   };
 

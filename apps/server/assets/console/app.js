@@ -550,7 +550,7 @@ function startRealtimeSession() {
         applyTaskUpdateFromWs(ev.task);
         store.lastSyncedAt = Date.now();
         scheduleOverviewRefreshFromWs();
-        if (shellMounted && ["tasks", "remote", "collaboration"].includes(store.view)) {
+        if (shellMounted && store.view === "collaboration") {
           renderCurrentView({ isPoll: true, animate: false });
         }
       }

@@ -781,6 +781,13 @@ export default defineBackground(() => {
     extensionVersion: DUOFLOW_VERSION,
     sendEvents: (events) => sendLiveTelemetryEvents(events),
   });
+  let liveTelemetryWatchSeq = 0;
+  void settings
+    .getSnapshot()
+    .then((snapshot) => {
+      liveTelemetry.updateSettings(snapshot);
+    })
+    .catch(() => undefined);
   void trajectoryRecorder.then((recorder) => {
     activeTrajectoryRecorder = recorder;
     recordingObservers = new ObservationCoordinator(
@@ -824,6 +831,7 @@ export default defineBackground(() => {
       extensionEnabled: parsed.data.agent.extensionEnabled,
       excludedSitePatterns: parsed.data.agent.excludedSitePatterns,
     };
+    liveTelemetry.updateSettings(parsed.data);
     void nativeHttp.pruneDisallowed().catch(() => undefined);
     void trajectoryRecorder
       .then(async (recorder) => {
@@ -1345,7 +1353,21 @@ export default defineBackground(() => {
     runtimeEvents,
     supervisor,
     loadWorkflow: () => workflow,
-    onTelemetryWatchChange: (enabled) => liveTelemetry.setWatched(enabled),
+    onTelemetryWatchChange: (enabled) => {
+      const seq = ++liveTelemetryWatchSeq;
+      if (!enabled) {
+        liveTelemetry.setWatched(false);
+        return;
+      }
+      void settings
+        .getSnapshot()
+        .then((snapshot) => {
+          if (seq !== liveTelemetryWatchSeq) return;
+          liveTelemetry.updateSettings(snapshot);
+          liveTelemetry.setWatched(true);
+        })
+        .catch(() => undefined);
+    },
     tabs: {
       create: async (properties) => ({ id: (await chrome.tabs.create(properties)).id }),
       remove: (tabId) => chrome.tabs.remove(tabId),

@@ -434,3 +434,345 @@ test("Console WS 鉴权、Origin 防护、实时事件推送及 Phase 2 实时�
   const watchOff = await extQueue.next((m) => m.type === "telemetry.watch");
   assert.equal(watchOff.enabled, false);
 });
+
+function waitForWsClose(
+  ws: WebSocket,
+  timeoutMs = 5_000,
+): Promise<{ code: number; reason: string }> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("WS close timeout")), timeoutMs);
+    ws.once("close", (code, reasonBuf) => {
+      clearTimeout(timer);
+      resolve({ code, reason: reasonBuf.toString("utf8") });
+    });
+  });
+}
+
+test("Console WS 会话注销立即断开 (H3)、任务初始快照 (H4)、Origin 协议/代理防护 (M1)", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-console-ws-sec-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const config = loadConfig(
+    [],
+    { WA_ROOT: root, WA_AUTH_TOKEN: "secret-token", WA_TRUST_PROXY: "false" },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  const openSockets: WebSocket[] = [];
+  t.after(async () => {
+    for (const sock of openSockets) {
+      try {
+        sock.terminate();
+      } catch {
+        // ignore
+      }
+    }
+    await app.close();
+  });
+
+  const httpUrl = new URL(address);
+  const wsBase = `ws://127.0.0.1:${httpUrl.port}`;
+  const sameOrigin = `http://127.0.0.1:${httpUrl.port}`;
+
+  const loginRes = await app.inject({
+    method: "POST",
+    url: `${API}/console/auth/login`,
+    payload: { mode: "token", token: "secret-token" },
+  });
+  assert.equal(loginRes.statusCode, 200);
+  const cookie = extractCookie(loginRes.headers["set-cookie"], "duoflow_console_sid");
+  const csrfToken = (loginRes.json() as { csrfToken: string }).csrfToken;
+
+  // M1: Scheme mismatch (https origin to http server without trustProxy) is rejected with 403
+  const schemeMismatch = await waitForWsReject(`${wsBase}${API}/console/ws`, {
+    origin: `https://127.0.0.1:${httpUrl.port}`,
+    cookie,
+  });
+  assert.equal(schemeMismatch, 403);
+
+  // M1: Spoofed x-forwarded-host/proto is ignored when trustProxy=false
+  const spoofedForwarded = await waitForWsReject(`${wsBase}${API}/console/ws`, {
+    origin: "https://admin.example.com",
+    "x-forwarded-proto": "https",
+    "x-forwarded-host": "admin.example.com",
+    cookie,
+  });
+  assert.equal(spoofedForwarded, 403);
+
+  // Connect valid console WS and subscribe to live-runs
+  const adminWs = new WebSocket(`${wsBase}${API}/console/ws`, {
+    headers: { origin: sameOrigin, cookie },
+  });
+  openSockets.push(adminWs);
+  const adminQueue = new MessageQueue(adminWs);
+  await waitForWsOpen(adminWs);
+  await adminQueue.next((m) => m.type === "console.welcome");
+  adminWs.send(JSON.stringify({ type: "subscribe", topics: ["live-runs"] }));
+  await adminQueue.next((m) => m.type === "event" && m.topic === "live-runs");
+
+  // H4: Create a task, cancel it immediately (terminal), THEN subscribe to task:<id> -> gets initial snapshot
+  const createTaskRes = await app.inject({
+    method: "POST",
+    url: `${API}/remote-control/tasks`,
+    headers: { cookie, "x-duoflow-csrf": csrfToken },
+    payload: {
+      action: "agent.run",
+      target: { clientId: "ext:offline-client", tabId: "1" },
+      input: { text: "fast task" },
+    },
+  });
+  assert.equal(createTaskRes.statusCode, 201);
+  const fastTaskId = (createTaskRes.json() as { task: { taskId: string } }).task.taskId;
+  const cancelRes = await app.inject({
+    method: "POST",
+    url: `${API}/remote-control/tasks/${encodeURIComponent(fastTaskId)}/cancel`,
+    headers: { cookie, "x-duoflow-csrf": csrfToken },
+  });
+  assert.equal(cancelRes.statusCode, 200);
+
+  adminWs.send(JSON.stringify({ type: "subscribe", topics: [`task:${fastTaskId}`] }));
+  const taskSnapshot = await adminQueue.next(
+    (m) => m.type === "event" && m.topic === `task:${fastTaskId}`,
+  );
+  assert.equal((taskSnapshot.data as { kind: string }).kind, "task");
+  assert.equal((taskSnapshot.data as { task: { status: string } }).task.status, "cancelled");
+
+  // H3: Logout immediately closes active WS with 4401
+  const closePromise = waitForWsClose(adminWs);
+  const logoutRes = await app.inject({
+    method: "POST",
+    url: `${API}/console/auth/logout`,
+    headers: { cookie, "x-duoflow-csrf": csrfToken },
+  });
+  assert.equal(logoutRes.statusCode, 200);
+  const closed = await closePromise;
+  assert.equal(closed.code, 4401);
+});
+
+test("Console WS 代理信任 (M1)、重连恢复不重复步骤 (M2)、严格归档匹配 (M3) 与 Token 统计 (M4)", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-console-ws-live-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const config = loadConfig(
+    [],
+    { WA_ROOT: root, WA_AUTH_TOKEN: "secret-token", WA_TRUST_PROXY: "true" },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  const openSockets: WebSocket[] = [];
+  t.after(async () => {
+    for (const sock of openSockets) {
+      try {
+        sock.terminate();
+      } catch {
+        // ignore
+      }
+    }
+    await app.close();
+  });
+
+  const httpUrl = new URL(address);
+  const wsBase = `ws://127.0.0.1:${httpUrl.port}`;
+
+  // M1: With trustProxy=true, matching x-forwarded-proto + x-forwarded-host passes Origin validation
+  const adminWs = new WebSocket(`${wsBase}${API}/console/ws`, {
+    headers: {
+      authorization: "Bearer secret-token",
+      origin: "https://admin.example.com",
+      "x-forwarded-proto": "https",
+      "x-forwarded-host": "admin.example.com",
+    },
+  });
+  openSockets.push(adminWs);
+  const adminQueue = new MessageQueue(adminWs);
+  await waitForWsOpen(adminWs);
+  await adminQueue.next((m) => m.type === "console.welcome");
+  adminWs.send(JSON.stringify({ type: "subscribe", topics: ["live-runs"] }));
+  await adminQueue.next((m) => m.type === "event" && m.topic === "live-runs");
+
+  const connectExt = async () => {
+    const ticketRes = await app.inject({
+      method: "POST",
+      url: `${API}/remote-control/ws-ticket`,
+      headers: { authorization: "Bearer secret-token" },
+    });
+    const { ticket } = ticketRes.json() as { ticket: string };
+    const ws = new WebSocket(
+      `${wsBase}${API}/remote-control/ws?ticket=${encodeURIComponent(ticket)}`,
+      { headers: { origin: "chrome-extension://abcdefghijklmnop" } },
+    );
+    openSockets.push(ws);
+    const queue = new MessageQueue(ws);
+    await waitForWsOpen(ws);
+    await queue.next((m) => m.type === "server.welcome");
+    ws.send(
+      JSON.stringify({
+        type: "client.hello",
+        requestId: `hello-${Date.now()}`,
+        clientId: "ext:reconn-1",
+        clientName: "Reconn Browser",
+        endpoints: [],
+      }),
+    );
+    await queue.next((m) => m.type === "telemetry.watch");
+    return { ws, queue };
+  };
+
+  const ext1 = await connectExt();
+  const now = Date.now();
+  // Send run_A + run_B in SAME conversation conv_shared, with totalTokens on model.response (M4)
+  ext1.ws.send(
+    JSON.stringify({
+      type: "telemetry.events",
+      events: [
+        {
+          runId: "run_A",
+          seq: 1,
+          conversationId: "conv_shared",
+          title: "Run A",
+          origin: "https://example.com",
+          eventType: "run.start",
+          ts: now,
+        },
+        {
+          runId: "run_A",
+          seq: 2,
+          conversationId: "conv_shared",
+          eventType: "model.response",
+          ts: now + 50,
+          data: { model: "gpt-5.4", inputTokens: 100, outputTokens: 50, totalTokens: 150 },
+        },
+        {
+          runId: "run_B",
+          seq: 1,
+          conversationId: "conv_shared",
+          title: "Run B",
+          origin: "https://example.com",
+          eventType: "run.start",
+          ts: now + 60,
+        },
+      ],
+    }),
+  );
+
+  // Wait for run_A model.response update & verify M4 totalTokens === 150
+  const runAModelUpdate = await adminQueue.next(
+    (m) =>
+      m.type === "event" &&
+      m.topic === "live-runs" &&
+      (m.data as { run?: { runId?: string; totalTokens?: number } })?.run?.runId === "run_A" &&
+      (m.data as { run?: { totalTokens?: number } })?.run?.totalTokens === 150,
+  );
+  assert.equal((runAModelUpdate.data as { run: { totalTokens: number } }).run.totalTokens, 150);
+  await adminQueue.next(
+    (m) =>
+      m.type === "event" &&
+      m.topic === "live-runs" &&
+      (m.data as { run?: { runId?: string } })?.run?.runId === "run_B",
+  );
+
+  // M2: Disconnect extension -> runs become disconnected; reconnect + send resumed snapshot -> recovers to running without duplicating run.start
+  ext1.ws.close();
+  const disconnectedEv = await adminQueue.next(
+    (m) =>
+      m.type === "event" &&
+      m.topic === "live-runs" &&
+      (m.data as { run?: { runId?: string; status?: string } })?.run?.runId === "run_A" &&
+      (m.data as { run?: { status?: string } })?.run?.status === "disconnected",
+  );
+  const disconnectedRun = (disconnectedEv.data as { run: { status: string; revision: number } })
+    .run;
+  assert.equal(disconnectedRun.status, "disconnected");
+
+  const ext2 = await connectExt();
+  ext2.ws.send(
+    JSON.stringify({
+      type: "telemetry.events",
+      events: [
+        {
+          runId: "run_A",
+          seq: 0,
+          conversationId: "conv_shared",
+          eventType: "run.start",
+          ts: now,
+          data: { resumed: true },
+        },
+      ],
+    }),
+  );
+  const recoveredEv = await adminQueue.next(
+    (m) =>
+      m.type === "event" &&
+      m.topic === "live-runs" &&
+      (m.data as { run?: { runId?: string; status?: string; revision?: number } })?.run?.runId ===
+        "run_A" &&
+      (m.data as { run?: { status?: string } })?.run?.status === "running" &&
+      Number((m.data as { run?: { revision?: number } })?.run?.revision ?? 0) >
+        disconnectedRun.revision,
+  );
+  const recoveredRun = (
+    recoveredEv.data as { run: { status: string; endedAt: number | null; stepCount: number } }
+  ).run;
+  assert.equal(recoveredRun.status, "running");
+  assert.equal(recoveredRun.endedAt, null);
+  assert.equal(recoveredRun.stepCount, 2); // still 2 steps (no duplicate run.start!)
+
+  // M3: Upload finalized trajectory for run_A -> removes ONLY run_A, leaves run_B intact!
+  const uploadA = await app.inject({
+    method: "POST",
+    url: `${API}/trajectories`,
+    headers: { authorization: "Bearer secret-token" },
+    payload: {
+      format: "duoflow-trajectory-report",
+      version: 1,
+      taskOutcome: "completed",
+      meta: {
+        schemaVersion: 2,
+        uploadMode: "conversation-overwrite",
+        conversationId: "conv_shared",
+        runId: "run_A",
+        traceId: "trace_shared",
+        title: "Run A",
+        origin: "https://example.com",
+      },
+      runs: [
+        {
+          runId: "run_A",
+          traceId: "trace_shared",
+          origin: "https://example.com",
+          outcome: "completed",
+          taskOutcome: "completed",
+          startedAt: now,
+          endedAt: now + 500,
+          durationMs: 500,
+          calls: [],
+          tools: [],
+          errors: [],
+        },
+      ],
+    },
+  });
+  assert.equal(uploadA.statusCode, 200);
+  await adminQueue.next(
+    (m) =>
+      m.type === "event" &&
+      m.topic === "live-runs" &&
+      (m.data as { kind?: string; runId?: string })?.kind === "removed" &&
+      (m.data as { runId?: string })?.runId === "run_A",
+  );
+  const liveRunsAfterUpload = (
+    (
+      await app.inject({
+        method: "GET",
+        url: `${API}/console/live-runs`,
+        headers: { authorization: "Bearer secret-token" },
+      })
+    ).json() as { items: Array<{ runId: string }> }
+  ).items;
+  assert.deepEqual(
+    liveRunsAfterUpload.map((r) => r.runId),
+    ["run_B"],
+  );
+});

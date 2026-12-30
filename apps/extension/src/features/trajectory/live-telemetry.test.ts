@@ -1,6 +1,11 @@
-import type { AgentRun, CanonicalMessage, LiveTelemetryEvent } from "@duoflow/contracts";
+import {
+  type AgentRun,
+  type CanonicalMessage,
+  type LiveTelemetryEvent,
+  LiveTelemetryEventSchema,
+} from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LiveTelemetryForwarder, redactTelemetryText } from "./live-telemetry";
+import { LiveTelemetryForwarder, redactTelemetryText, sanitizeUrlToOrigin } from "./live-telemetry";
 
 function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
   return {
@@ -13,7 +18,7 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
     target: {
       tabId: 1,
       frameId: 0,
-      url: "https://example.com/pricing",
+      url: "https://user:pass@example.com/pricing?access_token=topsecret123#frag",
     },
     revision: 1,
     eventSequence: 1,
@@ -53,7 +58,8 @@ describe("LiveTelemetryForwarder", () => {
     vi.useRealTimers();
   });
 
-  it("emits zero events when not watched and pushes active run snapshot once watched", () => {
+  it("blocks all live telemetry until upload authorization is enabled and clears state on revocation or server switch (H1)", () => {
+    vi.useFakeTimers();
     const sent: LiveTelemetryEvent[][] = [];
     const forwarder = new LiveTelemetryForwarder({
       extensionVersion: "0.101.29",
@@ -62,6 +68,73 @@ describe("LiveTelemetryForwarder", () => {
         return true;
       },
       now: () => 2_000,
+    });
+
+    // Even when server watches, unauthorized forwarder sends nothing and stores no run metadata.
+    forwarder.setWatched(true);
+    forwarder.onRunStarted({
+      run: makeRun(),
+      messages: [makeUserMsg("Private prompt")],
+    });
+    forwarder.onTrajectoryEvent("run_1", "tool.call", {
+      callId: "tc_0",
+      name: "click",
+      arguments: { selector: "#buy" },
+    });
+    vi.advanceTimersByTime(500);
+    expect(sent).toHaveLength(0);
+    expect(forwarder.runIdForSession("sess_1")).toBeUndefined();
+
+    // Enabling policy authorizes subsequent runs.
+    forwarder.setPolicy({
+      enabled: true,
+      serverIdentity: "https://server-a.example",
+      secrets: ["configured-secret-xyz"],
+    });
+    forwarder.onRunStarted({
+      run: makeRun({ id: "run_2" as AgentRun["id"], sessionId: "sess_2" as AgentRun["sessionId"] }),
+      messages: [makeUserMsg("Authorized prompt with configured-secret-xyz")],
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.[0]?.title).not.toContain("configured-secret-xyz");
+
+    // Switching server clears queued events and active metadata immediately.
+    forwarder.onTrajectoryEvent("run_2", "tool.call", {
+      callId: "tc_1",
+      name: "click",
+      arguments: { selector: "#ok" },
+    });
+    forwarder.setPolicy({
+      enabled: true,
+      serverIdentity: "https://server-b.example",
+      secrets: [],
+    });
+    vi.advanceTimersByTime(500);
+    expect(sent).toHaveLength(1);
+    expect(forwarder.runIdForSession("sess_2")).toBeUndefined();
+
+    // Revoking authorization clears buffered events.
+    forwarder.onRunStarted({
+      run: makeRun({ id: "run_3" as AgentRun["id"], sessionId: "sess_3" as AgentRun["sessionId"] }),
+      messages: [makeUserMsg("Another prompt")],
+    });
+    forwarder.onTrajectoryEvent("run_3", "tool.call", { callId: "tc_2", name: "click" });
+    forwarder.setPolicy({ enabled: false, serverIdentity: "https://server-b.example" });
+    vi.advanceTimersByTime(500);
+    expect(sent).toHaveLength(2); // only run.start for run_3 before revocation
+    expect(forwarder.runIdForSession("sess_3")).toBeUndefined();
+  });
+
+  it("emits zero events when unwatched and sends resumed mid-run snapshot with seq=0 once watched (M2)", () => {
+    const sent: LiveTelemetryEvent[][] = [];
+    const forwarder = new LiveTelemetryForwarder({
+      extensionVersion: "0.101.29",
+      sendEvents: (batch) => {
+        sent.push(batch);
+        return true;
+      },
+      now: () => 2_000,
+      initialEnabled: true,
     });
 
     forwarder.onRunStarted({
@@ -77,16 +150,20 @@ describe("LiveTelemetryForwarder", () => {
     expect(sent).toHaveLength(0);
     expect(forwarder.runIdForSession("sess_1")).toBe("run_1");
 
-    // Admin begins watching mid-run -> immediate run.start snapshot
+    // Admin begins watching mid-run -> immediate run.start snapshot with resumed=true and seq=0
     forwarder.setWatched(true);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toHaveLength(1);
-    expect(sent[0]?.[0]?.eventType).toBe("run.start");
-    expect(sent[0]?.[0]?.title).toBe("Check pricing");
-    expect(sent[0]?.[0]?.origin).toBe("https://example.com");
+    const snapshot = sent[0]?.[0];
+    expect(snapshot?.eventType).toBe("run.start");
+    expect(snapshot?.seq).toBe(0);
+    expect(snapshot?.data?.resumed).toBe(true);
+    expect(snapshot?.origin).toBe("https://example.com");
+    expect(snapshot?.siteUrl).toBeUndefined();
+    expect(LiveTelemetryEventSchema.safeParse(snapshot).success).toBe(true);
   });
 
-  it("redacts sensitive keys and inline tokens/secrets while batching tool and model events", () => {
+  it("strips URLs to origin, redacts configured secrets & sensitive tool previews, and emits totalTokens (H2, M4)", () => {
     vi.useFakeTimers();
     const sent: LiveTelemetryEvent[][] = [];
     const forwarder = new LiveTelemetryForwarder({
@@ -98,25 +175,50 @@ describe("LiveTelemetryForwarder", () => {
       now: () => 5_000,
       flushIntervalMs: 250,
     });
+    forwarder.setPolicy({
+      enabled: true,
+      serverIdentity: "https://server.example",
+      secrets: ["my-settings-api-key-999"],
+    });
 
     forwarder.setWatched(true);
     forwarder.onRunStarted({
       run: makeRun(),
-      messages: [makeUserMsg("Call API with Bearer supersecret123456")],
+      messages: [
+        makeUserMsg(
+          "Visit https://alice:pw@secret.example/path?access_token=abc123456 with Bearer supersecret123456 and my-settings-api-key-999",
+        ),
+      ],
     });
-    // run.start flushes immediately
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.[0]?.title).toContain("Bearer [REDACTED]");
-    expect(sent[0]?.[0]?.title).not.toContain("supersecret123456");
+    const startEv = sent[0]?.[0];
+    expect(startEv?.origin).toBe("https://example.com");
+    expect(startEv?.siteUrl).toBeUndefined();
+    expect(startEv?.title).toContain("https://secret.example");
+    expect(startEv?.title).not.toContain("alice:pw");
+    expect(startEv?.title).not.toContain("abc123456");
+    expect(startEv?.title).not.toContain("supersecret123456");
+    expect(startEv?.title).not.toContain("my-settings-api-key-999");
 
     forwarder.onModelEvent("run_1", "model.start", { model: "gpt-5.4" }, ["my-provider-secret"]);
     forwarder.onTrajectoryEvent("run_1", "tool.call", {
       callId: "tc_2",
-      name: "http_fetch",
+      name: "type_text",
       arguments: {
-        url: "https://api.example.com",
+        selector: "#password-input",
+        text: "hunter2-secret-value",
+        url: "https://login.example.com/auth?code=999999",
         apiKey: "sk-1234567890abcdef",
         headers: { Authorization: "Bearer tok_secret_value_12345" },
+      },
+    });
+    forwarder.onTrajectoryEvent("run_1", "tool.result", {
+      callId: "tc_2",
+      name: "type_text",
+      result: {
+        ok: true,
+        durationMs: 40,
+        observation: { html: "<input value='hunter2-secret-value'>", status: "ok" },
       },
     });
     forwarder.onModelEvent(
@@ -126,29 +228,45 @@ describe("LiveTelemetryForwarder", () => {
         model: "gpt-5.4",
         durationMs: 420,
         usage: { inputTokens: 100, outputTokens: 50 },
-        text: "Done with my-provider-secret",
+        text: "Done with my-provider-secret and my-settings-api-key-999",
       },
       ["my-provider-secret"],
     );
 
-    // Still buffered until flush interval
     expect(sent).toHaveLength(1);
     vi.advanceTimersByTime(300);
 
     expect(sent).toHaveLength(2);
     const batch = sent[1] ?? [];
-    expect(batch.map((e) => e.eventType)).toEqual(["model.request", "tool.call", "model.response"]);
+    expect(batch.map((e) => e.eventType)).toEqual([
+      "model.request",
+      "tool.call",
+      "tool.result",
+      "model.response",
+    ]);
+    for (const ev of batch) {
+      expect(LiveTelemetryEventSchema.safeParse(ev).success).toBe(true);
+    }
+
     const toolArgs = String(batch[1]?.data?.argsPreview ?? "");
+    expect(toolArgs).not.toContain("hunter2-secret-value");
     expect(toolArgs).not.toContain("sk-1234567890abcdef");
     expect(toolArgs).not.toContain("tok_secret_value_12345");
+    expect(toolArgs).not.toContain("code=999999");
+    expect(toolArgs).toContain("https://login.example.com");
     expect(toolArgs).toContain("[REDACTED]");
 
-    const modelText = String(batch[2]?.data?.resultPreview ?? "");
-    expect(modelText).not.toContain("my-provider-secret");
-    expect(modelText).toContain("[REDACTED]");
-    expect(batch[2]?.data?.tokens).toBe(150);
+    const toolResultPreview = String(batch[2]?.data?.resultPreview ?? "");
+    expect(toolResultPreview).not.toContain("hunter2-secret-value");
+    expect(toolResultPreview).not.toContain("<input");
 
-    // run.end flushes immediately and clears session mapping
+    const modelData = batch[3]?.data ?? {};
+    expect(String(modelData.resultPreview ?? "")).not.toContain("my-provider-secret");
+    expect(String(modelData.resultPreview ?? "")).not.toContain("my-settings-api-key-999");
+    expect(modelData.inputTokens).toBe(100);
+    expect(modelData.outputTokens).toBe(50);
+    expect(modelData.totalTokens).toBe(150);
+
     forwarder.onRunTerminal("run_1", "completed");
     expect(sent).toHaveLength(3);
     expect(sent[2]?.[0]?.eventType).toBe("run.end");
@@ -165,6 +283,7 @@ describe("LiveTelemetryForwarder", () => {
         return true;
       },
       flushIntervalMs: 300,
+      initialEnabled: true,
     });
     forwarder.setWatched(true);
     forwarder.onTrajectoryEvent("run_1", "tool.call", { callId: "c1", name: "click" });
@@ -173,9 +292,15 @@ describe("LiveTelemetryForwarder", () => {
     expect(sent).toHaveLength(0);
   });
 
-  it("redacts inline secret patterns directly", () => {
-    expect(redactTelemetryText("Bearer abcdef1234567890 and sk-abcdef1234567890")).toBe(
-      "Bearer [REDACTED] and [REDACTED]",
+  it("sanitizes URLs to origin and redacts inline secrets", () => {
+    expect(sanitizeUrlToOrigin("https://u:p@example.com:8443/a/b?token=123#sec")).toBe(
+      "https://example.com:8443",
     );
+    expect(sanitizeUrlToOrigin("javascript:alert(1)")).toBeUndefined();
+    expect(
+      redactTelemetryText(
+        "Bearer abcdef1234567890 sk-abcdef1234567890 https://a.test/cb?access_token=xyz12345",
+      ),
+    ).toBe("[REDACTED] [REDACTED] https://a.test");
   });
 });

@@ -518,7 +518,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     consoleSessions,
     tenantFor,
     log: app.log,
-    corsOrigins: config.corsOrigins,
+    corsOrigins: config.a2aOrigin ? [...config.corsOrigins, config.a2aOrigin] : config.corsOrigins,
+    trustProxy: config.trustProxy,
     onLiveWatchChange: (username, watched) => {
       wsGateway.setTelemetryWatch(username, watched);
     },

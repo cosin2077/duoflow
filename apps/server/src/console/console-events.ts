@@ -31,6 +31,7 @@ export interface LiveRunStep {
 
 export interface LiveRunSummary {
   readonly runId: string;
+  readonly revision: number;
   readonly conversationId: string | null;
   readonly clientId: string;
   readonly clientName: string;
@@ -99,7 +100,12 @@ export type ConsoleBusEvent =
 export interface ConsoleEventBus {
   subscribe(listener: (event: ConsoleBusEvent) => void): () => void;
   emitClientsChanged(clientId?: string): void;
-  emitTrajectoryUpserted(id: string, item: TrajectoryIndexItem, overwritten: boolean): void;
+  emitTrajectoryUpserted(
+    id: string,
+    item: TrajectoryIndexItem,
+    overwritten: boolean,
+    options?: { readonly finalizeLiveRun?: boolean },
+  ): void;
   emitTrajectoryDeleted(id: string): void;
   ingestLiveTelemetry(
     clientId: string,
@@ -114,6 +120,8 @@ export interface ConsoleEventBus {
 
 interface InternalLiveRun {
   runId: string;
+  revision: number;
+  lastEventSeq: number;
   conversationId: string | null;
   clientId: string;
   clientName: string;
@@ -190,6 +198,7 @@ function toSummary(run: InternalLiveRun, nowMs: number): LiveRunSummary {
   const endRef = run.endedAt ?? nowMs;
   return {
     runId: run.runId,
+    revision: run.revision,
     conversationId: run.conversationId,
     clientId: run.clientId,
     clientName: run.clientName,
@@ -352,23 +361,45 @@ export function createConsoleEventBus(options: {
       };
     },
     emitClientsChanged,
-    emitTrajectoryUpserted(id, item, overwritten) {
+    emitTrajectoryUpserted(id, item, overwritten, options) {
       const ts = now();
       emit({ type: "trajectory.upserted", id, item, overwritten, ts });
+      if (options?.finalizeLiveRun === false) return;
       // Transition matching live runs so the UI can smoothly hand off to the archived trajectory.
-      for (const [runId, run] of liveRuns) {
-        const matchesRun = item.runId && run.runId === item.runId;
-        const matchesConv =
-          item.conversationId &&
-          run.conversationId &&
-          run.conversationId === item.conversationId &&
-          run.status !== "running";
-        if (!matchesRun && !matchesConv) continue;
+      // When item.runId is present, match strictly by runId so sibling runs in the same conversation
+      // are never misassociated. Only fall back to constrained conversationId matching for legacy uploads
+      // without runId.
+      const itemRunId =
+        typeof item.runId === "string" && item.runId.trim() ? item.runId.trim() : "";
+      const matchedRunIds: string[] = [];
+      if (itemRunId) {
+        if (liveRuns.has(itemRunId)) matchedRunIds.push(itemRunId);
+      } else if (item.conversationId) {
+        let bestId: string | null = null;
+        let bestUpdatedAt = -1;
+        for (const [runId, run] of liveRuns) {
+          if (
+            run.conversationId === item.conversationId &&
+            run.status !== "running" &&
+            (!item.clientId || run.clientId === item.clientId) &&
+            run.updatedAt >= bestUpdatedAt
+          ) {
+            bestId = runId;
+            bestUpdatedAt = run.updatedAt;
+          }
+        }
+        if (bestId) matchedRunIds.push(bestId);
+      }
+
+      for (const runId of matchedRunIds) {
+        const run = liveRuns.get(runId);
+        if (!run) continue;
         run.finalizedTrajectoryId = id;
         if (run.status === "running") {
           run.status = normalizeTerminalStatus(item.outcome);
           run.endedAt = ts;
         }
+        run.revision += 1;
         run.updatedAt = ts;
         liveRuns.delete(runId);
         emit({
@@ -388,14 +419,18 @@ export function createConsoleEventBus(options: {
       const tsNow = now();
       for (const ev of events) {
         const evTs = Number.isFinite(ev.ts) ? ev.ts : tsNow;
+        const data = ev.data ?? {};
         let run = liveRuns.get(ev.runId);
+        const existed = Boolean(run);
         if (!run) {
           run = {
             runId: ev.runId,
+            revision: 0,
+            lastEventSeq: 0,
             conversationId: ev.conversationId ?? null,
             clientId,
             clientName: clientName || clientId,
-            title: ev.title || asString(ev.data?.prompt, 120) || "运行中任务",
+            title: ev.title || asString(data.prompt, 120) || "运行中任务",
             origin: ev.origin ?? null,
             siteUrl: ev.siteUrl ?? null,
             model: ev.model ?? null,
@@ -418,6 +453,25 @@ export function createConsoleEventBus(options: {
           liveRuns.set(ev.runId, run);
         }
 
+        // Deduplicate replayed numbered events (seq > 0) for an existing run.
+        const evSeq =
+          typeof ev.seq === "number" && Number.isFinite(ev.seq) && ev.seq > 0
+            ? Math.trunc(ev.seq)
+            : undefined;
+        if (existed && evSeq !== undefined && evSeq <= run.lastEventSeq) {
+          if (ev.eventType !== "run.end" && run.status === "disconnected") {
+            run.status = "running";
+            run.endedAt = null;
+            run.revision += 1;
+            run.updatedAt = tsNow;
+            emit({ type: "live_run.updated", run: toSummary(run, tsNow), ts: tsNow });
+          }
+          continue;
+        }
+        if (evSeq !== undefined && evSeq > run.lastEventSeq) {
+          run.lastEventSeq = evSeq;
+        }
+
         if (ev.conversationId) run.conversationId = ev.conversationId;
         if (clientName) run.clientName = clientName;
         if (ev.title) run.title = ev.title;
@@ -427,12 +481,47 @@ export function createConsoleEventBus(options: {
         if (ev.mode) run.mode = ev.mode;
         if (ev.source) run.source = ev.source;
         if (ev.extensionVersion) run.extensionVersion = ev.extensionVersion;
+
+        // Recover disconnected runs when live telemetry resumes after extension reconnect.
+        const recoveredFromDisconnect = ev.eventType !== "run.end" && run.status === "disconnected";
+        if (recoveredFromDisconnect) {
+          run.status = "running";
+          run.endedAt = null;
+        }
+
         run.updatedAt = tsNow;
 
-        const data = ev.data ?? {};
+        // Mid-run reconnect snapshot (run.start on an already tracked run, or data.resumed === true
+        // with existing steps): refresh metadata/status without appending a duplicate run.start step.
+        if (
+          ev.eventType === "run.start" &&
+          existed &&
+          (data.resumed === true || run.steps.length > 0)
+        ) {
+          run.revision += 1;
+          if (recoveredFromDisconnect && run.lastStepSummary === "设备连接已断开") {
+            const lastStep = run.steps[run.steps.length - 1];
+            run.lastStepSummary = lastStep ? summarizeStep(lastStep) : "运行中";
+          }
+          emit({
+            type: "live_run.updated",
+            run: toSummary(run, tsNow),
+            ts: tsNow,
+          });
+          continue;
+        }
+
         const stepModel = asString(data.model, 200) ?? ev.model;
         if (stepModel && !run.model) run.model = stepModel;
-        const stepTokens = asNumber(data.totalTokens);
+        const rawTotalTokens = asNumber(data.totalTokens) ?? asNumber(data.tokens);
+        const inputTokens = asNumber(data.inputTokens);
+        const outputTokens = asNumber(data.outputTokens);
+        const stepTokens =
+          rawTotalTokens !== undefined
+            ? rawTotalTokens
+            : inputTokens !== undefined || outputTokens !== undefined
+              ? (inputTokens ?? 0) + (outputTokens ?? 0)
+              : undefined;
         const durationMs = asNumber(data.durationMs);
         const status = asString(data.status, 64);
 
@@ -451,6 +540,7 @@ export function createConsoleEventBus(options: {
         }
 
         run.stepSeq += 1;
+        run.revision += 1;
         const callId = asString(data.callId, 128);
         const stepName = asString(data.name, 128);
         const stepPrompt = asString(data.prompt, 300);
@@ -493,6 +583,7 @@ export function createConsoleEventBus(options: {
         if (run.clientId !== clientId || run.status !== "running") continue;
         run.status = "disconnected";
         run.endedAt = ts;
+        run.revision += 1;
         run.updatedAt = ts;
         run.lastStepSummary = "设备连接已断开";
         emit({ type: "live_run.updated", run: toSummary(run, ts), ts });

@@ -1959,6 +1959,7 @@ export async function registerTrajectoryRoutes(
           id,
           hydrateTrajectoryItem(baseItem, annotation),
           true,
+          { finalizeLiveRun: false },
         );
       }
 

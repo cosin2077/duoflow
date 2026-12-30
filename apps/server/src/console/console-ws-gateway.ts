@@ -1,10 +1,12 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
+import type { TLSSocket } from "node:tls";
 import type { FastifyBaseLogger } from "fastify";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import type { Authenticator, AuthUser } from "../auth/auth-tenant.js";
 import type { ConsoleSessionStore } from "../auth/console-session.js";
+import type { PublicEvalJob } from "../evals/job-store.js";
 import type { TenantModules } from "../http/route-context.js";
 import { SERVER_VERSION } from "../version.js";
 import type { ConsoleBusEvent } from "./console-events.js";
@@ -12,6 +14,7 @@ import type { ConsoleBusEvent } from "./console-events.js";
 const DEFAULT_HEARTBEAT_MS = 20_000;
 const DEFAULT_ZOMBIE_TIMEOUT_MS = 45_000;
 const MAX_CONSOLE_WS_PAYLOAD_BYTES = 64 * 1024;
+const MAX_OUTBOUND_BUFFERED_BYTES = 1024 * 1024;
 const MAX_TOPICS_PER_CLIENT = 32;
 const MAX_CONNECTIONS_PER_TENANT = 32;
 const MAX_TOTAL_CONNECTIONS = 256;
@@ -62,6 +65,8 @@ export interface ConsoleWsGatewayOptions {
   readonly tenantFor: (user: AuthUser) => TenantModules;
   readonly log: FastifyBaseLogger;
   readonly corsOrigins?: readonly string[];
+  readonly trustProxy?: boolean;
+  readonly maxOutboundBufferedBytes?: number;
   readonly heartbeatMs?: number;
   readonly zombieTimeoutMs?: number;
   readonly now?: () => number;
@@ -75,9 +80,14 @@ export interface ConsoleWsGateway {
   shutdown(): void;
 }
 
+type ConsoleWsAuthMode = "cookie" | "bearer" | "dev";
+
 interface ActiveConsoleSocket {
   readonly socket: WebSocket;
   readonly username: string;
+  readonly authMode: ConsoleWsAuthMode;
+  readonly sessionIdHash?: string;
+  readonly authHeader?: string;
   readonly tenant: TenantModules;
   readonly topics: Set<string>;
   lastSeenAt: number;
@@ -88,12 +98,47 @@ function isLiveTopic(topic: string): boolean {
   return topic === "live-runs" || topic.startsWith("live-run:");
 }
 
+function normalizeOrigin(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return null;
+  }
+}
+
+function firstHeaderValue(value: string | string[] | undefined): string | undefined {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (typeof raw !== "string") return undefined;
+  const first = raw.split(",", 1)[0]?.trim();
+  return first || undefined;
+}
+
+function summarizeEvalJob(job: PublicEvalJob): Omit<PublicEvalJob, "logs" | "liveCases"> & {
+  readonly summaryOnly: true;
+} {
+  const { logs: _logs, liveCases: _liveCases, ...rest } = job;
+  return { ...rest, summaryOnly: true };
+}
+
 export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): ConsoleWsGateway {
   const now = options.now ?? (() => Date.now());
   const heartbeatMs = Math.max(100, options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS);
   const zombieTimeoutMs = Math.max(
     heartbeatMs * 2,
     options.zombieTimeoutMs ?? DEFAULT_ZOMBIE_TIMEOUT_MS,
+  );
+  const maxOutboundBufferedBytes = Math.max(
+    4 * 1024,
+    options.maxOutboundBufferedBytes ?? MAX_OUTBOUND_BUFFERED_BYTES,
+  );
+  const allowedOrigins = new Set(
+    (options.corsOrigins ?? [])
+      .map((origin) => normalizeOrigin(origin))
+      .filter((origin): origin is string => origin !== null),
   );
   const wsPath = `${options.apiMount}/console/ws`;
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_CONSOLE_WS_PAYLOAD_BYTES });
@@ -103,9 +148,63 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
 
   const sendJson = (socket: WebSocket, payload: unknown): void => {
     if (socket.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify(payload), (err) => {
+    if (socket.bufferedAmount > maxOutboundBufferedBytes) {
+      options.log.warn(
+        { bufferedAmount: socket.bufferedAmount, limit: maxOutboundBufferedBytes },
+        "Closing slow console WebSocket consumer due to outbound backpressure",
+      );
+      try {
+        socket.close(4008, "Slow consumer");
+      } catch {
+        socket.terminate();
+      }
+      return;
+    }
+    const serialized = JSON.stringify(payload);
+    if (socket.bufferedAmount + Buffer.byteLength(serialized, "utf8") > maxOutboundBufferedBytes) {
+      options.log.warn(
+        { bufferedAmount: socket.bufferedAmount, limit: maxOutboundBufferedBytes },
+        "Closing slow console WebSocket consumer before exceeding outbound buffer limit",
+      );
+      try {
+        socket.close(4008, "Slow consumer");
+      } catch {
+        socket.terminate();
+      }
+      return;
+    }
+    socket.send(serialized, (err) => {
       if (err) options.log.warn({ err }, "Console WebSocket send failed");
     });
+  };
+
+  const closeBySessionHash = (sessionIdHash: string, reason = "Session revoked"): void => {
+    for (const conn of [...connections]) {
+      if (conn.authMode !== "cookie" || conn.sessionIdHash !== sessionIdHash) continue;
+      try {
+        conn.socket.close(4401, reason);
+      } catch {
+        conn.socket.terminate();
+      }
+    }
+  };
+
+  const unsubscribeSessionRevoked = options.consoleSessions.onRevoked((idHash) => {
+    closeBySessionHash(idHash, "Session revoked");
+  });
+
+  const isConnectionAuthorized = (conn: ActiveConsoleSocket): boolean => {
+    if (conn.authMode === "cookie") {
+      return Boolean(
+        conn.sessionIdHash && options.consoleSessions.isSessionHashValid(conn.sessionIdHash),
+      );
+    }
+    if (conn.authMode === "bearer") {
+      const user = options.authenticator.authenticate(conn.authHeader);
+      return Boolean(user && user.username === conn.username);
+    }
+    const user = options.authenticator.authenticate(undefined);
+    return Boolean(user && user.username === conn.username);
   };
 
   const updateLiveWatchState = (conn: ActiveConsoleSocket): void => {
@@ -133,6 +232,18 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
     const timestamp = now();
     for (const conn of [...connections]) {
       if (conn.socket.readyState !== WebSocket.OPEN) continue;
+      if (!isConnectionAuthorized(conn)) {
+        options.log.info(
+          { username: conn.username },
+          "Closing console WebSocket with expired/revoked auth",
+        );
+        try {
+          conn.socket.close(4401, "Session expired");
+        } catch {
+          conn.socket.terminate();
+        }
+        continue;
+      }
       if (timestamp - conn.lastSeenAt > zombieTimeoutMs) {
         options.log.info({ username: conn.username }, "Terminating unresponsive console WebSocket");
         conn.socket.terminate();
@@ -147,21 +258,31 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
   }, heartbeatMs);
   sweepTimer.unref?.();
 
-  const isAllowedOrigin = (
-    origin: string | undefined,
-    hostHeader: string | undefined,
-    hasAuthHeader: boolean,
-  ): boolean => {
+  const isAllowedOrigin = (request: IncomingMessage, hasAuthHeader: boolean): boolean => {
+    const origin = firstHeaderValue(request.headers.origin);
     // Non-browser clients explicitly presenting Authorization header may omit Origin.
     if (!origin) return hasAuthHeader;
-    if (options.corsOrigins?.includes(origin)) return true;
-    if (!hostHeader) return false;
-    try {
-      const parsed = new URL(origin);
-      return parsed.host === hostHeader;
-    } catch {
-      return false;
-    }
+    const normalizedOrigin = normalizeOrigin(origin);
+    if (!normalizedOrigin) return false;
+    if (allowedOrigins.has(normalizedOrigin)) return true;
+
+    const trustProxy = Boolean(options.trustProxy);
+    const forwardedProto = trustProxy
+      ? firstHeaderValue(request.headers["x-forwarded-proto"])?.toLowerCase()
+      : undefined;
+    const expectedProto =
+      forwardedProto === "https" || forwardedProto === "http"
+        ? `${forwardedProto}:`
+        : (request.socket as TLSSocket | undefined)?.encrypted
+          ? "https:"
+          : "http:";
+    const forwardedHost = trustProxy
+      ? firstHeaderValue(request.headers["x-forwarded-host"])
+      : undefined;
+    const expectedHost = forwardedHost || firstHeaderValue(request.headers.host);
+    if (!expectedHost) return false;
+    const expectedOrigin = normalizeOrigin(`${expectedProto}//${expectedHost}`);
+    return expectedOrigin !== null && normalizedOrigin === expectedOrigin;
   };
 
   const dispatchBusEvent = (conn: ActiveConsoleSocket, event: ConsoleBusEvent): void => {
@@ -244,7 +365,7 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             type: "event",
             topic: "evals",
             ts: event.ts,
-            data: { kind: "job", job: ev.job },
+            data: { kind: "job", job: summarizeEvalJob(ev.job) },
           });
         }
         if (conn.topics.has(evalTopic)) {
@@ -254,7 +375,7 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             ts: event.ts,
             data:
               ev.type === "job"
-                ? { kind: "job", job: ev.job }
+                ? { kind: "job", job: summarizeEvalJob(ev.job) }
                 : ev.type === "log"
                   ? { kind: "log", jobId: ev.jobId, entry: ev.entry }
                   : { kind: "case", jobId: ev.jobId, liveCase: ev.liveCase },
@@ -318,11 +439,23 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
     }
   };
 
-  const handleConnection = (socket: WebSocket, user: AuthUser): void => {
+  const handleConnection = (
+    socket: WebSocket,
+    auth: {
+      readonly user: AuthUser;
+      readonly authMode: ConsoleWsAuthMode;
+      readonly sessionIdHash?: string;
+      readonly authHeader?: string;
+    },
+  ): void => {
+    const { user } = auth;
     const tenant = options.tenantFor(user);
     const conn: ActiveConsoleSocket = {
       socket,
       username: user.username,
+      authMode: auth.authMode,
+      ...(auth.sessionIdHash ? { sessionIdHash: auth.sessionIdHash } : {}),
+      ...(auth.authHeader ? { authHeader: auth.authHeader } : {}),
       tenant,
       topics: new Set(),
       lastSeenAt: now(),
@@ -366,6 +499,14 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
         return;
       }
       if (msg.type === "subscribe") {
+        if (!isConnectionAuthorized(conn)) {
+          try {
+            socket.close(4401, "Session expired");
+          } catch {
+            socket.terminate();
+          }
+          return;
+        }
         const newlyAdded: string[] = [];
         for (const topic of msg.topics) {
           if (conn.topics.has(topic)) continue;
@@ -395,6 +536,38 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
                 data: { kind: "snapshot", run: detail },
               });
             }
+          } else if (topic.startsWith("task:")) {
+            const taskId = topic.slice("task:".length);
+            void tenant.remote
+              .get(taskId)
+              .then((task) => {
+                if (!task || socket.readyState !== WebSocket.OPEN || !conn.topics.has(topic)) {
+                  return;
+                }
+                sendJson(socket, {
+                  type: "event",
+                  topic,
+                  ts: now(),
+                  data: { kind: "task", task },
+                });
+              })
+              .catch(() => undefined);
+          } else if (topic.startsWith("eval:")) {
+            const jobId = topic.slice("eval:".length);
+            void tenant.evalJobs
+              .getJob(jobId)
+              .then((job) => {
+                if (!job || socket.readyState !== WebSocket.OPEN || !conn.topics.has(topic)) {
+                  return;
+                }
+                sendJson(socket, {
+                  type: "event",
+                  topic,
+                  ts: now(),
+                  data: { kind: "job", job },
+                });
+              })
+              .catch(() => undefined);
           }
         }
         return;
@@ -425,26 +598,45 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       return;
     }
     const hasAuthHeader = Boolean(request.headers.authorization);
-    if (!isAllowedOrigin(request.headers.origin, request.headers.host, hasAuthHeader)) {
+    if (!isAllowedOrigin(request, hasAuthHeader)) {
       socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
     }
 
-    let user: AuthUser | null = null;
+    let auth: {
+      readonly user: AuthUser;
+      readonly authMode: ConsoleWsAuthMode;
+      readonly sessionIdHash?: string;
+      readonly authHeader?: string;
+    } | null = null;
     if (request.headers.authorization) {
-      user = options.authenticator.authenticate(request.headers.authorization);
+      const user = options.authenticator.authenticate(request.headers.authorization);
+      if (user) {
+        auth = {
+          user,
+          authMode: "bearer",
+          authHeader: request.headers.authorization,
+        };
+      }
     } else {
       const cookieAuth = options.consoleSessions.resolveUserFromCookieHeader(
         request.headers.cookie,
       );
       if (cookieAuth) {
-        user = cookieAuth.user;
+        auth = {
+          user: cookieAuth.user,
+          authMode: "cookie",
+          sessionIdHash: cookieAuth.session.idHash,
+        };
       } else {
-        user = options.authenticator.authenticate(undefined);
+        const devUser = options.authenticator.authenticate(undefined);
+        if (devUser) {
+          auth = { user: devUser, authMode: "dev" };
+        }
       }
     }
-    if (!user) {
+    if (!auth) {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
@@ -452,15 +644,16 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
 
     if (
       connections.size >= MAX_TOTAL_CONNECTIONS ||
-      (tenantConnectionCounts.get(user.username) ?? 0) >= MAX_CONNECTIONS_PER_TENANT
+      (tenantConnectionCounts.get(auth.user.username) ?? 0) >= MAX_CONNECTIONS_PER_TENANT
     ) {
       socket.write("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
     }
 
+    const verifiedAuth = auth;
     wss.handleUpgrade(request, socket, head, (ws) => {
-      handleConnection(ws, user);
+      handleConnection(ws, verifiedAuth);
     });
   };
 
@@ -472,6 +665,7 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
     },
     shutdown() {
       clearInterval(sweepTimer);
+      unsubscribeSessionRevoked();
       for (const conn of connections) {
         try {
           conn.socket.close(1001, "Server shutting down");

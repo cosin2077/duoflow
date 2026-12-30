@@ -480,6 +480,7 @@ export type LiveTelemetryEventType = z.infer<typeof LiveTelemetryEventTypeSchema
 export const LiveTelemetryEventSchema = z
   .object({
     runId: RemoteIdSchema,
+    seq: z.number().int().nonnegative().optional(),
     conversationId: RemoteIdSchema.optional(),
     title: z.string().max(300).optional(),
     origin: z.string().max(500).optional(),

@@ -94,6 +94,9 @@ const state = {
   convsFetchedForClient: null,
   dispatchingByClient: new Set(),
   activeTask: null,
+  activeTaskOnTerminal: null,
+  activeTaskTerminalHandledId: null,
+  wsTasksRefreshTimer: null,
   streamText: "",
   streamReasoning: "",
   streamSteps: [], // [{ id, kind, name, detail, argsPreview, resultPreview, status, startedAt, finishedAt }]
@@ -1469,8 +1472,68 @@ async function reconcileTaskAfterStreamClose(taskId, onTerminal) {
   }
 }
 
+function isStaleTaskUpdate(current, incoming) {
+  if (!current || !incoming || current.taskId !== incoming.taskId) return false;
+  const currentTerminal = current.finishedAt != null || TERMINAL_STATUSES.has(current.status);
+  const incomingTerminal = incoming.finishedAt != null || TERMINAL_STATUSES.has(incoming.status);
+  if (currentTerminal && !incomingTerminal) return true;
+  const curUpdated = Number(current.updatedAt || 0);
+  const incUpdated = Number(incoming.updatedAt || 0);
+  if (curUpdated > 0 && incUpdated > 0 && incUpdated < curUpdated) return true;
+  return false;
+}
+
+function finalizeActiveTaskIfTerminal(task) {
+  if (!task?.taskId) return false;
+  if (task.finishedAt == null && !TERMINAL_STATUSES.has(task.status)) return false;
+  const onTerminal = state.activeTaskOnTerminal;
+  const alreadyHandled = state.activeTaskTerminalHandledId === task.taskId;
+  state.activeTaskTerminalHandledId = task.taskId;
+  state.activeTaskOnTerminal = null;
+  closeRemoteStream();
+  patchStreamDom();
+  if (!alreadyHandled) {
+    if (task.status === "failed") {
+      showToast(task.error || t("remote.toastTaskFailed"), "error");
+    } else if (task.status === "cancelled") {
+      showToast(t("remote.toastTaskCancelled"), "warning");
+    } else if (task.status === "completed") {
+      showToast(t("remote.toastTaskCompleted"), "success");
+    } else {
+      showToast(t("remote.uncertainHint"), "error");
+    }
+    onTerminal?.(task);
+  }
+  return true;
+}
+
+function applyActiveTaskFrame(task) {
+  if (!task?.taskId) return;
+  if (isStaleTaskUpdate(state.activeTask, task)) return;
+  state.activeTask = task;
+  syncActiveTaskToChat(task);
+  if (finalizeActiveTaskIfTerminal(task)) return;
+  state.streamStatus = "live";
+  scheduleStreamPatch();
+}
+
+function scheduleTasksRefreshFromWs() {
+  if (state.wsTasksRefreshTimer) return;
+  state.wsTasksRefreshTimer = setTimeout(() => {
+    state.wsTasksRefreshTimer = null;
+    if (
+      state.lastContainer?.isConnected &&
+      ["remote", "tasks"].includes(state.lastContainer.dataset.view)
+    ) {
+      void refreshTasks();
+    }
+  }, 300);
+}
+
 function attachTaskStream(taskId, onTerminal) {
   closeRemoteStream();
+  state.activeTaskOnTerminal = typeof onTerminal === "function" ? onTerminal : null;
+  state.activeTaskTerminalHandledId = null;
   state.streamText = "";
   state.streamReasoning = "";
   state.streamSteps = [];
@@ -1480,32 +1543,19 @@ function attachTaskStream(taskId, onTerminal) {
   state.streamStartedAt = Date.now();
   state.streamEndedAt = 0;
 
+  // If the task already reached a terminal state before subscription attached, finalize immediately.
+  if (state.activeTask?.taskId === taskId && finalizeActiveTaskIfTerminal(state.activeTask)) {
+    return;
+  }
+
   state.streamClock = setInterval(() => {
     if (state.streamStatus !== "closed") patchStreamDom();
   }, 1000);
 
   const handleTaskFrame = (task) => {
     if (!task) return;
-    state.activeTask = task;
-    upsertTask(task);
-    syncActiveTaskToChat(task);
-    state.streamStatus = "live";
-    if (task.finishedAt != null || TERMINAL_STATUSES.has(task.status)) {
-      closeRemoteStream();
-      patchStreamDom();
-      if (task.status === "failed") {
-        showToast(task.error || t("remote.toastTaskFailed"), "error");
-      } else if (task.status === "cancelled") {
-        showToast(t("remote.toastTaskCancelled"), "warning");
-      } else if (task.status === "completed") {
-        showToast(t("remote.toastTaskCompleted"), "success");
-      } else {
-        showToast(t("remote.uncertainHint"), "error");
-      }
-      onTerminal?.(task);
-      return;
-    }
-    scheduleStreamPatch();
+    upsertTaskInPlace(task);
+    applyActiveTaskFrame(task);
   };
 
   const handleDeltaFrame = (d) => {
@@ -1616,19 +1666,38 @@ function attachTaskStream(taskId, onTerminal) {
 
 export function applyTaskUpdateFromWs(task) {
   if (!task?.taskId) return;
-  upsertTask(task);
+  const updatedInPlace = upsertTaskInPlace(task);
   if (state.activeTask?.taskId === task.taskId) {
-    state.activeTask = task;
-    syncActiveTaskToChat(task);
-    scheduleStreamPatch();
+    applyActiveTaskFrame(task);
   }
+  if (
+    updatedInPlace &&
+    state.lastContainer?.isConnected &&
+    ["remote", "tasks"].includes(state.lastContainer.dataset.view)
+  ) {
+    patchActiveRecentTasks();
+  }
+  scheduleTasksRefreshFromWs();
+}
+
+function upsertTaskInPlace(task) {
+  if (!task?.taskId) return false;
+  const idx = state.tasks.findIndex((tItem) => tItem.taskId === task.taskId);
+  if (idx < 0) return false;
+  if (isStaleTaskUpdate(state.tasks[idx], task)) return false;
+  state.tasks[idx] = task;
+  return true;
 }
 
 function upsertTask(task) {
   if (!task?.taskId) return;
   const idx = state.tasks.findIndex((tItem) => tItem.taskId === task.taskId);
-  if (idx >= 0) state.tasks[idx] = task;
-  else state.tasks.unshift(task);
+  if (idx >= 0) {
+    if (!isStaleTaskUpdate(state.tasks[idx], task)) state.tasks[idx] = task;
+  } else if (state.offset === 0) {
+    state.tasks.unshift(task);
+    if (state.tasks.length > 30) state.tasks.length = 30;
+  }
 }
 
 export async function refreshTasks() {
@@ -3731,7 +3800,13 @@ function bindRecentTasksCard(container, ctx) {
   function changePage(offset) {
     state.offset = offset;
     ctx.onFilterChange?.();
-    state.tasksReqSeq++;
+    if (state.wsTasksRefreshTimer) {
+    clearTimeout(state.wsTasksRefreshTimer);
+    state.wsTasksRefreshTimer = null;
+  }
+  state.activeTaskOnTerminal = null;
+  state.activeTaskTerminalHandledId = null;
+  state.tasksReqSeq++;
     state.tasksLoading = false;
     state.tasksLoaded = false;
     state.tasks = [];
@@ -5287,6 +5362,12 @@ export function selectTaskScope(scope = {}) {
     : "all";
   const offset = Number(scope.offset);
   state.offset = Number.isSafeInteger(offset) && offset > 0 && offset % 30 === 0 ? offset : 0;
+  if (state.wsTasksRefreshTimer) {
+    clearTimeout(state.wsTasksRefreshTimer);
+    state.wsTasksRefreshTimer = null;
+  }
+  state.activeTaskOnTerminal = null;
+  state.activeTaskTerminalHandledId = null;
   state.tasksReqSeq++;
   state.tasksLoading = false;
   state.tasksLoaded = false;
