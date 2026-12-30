@@ -2579,7 +2579,13 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
       if (!target || typeof target.closest !== "function") return;
       const active = bodyEl._dfActive;
       if (!active) return;
-      const { pane: activePane, selectedDoc: doc, selectedItem: item, renderedId: docId } = active;
+      const {
+        pane: activePane,
+        ctx: activeCtx,
+        selectedDoc: doc,
+        selectedItem: item,
+        renderedId: docId,
+      } = active;
 
       // 1. Copy button (inside summary or body)
       const copyBtn = target.closest("[data-copy-key]");

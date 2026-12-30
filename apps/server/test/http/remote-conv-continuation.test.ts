@@ -362,3 +362,118 @@ test("renderRemoteTraceHtml renders collapsible reasoning and tool steps", async
   assert.match(html, /Example Domain/);
   assert.equal(remote.renderRemoteTraceHtml({ reasoning: "", steps: [], streaming: false }), "");
 });
+
+test("renderRemoteView renders welcome, conversation switcher, quick chips, and composer without ReferenceError", async (t) => {
+  const { remote, i18n } = await loadConsoleModules(t);
+  i18n.setLocale("zh-CN");
+
+  const prevRaf = Reflect.get(globalThis, "requestAnimationFrame");
+  const prevFetch = Reflect.get(globalThis, "fetch");
+  Object.assign(globalThis.document, {
+    getElementById: () => null,
+    activeElement: null,
+  });
+  Object.assign(globalThis, {
+    requestAnimationFrame: () => 0,
+    fetch: async () =>
+      new Response(JSON.stringify({ ok: true, conversations: [], tabs: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+  });
+  t.after(() => {
+    if (prevRaf === undefined) Reflect.deleteProperty(globalThis, "requestAnimationFrame");
+    else Object.assign(globalThis, { requestAnimationFrame: prevRaf });
+    if (prevFetch === undefined) Reflect.deleteProperty(globalThis, "fetch");
+    else Object.assign(globalThis, { fetch: prevFetch });
+  });
+
+  const noopEl = {
+    innerHTML: "",
+    textContent: "",
+    value: "",
+    style: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    dataset: {},
+    addEventListener() {},
+    removeEventListener() {},
+    setAttribute() {},
+    getAttribute: () => "",
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    focus() {},
+    scrollTop: 0,
+    scrollHeight: 0,
+    clientHeight: 0,
+    isConnected: true,
+  };
+  let renderedHtml = "";
+  let bodyHtml = "";
+  const bodyEl = {
+    ...noopEl,
+    set innerHTML(val: string) {
+      bodyHtml = val;
+    },
+    get innerHTML() {
+      return bodyHtml;
+    },
+  };
+  const container = {
+    ...noopEl,
+    querySelector: (sel: string) => (sel === "#rc-remote-body" ? bodyEl : null),
+    set innerHTML(val: string) {
+      renderedHtml = val;
+    },
+    get innerHTML() {
+      return renderedHtml;
+    },
+  };
+
+  remote.selectRemoteClient("client-online-1");
+  remote.renderRemoteView(container, {
+    clients: [
+      {
+        clientId: "client-online-1",
+        clientName: "Mac Chrome",
+        online: true,
+        capabilities: { directChat: true },
+        tabs: [
+          {
+            tabId: 11,
+            title: "Example Page",
+            url: "https://example.com",
+            activeConvId: "conv_recent_1",
+            recentConversations: [
+              { id: "conv_recent_1", title: "Recent Chat One", updatedAt: Date.now() },
+            ],
+          },
+        ],
+      },
+    ],
+    allClients: [],
+    trajectories: [],
+    recentTasks: [],
+    locale: "zh-CN",
+    navigate() {},
+    onSelectClient() {},
+    onSelectConv() {},
+    onRefresh: async () => {},
+  });
+
+  // Flush any background async microtasks triggered during render
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.match(renderedHtml, /id="rc-remote-body"/);
+  assert.match(bodyHtml, /id="rc-conv-switcher"/);
+  assert.match(bodyHtml, /id="rc-chat-quick-slot"/);
+  assert.match(bodyHtml, /Recent Chat One/);
+  assert.match(bodyHtml, /id="rc-prompt"/);
+});
+
+test("view-trajectories timeline continue-chat handler destructures activeCtx cleanly", () => {
+  const source = readFileSync(
+    new URL("../../assets/console/view-trajectories.js", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /const\s*\{[\s\S]*?ctx:\s*activeCtx[\s\S]*?\}\s*=\s*active;/);
+});

@@ -2960,6 +2960,120 @@ function renderHistoryMessages(messages) {
     .join("");
 }
 
+function renderConvSwitcherOptions(client, ctx) {
+  const knownConvs = collectClientConversations(client, state.convs);
+  const activeConvId =
+    state.chatConvId || (state.convMode === "id" ? state.convIdInput.trim() : "");
+  const selectedValue = state.convIdEntryOpen
+    ? "__manual__"
+    : state.convMode === "last"
+      ? "__last__"
+      : state.convMode === "id" && activeConvId
+        ? `id:${activeConvId}`
+        : "__new__";
+  const activeInKnown = Boolean(activeConvId && knownConvs.some((cv) => cv.id === activeConvId));
+  const activeConvTitle = activeConvId
+    ? resolveConversationTitle(
+        activeConvId,
+        client,
+        state.convs,
+        ctx?.trajectories || [],
+        state.convLabel,
+      )
+    : "";
+
+  return `
+    <option value="__new__" ${selectedValue === "__new__" ? "selected" : ""}>${esc(t("remote.chatNewConv"))}</option>
+    ${
+      knownConvs.length === 0 || selectedValue === "__last__"
+        ? `<option value="__last__" ${selectedValue === "__last__" ? "selected" : ""}>${esc(t("remote.convLast"))}</option>`
+        : ""
+    }
+    ${
+      activeConvId && !activeInKnown
+        ? `<option value="id:${esc(activeConvId)}" ${selectedValue === `id:${activeConvId}` ? "selected" : ""}>${esc(truncateLabel(activeConvTitle || formatConvShort(activeConvId), 36))}</option>`
+        : ""
+    }
+    ${
+      knownConvs.length > 0
+        ? `<optgroup label="${esc(t("remote.chatConvGroupRecent"))}">
+            ${knownConvs
+              .slice(0, 15)
+              .map((cv) => {
+                const label = cv.title ? truncateLabel(cv.title, 36) : formatConvShort(cv.id);
+                return `<option value="id:${esc(cv.id)}" ${selectedValue === `id:${cv.id}` ? "selected" : ""}>${esc(label)}</option>`;
+              })
+              .join("")}
+          </optgroup>`
+        : ""
+    }
+    <option value="__manual__" ${selectedValue === "__manual__" ? "selected" : ""}>${esc(t("remote.chatConvManual"))}</option>
+  `;
+}
+
+function renderChatQuickConvsMarkup(client) {
+  if (!client?.online) return "";
+  const knownConvs = collectClientConversations(client, state.convs);
+  if (knownConvs.length === 0) return "";
+  return `
+    <div class="df-chat-quick-convs">
+      <span class="df-chat-quick-label">${esc(t("remote.chatRecentQuick"))}</span>
+      ${knownConvs
+        .slice(0, 3)
+        .map(
+          (cv) =>
+            `<button type="button" class="df-chat-quick-chip" data-chat-pick-conv="${esc(cv.id)}" title="${esc(cv.title || cv.id)}">${esc(truncateLabel(cv.title || formatConvShort(cv.id), 26))}</button>`,
+        )
+        .join("")}
+    </div>`;
+}
+
+function patchAgentConvChrome(container, client, ctx) {
+  const switcher = container.querySelector("#rc-conv-switcher");
+  if (switcher && document.activeElement !== switcher) {
+    switcher.innerHTML = renderConvSwitcherOptions(client, ctx);
+  }
+  const quickSlot = container.querySelector("#rc-chat-quick-slot");
+  if (quickSlot) {
+    quickSlot.innerHTML = renderChatQuickConvsMarkup(client);
+    quickSlot.querySelectorAll("[data-chat-pick-conv]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = (btn.getAttribute("data-chat-pick-conv") || "").trim();
+        const fresh = getFreshClient(ctx, client.clientId) || client;
+        const matched = collectClientConversations(fresh, state.convs).find((cv) => cv.id === id);
+        if (!id) return;
+        flushActiveDraft();
+        state.convMode = "id";
+        state.convIdInput = id;
+        state.convLabel = matched?.title || "";
+        state.convIdEntryOpen = false;
+        state.chatConvId = id;
+        state.chatMessages = [];
+        state.chatHistoryError = null;
+        state.chatLocalTurns = [];
+        state.targetPickerOpen = false;
+        state.prompt = loadSessionDraft(client.clientId, id);
+        if (state.activeTask && state.activeTask.resolvedConvId !== id) {
+          closeRemoteStream();
+          state.activeTask = null;
+        }
+        if (!state.tabId || state.tabAutoBound) {
+          const tabMatch = resolveUniqueTabForConversation(fresh, id);
+          state.tabId = tabMatch.tabId || resolveDefaultComposerTarget(fresh);
+          state.tabAutoBound = tabMatch.autoBound;
+        }
+        (state.lastCtx || ctx)?.onSelectConv?.(id);
+        rerenderIfActive(client.clientId, "agent", "#rc-prompt");
+        if (fresh.online) {
+          void loadChatHistory(client.clientId, id, () =>
+            rerenderIfActive(client.clientId, "agent"),
+          );
+        }
+      });
+    });
+  }
+}
+
 function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
   const role = String(m.role || "msg").toLowerCase();
   const isUser = role === "user";
