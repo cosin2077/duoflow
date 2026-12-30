@@ -78,7 +78,13 @@ export function upsertToast(current: readonly Toast[], input: ToastInput): Toast
   }
   const duplicate = [...current]
     .reverse()
-    .find((item) => item.kind === toast.kind && item.title === toast.title && !item.key);
+    .find(
+      (item) =>
+        item.kind === toast.kind &&
+        item.title === toast.title &&
+        (item.description ?? "") === (toast.description ?? "") &&
+        !item.key,
+    );
   if (duplicate) {
     return [
       ...current.filter((item) => item.id !== duplicate.id),
@@ -228,7 +234,7 @@ function ToastItem({
         <ToastIcon kind={toast.kind} />
       </span>
       <div className={`wa-page-toast-copy${updating ? " is-updating" : ""}`}>
-        {updating ? (
+        {updating && outgoing && outgoing !== toast.title ? (
           <span className="wa-page-toast-previous" aria-hidden="true">
             {outgoing}
           </span>
@@ -663,7 +669,17 @@ function ToastSummary({
           <ul className="wa-page-toast-older" aria-label="较早的通知">
             {hiddenToasts.map((toast) => (
               <li key={toast.id}>
-                <span>{toast.title}</span>
+                <span className="wa-page-toast-older-copy">
+                  <span className="wa-page-toast-older-title">
+                    {toast.title}
+                    {toast.count && toast.count > 1 ? (
+                      <span className="wa-page-toast-count">×{toast.count}</span>
+                    ) : null}
+                  </span>
+                  {toast.description ? (
+                    <small className="wa-page-toast-older-desc">{toast.description}</small>
+                  ) : null}
+                </span>
                 <button
                   type="button"
                   aria-label={`关闭通知：${toast.title}`}

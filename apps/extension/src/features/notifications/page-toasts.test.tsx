@@ -666,4 +666,84 @@ describe("ToastViewport", () => {
     // The data layer never removed it; it must not pop back into the stack.
     expect(container.querySelector(".wa-page-toast")).toBeNull();
   });
+
+  it("coalesces keyless duplicates by kind, title, and description while keeping distinct descriptions separate", () => {
+    let items: Toast[] = [];
+    items = upsertToast(items, {
+      id: "t1",
+      kind: "success",
+      title: "后台任务已完成",
+      description: "t3.1002047.xyz",
+    });
+    items = upsertToast(items, {
+      id: "t2",
+      kind: "success",
+      title: "后台任务已完成",
+      description: "t3.1002047.xyz",
+    });
+    items = upsertToast(items, {
+      id: "t3",
+      kind: "success",
+      title: "后台任务已完成",
+      description: "github.com",
+    });
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      id: "t1",
+      title: "后台任务已完成",
+      description: "t3.1002047.xyz",
+      count: 2,
+    });
+    expect(items[1]).toMatchObject({
+      id: "t3",
+      title: "后台任务已完成",
+      description: "github.com",
+    });
+    expect(items[1]?.count).toBeUndefined();
+  });
+
+  it("renders count badges and descriptions inside the expanded older-notification list", () => {
+    const items: Toast[] = [
+      {
+        id: "1",
+        kind: "success",
+        title: "后台任务已完成",
+        description: "t3.1002047.xyz",
+        count: 4,
+      },
+      { id: "2", kind: "info", title: "通知 2" },
+      { id: "3", kind: "info", title: "通知 3" },
+      { id: "4", kind: "info", title: "通知 4" },
+    ];
+    const { container } = render(<ToastViewport toasts={items} onDismiss={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "查看" }));
+    const olderList = screen.getByRole("list", { name: "较早的通知" });
+    expect(within(olderList).getByText("后台任务已完成")).toBeInTheDocument();
+    expect(within(olderList).getByText("×4")).toBeInTheDocument();
+    expect(within(olderList).getByText("t3.1002047.xyz")).toBeInTheDocument();
+    expect(container.querySelector(".wa-page-toast-previous")).toBeNull();
+  });
+
+  it("does not mask the description with previous-title overlay when only count increments", () => {
+    const first: Toast = {
+      id: "bg-1",
+      kind: "success",
+      title: "后台任务已完成",
+      description: "t3.1002047.xyz",
+    };
+    const { container, rerender } = render(<ToastViewport toasts={[first]} onDismiss={vi.fn()} />);
+    rerender(
+      <ToastViewport
+        toasts={upsertToast([first], {
+          kind: "success",
+          title: "后台任务已完成",
+          description: "t3.1002047.xyz",
+        })}
+        onDismiss={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("×2")).toBeInTheDocument();
+    expect(screen.getByText("t3.1002047.xyz")).toBeInTheDocument();
+    expect(container.querySelector(".wa-page-toast-previous")).toBeNull();
+  });
 });

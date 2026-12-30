@@ -846,7 +846,6 @@ export function SidePanelChat({
       const targetSnapshot = run.target;
       toastPush.current?.({
         kind: "success",
-        key: `bg-completed:${run.id}`,
         title: t("chat.backgroundTaskDone"),
         description: hostLabel,
         durationMs: 6_000,

@@ -2902,6 +2902,64 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     }
   });
 
+  it("coalesces repeated cross-tab background task completion toasts on the same host into one counted toast", async () => {
+    const active = snapshot(20, "completed", []);
+    const bgRun1 = snapshot(10, "running", ["后台任务 1"], createId("conversation"));
+    bgRun1.run.id = createId("run");
+    bgRun1.run.target = { tabId: 10, windowId: 7, frameId: 0, url: "https://t3.1002047.xyz/a" };
+    const bgRun2 = snapshot(10, "running", ["后台任务 2"], createId("conversation"));
+    bgRun2.run.id = createId("run");
+    bgRun2.run.target = { tabId: 10, windowId: 7, frameId: 0, url: "https://t3.1002047.xyz/b" };
+    const bgRunOtherHost = snapshot(11, "running", ["后台任务 3"], createId("conversation"));
+    bgRunOtherHost.run.id = createId("run");
+    bgRunOtherHost.run.target = {
+      tabId: 11,
+      windowId: 7,
+      frameId: 0,
+      url: "https://github.com/org",
+    };
+
+    let update: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    const tabSource = tabs({ id: 20, title: "Active Tab", url: "https://example.test/work" });
+
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          current: async () => active,
+          subscribe(listener) {
+            update = listener;
+            return () => undefined;
+          },
+        })}
+        tabSource={tabSource}
+      />,
+    );
+    await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+
+    act(() => {
+      update(bgRun1.run);
+      update(bgRun2.run);
+      update(bgRunOtherHost.run);
+    });
+    act(() => {
+      update({ ...bgRun1.run, status: "completed", revision: bgRun1.run.revision + 1 });
+      update({ ...bgRun2.run, status: "completed", revision: bgRun2.run.revision + 1 });
+      update({
+        ...bgRunOtherHost.run,
+        status: "completed",
+        revision: bgRunOtherHost.run.revision + 1,
+      });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelectorAll(".wa-page-toast")).toHaveLength(2);
+    });
+    expect(screen.getByText("×2")).toBeVisible();
+    expect(screen.getByText("t3.1002047.xyz")).toBeVisible();
+    expect(screen.getByText("github.com")).toBeVisible();
+  });
+
   it("syncs live webpage text selections to Side Panel, supports dismissing, and attaches selection on send", async () => {
     const user = userEvent.setup();
     const start = vi.fn<AgentSource["start"]>(async () => snapshot(1, "running", ["解释这段"]));
