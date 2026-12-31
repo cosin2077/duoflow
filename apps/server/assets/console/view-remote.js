@@ -1543,11 +1543,7 @@ function scheduleTasksRefreshFromWs() {
 }
 
 function attachTaskStream(taskId, onTerminal) {
-  if (
-    state.streamStatus !== "closed" &&
-    state.streamTaskId === taskId &&
-    hasActiveRemoteStream()
-  ) {
+  if (state.streamStatus !== "closed" && state.streamTaskId === taskId && hasActiveRemoteStream()) {
     if (typeof onTerminal === "function") {
       state.activeTaskOnTerminal = onTerminal;
     }

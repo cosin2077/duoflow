@@ -11708,6 +11708,338 @@ describe("AgentWorkflow", () => {
       expect.objectContaining({ target: expect.objectContaining({ tabId: newTarget.tabId }) }),
     );
   });
+
+  it("fails fast with an actionable observation instead of pausing when headless Remote Control calls an approval-gated tool", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const dispatchTool = vi.fn(async () => ({
+      ok: true as const,
+      observation: "unexpected execution",
+      outputTrust: "trusted-status" as const,
+    }));
+    const observedToolResults: string[] = [];
+    const memorizeTool = ToolDefinitionSchema.parse({
+      name: "memorize",
+      description: "save memory after user approval",
+      parameters: {
+        type: "object",
+        properties: {
+          content: { type: "string" },
+          confirmed: { type: "boolean" },
+        },
+        required: ["content"],
+        additionalProperties: false,
+      },
+      capability: {
+        scope: "local",
+        effect: "reversible-write",
+        risk: "high",
+        executor: "background",
+        replay: "never",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+
+    let round = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream({ messages }) {
+          round += 1;
+          if (round === 1) {
+            yield {
+              type: "tool-call" as const,
+              id: "call_memorize_remote",
+              name: "memorize",
+              arguments: { content: "anchor-1", confirmed: true },
+            };
+            yield { type: "finish" as const, reason: "tool_calls", toolCallsPresent: true };
+            return;
+          }
+          for (const msg of messages) {
+            if (msg.role === "tool" && typeof msg.content === "string") {
+              observedToolResults.push(msg.content);
+            }
+          }
+          yield { type: "text" as const, delta: "已跳过需审批工具并继续完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [memorizeTool],
+      requiresToolApproval: async (call) => call.name === "memorize",
+      dispatchTool,
+    });
+
+    const draft = await workflow.createDraft(target());
+    await workflow.continueDraftFromRemote(draft.run.id, "记录一条记忆", target());
+    await workflow.waitForIdle(draft.run.id);
+
+    const settled = await supervisor.getRun(draft.run.id);
+    expect(settled?.status).toBe("completed");
+    expect(dispatchTool).not.toHaveBeenCalled();
+    expect(observedToolResults).toHaveLength(1);
+    const parsedObservation = JSON.parse(observedToolResults[0] ?? "{}") as Record<string, unknown>;
+    expect(parsedObservation).toMatchObject({
+      ok: false,
+      code: "APPROVAL_UNAVAILABLE_IN_REMOTE_MODE",
+      tool: "memorize",
+    });
+    expect(String(parsedObservation.hint)).toContain("请勿");
+    const savedCalls = await database.toolCalls.where("runId").equals(draft.run.id).toArray();
+    expect(savedCalls[0]?.status).toBe("failed");
+  });
+
+  it("fails fast on server_shell server-approval-required during headless Remote Control instead of pausing", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const serverShellTool = ToolDefinitionSchema.parse({
+      name: "server_shell",
+      description: "run server shell command",
+      parameters: {
+        type: "object",
+        properties: { command: { type: "string" } },
+        required: ["command"],
+        additionalProperties: false,
+      },
+      capability: {
+        scope: "local",
+        effect: "external-write",
+        risk: "high",
+        executor: "background",
+        replay: "never",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+    const observedToolResults: string[] = [];
+    let round = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream({ messages }) {
+          round += 1;
+          if (round === 1) {
+            yield {
+              type: "tool-call" as const,
+              id: "call_shell_remote",
+              name: "server_shell",
+              arguments: { command: "rm -rf /tmp/test" },
+            };
+            yield { type: "finish" as const, reason: "tool_calls", toolCallsPresent: true };
+            return;
+          }
+          for (const msg of messages) {
+            if (msg.role === "tool" && typeof msg.content === "string") {
+              observedToolResults.push(msg.content);
+            }
+          }
+          yield { type: "text" as const, delta: "已跳过服务端审批命令" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [serverShellTool],
+      requiresToolApproval: async () => false,
+      dispatchTool: async () => ({
+        ok: false as const,
+        error: domainError("APPROVAL_REQUIRED", "Server shell requires approval", false, {
+          serverShellApproval: {
+            kind: "server_shell",
+            serverUrl: "https://server.test",
+            serverGeneration: 1,
+            approvalId: "appr_1",
+            commandHash: `sha256:${"a".repeat(64)}`,
+            commandPreview: "rm -rf /tmp/test",
+            cwdPreview: "/tmp",
+            risk: "high",
+            reason: "命令需要人工确认",
+            expiresAt: Date.now() + 120_000,
+          },
+        }),
+      }),
+    });
+
+    const draft = await workflow.createDraft(target());
+    await workflow.continueDraftFromRemote(draft.run.id, "清理临时目录", target());
+    await workflow.waitForIdle(draft.run.id);
+
+    const settled = await supervisor.getRun(draft.run.id);
+    expect(settled?.status).toBe("completed");
+    expect(observedToolResults).toHaveLength(1);
+    expect(JSON.parse(observedToolResults[0] ?? "{}")).toMatchObject({
+      ok: false,
+      code: "APPROVAL_UNAVAILABLE_IN_REMOTE_MODE",
+      tool: "server_shell",
+    });
+  });
+
+  it("executes safe parallel tools alongside failing-fast approval-gated tools during headless Remote Control", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const executedNames: string[] = [];
+    const safeReadTool = ToolDefinitionSchema.parse({
+      name: "web_extract",
+      description: "read web page",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+      capability: {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+    const memorizeTool = ToolDefinitionSchema.parse({
+      name: "memorize",
+      description: "save memory",
+      parameters: {
+        type: "object",
+        properties: { content: { type: "string" }, confirmed: { type: "boolean" } },
+        required: ["content"],
+        additionalProperties: false,
+      },
+      capability: {
+        scope: "local",
+        effect: "reversible-write",
+        risk: "high",
+        executor: "background",
+        replay: "never",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+    const observedToolMessages: Array<{ name: string | undefined; content: string }> = [];
+    let round = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream({ messages }) {
+          round += 1;
+          if (round === 1) {
+            yield {
+              type: "tool-call" as const,
+              id: "call_read_1",
+              name: "web_extract",
+              arguments: {},
+            };
+            yield {
+              type: "tool-call" as const,
+              id: "call_memorize_1",
+              name: "memorize",
+              arguments: { content: "note", confirmed: true },
+            };
+            yield { type: "finish" as const, reason: "tool_calls", toolCallsPresent: true };
+            return;
+          }
+          for (const msg of messages) {
+            if (msg.role === "tool" && typeof msg.content === "string") {
+              observedToolMessages.push({ name: msg.toolResult?.name, content: msg.content });
+            }
+          }
+          yield { type: "text" as const, delta: "并行读取完成且审批工具已快速跳过" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [safeReadTool, memorizeTool],
+      requiresToolApproval: async (call) => call.name === "memorize",
+      dispatchTool: async (call) => {
+        executedNames.push(call.name);
+        return {
+          ok: true as const,
+          observation: "extracted-ok",
+          outputTrust: "trusted-status" as const,
+        };
+      },
+    });
+
+    const draft = await workflow.createDraft(target());
+    await workflow.continueDraftFromRemote(draft.run.id, "提取网页并记录", target());
+    await workflow.waitForIdle(draft.run.id);
+
+    const settled = await supervisor.getRun(draft.run.id);
+    expect(settled?.status).toBe("completed");
+    expect(executedNames).toEqual(["web_extract"]);
+    expect(observedToolMessages).toHaveLength(2);
+    expect(observedToolMessages.find((m) => m.name === "web_extract")?.content).toBe(
+      "extracted-ok",
+    );
+    expect(
+      JSON.parse(observedToolMessages.find((m) => m.name === "memorize")?.content ?? "{}"),
+    ).toMatchObject({
+      ok: false,
+      code: "APPROVAL_UNAVAILABLE_IN_REMOTE_MODE",
+      tool: "memorize",
+    });
+  });
+
+  it("preserves approval pause for A2A remote runs so browser review still works", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const dispatchTool = vi.fn(async () => ({
+      ok: true as const,
+      observation: "ok",
+      outputTrust: "trusted-status" as const,
+    }));
+    const guardedTool = ToolDefinitionSchema.parse({
+      name: "memorize",
+      description: "save memory",
+      parameters: {
+        type: "object",
+        properties: { content: { type: "string" }, confirmed: { type: "boolean" } },
+        required: ["content"],
+        additionalProperties: false,
+      },
+      capability: {
+        scope: "local",
+        effect: "reversible-write",
+        risk: "high",
+        executor: "background",
+        replay: "never",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 5_000, surfaces: ["agent"] },
+    });
+
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          yield {
+            type: "tool-call" as const,
+            id: "call_memorize_a2a",
+            name: "memorize",
+            arguments: { content: "anchor-a2a", confirmed: true },
+          };
+          yield { type: "finish" as const, reason: "tool_calls", toolCallsPresent: true };
+        },
+      }),
+      tools: [guardedTool],
+      requiresToolApproval: async (call) => call.name === "memorize",
+      dispatchTool,
+    });
+
+    const draft = await workflow.createDraft(target());
+    await workflow.continueDraftFromRemote(draft.run.id, "记录一条记忆", target(), "a2a");
+    await workflow.waitForIdle(draft.run.id);
+
+    const settled = await supervisor.getRun(draft.run.id);
+    expect(settled?.status).toBe("paused");
+    expect(dispatchTool).not.toHaveBeenCalled();
+  });
 });
 
 describe("deriveConversationTitleFromUserText (WA-029/WA-050)", () => {
