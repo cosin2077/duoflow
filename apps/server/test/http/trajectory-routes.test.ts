@@ -1541,3 +1541,105 @@ test("trajectory reconciliation handles real internal/external IDs, outer comple
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("POST /trajectories accepts gzip-compressed JSON, rejects corrupt/unsupported encodings, and blocks zip bombs", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-trajectories-gzip-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+  const config = loadConfig(["--root", root, "--auth-file", authFile], {
+    WA_ROOT_API_ALIAS: "true",
+  });
+  const app = await buildApp({ config, logger: false });
+  const authHeaders = { authorization: "Bearer token-alice-1234567890" };
+
+  try {
+    // 1. Valid gzip-compressed payload with compressed content-length
+    const doc = sampleTrajectory({
+      meta: {
+        uploadMode: "conversation-overwrite",
+        schemaVersion: 2,
+        runId: "run_gzip_001",
+        traceId: "trace_conv_gzip",
+        conversationId: "conv_gzip",
+        title: "Compressed 1000-turn trajectory",
+        origin: "https://example.com",
+        clientName: "Win Chrome",
+        extensionVersion: "0.101.31",
+      },
+    });
+    const rawJson = Buffer.from(JSON.stringify(doc), "utf8");
+    const gzipped = zlib.gzipSync(rawJson);
+
+    const okRes = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: {
+        ...authHeaders,
+        "content-type": "application/json",
+        "content-encoding": "gzip",
+        "content-length": String(gzipped.byteLength),
+      },
+      payload: gzipped,
+    });
+    assert.equal(okRes.statusCode, 200);
+    const created = okRes.json();
+    assert.equal(created.ok, true);
+    assert.equal(created.id, "conv-conv_gzip");
+
+    const fetchRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${created.id}`,
+      headers: authHeaders,
+    });
+    assert.equal(fetchRes.statusCode, 200);
+    assert.equal(fetchRes.json().meta.title, "Compressed 1000-turn trajectory");
+
+    // 2. Corrupt gzip payload -> 400 INVALID_REQUEST
+    const corruptRes = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: {
+        ...authHeaders,
+        "content-type": "application/json",
+        "content-encoding": "gzip",
+      },
+      payload: Buffer.from("not-valid-gzip-bytes", "utf8"),
+    });
+    assert.equal(corruptRes.statusCode, 400);
+    assert.equal(corruptRes.json().code, "INVALID_REQUEST");
+
+    // 3. Unsupported Content-Encoding -> 415 UNSUPPORTED_MEDIA_TYPE
+    const unsupportedRes = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: {
+        ...authHeaders,
+        "content-type": "application/json",
+        "content-encoding": "deflate",
+      },
+      payload: zlib.deflateSync(rawJson),
+    });
+    assert.equal(unsupportedRes.statusCode, 415);
+    assert.equal(unsupportedRes.json().code, "UNSUPPORTED_MEDIA_TYPE");
+
+    // 4. Zip bomb (33 MiB of zeros compresses to ~33 KiB) -> 413 PAYLOAD_TOO_LARGE
+    const zipBomb = zlib.gzipSync(Buffer.alloc(33 * 1024 * 1024, 0x20));
+    assert.ok(zipBomb.byteLength < 256 * 1024, "zip bomb compressed payload should stay tiny");
+    const bombRes = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: {
+        ...authHeaders,
+        "content-type": "application/json",
+        "content-encoding": "gzip",
+        "content-length": String(zipBomb.byteLength),
+      },
+      payload: zipBomb,
+    });
+    assert.equal(bombRes.statusCode, 413);
+    assert.equal(bombRes.json().code, "PAYLOAD_TOO_LARGE");
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

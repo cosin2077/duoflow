@@ -767,6 +767,11 @@ export default defineBackground(() => {
                 () => undefined,
               ),
             serverClient: server,
+            onDiagnostic: (diagnostic) => {
+              if (diagnostic.outcome === "error") {
+                console.warn("[duoflow] Trajectory upload diagnostic", diagnostic);
+              }
+            },
           });
         },
       );

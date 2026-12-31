@@ -57,6 +57,41 @@ export interface ServerClientOptions {
 
 export interface ServerRequestOptions {
   timeoutMs?: number;
+  /** Optional request-body compression (e.g. "gzip" for large trajectory uploads). */
+  compress?: "gzip";
+}
+
+export const MIN_GZIP_REQUEST_BYTES = 4096;
+
+export async function compressUtf8Gzip(text: string): Promise<Uint8Array | null> {
+  if (typeof CompressionStream !== "function") return null;
+  try {
+    const stream = new CompressionStream("gzip");
+    const writer = stream.writable.getWriter();
+    const reader = stream.readable.getReader();
+    const encoded = new TextEncoder().encode(text);
+    const writePromise = writer.write(encoded).then(() => writer.close());
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+    await writePromise;
+    const output = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      output.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return output;
+  } catch {
+    return null;
+  }
 }
 
 export const SERVER_TTS_TIMEOUT_MS = 15_000;
@@ -226,13 +261,24 @@ export class ServerClient {
     signal?: AbortSignal,
     options: ServerRequestOptions = {},
   ): Promise<unknown> {
+    const serialized = JSON.stringify(body);
+    let requestBody: BodyInit = serialized;
+    const extraHeaders: Record<string, string> = { "content-type": "application/json" };
+    if (options.compress === "gzip" && serialized.length >= MIN_GZIP_REQUEST_BYTES) {
+      const compressed = await compressUtf8Gzip(serialized);
+      const rawBytes = new TextEncoder().encode(serialized).byteLength;
+      if (compressed && compressed.byteLength < rawBytes) {
+        requestBody = compressed as unknown as BodyInit;
+        extraHeaders["content-encoding"] = "gzip";
+      }
+    }
     return this.request(
       settings,
       endpoint,
       {
         method: "POST",
-        headers: serverRequestHeaders(settings, { "content-type": "application/json" }),
-        body: JSON.stringify(body),
+        headers: serverRequestHeaders(settings, extraHeaders),
+        body: requestBody,
       },
       (response) => response.json(),
       signal,

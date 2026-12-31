@@ -113,7 +113,7 @@ test("CORS 只回显 allow-list 中的精确 Origin", async (t) => {
   );
   assert.equal(
     allowed.headers["access-control-allow-headers"],
-    "content-type, authorization, x-request-id",
+    "content-type, content-encoding, authorization, x-request-id",
   );
   assert.equal(denied.headers["access-control-allow-origin"], undefined);
 });
