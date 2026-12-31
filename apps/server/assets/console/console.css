@@ -5825,17 +5825,24 @@ textarea {
   font-weight: 400;
 }
 
-.df-chat-conv-switcher {
-  width: auto;
-  min-width: 112px;
-  max-width: min(240px, 100%);
-  height: auto;
-  min-height: 30px;
-  padding: 5px 26px 5px 10px;
+.df-chat-conv-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: min(260px, 100%);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
   font-size: 12px;
-  line-height: 1.45;
   font-weight: 500;
-  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.df-chat-conv-crumb svg {
+  flex-shrink: 0;
+  opacity: 0.72;
 }
 
 .df-chat-header-actions {
@@ -6312,9 +6319,8 @@ textarea {
 }
 
 @media (max-width: 720px) {
-  .df-chat-conv-switcher {
+  .df-chat-conv-crumb {
     max-width: 100%;
-    flex: 1;
   }
   .df-composer-bar {
     flex-direction: column;
@@ -8932,6 +8938,24 @@ h6.df-md-h {
   border-color: var(--accent-border);
   background: var(--accent-soft);
   color: var(--accent-text);
+}
+
+.df-chip-k {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.df-target-chip.is-direct .df-chip-k {
+  color: color-mix(in srgb, var(--accent-text) 78%, var(--text-muted));
+}
+
+.df-target-popover-group {
+  padding: 6px 8px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .df-target-chip-caret {

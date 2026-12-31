@@ -241,3 +241,86 @@ test("applyStreamDeltaEvent deduplicates activity_changed + tool_dispatched + to
   assert.equal(toolSteps[2].callId, "call_2b");
   assert.equal(toolSteps[2].status, "running");
 });
+
+test("resolveEffectiveDispatchTabId handles context-inherit for last, id, tabless direct-chat, and explicit targets", async (t) => {
+  const { remote } = await loadConsoleModules(t);
+  const directWithTabs = {
+    clientId: "c1",
+    online: true,
+    capabilities: ["direct-chat"],
+    tabs: [{ tabId: "42", activeConvId: "conv_bound" }],
+  };
+  const directNoTabs = {
+    clientId: "c2",
+    online: true,
+    capabilities: ["direct-chat"],
+    tabs: [],
+  };
+
+  assert.equal(remote.isContextInheritAvailable("last"), true);
+  assert.equal(remote.isContextInheritAvailable("id"), true);
+  assert.equal(remote.isContextInheritAvailable("new"), false);
+
+  // convMode = last + contextInherit: omit tabId when browser tabs exist; use __agent__ when tabless
+  assert.equal(
+    remote.resolveEffectiveDispatchTabId(directWithTabs, {
+      effectiveAction: "agent.run",
+      convMode: "last",
+      contextInherit: true,
+      tabId: "__agent__",
+    }),
+    "",
+  );
+  assert.equal(
+    remote.resolveEffectiveDispatchTabId(directNoTabs, {
+      effectiveAction: "agent.run",
+      convMode: "last",
+      contextInherit: true,
+      tabId: "",
+    }),
+    "__agent__",
+  );
+
+  // convMode = id + contextInherit: prefer uniquely linked tab, else fall back to default target
+  assert.equal(
+    remote.resolveEffectiveDispatchTabId(directWithTabs, {
+      effectiveAction: "agent.run",
+      convMode: "id",
+      convId: "conv_bound",
+      contextInherit: true,
+      tabId: "",
+    }),
+    "42",
+  );
+  assert.equal(
+    remote.resolveEffectiveDispatchTabId(directWithTabs, {
+      effectiveAction: "agent.run",
+      convMode: "id",
+      convId: "conv_other",
+      contextInherit: true,
+      tabId: "",
+    }),
+    "__agent__",
+  );
+
+  // Explicit target (contextInherit = false) preserves explicit tabId; tab.open_run omits tabId
+  assert.equal(
+    remote.resolveEffectiveDispatchTabId(directWithTabs, {
+      effectiveAction: "agent.run",
+      convMode: "last",
+      contextInherit: false,
+      tabId: "42",
+    }),
+    "42",
+  );
+  assert.equal(
+    remote.resolveEffectiveDispatchTabId(directWithTabs, {
+      effectiveAction: "tab.open_run",
+      convMode: "id",
+      convId: "conv_bound",
+      contextInherit: true,
+      tabId: "42",
+    }),
+    "",
+  );
+});

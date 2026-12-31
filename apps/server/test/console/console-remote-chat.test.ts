@@ -68,7 +68,13 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
       if (!childId || childrenById.has(childId)) continue;
       childrenById.set(childId, createFakeEl(childId, childTag));
     }
-    const attrNames = ["data-queue-steer", "data-queue-edit", "data-queue-remove"];
+    const attrNames = [
+      "data-queue-steer",
+      "data-queue-edit",
+      "data-queue-remove",
+      "data-conv-opt-idx",
+      "data-target-opt-idx",
+    ];
     for (const attr of attrNames) {
       const list: FakeEl[] = [];
       const re = new RegExp(`<button\\b[^>]*?\\b${attr}="([^"]+)"`, "gi");
@@ -1160,4 +1166,106 @@ test("Console view-remote: 停止按钮渲染旋转环与方块并采用 DuoFlow
   );
   await new Promise((resolve) => setTimeout(resolve, 15));
   assert.equal(h.tasksById.get("rt_test_2")?.status, "cancel_requested");
+});
+
+test("Console view-remote: 方案一底部会话与执行上下文双胶囊、常驻「继续当前会话」及「沿用原上下文」透传", async (t) => {
+  const h = await setupRemoteHarness(t);
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  const bodyHtml = h.getBodyHtml();
+  // 1. 顶部改为只读面包屑（不再渲染 <select id="rc-conv-switcher">），底部同时渲染会话 + 上下文双胶囊
+  assert.match(bodyHtml, /id="rc-conv-crumb"/);
+  assert.doesNotMatch(bodyHtml, /<select[^>]+id="rc-conv-switcher"/);
+  assert.match(bodyHtml, /<button[^>]+id="rc-conv-switcher"/);
+  assert.match(bodyHtml, /<button[^>]+id="rc-target-chip"/);
+  assert.match(bodyHtml, /<span class="df-chip-k">会话<\/span>/);
+  assert.match(bodyHtml, /<span class="df-chip-k">上下文<\/span>/);
+
+  // 2. 点击底部会话胶囊展开列表：即使已有最近会话，首项仍常驻「继续当前会话」
+  const convBtn = h.container.querySelector("#rc-conv-switcher");
+  assert.ok(convBtn);
+  convBtn.click();
+  const convPopoverHtml = h.container.querySelector("#rc-conv-popover-slot")?.innerHTML ?? "";
+  assert.match(convPopoverHtml, /id="rc-conv-popover"/);
+  assert.match(convPopoverHtml, /继续当前会话/);
+  assert.match(convPopoverHtml, /新对话/);
+  assert.match(convPopoverHtml, /最近会话/);
+
+  // 3. 选择「继续当前会话」（idx=0）：会话芯片显示「继续当前会话」、上下文芯片自动切换为「沿用原上下文」
+  const convOpts = h.container.querySelectorAll("[data-conv-opt-idx]");
+  assert.ok(convOpts.length >= 2);
+  convOpts[0]?.click();
+  const afterLastHtml = h.getBodyHtml();
+  assert.match(afterLastHtml, /id="rc-conv-switcher"[\s\S]*继续当前会话/);
+  assert.match(afterLastHtml, /id="rc-target-chip"[\s\S]*沿用原上下文/);
+
+  // 4. 在「继续当前会话 + 沿用原上下文」下发送消息：conversation.mode = "last" 且不强行覆盖 tabId
+  await h.setPromptAndClick("继续聊这个", "#rc-dispatch");
+  const lastPayload = h.createdPayloads.at(-1);
+  assert.ok(lastPayload);
+  const lastTarget = lastPayload.target as Record<string, unknown>;
+  assert.deepEqual(lastTarget.conversation, { mode: "last" });
+  assert.equal(lastTarget.tabId, undefined, "有打开标签页时继续当前会话不应强行覆盖 tabId");
+  const t1 = h.tasksById.get("rt_test_1");
+  assert.ok(t1);
+  h.emitTaskEvent("rt_test_1", {
+    kind: "task",
+    task: { ...t1, status: "completed", resolvedConvId: "conv:shared", result: "已继续回复" },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  // 5. 从运行轨迹/外部跳入指定会话：默认「沿用原上下文」、不弹多余紫色预选药丸，且发送时解析关联标签页
+  h.view.selectRemoteConversation("conv:shared", "1000 轮极限压测");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  const convJumpHtml = h.getBodyHtml();
+  assert.match(convJumpHtml, /id="rc-conv-crumb"[\s\S]*1000 轮极限压测/);
+  assert.match(convJumpHtml, /id="rc-target-chip"[\s\S]*沿用原上下文/);
+  assert.doesNotMatch(convJumpHtml, /id="rc-tab-autobound-hint"/);
+
+  // 打开会话弹窗后再打开上下文弹窗，二者互斥；上下文弹窗应包含「沿用会话原上下文」且提示关联标签页 #tab-1
+  h.container.querySelector("#rc-conv-switcher")?.click();
+  assert.match(
+    h.container.querySelector("#rc-conv-popover-slot")?.innerHTML ?? "",
+    /rc-conv-popover/,
+  );
+  h.container.querySelector("#rc-target-chip")?.click();
+  assert.equal(
+    h.container.querySelector("#rc-conv-popover-slot")?.innerHTML ?? "",
+    "",
+    "打开执行上下文弹窗时应自动关闭会话弹窗",
+  );
+  const targetPopoverHtml = h.container.querySelector("#rc-target-popover-slot")?.innerHTML ?? "";
+  assert.match(targetPopoverHtml, /沿用会话原上下文/);
+  assert.match(targetPopoverHtml, /沿用会话关联标签页 #tab-1/);
+
+  // 切换为显式「当前活动标签页」（idx=1），再切回「沿用会话原上下文」（idx=0）
+  const targetOpts = h.container.querySelectorAll("[data-target-opt-idx]");
+  assert.ok(targetOpts.length >= 2);
+  targetOpts[1]?.click();
+  assert.doesNotMatch(
+    h.container.querySelector("#rc-target-chip-slot")?.innerHTML || h.getBodyHtml(),
+    /沿用原上下文/,
+  );
+  h.container.querySelector("#rc-target-chip")?.click();
+  h.container.querySelectorAll("[data-target-opt-idx]")[0]?.click();
+  assert.match(h.getBodyHtml(), /id="rc-target-chip"[\s\S]*沿用原上下文/);
+
+  // 发送消息应命中 conv:shared 关联的 tab-1
+  await h.setPromptAndClick("继续分析", "#rc-dispatch");
+  const convPayload = h.createdPayloads.at(-1);
+  assert.ok(convPayload);
+  const convTarget = convPayload.target as Record<string, unknown>;
+  assert.deepEqual(convTarget.conversation, { mode: "id", id: "conv:shared" });
+  assert.equal(convTarget.tabId, "tab-1");
+
+  // 6. 切回「新对话」（idx=1）后不再显示「沿用原上下文」
+  h.container.querySelector("#rc-conv-switcher")?.click();
+  const convOpts2 = h.container.querySelectorAll("[data-conv-opt-idx]");
+  convOpts2[1]?.click();
+  assert.match(h.getBodyHtml(), /id="rc-conv-switcher"[\s\S]*新对话/);
+  assert.doesNotMatch(h.getBodyHtml(), /沿用原上下文/);
 });

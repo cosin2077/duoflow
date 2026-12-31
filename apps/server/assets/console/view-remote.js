@@ -65,6 +65,7 @@ const state = {
   tabId: "",
   tabModeExplicit: false,
   tabAutoBound: false,
+  contextInherit: false,
   convMode: "new",
   convIdInput: "",
   convLabel: "",
@@ -86,6 +87,8 @@ const state = {
   chatLocalTurns: [], // [{ taskId, prompt, reply, error, reasoning, steps, status, createdAt }]
   pendingConvHistoryLoad: false,
   pendingPromptFocus: false,
+  convPickerOpen: false,
+  convPickerIndex: 0,
   targetPickerOpen: false,
   targetPickerTrigger: "chip", // "chip" | "at"
   targetPickerIndex: 0,
@@ -162,6 +165,7 @@ function clearPerClientState() {
   state.tabId = "";
   state.tabModeExplicit = false;
   state.tabAutoBound = false;
+  state.contextInherit = false;
   state.convMode = "new";
   state.convIdInput = "";
   state.convLabel = "";
@@ -178,6 +182,8 @@ function clearPerClientState() {
   state.chatLocalTurns = [];
   state.pendingConvHistoryLoad = false;
   state.pendingPromptFocus = false;
+  state.convPickerOpen = false;
+  state.convPickerIndex = 0;
   state.targetPickerOpen = false;
   state.targetPickerTrigger = "chip";
   state.targetPickerIndex = 0;
@@ -235,6 +241,9 @@ export function resetRemoteState() {
   state.convIdEntryOpen = false;
   state.tabModeExplicit = false;
   state.tabAutoBound = false;
+  state.contextInherit = false;
+  state.convPickerOpen = false;
+  state.convPickerIndex = 0;
   state.openUrl = "";
   state.scheduleAt = "";
   state.scheduleOpen = false;
@@ -345,10 +354,13 @@ export function selectRemoteConversation(convId, title = "", opts = {}) {
   if (!cleanId) return;
   flushActiveDraft();
   state.subTab = "agent";
+  state.action = "agent.run";
   state.convMode = "id";
   state.convIdInput = cleanId;
   state.convLabel = String(title || "").trim();
   state.convIdEntryOpen = false;
+  state.contextInherit = true;
+  state.tabModeExplicit = false;
   state.chatConvId = cleanId;
   state.chatMessages = [];
   state.chatLocalTurns = [];
@@ -356,6 +368,8 @@ export function selectRemoteConversation(convId, title = "", opts = {}) {
   state.chatShowAllHistory = false;
   state.pendingConvHistoryLoad = true;
   state.pendingPromptFocus = Boolean(opts.focusPrompt);
+  state.convPickerOpen = false;
+  state.convPickerIndex = 0;
   state.targetPickerOpen = false;
   state.stopConfirmTaskId = null;
   if (state.activeTask && state.activeTask.resolvedConvId !== cleanId) {
@@ -398,6 +412,54 @@ export function resolveComposerMode(client, action = state.action, tabId = state
     return "direct";
   }
   return "tab";
+}
+
+export function isContextInheritAvailable(convMode = state.convMode) {
+  return convMode === "last" || convMode === "id";
+}
+
+export function isContextInheritActive(
+  action = state.action,
+  convMode = state.convMode,
+  contextInherit = state.contextInherit,
+) {
+  return Boolean(
+    contextInherit && action !== "tab.open_run" && isContextInheritAvailable(convMode),
+  );
+}
+
+export function resolveEffectiveDispatchTabId(client, opts = {}) {
+  const effectiveAction = opts.effectiveAction ?? state.action;
+  if (effectiveAction === "tab.open_run") return "";
+  const convMode = opts.convMode ?? state.convMode;
+  const convId = String(
+    opts.convId ?? (state.chatConvId || (convMode === "id" ? state.convIdInput.trim() : "")),
+  ).trim();
+  const contextInherit = opts.contextInherit ?? state.contextInherit;
+  const tabId = String(opts.tabId ?? state.tabId ?? "");
+  if (!isContextInheritActive(effectiveAction, convMode, contextInherit)) {
+    return tabId;
+  }
+  const tabs = Array.isArray(client?.tabs) ? client.tabs : [];
+  if (convMode === "id") {
+    if (convId) {
+      const matched = resolveUniqueTabForConversation(client, convId);
+      if (matched.tabId) return matched.tabId;
+    }
+    if (tabId === REMOTE_AGENT_TAB_ID && client?.online && clientSupportsDirectChat(client)) {
+      return REMOTE_AGENT_TAB_ID;
+    }
+    if (tabId && tabs.some((tb) => String(tb.tabId) === tabId)) {
+      return tabId;
+    }
+    return resolveDefaultComposerTarget(client);
+  }
+  // convMode === "last": continue the remote client's current active tab/conversation without
+  // overriding its bound tab; fall back to __agent__ only when no browser tab is open.
+  if (client?.online && tabs.length > 0) {
+    return "";
+  }
+  return resolveDefaultComposerTarget(client);
 }
 
 export function describeAgentChatEmptyState(client, mode) {
@@ -2369,12 +2431,13 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
   const btn = opts.triggerBtn || container?.querySelector("#rc-dispatch");
   if (btn) setButtonBusy(btn, true, t("remote.dispatching"));
   try {
+    const effectiveTabId = resolveEffectiveDispatchTabId(client, { effectiveAction });
     const payload = {
       action: effectiveAction,
       ...(state.parentTaskId ? { parentTaskId: state.parentTaskId } : {}),
       target: {
         clientId,
-        ...(effectiveAction !== "tab.open_run" && state.tabId ? { tabId: state.tabId } : {}),
+        ...(effectiveTabId ? { tabId: effectiveTabId } : {}),
         conversation: {
           mode: state.convMode,
           ...(state.convMode === "id" ? { id: state.convIdInput.trim() } : {}),
@@ -2400,6 +2463,7 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
       state.scheduleAt = "";
       state.scheduleOpen = false;
     }
+    state.convPickerOpen = false;
     state.targetPickerOpen = false;
     upsertTask(res.task);
     const liveContainer = state.lastContainer;
@@ -2727,11 +2791,21 @@ export function renderRemoteView(container, ctx, opts = {}) {
         }
       } else if (state.subTab === "trajectories") {
         renderSubTabBody(container, selectedClient, ctx, false);
-      } else if (state.subTab === "agent" && selectedClient.online && !state.targetPickerOpen) {
-        const chipSlot = container.querySelector("#rc-target-chip-slot");
-        if (chipSlot) {
-          chipSlot.innerHTML = renderTargetChipMarkup(selectedClient);
-          bindTargetChipEvents(container, selectedClient, ctx);
+      } else if (state.subTab === "agent" && selectedClient.online) {
+        if (!state.convPickerOpen) {
+          const convSlot = container.querySelector("#rc-conv-chip-slot");
+          if (convSlot) {
+            convSlot.innerHTML = renderConvChipMarkup(selectedClient, ctx);
+            bindConvChipEvents(container, selectedClient, ctx);
+          }
+          syncConvCrumbDom(container, selectedClient, ctx);
+        }
+        if (!state.targetPickerOpen) {
+          const chipSlot = container.querySelector("#rc-target-chip-slot");
+          if (chipSlot) {
+            chipSlot.innerHTML = renderTargetChipMarkup(selectedClient);
+            bindTargetChipEvents(container, selectedClient, ctx);
+          }
         }
       }
     }
@@ -3128,12 +3202,193 @@ function formatCompactScheduleLabel(rawValue) {
   return `${mm}/${dd} ${hh}:${min}`;
 }
 
+function buildConvPickerItems(client, ctx) {
+  const knownConvs = collectClientConversations(client, state.convs);
+  const activeConvId =
+    state.chatConvId || (state.convMode === "id" ? state.convIdInput.trim() : "");
+  const activeInKnown = Boolean(activeConvId && knownConvs.some((cv) => cv.id === activeConvId));
+  const activeConvTitle = activeConvId
+    ? resolveConversationTitle(
+        activeConvId,
+        client,
+        state.convs,
+        ctx?.trajectories || [],
+        state.convLabel,
+      )
+    : "";
+  const locale = getLocale();
+  const items = [
+    {
+      kind: "last",
+      value: "__last__",
+      label: t("remote.convLast"),
+      sub: t("remote.convLastDesc"),
+      iconName: "arrowRight",
+      active: !state.convIdEntryOpen && state.convMode === "last",
+    },
+    {
+      kind: "new",
+      value: "__new__",
+      label: t("remote.chatNewConv"),
+      sub: t("remote.convNewDesc"),
+      iconName: "sparkles",
+      active: !state.convIdEntryOpen && state.convMode === "new",
+    },
+  ];
+  let recentAdded = false;
+  if (activeConvId && !activeInKnown) {
+    items.push({
+      kind: "id",
+      value: activeConvId,
+      title: activeConvTitle,
+      label: truncateLabel(activeConvTitle || formatConvShort(activeConvId), 40),
+      sub: formatConvShort(activeConvId),
+      iconName: "messageSquare",
+      active: !state.convIdEntryOpen && state.convMode === "id",
+      groupLabel: t("remote.chatConvGroupRecent"),
+    });
+    recentAdded = true;
+  }
+  for (const cv of knownConvs.slice(0, 15)) {
+    const label = cv.title ? truncateLabel(cv.title, 40) : formatConvShort(cv.id);
+    const subParts = [formatConvShort(cv.id)];
+    if (cv.updatedAt) subParts.push(formatRelativeTime(cv.updatedAt, locale));
+    items.push({
+      kind: "id",
+      value: cv.id,
+      title: cv.title || "",
+      label,
+      sub: subParts.join(" · "),
+      iconName: "messageSquare",
+      active: !state.convIdEntryOpen && state.convMode === "id" && activeConvId === cv.id,
+      groupLabel: recentAdded ? "" : t("remote.chatConvGroupRecent"),
+    });
+    recentAdded = true;
+  }
+  items.push({
+    kind: "manual",
+    value: "__manual__",
+    label: t("remote.chatConvManual"),
+    sub: t("remote.convManualDesc"),
+    iconName: "edit",
+    active: Boolean(state.convIdEntryOpen),
+  });
+  return items;
+}
+
+function getConvCrumbInfo(client, ctx) {
+  const activeConvId =
+    state.chatConvId || (state.convMode === "id" ? state.convIdInput.trim() : "");
+  if (state.convIdEntryOpen) {
+    const raw = state.convIdInput.trim();
+    const label = raw ? truncateLabel(raw, 28) : t("remote.convId");
+    return { iconName: "edit", label, title: raw || t("remote.chatConvManual"), accent: true };
+  }
+  if (state.convMode === "last") {
+    return {
+      iconName: "arrowRight",
+      label: t("remote.convLast"),
+      title: t("remote.convLastDesc"),
+      accent: true,
+    };
+  }
+  if (state.convMode === "id" && activeConvId) {
+    const title = resolveConversationTitle(
+      activeConvId,
+      client,
+      state.convs,
+      ctx?.trajectories || [],
+      state.convLabel,
+    );
+    const fullLabel = title || formatConvShort(activeConvId);
+    return {
+      iconName: "messageSquare",
+      label: truncateLabel(fullLabel, 24),
+      title: title ? `${title} (${activeConvId})` : activeConvId,
+      accent: true,
+    };
+  }
+  return {
+    iconName: "sparkles",
+    label: t("remote.chatNewConv"),
+    title: t("remote.convNewDesc"),
+    accent: false,
+  };
+}
+
+function syncConvCrumbDom(container, client, ctx) {
+  const crumb = container?.querySelector("#rc-conv-crumb");
+  if (!crumb) return;
+  const info = getConvCrumbInfo(client, ctx);
+  crumb.title = info.title;
+  const textEl = crumb.querySelector(".df-chat-conv-crumb-text");
+  if (textEl) textEl.textContent = info.label;
+}
+
+function renderConvChipMarkup(client, ctx) {
+  const info = getConvCrumbInfo(client, ctx);
+  return `
+    <button type="button" class="df-target-chip df-conv-chip ${info.accent ? "is-direct" : ""} ${state.convPickerOpen ? "is-open" : ""}" id="rc-conv-switcher" aria-haspopup="listbox" aria-expanded="${state.convPickerOpen}" aria-label="${esc(t("remote.chatConvSwitcher"))}" title="${esc(info.title)}">
+      ${icon(info.iconName)}
+      <span class="df-chip-k">${esc(t("remote.convChipPrefix"))}</span>
+      <span class="truncate">${esc(info.label)}</span>
+      <span class="df-target-chip-caret" aria-hidden="true">${icon("chevron")}</span>
+    </button>
+  `;
+}
+
+function renderConvPopoverMarkup(client, ctx) {
+  if (!state.convPickerOpen) return "";
+  const items = buildConvPickerItems(client, ctx);
+  if (state.convPickerIndex >= items.length) state.convPickerIndex = 0;
+  return `
+    <div class="df-target-popover df-conv-popover" id="rc-conv-popover" role="listbox" aria-label="${esc(t("remote.convPickerTitle"))}">
+      <div class="df-target-popover-head">${esc(t("remote.convPickerTitle"))}</div>
+      ${items
+        .map((it, idx) => {
+          const isSelected = idx === state.convPickerIndex;
+          return `
+            ${it.groupLabel ? `<div class="df-target-popover-group">${esc(it.groupLabel)}</div>` : ""}
+            <button type="button" class="df-target-popover-item ${it.active ? "is-current" : ""} ${isSelected ? "is-highlighted" : ""}" role="option" aria-selected="${it.active}" data-conv-opt-idx="${idx}" data-conv-opt-kind="${esc(it.kind)}">
+              <span class="df-target-popover-icon">${icon(it.iconName)}</span>
+              <span class="df-target-popover-main">
+                <span class="truncate">${esc(it.label)}</span>
+                ${it.sub ? `<span class="df-target-popover-sub truncate">${esc(it.sub)}</span>` : ""}
+              </span>
+              ${it.active ? `<span class="df-target-popover-check">${icon("check")}</span>` : ""}
+            </button>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
 function buildTargetPickerItems(client) {
   const isOnline = Boolean(client?.online);
   const supportsDirect = clientSupportsDirectChat(client);
   const tabs = Array.isArray(client?.tabs) ? client.tabs : [];
+  const inheritAvailable = isContextInheritAvailable();
+  const inheritActive = isContextInheritActive();
+  const activeConvId = getSelectedRemoteConvId();
   const items = [];
   if (state.targetPickerTrigger !== "at") {
+    if (inheritAvailable) {
+      const boundTab =
+        state.convMode === "id" && activeConvId
+          ? resolveUniqueTabForConversation(client, activeConvId)
+          : { tabId: "", autoBound: false };
+      items.push({
+        kind: "inherit",
+        value: "__inherit__",
+        label: t("remote.contextInheritTitle"),
+        sub: boundTab.tabId
+          ? `${t("remote.contextInheritBoundTab")} #${boundTab.tabId}`
+          : t("remote.contextInheritDesc"),
+        iconName: "link",
+        active: inheritActive,
+      });
+    }
     if (isOnline && supportsDirect) {
       items.push({
         kind: "direct",
@@ -3141,7 +3396,7 @@ function buildTargetPickerItems(client) {
         label: t("remote.modeDirect"),
         sub: t("remote.directAgentOption"),
         iconName: "sparkles",
-        active: resolveComposerMode(client) === "direct",
+        active: !inheritActive && resolveComposerMode(client) === "direct",
       });
     }
     items.push({
@@ -3151,6 +3406,7 @@ function buildTargetPickerItems(client) {
       sub: "",
       iconName: "globe",
       active:
+        !inheritActive &&
         resolveComposerMode(client) === "tab" &&
         (!state.tabId || state.tabId === REMOTE_AGENT_TAB_ID),
     });
@@ -3172,7 +3428,8 @@ function buildTargetPickerItems(client) {
         label: truncateLabel(tab.title || tab.url || `${t("remote.tabPrefix")} #${tid}`, 42),
         sub: `#${tid}${tab.host ? ` · ${tab.host}` : ""}`,
         iconName: "globe",
-        active: resolveComposerMode(client) === "tab" && String(state.tabId) === tid,
+        active:
+          !inheritActive && resolveComposerMode(client) === "tab" && String(state.tabId) === tid,
       });
     }
   }
@@ -3182,12 +3439,30 @@ function buildTargetPickerItems(client) {
 function renderTargetChipMarkup(client) {
   const isOnline = Boolean(client?.online);
   const mode = resolveComposerMode(client);
+  const inheritActive = isContextInheritActive();
   const tabs = Array.isArray(client?.tabs) ? client.tabs : [];
   let chipIcon = "globe";
   let chipLabel = isOnline ? t("remote.targetChipAnyTab") : t("remote.offlineAnyTab");
   let chipTitle = chipLabel;
 
-  if (mode === "direct") {
+  if (inheritActive) {
+    chipIcon = "link";
+    chipLabel = t("remote.contextInheritChip");
+    const activeConvId = getSelectedRemoteConvId();
+    const boundTab =
+      state.convMode === "id" && activeConvId
+        ? resolveUniqueTabForConversation(client, activeConvId)
+        : { tabId: "", autoBound: false };
+    if (boundTab.tabId) {
+      const matchedTab = tabs.find((tb) => String(tb.tabId) === String(boundTab.tabId));
+      const tabDesc = matchedTab
+        ? `#${matchedTab.tabId} · ${matchedTab.title || matchedTab.host || matchedTab.url || ""}`
+        : `#${boundTab.tabId}`;
+      chipTitle = `${t("remote.contextInheritTitle")} (${tabDesc})`;
+    } else {
+      chipTitle = `${t("remote.contextInheritTitle")} · ${t("remote.contextInheritDesc")}`;
+    }
+  } else if (mode === "direct") {
     chipIcon = "sparkles";
     chipLabel = t("remote.targetChipDirect");
     chipTitle = t("remote.directAgentOption");
@@ -3200,7 +3475,7 @@ function renderTargetChipMarkup(client) {
   } else if (state.tabId && state.tabId !== REMOTE_AGENT_TAB_ID) {
     const matchedTab = tabs.find((tb) => String(tb.tabId) === String(state.tabId));
     if (matchedTab) {
-      chipLabel = `#${matchedTab.tabId} · ${truncateLabel(matchedTab.title || matchedTab.host || matchedTab.url || t("remote.tabPrefix"), 24)}`;
+      chipLabel = `#${matchedTab.tabId} · ${truncateLabel(matchedTab.title || matchedTab.host || matchedTab.url || t("remote.tabPrefix"), 22)}`;
       chipTitle = matchedTab.title || matchedTab.url || chipLabel;
     } else {
       chipLabel = `#${state.tabId}`;
@@ -3208,9 +3483,11 @@ function renderTargetChipMarkup(client) {
     }
   }
 
+  const chipAccent = inheritActive || mode === "direct";
   return `
-    <button type="button" class="df-target-chip ${mode === "direct" ? "is-direct" : ""} ${state.targetPickerOpen ? "is-open" : ""}" id="rc-target-chip" aria-haspopup="listbox" aria-expanded="${state.targetPickerOpen}" title="${esc(chipTitle)}">
+    <button type="button" class="df-target-chip ${chipAccent ? "is-direct" : ""} ${state.targetPickerOpen ? "is-open" : ""}" id="rc-target-chip" aria-haspopup="listbox" aria-expanded="${state.targetPickerOpen}" aria-label="${esc(t("remote.targetPickerTitle"))}" title="${esc(chipTitle)}">
       ${icon(chipIcon)}
+      <span class="df-chip-k">${esc(t("remote.contextChipPrefix"))}</span>
       <span class="truncate">${esc(chipLabel)}</span>
       <span class="df-target-chip-caret" aria-hidden="true">${icon("chevron")}</span>
     </button>
@@ -3534,57 +3811,6 @@ function renderHistoryMessages(messages) {
     .join("");
 }
 
-function renderConvSwitcherOptions(client, ctx) {
-  const knownConvs = collectClientConversations(client, state.convs);
-  const activeConvId =
-    state.chatConvId || (state.convMode === "id" ? state.convIdInput.trim() : "");
-  const selectedValue = state.convIdEntryOpen
-    ? "__manual__"
-    : state.convMode === "last"
-      ? "__last__"
-      : state.convMode === "id" && activeConvId
-        ? `id:${activeConvId}`
-        : "__new__";
-  const activeInKnown = Boolean(activeConvId && knownConvs.some((cv) => cv.id === activeConvId));
-  const activeConvTitle = activeConvId
-    ? resolveConversationTitle(
-        activeConvId,
-        client,
-        state.convs,
-        ctx?.trajectories || [],
-        state.convLabel,
-      )
-    : "";
-
-  return `
-    <option value="__new__" ${selectedValue === "__new__" ? "selected" : ""}>${esc(t("remote.chatNewConv"))}</option>
-    ${
-      knownConvs.length === 0 || selectedValue === "__last__"
-        ? `<option value="__last__" ${selectedValue === "__last__" ? "selected" : ""}>${esc(t("remote.convLast"))}</option>`
-        : ""
-    }
-    ${
-      activeConvId && !activeInKnown
-        ? `<option value="id:${esc(activeConvId)}" ${selectedValue === `id:${activeConvId}` ? "selected" : ""}>${esc(truncateLabel(activeConvTitle || formatConvShort(activeConvId), 36))}</option>`
-        : ""
-    }
-    ${
-      knownConvs.length > 0
-        ? `<optgroup label="${esc(t("remote.chatConvGroupRecent"))}">
-            ${knownConvs
-              .slice(0, 15)
-              .map((cv) => {
-                const label = cv.title ? truncateLabel(cv.title, 36) : formatConvShort(cv.id);
-                return `<option value="id:${esc(cv.id)}" ${selectedValue === `id:${cv.id}` ? "selected" : ""}>${esc(label)}</option>`;
-              })
-              .join("")}
-          </optgroup>`
-        : ""
-    }
-    <option value="__manual__" ${selectedValue === "__manual__" ? "selected" : ""}>${esc(t("remote.chatConvManual"))}</option>
-  `;
-}
-
 function renderChatQuickConvsMarkup(client) {
   if (!client?.online) return "";
   const knownConvs = collectClientConversations(client, state.convs);
@@ -3603,9 +3829,15 @@ function renderChatQuickConvsMarkup(client) {
 }
 
 function patchAgentConvChrome(container, client, ctx) {
-  const switcher = container.querySelector("#rc-conv-switcher");
-  if (switcher && document.activeElement !== switcher) {
-    switcher.innerHTML = renderConvSwitcherOptions(client, ctx);
+  syncConvCrumbDom(container, client, ctx);
+  if (state.convPickerOpen) {
+    renderAndBindConvPopover(container, client, ctx);
+  } else {
+    const convChipSlot = container.querySelector("#rc-conv-chip-slot");
+    if (convChipSlot) {
+      convChipSlot.innerHTML = renderConvChipMarkup(client, ctx);
+      bindConvChipEvents(container, client, ctx);
+    }
   }
   const quickSlot = container.querySelector("#rc-chat-quick-slot");
   if (quickSlot) {
@@ -3625,13 +3857,21 @@ function patchAgentConvChrome(container, client, ctx) {
         state.chatMessages = [];
         state.chatHistoryError = null;
         state.chatLocalTurns = [];
+        state.convPickerOpen = false;
         state.targetPickerOpen = false;
+        state.stopConfirmTaskId = null;
         state.prompt = loadSessionDraft(client.clientId, id);
         if (state.activeTask && state.activeTask.resolvedConvId !== id) {
           closeRemoteStream();
           state.activeTask = null;
         }
-        if (!state.tabId || state.tabAutoBound) {
+        if (!state.tabModeExplicit) {
+          state.action = "agent.run";
+          state.contextInherit = true;
+          const tabMatch = resolveUniqueTabForConversation(fresh, id);
+          state.tabId = tabMatch.tabId || resolveDefaultComposerTarget(fresh);
+          state.tabAutoBound = tabMatch.autoBound;
+        } else if (!state.tabId || state.tabAutoBound) {
           const tabMatch = resolveUniqueTabForConversation(fresh, id);
           state.tabId = tabMatch.tabId || resolveDefaultComposerTarget(fresh);
           state.tabAutoBound = tabMatch.autoBound;
@@ -4063,7 +4303,11 @@ function renderAgentSubTab(client, locale, ctx) {
     visibleHistory.length > 0 || priorLocalTurns.length > 0 || Boolean(displayActiveTask);
   const showNewConvBtn = hasChatContent || Boolean(activeConvId) || state.convMode !== "new";
   const showScheduleBar = Boolean(state.scheduleOpen || state.scheduleAt);
-  const showTabAutoBound = Boolean(state.tabAutoBound && state.tabId && mode === "tab");
+  const inheritActive = isContextInheritActive();
+  const showTabAutoBound = Boolean(
+    !inheritActive && state.tabAutoBound && state.tabId && mode === "tab",
+  );
+  const convCrumb = getConvCrumbInfo(client, ctx);
   const latestStatus = [...state.streamSteps].reverse().find((s) => s.kind === "status")?.detail;
   const liveTraceHtml = activeTask
     ? renderRemoteTraceHtml({
@@ -4223,9 +4467,10 @@ function renderAgentSubTab(client, locale, ctx) {
           <span class="truncate" title="${esc(client.clientName || client.clientId)}">${esc(client.clientName || client.clientId)}</span>
           <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-copy-cid" aria-label="${esc(t("common.copyId"))}" title="${esc(client.clientId)}">${icon("copy")}</button>
           <span class="df-chat-header-sep" aria-hidden="true">/</span>
-          <select class="df-select df-chat-conv-switcher" id="rc-conv-switcher" aria-label="${esc(t("remote.chatConvSwitcher"))}">
-            ${renderConvSwitcherOptions(client, ctx)}
-          </select>
+          <span class="df-chat-conv-crumb" id="rc-conv-crumb" title="${esc(convCrumb.title)}">
+            ${icon(convCrumb.iconName)}
+            <span class="df-chat-conv-crumb-text truncate">${esc(convCrumb.label)}</span>
+          </span>
           ${isOnline && !supportsDirect ? `<span class="df-pill df-pill-amber" title="${esc(t("remote.directChatUpgradeTooltip"))}">${esc(t("remote.directChatUpgradePill"))}</span>` : ""}
         </div>
         <div class="df-chat-header-actions">
@@ -4234,19 +4479,6 @@ function renderAgentSubTab(client, locale, ctx) {
           ${showNewConvBtn ? `<button type="button" class="df-btn df-btn-sm" id="rc-chat-new-conv">+ ${esc(t("remote.chatNewConv"))}</button>` : ""}
         </div>
       </div>
-
-      ${
-        showManualConvBar
-          ? `<div class="df-chat-inline-bar" id="rc-manual-conv-bar">
-              <span class="df-chat-inline-label">${esc(t("remote.convId"))}</span>
-              <input class="df-input mono df-chat-inline-input" id="rc-conv-id" aria-label="${esc(t("remote.convId"))}" placeholder="${esc(t("remote.chatConvIdPlaceholder"))}" value="${esc(state.convIdInput)}">
-              <span class="df-conv-title-hint" id="rc-conv-title-hint" ${manualConvTitle ? "" : "hidden"}>
-                <strong class="truncate" title="${esc(manualConvTitle)}">${esc(manualConvTitle)}</strong>
-              </span>
-              <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-manual-conv-close" aria-label="${esc(t("common.close"))}">${icon("close")}</button>
-            </div>`
-          : ""
-      }
 
       <div class="df-chat-messages-shell">
         <div class="df-chat-messages" id="rc-chat-messages">
@@ -4260,8 +4492,21 @@ function renderAgentSubTab(client, locale, ctx) {
       <div class="df-chat-composer-wrap">
         <div id="rc-follow-queue-slot">${renderFollowUpQueueMarkup(client.clientId, activeConvId, activeRunning)}</div>
         <div class="df-composer-box df-chat-composer-card">
+          <div id="rc-conv-popover-slot" class="df-target-popover-anchor">${renderConvPopoverMarkup(client, ctx)}</div>
           <div id="rc-target-popover-slot" class="df-target-popover-anchor">${renderTargetPopoverMarkup(client)}</div>
           <div id="rc-stop-confirm-slot">${renderStopConfirmMarkup(activeTask, activeRunning)}</div>
+          ${
+            showManualConvBar
+              ? `<div class="df-composer-subbar" id="rc-manual-conv-bar">
+                  <label class="df-composer-subbar-label" for="rc-conv-id">${icon("edit")}<span>${esc(t("remote.convId"))}</span></label>
+                  <input class="df-input mono df-composer-subbar-input" id="rc-conv-id" aria-label="${esc(t("remote.convId"))}" placeholder="${esc(t("remote.chatConvIdPlaceholder"))}" value="${esc(state.convIdInput)}">
+                  <span class="df-conv-title-hint" id="rc-conv-title-hint" ${manualConvTitle ? "" : "hidden"}>
+                    <strong class="truncate" title="${esc(manualConvTitle)}">${esc(manualConvTitle)}</strong>
+                  </span>
+                  <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-manual-conv-close" aria-label="${esc(t("common.close"))}">${icon("close")}</button>
+                </div>`
+              : ""
+          }
           ${
             state.parentTaskId || showTabAutoBound
               ? `<div class="df-composer-chips-row">
@@ -4290,6 +4535,7 @@ function renderAgentSubTab(client, locale, ctx) {
           }
           <div class="df-composer-bar">
             <div class="df-composer-bar-left">
+              <div id="rc-conv-chip-slot">${renderConvChipMarkup(client, ctx)}</div>
               <div id="rc-target-chip-slot">${renderTargetChipMarkup(client)}</div>
               <button type="button" class="df-btn df-btn-ghost df-btn-sm df-schedule-toggle ${showScheduleBar ? "is-active" : ""}" id="rc-schedule-toggle" aria-expanded="${showScheduleBar}" title="${esc(t("remote.scheduleLabel"))}">
                 ${icon("clock")}<span>${esc(formatCompactScheduleLabel(state.scheduleAt))}</span>
@@ -4662,6 +4908,12 @@ function bindRecentTasksCard(container, ctx) {
       state.convLabel = followCtx.convLabel;
       state.tabId = followCtx.tabId;
       state.tabAutoBound = followCtx.tabAutoBound;
+      state.action = "agent.run";
+      state.contextInherit =
+        followCtx.convMode === "last" || followCtx.tabAutoBound || !followCtx.tabId;
+      state.tabModeExplicit = false;
+      state.convPickerOpen = false;
+      state.targetPickerOpen = false;
       state.subTab = "agent";
       ctx.navigate("remote", { clientId });
       container.querySelector("#rc-prompt")?.focus();
@@ -4779,27 +5031,192 @@ function applyTargetPickerOption(container, client, ctx, opt) {
   state.targetPickerOpen = false;
   state.targetPickerTrigger = "chip";
   state.targetPickerIndex = 0;
+  state.convPickerOpen = false;
   state.stopConfirmTaskId = null;
   state.cancellingTaskId = null;
 
-  if (opt.kind === "direct") {
+  if (opt.kind === "inherit") {
+    state.action = "agent.run";
+    state.contextInherit = true;
+    state.tabModeExplicit = false;
+    const activeConvId = getSelectedRemoteConvId();
+    if (state.convMode === "id" && activeConvId) {
+      const tabMatch = resolveUniqueTabForConversation(client, activeConvId);
+      state.tabId = tabMatch.tabId || resolveDefaultComposerTarget(client);
+      state.tabAutoBound = tabMatch.autoBound;
+    } else {
+      state.tabAutoBound = false;
+    }
+    rerenderIfActive(clientId, "agent", "#rc-prompt");
+  } else if (opt.kind === "direct") {
     state.action = "agent.run";
     state.tabId = REMOTE_AGENT_TAB_ID;
+    state.contextInherit = false;
     state.tabModeExplicit = true;
     state.tabAutoBound = false;
     rerenderIfActive(clientId, "agent", "#rc-prompt");
   } else if (opt.kind === "open_url") {
     state.action = "tab.open_run";
+    state.contextInherit = false;
     state.tabModeExplicit = true;
     state.tabAutoBound = false;
     rerenderIfActive(clientId, "agent", "#rc-open-url");
   } else {
     state.action = "agent.run";
     state.tabId = opt.value || "";
+    state.contextInherit = false;
     state.tabModeExplicit = true;
     state.tabAutoBound = false;
     rerenderIfActive(clientId, "agent", "#rc-prompt");
   }
+}
+
+function applyConvPickerOption(container, client, ctx, opt) {
+  if (!opt) return;
+  const clientId = client.clientId;
+  const fresh = getFreshClient(state.lastCtx || ctx, clientId) || client;
+  state.convPickerOpen = false;
+  state.convPickerIndex = 0;
+  state.targetPickerOpen = false;
+  state.stopConfirmTaskId = null;
+
+  if (opt.kind === "new") {
+    flushActiveDraft();
+    closeRemoteStream();
+    state.activeTask = null;
+    state.chatConvId = "";
+    state.chatMessages = [];
+    state.chatHistoryError = null;
+    state.chatLocalTurns = [];
+    state.chatShowAllHistory = false;
+    state.convMode = "new";
+    state.convIdInput = "";
+    state.convLabel = "";
+    state.convIdEntryOpen = false;
+    state.parentTaskId = "";
+    state.parentTaskSummary = "";
+    state.contextInherit = false;
+    state.prompt = loadSessionDraft(clientId, "");
+    if (!state.tabModeExplicit) {
+      state.tabId = resolveDefaultComposerTarget(fresh);
+      state.tabAutoBound = false;
+    }
+    (state.lastCtx || ctx)?.onSelectConv?.("");
+    rerenderIfActive(clientId, "agent", "#rc-prompt");
+    return;
+  }
+
+  if (opt.kind === "last") {
+    flushActiveDraft();
+    state.convMode = "last";
+    state.convIdInput = "";
+    state.convLabel = "";
+    state.convIdEntryOpen = false;
+    state.chatConvId = "";
+    state.chatMessages = [];
+    state.chatHistoryError = null;
+    state.chatLocalTurns = [];
+    state.prompt = loadSessionDraft(clientId, "");
+    if (!state.tabModeExplicit) {
+      state.action = "agent.run";
+      state.contextInherit = true;
+      state.tabAutoBound = false;
+    }
+    (state.lastCtx || ctx)?.onSelectConv?.("");
+    rerenderIfActive(clientId, "agent", "#rc-prompt");
+    return;
+  }
+
+  if (opt.kind === "manual") {
+    state.convMode = "id";
+    state.convIdEntryOpen = true;
+    if (!state.tabModeExplicit) {
+      state.action = "agent.run";
+      state.contextInherit = true;
+    }
+    rerenderIfActive(clientId, "agent", "#rc-conv-id");
+    return;
+  }
+
+  if (opt.kind === "id" && opt.value) {
+    const cleanId = String(opt.value).trim();
+    flushActiveDraft();
+    state.convMode = "id";
+    state.convIdInput = cleanId;
+    state.convLabel = opt.title || "";
+    state.convIdEntryOpen = false;
+    state.chatConvId = cleanId;
+    state.chatMessages = [];
+    state.chatHistoryError = null;
+    state.chatLocalTurns = [];
+    state.prompt = loadSessionDraft(clientId, cleanId);
+    if (state.activeTask && state.activeTask.resolvedConvId !== cleanId) {
+      closeRemoteStream();
+      state.activeTask = null;
+    }
+    if (!state.tabModeExplicit) {
+      state.action = "agent.run";
+      state.contextInherit = true;
+      const tabMatch = resolveUniqueTabForConversation(fresh, cleanId);
+      state.tabId = tabMatch.tabId || resolveDefaultComposerTarget(fresh);
+      state.tabAutoBound = tabMatch.autoBound;
+    } else if (!state.tabId || state.tabAutoBound) {
+      const tabMatch = resolveUniqueTabForConversation(fresh, cleanId);
+      state.tabId = tabMatch.tabId || resolveDefaultComposerTarget(fresh);
+      state.tabAutoBound = tabMatch.autoBound;
+    }
+    (state.lastCtx || ctx)?.onSelectConv?.(cleanId);
+    rerenderIfActive(clientId, "agent", "#rc-prompt");
+    if (fresh.online) {
+      void loadChatHistory(clientId, cleanId, () => rerenderIfActive(clientId, "agent"));
+    }
+  }
+}
+
+function renderAndBindConvPopover(container, client, ctx) {
+  const popoverSlot = container.querySelector("#rc-conv-popover-slot");
+  const chipSlot = container.querySelector("#rc-conv-chip-slot");
+  if (popoverSlot) {
+    popoverSlot.innerHTML = renderConvPopoverMarkup(client, ctx);
+    const items = buildConvPickerItems(client, ctx);
+    popoverSlot.querySelectorAll("[data-conv-opt-idx]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.getAttribute("data-conv-opt-idx"));
+        applyConvPickerOption(container, client, ctx, items[idx]);
+      });
+    });
+  }
+  if (chipSlot) {
+    chipSlot.innerHTML = renderConvChipMarkup(client, ctx);
+    bindConvChipEvents(container, client, ctx);
+  }
+}
+
+function bindConvChipEvents(container, client, ctx) {
+  const scope = container.querySelector("#rc-conv-chip-slot");
+  const btn =
+    scope?.querySelector("#rc-conv-switcher") || container.querySelector("#rc-conv-switcher");
+  btn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const opening = !state.convPickerOpen;
+    state.convPickerOpen = opening;
+    state.convPickerIndex = 0;
+    const fresh = getFreshClient(state.lastCtx || ctx, client.clientId) || client;
+    if (opening) {
+      if (state.targetPickerOpen) {
+        state.targetPickerOpen = false;
+        state.targetPickerTrigger = "chip";
+        renderAndBindTargetPopover(container, fresh, ctx);
+      }
+      if (state.stopConfirmTaskId) {
+        state.stopConfirmTaskId = null;
+        syncStopConfirmBar(container, client.clientId, false);
+        syncComposerRightControls(container);
+      }
+    }
+    renderAndBindConvPopover(container, fresh, ctx);
+  });
 }
 
 function renderAndBindTargetPopover(container, client, ctx) {
@@ -4823,12 +5240,26 @@ function renderAndBindTargetPopover(container, client, ctx) {
 }
 
 function bindTargetChipEvents(container, client, ctx) {
-  container.querySelector("#rc-target-chip")?.addEventListener("click", (e) => {
+  const scope = container.querySelector("#rc-target-chip-slot");
+  const btn = scope?.querySelector("#rc-target-chip") || container.querySelector("#rc-target-chip");
+  btn?.addEventListener("click", (e) => {
     e.stopPropagation();
-    state.targetPickerOpen = !state.targetPickerOpen;
+    const opening = !state.targetPickerOpen;
+    state.targetPickerOpen = opening;
     state.targetPickerTrigger = "chip";
     state.targetPickerIndex = 0;
     const fresh = getFreshClient(state.lastCtx || ctx, client.clientId) || client;
+    if (opening) {
+      if (state.convPickerOpen) {
+        state.convPickerOpen = false;
+        renderAndBindConvPopover(container, fresh, ctx);
+      }
+      if (state.stopConfirmTaskId) {
+        state.stopConfirmTaskId = null;
+        syncStopConfirmBar(container, client.clientId, false);
+        syncComposerRightControls(container);
+      }
+    }
     renderAndBindTargetPopover(container, fresh, ctx);
   });
 }
@@ -4861,6 +5292,18 @@ function bindComposerRightActionEvents(container, client, ctx) {
     if (state.cancellingTaskId === activeTask.taskId) return;
     const opening = state.stopConfirmTaskId !== activeTask.taskId;
     state.stopConfirmTaskId = opening ? activeTask.taskId : null;
+    if (opening) {
+      const fresh = getFreshClient(state.lastCtx || ctx, clientId) || client;
+      if (state.convPickerOpen) {
+        state.convPickerOpen = false;
+        renderAndBindConvPopover(container, fresh, ctx);
+      }
+      if (state.targetPickerOpen) {
+        state.targetPickerOpen = false;
+        state.targetPickerTrigger = "chip";
+        renderAndBindTargetPopover(container, fresh, ctx);
+      }
+    }
     syncStopConfirmBar(container, clientId, opening);
     syncComposerRightControls(container);
     if (!opening) {
@@ -4896,59 +5339,14 @@ function bindAgentSubTab(container, client, ctx) {
 
   const resetToNewConversation = () => {
     const fresh = getFreshClient(ctx, clientId) || client;
-    flushActiveDraft();
-    closeRemoteStream();
-    state.activeTask = null;
-    state.chatConvId = "";
-    state.chatMessages = [];
-    state.chatHistoryError = null;
-    state.chatLocalTurns = [];
-    state.chatShowAllHistory = false;
-    state.convMode = "new";
-    state.convIdInput = "";
-    state.convLabel = "";
-    state.convIdEntryOpen = false;
-    state.parentTaskId = "";
-    state.parentTaskSummary = "";
-    state.targetPickerOpen = false;
-    state.prompt = loadSessionDraft(clientId, "");
-    if (!state.tabModeExplicit) {
-      state.tabId = resolveDefaultComposerTarget(fresh);
-      state.tabAutoBound = false;
-    }
-    (state.lastCtx || ctx)?.onSelectConv?.("");
-    rerenderIfActive(clientId, "agent", "#rc-prompt");
+    applyConvPickerOption(container, fresh, ctx, { kind: "new" });
   };
 
   const selectChatConversation = (convId, title = "") => {
     const cleanId = String(convId || "").trim();
     if (!cleanId) return;
-    flushActiveDraft();
     const fresh = getFreshClient(ctx, clientId) || client;
-    state.convMode = "id";
-    state.convIdInput = cleanId;
-    state.convLabel = title;
-    state.convIdEntryOpen = false;
-    state.chatConvId = cleanId;
-    state.chatMessages = [];
-    state.chatHistoryError = null;
-    state.chatLocalTurns = [];
-    state.targetPickerOpen = false;
-    state.prompt = loadSessionDraft(clientId, cleanId);
-    if (state.activeTask && state.activeTask.resolvedConvId !== cleanId) {
-      closeRemoteStream();
-      state.activeTask = null;
-    }
-    if (!state.tabId || state.tabAutoBound) {
-      const tabMatch = resolveUniqueTabForConversation(fresh, cleanId);
-      state.tabId = tabMatch.tabId || resolveDefaultComposerTarget(fresh);
-      state.tabAutoBound = tabMatch.autoBound;
-    }
-    (state.lastCtx || ctx)?.onSelectConv?.(cleanId);
-    rerenderIfActive(clientId, "agent", "#rc-prompt");
-    if (fresh.online) {
-      void loadChatHistory(clientId, cleanId, () => rerenderIfActive(clientId, "agent"));
-    }
+    applyConvPickerOption(container, fresh, ctx, { kind: "id", value: cleanId, title });
   };
 
   container.querySelector("#rc-chat-new-conv")?.addEventListener("click", resetToNewConversation);
@@ -4960,46 +5358,12 @@ function bindAgentSubTab(container, client, ctx) {
     if (id) void loadChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"));
   });
 
-  container.querySelector("#rc-conv-switcher")?.addEventListener("change", (e) => {
-    const val = e.target.value;
-    if (val === "__new__") {
-      resetToNewConversation();
-      return;
-    }
-    if (val === "__last__") {
-      flushActiveDraft();
-      state.convMode = "last";
-      state.convIdInput = "";
-      state.convLabel = "";
-      state.convIdEntryOpen = false;
-      state.chatConvId = "";
-      state.chatMessages = [];
-      state.chatHistoryError = null;
-      state.chatLocalTurns = [];
-      state.prompt = loadSessionDraft(clientId, "");
-      (state.lastCtx || ctx)?.onSelectConv?.("");
-      rerenderIfActive(clientId, "agent", "#rc-prompt");
-      return;
-    }
-    if (val === "__manual__") {
-      state.convMode = "id";
-      state.convIdEntryOpen = true;
-      rerenderIfActive(clientId, "agent", "#rc-conv-id");
-      return;
-    }
-    if (val.startsWith("id:")) {
-      const id = val.slice(3);
-      const fresh = getFreshClient(ctx, clientId) || client;
-      const matched = collectClientConversations(fresh, state.convs).find((cv) => cv.id === id);
-      selectChatConversation(id, matched?.title || "");
-    }
-  });
-
   container.querySelector("#rc-manual-conv-close")?.addEventListener("click", () => {
     state.convIdEntryOpen = false;
     if (!state.convIdInput.trim()) {
       state.convMode = "new";
       state.chatConvId = "";
+      state.contextInherit = false;
       (state.lastCtx || ctx)?.onSelectConv?.("");
     }
     rerenderIfActive(clientId, "agent", "#rc-prompt");
@@ -5056,7 +5420,11 @@ function bindAgentSubTab(container, client, ctx) {
       state.streamTraceOpen = e.currentTarget.open;
     });
 
-  // Target chip & popover
+  // Conversation & target chips & popovers
+  bindConvChipEvents(container, client, ctx);
+  if (state.convPickerOpen) {
+    renderAndBindConvPopover(container, client, ctx);
+  }
   bindTargetChipEvents(container, client, ctx);
   if (state.targetPickerOpen) {
     renderAndBindTargetPopover(container, client, ctx);
@@ -5065,6 +5433,11 @@ function bindAgentSubTab(container, client, ctx) {
     bindStopConfirmEvents(container, clientId);
   }
   const closePopoverOnOutside = (e) => {
+    if (state.convPickerOpen && !e.target?.closest?.("#rc-conv-popover, #rc-conv-switcher")) {
+      state.convPickerOpen = false;
+      const fresh = getFreshClient(state.lastCtx || ctx, clientId) || client;
+      if (container.isConnected) renderAndBindConvPopover(container, fresh, ctx);
+    }
     if (state.targetPickerOpen && !e.target?.closest?.("#rc-target-popover, #rc-target-chip")) {
       state.targetPickerOpen = false;
       state.targetPickerTrigger = "chip";
@@ -5204,6 +5577,10 @@ function bindAgentSubTab(container, client, ctx) {
       (fresh.tabs || []).length > 0 &&
       !state.targetPickerOpen
     ) {
+      if (state.convPickerOpen) {
+        state.convPickerOpen = false;
+        renderAndBindConvPopover(container, fresh, ctx);
+      }
       state.targetPickerOpen = true;
       state.targetPickerTrigger = "at";
       state.targetPickerIndex = 0;
@@ -5228,6 +5605,31 @@ function bindAgentSubTab(container, client, ctx) {
       syncStopConfirmBar(container, clientId, false);
       syncComposerRightControls(container);
       return;
+    }
+    if (state.convPickerOpen) {
+      const fresh = getFreshClient(state.lastCtx || ctx, clientId) || client;
+      const items = buildConvPickerItems(fresh, ctx);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        state.convPickerOpen = false;
+        renderAndBindConvPopover(container, fresh, ctx);
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (items.length > 0) {
+          state.convPickerIndex =
+            (state.convPickerIndex + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
+            items.length;
+          renderAndBindConvPopover(container, fresh, ctx);
+        }
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        applyConvPickerOption(container, fresh, ctx, items[state.convPickerIndex]);
+        return;
+      }
     }
     if (state.targetPickerOpen) {
       const fresh = getFreshClient(state.lastCtx || ctx, clientId) || client;
@@ -5723,6 +6125,10 @@ function bindTabsListEvents(container, client, ctx) {
     btn.addEventListener("click", () => {
       state.tabId = btn.getAttribute("data-fp-agent");
       state.tabAutoBound = false;
+      state.contextInherit = false;
+      state.tabModeExplicit = true;
+      state.convPickerOpen = false;
+      state.targetPickerOpen = false;
       state.action = "agent.run";
       state.subTab = "agent";
       const tabsBar = container.querySelector("#rc-tabs-bar");
@@ -6079,6 +6485,11 @@ function bindConvsSubTab(container, client, ctx) {
     const tabMatch = resolveUniqueTabForConversation(fresh, convId);
     state.tabId = tabMatch.tabId || resolveDefaultComposerTarget(fresh);
     state.tabAutoBound = tabMatch.autoBound;
+    state.action = "agent.run";
+    state.contextInherit = true;
+    state.tabModeExplicit = false;
+    state.convPickerOpen = false;
+    state.targetPickerOpen = false;
     state.subTab = "agent";
     liveCtx.onSelectConv?.(convId);
     const tabsBar = container.querySelector("#rc-tabs-bar");
