@@ -1,5 +1,6 @@
 import {
   type AgentRun,
+  type CanonicalMessage,
   ConversationIdSchema,
   isRemoteAgentTabId,
   type LiveTelemetryEvent,
@@ -2415,6 +2416,101 @@ export class RemoteControlCoordinator {
     };
   }
 
+  forwardAssistantProgress(runId: RunId, message: CanonicalMessage): void {
+    if (!this.transport?.emitDelta) return;
+    if (message.role !== "assistant" || typeof message.content !== "string") return;
+    const tracked = this.activeRemoteRuns.get(runId);
+    if (tracked) {
+      this.emitMessageTextDeltas(
+        [{ task: tracked }],
+        message.id,
+        message.reasoning,
+        message.content,
+      );
+      return;
+    }
+    if (this.nonRemoteRuns.has(runId)) return;
+    void this.resolveRemoteTasksForRun(runId)
+      .then((matching) => {
+        if (matching.length > 0) {
+          this.emitMessageTextDeltas(matching, message.id, message.reasoning, message.content);
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  private async resolveRemoteTasksForRun(
+    runId: RunId,
+  ): Promise<Array<{ task: { taskId: string; executionToken: string } }>> {
+    const tracked = this.activeRemoteRuns.get(runId);
+    if (tracked) return [{ task: tracked }];
+    if (this.nonRemoteRuns.has(runId)) return [];
+    const records = await this.options.remoteTasks.listRecoverable();
+    const found = records.filter(
+      ({ task, runId: recordRunId, executionStatus }) =>
+        (task.action === "agent.run" || task.action === "tab.open_run") &&
+        recordRunId === runId &&
+        executionStatus === "executing" &&
+        Boolean(task.executionToken),
+    );
+    if (found.length === 0) {
+      if (this.nonRemoteRuns.size >= 200) {
+        const oldest = this.nonRemoteRuns.values().next().value;
+        if (oldest !== undefined) this.nonRemoteRuns.delete(oldest);
+      }
+      this.nonRemoteRuns.add(runId);
+      return [];
+    }
+    const matching = found.map(({ task }) => ({
+      task: { taskId: task.taskId, executionToken: task.executionToken as string },
+    }));
+    const first = matching[0];
+    if (first) this.activeRemoteRuns.set(runId, first.task);
+    return matching;
+  }
+
+  private emitMessageTextDeltas(
+    matching: ReadonlyArray<{ task: { taskId: string; executionToken: string } }>,
+    messageId: string,
+    reasoning: string | undefined,
+    content: string,
+  ): void {
+    const emitDelta = this.transport?.emitDelta?.bind(this.transport);
+    if (!emitDelta) return;
+    const MAX_DELTA_CHARS = 16 * 1024;
+    for (const { task } of matching) {
+      if (!task.executionToken) continue;
+      if (typeof reasoning === "string" && reasoning.length > 0) {
+        const reasoningKey = `${task.taskId}:${messageId}:reasoning`;
+        const prevReasoningOffset = this.deltaOffsets.get(reasoningKey) ?? 0;
+        if (reasoning.length > prevReasoningOffset) {
+          const appendedReasoning = reasoning.slice(prevReasoningOffset);
+          this.deltaOffsets.set(reasoningKey, reasoning.length);
+          for (let offset = 0; offset < appendedReasoning.length; offset += MAX_DELTA_CHARS) {
+            emitDelta(task.taskId, task.executionToken, {
+              kind: "thinking",
+              text: appendedReasoning.slice(offset, offset + MAX_DELTA_CHARS),
+              detail: { messageId },
+            });
+          }
+        }
+      }
+      const key = `${task.taskId}:${messageId}`;
+      const previousOffset = this.deltaOffsets.get(key) ?? 0;
+      if (content.length > previousOffset) {
+        const appended = content.slice(previousOffset);
+        this.deltaOffsets.set(key, content.length);
+        for (let offset = 0; offset < appended.length; offset += MAX_DELTA_CHARS) {
+          emitDelta(task.taskId, task.executionToken, {
+            kind: "text",
+            text: appended.slice(offset, offset + MAX_DELTA_CHARS),
+            detail: { messageId },
+          });
+        }
+      }
+    }
+  }
+
   private async forwardRunDelta(run: AgentRun, event?: RunEvent): Promise<void> {
     const emitDelta = this.transport?.emitDelta?.bind(this.transport);
     if (!emitDelta || !event) return;
@@ -2422,38 +2518,13 @@ export class RemoteControlCoordinator {
       event.type !== "activity_changed" &&
       event.type !== "tool_dispatched" &&
       event.type !== "tool_committed" &&
-      event.type !== "transcript_updated"
+      event.type !== "transcript_updated" &&
+      event.type !== "model_completed"
     ) {
       return;
     }
-    const tracked = this.activeRemoteRuns.get(run.id);
-    if (!tracked && this.nonRemoteRuns.has(run.id)) return;
-    let matching: Array<{ task: { taskId: string; executionToken: string } }>;
-    if (tracked) {
-      matching = [{ task: tracked }];
-    } else {
-      const records = await this.options.remoteTasks.listRecoverable();
-      const found = records.filter(
-        ({ task, runId, executionStatus }) =>
-          (task.action === "agent.run" || task.action === "tab.open_run") &&
-          runId === run.id &&
-          executionStatus === "executing" &&
-          Boolean(task.executionToken),
-      );
-      if (found.length === 0) {
-        if (this.nonRemoteRuns.size >= 200) {
-          const oldest = this.nonRemoteRuns.values().next().value;
-          if (oldest !== undefined) this.nonRemoteRuns.delete(oldest);
-        }
-        this.nonRemoteRuns.add(run.id);
-        return;
-      }
-      matching = found.map(({ task }) => ({
-        task: { taskId: task.taskId, executionToken: task.executionToken as string },
-      }));
-      const first = matching[0];
-      if (first) this.activeRemoteRuns.set(run.id, first.task);
-    }
+    const matching = await this.resolveRemoteTasksForRun(run.id);
+    if (matching.length === 0) return;
 
     if (event.type === "activity_changed") {
       const phase = typeof event.payload.phase === "string" ? event.payload.phase : "";
@@ -2523,38 +2594,7 @@ export class RemoteControlCoordinator {
       | undefined;
     if (storedMessage?.role !== "assistant" || typeof storedMessage.content !== "string") return;
     const message = await hydrateStoredMessage(this.options.database, storedMessage);
-    const MAX_DELTA_CHARS = 16 * 1024;
-    for (const { task } of matching) {
-      if (!task.executionToken) continue;
-      if (typeof message.reasoning === "string" && message.reasoning.length > 0) {
-        const reasoningKey = `${task.taskId}:${messageId}:reasoning`;
-        const prevReasoningOffset = this.deltaOffsets.get(reasoningKey) ?? 0;
-        if (message.reasoning.length > prevReasoningOffset) {
-          const appendedReasoning = message.reasoning.slice(prevReasoningOffset);
-          this.deltaOffsets.set(reasoningKey, message.reasoning.length);
-          for (let offset = 0; offset < appendedReasoning.length; offset += MAX_DELTA_CHARS) {
-            emitDelta(task.taskId, task.executionToken, {
-              kind: "thinking",
-              text: appendedReasoning.slice(offset, offset + MAX_DELTA_CHARS),
-              detail: { messageId },
-            });
-          }
-        }
-      }
-      const key = `${task.taskId}:${messageId}`;
-      const previousOffset = this.deltaOffsets.get(key) ?? 0;
-      if (message.content.length > previousOffset) {
-        const appended = message.content.slice(previousOffset);
-        this.deltaOffsets.set(key, message.content.length);
-        for (let offset = 0; offset < appended.length; offset += MAX_DELTA_CHARS) {
-          emitDelta(task.taskId, task.executionToken, {
-            kind: "text",
-            text: appended.slice(offset, offset + MAX_DELTA_CHARS),
-            detail: { messageId },
-          });
-        }
-      }
-    }
+    this.emitMessageTextDeltas(matching, messageId, message.reasoning, message.content);
   }
 
   private clearDeltaOffsets(taskId: string): void {

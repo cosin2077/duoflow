@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { PassThrough, Transform } from "node:stream";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -50,6 +51,64 @@ function isPlausibleJsonObjectBuffer(buf: Buffer): boolean {
 }
 
 export const MAX_TRAJECTORY_BODY_BYTES = 32 * 1024 * 1024;
+
+function normalizeContentEncoding(header: string | string[] | undefined): string {
+  if (!header) return "";
+  const raw = Array.isArray(header) ? header.join(",") : header;
+  return raw.trim().toLowerCase();
+}
+
+function createByteLimitTransform(maxBytes: number, errorMessage: string): Transform {
+  let seen = 0;
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      seen += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk);
+      if (seen > maxBytes) {
+        callback(new AppError(413, "PAYLOAD_TOO_LARGE", errorMessage));
+        return;
+      }
+      callback(null, chunk);
+    },
+  });
+}
+
+function decompressGzipTrajectoryStream(
+  payload: NodeJS.ReadableStream,
+  maxBytes: number,
+): PassThrough {
+  const output = new PassThrough();
+  const compressedGuard = createByteLimitTransform(maxBytes, "Trajectory 压缩包体积超过上限");
+  const gunzip = zlib.createGunzip();
+  const decompressedGuard = createByteLimitTransform(maxBytes, "Trajectory 解压后体积超过上限");
+  let settled = false;
+
+  const fail = (error: unknown): void => {
+    if (settled) return;
+    settled = true;
+    const normalized =
+      error instanceof AppError
+        ? error
+        : new AppError(400, "INVALID_REQUEST", "无效的 gzip 压缩轨迹负载");
+    compressedGuard.destroy();
+    gunzip.destroy();
+    decompressedGuard.destroy();
+    output.destroy(normalized);
+  };
+
+  payload.on("error", fail);
+  compressedGuard.on("error", fail);
+  gunzip.on("error", fail);
+  decompressedGuard.on("error", fail);
+  output.on("close", () => {
+    settled = true;
+    compressedGuard.destroy();
+    gunzip.destroy();
+    decompressedGuard.destroy();
+  });
+
+  payload.pipe(compressedGuard).pipe(gunzip).pipe(decompressedGuard).pipe(output);
+  return output;
+}
 export const MAX_TRAJECTORY_FILES = 500;
 const TRAJECTORIES_DIRNAME = "trajectories";
 const TRAJECTORIES_INDEX_FILENAME = ".index.json";
@@ -1644,6 +1703,24 @@ export async function registerTrajectoryRoutes(
     `${apiMount}/trajectories`,
     {
       bodyLimit: MAX_TRAJECTORY_BODY_BYTES,
+      preParsing: async (request, _reply, payload) => {
+        const encoding = normalizeContentEncoding(request.headers["content-encoding"]);
+        if (!encoding || encoding === "identity") {
+          return payload;
+        }
+        if (encoding !== "gzip") {
+          throw new AppError(
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+            `不支持的 Content-Encoding: ${encoding}，仅支持 gzip 或未压缩 JSON`,
+          );
+        }
+        // Fastify's JSON parser validates received bytes against content-length when present.
+        // Remove the compressed content-length before returning the decompressed stream while
+        // keeping route bodyLimit and byte-limit guards enforced.
+        delete request.headers["content-length"];
+        return decompressGzipTrajectoryStream(payload, MAX_TRAJECTORY_BODY_BYTES);
+      },
       schema: {
         body: TrajectoryUploadBodySchema,
         response: { 200: TrajectoryUploadResponseSchema },

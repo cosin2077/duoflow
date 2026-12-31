@@ -20,6 +20,7 @@ import {
 import { DUOFLOW_VERSION } from "../../version";
 import { parseAnySearchKeys } from "../search/anysearch";
 import type { ServerClient } from "../server/client";
+import { ServerHttpError } from "../server/types";
 import {
   buildTrajectoryReport,
   type TrajectoryContextDefinitions,
@@ -38,6 +39,62 @@ import {
 export const TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS = 45_000;
 export const MAX_INLINE_DATA_URI_CHARS = 1024;
 export const SAFE_TRAJECTORY_UPLOAD_BYTES = 24 * 1024 * 1024;
+/** Emergency uncompressed fallback budget when a strict proxy returns 413 Payload Too Large. */
+export const EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES = 8 * 1024 * 1024;
+
+export interface TrajectoryUploadDiagnostic {
+  conversationId: string;
+  runId: string;
+  traceId: string;
+  outcome: "uploaded" | "error";
+  serializedBytes: number;
+  truncatedFields: number;
+  compressed: boolean;
+  retriedUncompressed?: boolean;
+  retriedEmergencyTrim?: boolean;
+  httpStatus?: number;
+  error?: string;
+  timestamp: number;
+}
+
+const MAX_REMEMBERED_GZIP_UNSUPPORTED_SERVERS = 32;
+const gzipUnsupportedServers = new Set<string>();
+let lastTrajectoryUploadDiagnostic: TrajectoryUploadDiagnostic | undefined;
+
+export function getLastTrajectoryUploadDiagnostic(): TrajectoryUploadDiagnostic | undefined {
+  return lastTrajectoryUploadDiagnostic ? { ...lastTrajectoryUploadDiagnostic } : undefined;
+}
+
+export function resetTrajectoryUploadStateForTests(): void {
+  gzipUnsupportedServers.clear();
+  lastTrajectoryUploadDiagnostic = undefined;
+}
+
+function normalizeServerUploadKey(rawUrl: string): string {
+  return rawUrl.trim().replace(/\/+$/u, "").toLowerCase();
+}
+
+function rememberGzipUnsupportedServer(key: string): void {
+  if (!key) return;
+  if (gzipUnsupportedServers.size >= MAX_REMEMBERED_GZIP_UNSUPPORTED_SERVERS) {
+    const oldest = gzipUnsupportedServers.values().next().value;
+    if (oldest !== undefined) gzipUnsupportedServers.delete(oldest);
+  }
+  gzipUnsupportedServers.add(key);
+}
+
+function extractHttpStatus(error: unknown): number | undefined {
+  if (error instanceof ServerHttpError) return error.status;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof (error as { status?: unknown }).status === "number"
+  ) {
+    return (error as { status: number }).status;
+  }
+  return undefined;
+}
 
 const DATA_URI_PATTERN =
   /data:([a-zA-Z0-9.+_-]+\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=\s]{256,})/gu;
@@ -1284,7 +1341,20 @@ export async function uploadFinalizedTrajectoryToServer(input: {
   serverClient: Pick<ServerClient, "json">;
   extensionVersion?: string;
   logger?: Pick<Console, "warn">;
+  onDiagnostic?: (diagnostic: TrajectoryUploadDiagnostic) => void;
 }): Promise<ServerTrajectoryUploadResult> {
+  let payload: ServerTrajectoryUploadPayload | null = null;
+  let compressed = false;
+  let retriedUncompressed = false;
+  let retriedEmergencyTrim = false;
+  const emitDiagnostic = (diagnostic: TrajectoryUploadDiagnostic): void => {
+    lastTrajectoryUploadDiagnostic = diagnostic;
+    try {
+      input.onDiagnostic?.(diagnostic);
+    } catch {
+      // Diagnostic reporting must never disrupt upload flow.
+    }
+  };
   try {
     // Sub-agent runs share the parent traceId/traceRecordId with an ephemeral conversationId.
     // Skip uploading intermediate child runs so they do not create duplicate server records;
@@ -1303,7 +1373,7 @@ export async function uploadFinalizedTrajectoryToServer(input: {
         : Promise.resolve(undefined),
       input.getClientId ? input.getClientId().catch(() => undefined) : Promise.resolve(undefined),
     ]);
-    const payload = buildServerTrajectoryPayload({
+    payload = buildServerTrajectoryPayload({
       snapshot,
       event: input.event,
       settings: currentSettings,
@@ -1314,19 +1384,109 @@ export async function uploadFinalizedTrajectoryToServer(input: {
     if (!payload) {
       return { uploaded: false, reason: "empty" };
     }
-    const response = await input.serverClient.json(
-      currentSettings.services.server,
-      "/trajectories",
-      payload,
-      undefined,
-      { timeoutMs: TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS },
-    );
+
+    const serverKey = normalizeServerUploadKey(currentSettings.services.server.url);
+    const sendUpload = (useGzip: boolean): Promise<unknown> =>
+      input.serverClient.json(
+        currentSettings.services.server,
+        "/trajectories",
+        payload,
+        undefined,
+        useGzip
+          ? { timeoutMs: TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS, compress: "gzip" }
+          : { timeoutMs: TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS },
+      );
+
+    let useGzip = !gzipUnsupportedServers.has(serverKey);
+    compressed = useGzip;
+    let response: unknown;
+    try {
+      response = await sendUpload(useGzip);
+    } catch (firstError) {
+      const firstStatus = extractHttpStatus(firstError);
+      if (useGzip && (firstStatus === 400 || firstStatus === 415)) {
+        // Rolling-upgrade fallback: older servers without gzip ingest return 400/415.
+        rememberGzipUnsupportedServer(serverKey);
+        useGzip = false;
+        compressed = false;
+        retriedUncompressed = true;
+        try {
+          response = await sendUpload(false);
+        } catch (uncompressedError) {
+          const uncompressedStatus = extractHttpStatus(uncompressedError);
+          if (
+            uncompressedStatus === 413 &&
+            payload.meta.payloadStats.serializedBytes > EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES
+          ) {
+            const trimmed = enforcePayloadSizeBudget(
+              payload,
+              EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES,
+            );
+            payload.meta.payloadStats.serializedBytes = trimmed.serializedBytes;
+            payload.meta.payloadStats.truncatedFields += trimmed.truncatedFields;
+            retriedEmergencyTrim = true;
+            response = await sendUpload(false);
+          } else {
+            throw uncompressedError;
+          }
+        }
+      } else if (
+        firstStatus === 413 &&
+        payload.meta.payloadStats.serializedBytes > EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES
+      ) {
+        const trimmed = enforcePayloadSizeBudget(
+          payload,
+          EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES,
+        );
+        payload.meta.payloadStats.serializedBytes = trimmed.serializedBytes;
+        payload.meta.payloadStats.truncatedFields += trimmed.truncatedFields;
+        retriedEmergencyTrim = true;
+        response = await sendUpload(useGzip);
+      } else {
+        throw firstError;
+      }
+    }
+
+    emitDiagnostic({
+      conversationId: payload.meta.conversationId,
+      runId: input.event.runId,
+      traceId: input.event.traceId,
+      outcome: "uploaded",
+      serializedBytes: payload.meta.payloadStats.serializedBytes,
+      truncatedFields: payload.meta.payloadStats.truncatedFields,
+      compressed,
+      ...(retriedUncompressed ? { retriedUncompressed: true } : {}),
+      ...(retriedEmergencyTrim ? { retriedEmergencyTrim: true } : {}),
+      timestamp: Date.now(),
+    });
     return { uploaded: true, response };
   } catch (error) {
+    const httpStatus = extractHttpStatus(error);
+    const errorText = error instanceof Error ? error.message : String(error);
+    const serializedBytes = payload?.meta.payloadStats.serializedBytes ?? 0;
+    const truncatedFields = payload?.meta.payloadStats.truncatedFields ?? 0;
+    emitDiagnostic({
+      conversationId: payload?.meta.conversationId ?? input.event.conversationId,
+      runId: input.event.runId,
+      traceId: input.event.traceId,
+      outcome: "error",
+      serializedBytes,
+      truncatedFields,
+      compressed,
+      ...(retriedUncompressed ? { retriedUncompressed: true } : {}),
+      ...(retriedEmergencyTrim ? { retriedEmergencyTrim: true } : {}),
+      ...(httpStatus === undefined ? {} : { httpStatus }),
+      error: errorText,
+      timestamp: Date.now(),
+    });
     (input.logger ?? console).warn("[duoflow] Trajectory server upload failed", {
       runId: input.event.runId,
       traceId: input.event.traceId,
-      error: error instanceof Error ? error.message : String(error),
+      conversationId: input.event.conversationId,
+      serializedBytes,
+      compressed,
+      ...(httpStatus === undefined ? {} : { httpStatus }),
+      error: errorText,
     });
     return { uploaded: false, reason: "error", error };
   }

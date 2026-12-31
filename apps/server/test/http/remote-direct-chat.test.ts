@@ -131,3 +131,113 @@ test("resolveComposerMode and describeAgentChatEmptyState stay consistent across
   assert.equal(offlineEmpty.isLegacy, false);
   assert.match(offlineEmpty.title, /离线/);
 });
+
+test("appendTurnDelimitedText separates different message turns while keeping same-turn chunks contiguous", async (t) => {
+  const { remote } = await loadConsoleModules(t);
+  let acc = { text: "", messageId: "" };
+  acc = remote.appendTurnDelimitedText(acc.text, acc.messageId, "User", "msg_1");
+  acc = remote.appendTurnDelimitedText(acc.text, acc.messageId, " asks about Web3 news.", "msg_1");
+  assert.equal(acc.text, "User asks about Web3 news.");
+
+  acc = remote.appendTurnDelimitedText(acc.text, acc.messageId, "The", "msg_2");
+  acc = remote.appendTurnDelimitedText(
+    acc.text,
+    acc.messageId,
+    " search result was saved.",
+    "msg_2",
+  );
+  assert.equal(acc.text, "User asks about Web3 news.\n\nThe search result was saved.");
+});
+
+test("applyStreamDeltaEvent deduplicates activity_changed + tool_dispatched + tool_committed and separates multi-turn thinking", async (t) => {
+  const { remote } = await loadConsoleModules(t);
+  remote.resetRemoteState();
+  t.after(() => remote.resetRemoteState());
+
+  // Turn 1 thinking
+  remote.applyStreamDeltaEvent({
+    kind: "thinking",
+    text: "User",
+    detail: { messageId: "msg_1" },
+  });
+  remote.applyStreamDeltaEvent({
+    kind: "thinking",
+    text: " asks about Web3 news.",
+    detail: { messageId: "msg_1" },
+  });
+
+  // Activity changed without toolCallId, followed by tool_dispatched and tool_committed with toolCallId
+  remote.applyStreamDeltaEvent({
+    kind: "tool",
+    text: "web_search_batch",
+    detail: { phase: "tool", detail: "web_search_batch" },
+  });
+  remote.applyStreamDeltaEvent({
+    kind: "tool",
+    text: 'web_search_batch · {"queries":["web3"]}',
+    detail: {
+      event: "tool_dispatched",
+      toolCallId: "call_1",
+      toolName: "web_search_batch",
+      argsSummary: '{"queries":["web3"]}',
+    },
+  });
+  remote.applyStreamDeltaEvent({
+    kind: "tool",
+    detail: {
+      event: "tool_committed",
+      toolCallId: "call_1",
+      toolName: "web_search_batch",
+      ok: true,
+      resultSummary: "3 results",
+    },
+  });
+
+  // Two concurrent calls of the same tool name with distinct callIds must remain distinct rows
+  remote.applyStreamDeltaEvent({
+    kind: "tool",
+    detail: {
+      event: "tool_dispatched",
+      toolCallId: "call_2a",
+      toolName: "file_system",
+      argsSummary: "path: a.txt",
+    },
+  });
+  remote.applyStreamDeltaEvent({
+    kind: "tool",
+    detail: {
+      event: "tool_dispatched",
+      toolCallId: "call_2b",
+      toolName: "file_system",
+      argsSummary: "path: b.txt",
+    },
+  });
+  remote.applyStreamDeltaEvent({
+    kind: "tool",
+    detail: {
+      event: "tool_committed",
+      toolCallId: "call_2a",
+      toolName: "file_system",
+      ok: true,
+    },
+  });
+
+  // Turn 2 thinking
+  remote.applyStreamDeltaEvent({
+    kind: "thinking",
+    text: "The result was saved.",
+    detail: { messageId: "msg_2" },
+  });
+
+  const snap = remote.getRemoteStreamSnapshot();
+  assert.equal(snap.reasoning, "User asks about Web3 news.\n\nThe result was saved.");
+  const toolSteps = snap.steps.filter((s: { kind: string }) => s.kind === "tool");
+  assert.equal(toolSteps.length, 3);
+  assert.equal(toolSteps[0].callId, "call_1");
+  assert.equal(toolSteps[0].status, "ok");
+  assert.equal(toolSteps[0].detail, '{"queries":["web3"]}');
+  assert.equal(toolSteps[1].callId, "call_2a");
+  assert.equal(toolSteps[1].status, "ok");
+  assert.equal(toolSteps[2].callId, "call_2b");
+  assert.equal(toolSteps[2].status, "running");
+});

@@ -334,8 +334,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       reply.header(
         "access-control-allow-headers",
         config.a2aOrigin && requestPath.startsWith(`${apiMount}/a2a/`)
-          ? "content-type, authorization, x-request-id, a2a-version"
-          : "content-type, authorization, x-request-id",
+          ? "content-type, content-encoding, authorization, x-request-id, a2a-version"
+          : "content-type, content-encoding, authorization, x-request-id",
       );
       reply.header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     }

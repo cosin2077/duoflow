@@ -2,6 +2,7 @@ import type { ServerSettings } from "@duoflow/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  MIN_GZIP_REQUEST_BYTES,
   requireServerCapabilities,
   ServerClient,
   type ServerFetcher,
@@ -543,5 +544,69 @@ describe("ServerClient", () => {
       code: "SERVER_CAPABILITY_UNAVAILABLE",
       missing: ["agent_home_v1"],
     });
+  });
+
+  it("gzip-compresses large JSON request bodies when compress: 'gzip' is requested", async () => {
+    const fetcher = vi.fn<ServerFetcher>().mockResolvedValue(response({ ok: true }));
+    const client = new ServerClient({ fetch: fetcher });
+    const largePayload = {
+      format: "duoflow-trajectory-report",
+      repeated: "trajectory-diagnostic-entry ".repeat(400),
+    };
+    const rawJson = JSON.stringify(largePayload);
+    expect(rawJson.length).toBeGreaterThanOrEqual(MIN_GZIP_REQUEST_BYTES);
+
+    await client.json(settings, "/trajectories", largePayload, undefined, { compress: "gzip" });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const init = fetcher.mock.calls[0]?.[1];
+    const headers = new Headers(init?.headers);
+    expect(headers.get("content-type")).toBe("application/json");
+    expect(headers.get("content-encoding")).toBe("gzip");
+    expect(init?.body).toBeInstanceOf(Uint8Array);
+    const compressedBytes = init?.body as Uint8Array;
+    expect(compressedBytes.byteLength).toBeLessThan(new TextEncoder().encode(rawJson).byteLength);
+
+    const stream = new DecompressionStream("gzip");
+    const writer = stream.writable.getWriter();
+    const reader = stream.readable.getReader();
+    const copy = new Uint8Array(compressedBytes.byteLength);
+    copy.set(compressedBytes);
+    const writePromise = writer.write(copy).then(() => writer.close());
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+    await writePromise;
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    expect(JSON.parse(new TextDecoder().decode(merged))).toEqual(largePayload);
+  });
+
+  it("leaves small or non-compressed JSON request bodies uncompressed", async () => {
+    const fetcher = vi.fn<ServerFetcher>().mockImplementation(async () => response({ ok: true }));
+    const client = new ServerClient({ fetch: fetcher });
+
+    await client.json(settings, "/trajectories", { tiny: true }, undefined, { compress: "gzip" });
+    const smallInit = fetcher.mock.calls[0]?.[1];
+    expect(new Headers(smallInit?.headers).get("content-encoding")).toBeNull();
+    expect(typeof smallInit?.body).toBe("string");
+
+    await client.json(settings, "/trajectories", {
+      repeated: "plain-json ".repeat(600),
+    });
+    const defaultInit = fetcher.mock.calls[1]?.[1];
+    expect(new Headers(defaultInit?.headers).get("content-encoding")).toBeNull();
+    expect(typeof defaultInit?.body).toBe("string");
   });
 });

@@ -98,7 +98,9 @@ const state = {
   activeTaskTerminalHandledId: null,
   wsTasksRefreshTimer: null,
   streamText: "",
+  streamTextMessageId: "",
   streamReasoning: "",
+  streamReasoningMessageId: "",
   streamSteps: [], // [{ id, kind, name, detail, argsPreview, resultPreview, status, startedAt, finishedAt }]
   streamTraceOpen: false,
   streamEvents: [],
@@ -237,7 +239,9 @@ export function resetRemoteState() {
   state.dispatchingByClient.clear();
   state.activeTask = null;
   state.streamText = "";
+  state.streamTextMessageId = "";
   state.streamReasoning = "";
+  state.streamReasoningMessageId = "";
   state.streamSteps = [];
   state.streamTraceOpen = false;
   state.streamEvents = [];
@@ -1219,11 +1223,25 @@ function patchStreamDom() {
       statusLabel: latestStatus || (stillActive ? t("remote.traceWorking") : ""),
     });
     if (traceSlot.dataset.lastHtml !== nextTraceHtml) {
+      const prevReasoningEl = traceSlot.querySelector(".df-trace-reasoning-body");
+      const prevReasoningScrollTop = prevReasoningEl ? prevReasoningEl.scrollTop : 0;
+      const reasoningPinned =
+        !prevReasoningEl ||
+        prevReasoningEl.scrollHeight - prevReasoningEl.scrollTop - prevReasoningEl.clientHeight <
+          32;
       traceSlot.dataset.lastHtml = nextTraceHtml;
       traceSlot.innerHTML = nextTraceHtml;
       traceSlot.querySelector(".df-trace-box")?.addEventListener("toggle", (e) => {
         state.streamTraceOpen = e.currentTarget.open;
       });
+      const nextReasoningEl = traceSlot.querySelector(".df-trace-reasoning-body");
+      if (nextReasoningEl) {
+        if (stillActive && reasoningPinned) {
+          nextReasoningEl.scrollTop = nextReasoningEl.scrollHeight;
+        } else if (prevReasoningEl) {
+          nextReasoningEl.scrollTop = prevReasoningScrollTop;
+        }
+      }
     }
   }
 
@@ -1277,13 +1295,47 @@ function patchStreamDom() {
   syncComposerRightControls(container);
 }
 
-function applyStreamDeltaEvent(d) {
+export function getRemoteStreamSnapshot() {
+  return {
+    text: state.streamText,
+    reasoning: state.streamReasoning,
+    steps: state.streamSteps.map((s) => ({ ...s })),
+  };
+}
+
+export function appendTurnDelimitedText(
+  current,
+  currentMessageId,
+  incomingText,
+  incomingMessageId,
+) {
+  const nextText = typeof incomingText === "string" ? incomingText : "";
+  if (!nextText) return { text: current, messageId: currentMessageId };
+  const msgId = typeof incomingMessageId === "string" ? incomingMessageId : "";
+  let text = current;
+  if (msgId && currentMessageId && currentMessageId !== msgId && text && !text.endsWith("\n\n")) {
+    text += text.endsWith("\n") ? "\n" : "\n\n";
+  }
+  return {
+    text: text + nextText,
+    messageId: msgId || currentMessageId,
+  };
+}
+
+export function applyStreamDeltaEvent(d) {
   if (!d || typeof d !== "object") return;
   const detail = d.detail && typeof d.detail === "object" ? d.detail : {};
   const kind = d.kind === "tool_call" ? "tool" : d.kind;
   if (kind === "thinking" || kind === "reasoning") {
     if (typeof d.text === "string" && d.text) {
-      state.streamReasoning += d.text;
+      const merged = appendTurnDelimitedText(
+        state.streamReasoning,
+        state.streamReasoningMessageId,
+        d.text,
+        detail.messageId,
+      );
+      state.streamReasoning = merged.text;
+      state.streamReasoningMessageId = merged.messageId;
     }
     return;
   }
@@ -1325,32 +1377,61 @@ function applyStreamDeltaEvent(d) {
       let updatedEvent = false;
       for (let i = state.streamEvents.length - 1; i >= 0; i -= 1) {
         const ev = state.streamEvents[i];
-        if (ev.kind === "tool" && !ev.outcome) {
+        if (ev.kind === "tool" && !ev.outcome && (!toolName || ev.text === toolName)) {
           ev.outcome = outcome;
           updatedEvent = true;
           break;
+        }
+      }
+      if (!updatedEvent) {
+        for (let i = state.streamEvents.length - 1; i >= 0; i -= 1) {
+          const ev = state.streamEvents[i];
+          if (ev.kind === "tool" && !ev.outcome) {
+            ev.outcome = outcome;
+            updatedEvent = true;
+            break;
+          }
         }
       }
       if (!updatedEvent && toolName) {
         state.streamEvents.push({ kind: "tool", text: toolName, outcome, at: Date.now() });
         if (state.streamEvents.length > 30) state.streamEvents.shift();
       }
-      // Update structured streamSteps
+      // Update structured streamSteps (match exact callId first, then adopt anonymous step of same tool)
       let matchedStep = null;
-      for (let i = state.streamSteps.length - 1; i >= 0; i -= 1) {
-        const st = state.streamSteps[i];
-        if (
-          st.kind === "tool" &&
-          st.status === "running" &&
-          ((callId && st.callId === callId) || (!callId && (!toolName || st.name === toolName)))
-        ) {
-          matchedStep = st;
-          break;
+      if (callId) {
+        for (let i = state.streamSteps.length - 1; i >= 0; i -= 1) {
+          const st = state.streamSteps[i];
+          if (st.kind === "tool" && st.status === "running" && st.callId === callId) {
+            matchedStep = st;
+            break;
+          }
+        }
+      }
+      if (!matchedStep) {
+        for (let i = state.streamSteps.length - 1; i >= 0; i -= 1) {
+          const st = state.streamSteps[i];
+          if (
+            st.kind === "tool" &&
+            st.status === "running" &&
+            (!callId || !st.callId) &&
+            (!toolName || st.name === toolName)
+          ) {
+            matchedStep = st;
+            if (callId && !st.callId) {
+              st.callId = callId;
+              st.id = callId;
+            }
+            break;
+          }
         }
       }
       if (matchedStep) {
         matchedStep.status = outcome;
         matchedStep.finishedAt = Date.now();
+        if (summaryDetail && summaryDetail !== toolName && !matchedStep.detail) {
+          matchedStep.detail = summaryDetail;
+        }
         if (resultSummary) {
           matchedStep.rawResult = resultSummary;
           if (outcome === "error" && !matchedStep.detail) matchedStep.detail = resultSummary;
@@ -1376,12 +1457,27 @@ function applyStreamDeltaEvent(d) {
       state.streamEvents.push({ kind: "tool", text: toolName, at: Date.now() });
       if (state.streamEvents.length > 30) state.streamEvents.shift();
     }
-    const existingRunning = state.streamSteps.find(
-      (st) =>
-        st.kind === "tool" &&
-        st.status === "running" &&
-        ((callId && st.callId === callId) || (!callId && st.name === toolName)),
-    );
+    let existingRunning = null;
+    if (callId) {
+      existingRunning =
+        state.streamSteps.find(
+          (st) => st.kind === "tool" && st.status === "running" && st.callId === callId,
+        ) ||
+        state.streamSteps.find(
+          (st) =>
+            st.kind === "tool" && st.status === "running" && !st.callId && st.name === toolName,
+        ) ||
+        null;
+      if (existingRunning && !existingRunning.callId) {
+        existingRunning.callId = callId;
+        existingRunning.id = callId;
+      }
+    } else {
+      existingRunning =
+        state.streamSteps.find(
+          (st) => st.kind === "tool" && st.status === "running" && st.name === toolName,
+        ) || null;
+    }
     if (existingRunning) {
       if (summaryDetail && summaryDetail !== toolName) existingRunning.detail = summaryDetail;
       if (detail.argsPreview) existingRunning.rawArgs = String(detail.argsPreview);
@@ -1543,11 +1639,7 @@ function scheduleTasksRefreshFromWs() {
 }
 
 function attachTaskStream(taskId, onTerminal) {
-  if (
-    state.streamStatus !== "closed" &&
-    state.streamTaskId === taskId &&
-    hasActiveRemoteStream()
-  ) {
+  if (state.streamStatus !== "closed" && state.streamTaskId === taskId && hasActiveRemoteStream()) {
     if (typeof onTerminal === "function") {
       state.activeTaskOnTerminal = onTerminal;
     }
@@ -1558,7 +1650,9 @@ function attachTaskStream(taskId, onTerminal) {
   state.activeTaskOnTerminal = typeof onTerminal === "function" ? onTerminal : null;
   state.activeTaskTerminalHandledId = null;
   state.streamText = "";
+  state.streamTextMessageId = "";
   state.streamReasoning = "";
+  state.streamReasoningMessageId = "";
   state.streamSteps = [];
   state.streamTraceOpen = false;
   state.streamEvents = [];
@@ -1585,7 +1679,14 @@ function attachTaskStream(taskId, onTerminal) {
     if (!d || typeof d !== "object") return;
     state.streamStatus = "live";
     if (d.kind === "text" && typeof d.text === "string") {
-      state.streamText += d.text;
+      const merged = appendTurnDelimitedText(
+        state.streamText,
+        state.streamTextMessageId,
+        d.text,
+        d.detail && typeof d.detail === "object" ? d.detail.messageId : "",
+      );
+      state.streamText = merged.text;
+      state.streamTextMessageId = merged.messageId;
     } else if (
       d.kind === "thinking" ||
       d.kind === "reasoning" ||
