@@ -12,6 +12,7 @@ const SWEEP_INTERVAL_MS = 30 * 1000;
 const CLIENT_CHANGE_COALESCE_MS = 150;
 
 export type LiveRunStatus = "running" | "completed" | "failed" | "aborted" | "disconnected";
+export type LiveRunRemoveReason = "archived" | "expired" | "evicted";
 
 export interface LiveRunStep {
   readonly id: string;
@@ -94,6 +95,7 @@ export type ConsoleBusEvent =
       readonly runId: string;
       readonly conversationId: string | null;
       readonly finalizedTrajectoryId: string | null;
+      readonly reason?: LiveRunRemoveReason;
       readonly ts: number;
     };
 
@@ -321,6 +323,7 @@ export function createConsoleEventBus(options: {
           runId,
           conversationId: run.conversationId,
           finalizedTrajectoryId: run.finalizedTrajectoryId,
+          reason: run.finalizedTrajectoryId ? "archived" : "expired",
           ts,
         });
       }
@@ -345,6 +348,7 @@ export function createConsoleEventBus(options: {
           runId: evicted.runId,
           conversationId: evicted.conversationId,
           finalizedTrajectoryId: evicted.finalizedTrajectoryId,
+          reason: evicted.finalizedTrajectoryId ? "archived" : "evicted",
           ts,
         });
       }
@@ -408,6 +412,7 @@ export function createConsoleEventBus(options: {
           runId: run.runId,
           conversationId: run.conversationId,
           finalizedTrajectoryId: id,
+          reason: "archived",
           ts,
         });
       }

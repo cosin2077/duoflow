@@ -412,6 +412,7 @@ test("Console WS 鉴权、Origin 防护、实时事件推送及 Phase 2 实时�
     (liveRemoved.data as { finalizedTrajectoryId: string | null }).finalizedTrajectoryId,
     uploadedId,
   );
+  assert.equal((liveRemoved.data as { reason?: string }).reason, "archived");
 
   // 10. Delete trajectory -> Admin receives trajectory.deleted
   const delRes = await app.inject({

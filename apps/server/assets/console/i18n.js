@@ -552,6 +552,13 @@ const DICT = {
     "traj.liveWaitingSteps": "正在等待扩展推送步骤事件…",
     "traj.liveFinalizedBanner": "该运行已完成并归档完整轨迹",
     "traj.liveOpenArchived": "查看完整归档轨迹",
+    "traj.liveLostBanner":
+      "实时遥测已超时或失联，运行状态已暂停同步；若遥测恢复或轨迹归档将自动衔接。",
+    "traj.liveLostEvictedBanner":
+      "该实时运行已因内存队列上限被移出缓存；若遥测恢复或轨迹归档将自动衔接。",
+    "traj.liveReconnectBtn": "重新检查 / 恢复",
+    "traj.liveStillLostToast": "暂未收到新的实时遥测或归档轨迹",
+    "traj.liveRecoveredToast": "实时运行连接已恢复",
     "traj.liveNotFound": "该实时运行已结束或已从内存清理",
     "traj.liveModelCalls": "模型调用",
     "traj.liveToolCalls": "工具调用",
@@ -1488,6 +1495,13 @@ const DICT = {
     "traj.liveWaitingSteps": "Waiting for live telemetry events from extension…",
     "traj.liveFinalizedBanner": "Run completed and full trajectory archived",
     "traj.liveOpenArchived": "Open Archived Trajectory",
+    "traj.liveLostBanner":
+      "Live telemetry timed out or disconnected. Sync will recover automatically if telemetry resumes or the trajectory is archived.",
+    "traj.liveLostEvictedBanner":
+      "This live run was evicted from the in-memory buffer. Sync will recover automatically if telemetry resumes or the trajectory is archived.",
+    "traj.liveReconnectBtn": "Recheck / Recover",
+    "traj.liveStillLostToast": "No resumed live telemetry or archived trajectory found yet",
+    "traj.liveRecoveredToast": "Live run connection recovered",
     "traj.liveNotFound": "This live run has ended or was evicted from memory",
     "traj.liveModelCalls": "Model Calls",
     "traj.liveToolCalls": "Tool Calls",

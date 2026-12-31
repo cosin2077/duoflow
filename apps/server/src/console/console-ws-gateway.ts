@@ -411,17 +411,19 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
         return;
       }
       case "live_run.removed": {
+        const removedData = {
+          kind: "removed",
+          runId: event.runId,
+          conversationId: event.conversationId,
+          finalizedTrajectoryId: event.finalizedTrajectoryId,
+          ...(event.reason ? { reason: event.reason } : {}),
+        };
         if (conn.topics.has("live-runs")) {
           sendJson(conn.socket, {
             type: "event",
             topic: "live-runs",
             ts: event.ts,
-            data: {
-              kind: "removed",
-              runId: event.runId,
-              conversationId: event.conversationId,
-              finalizedTrajectoryId: event.finalizedTrajectoryId,
-            },
+            data: removedData,
           });
         }
         const runTopic = `live-run:${event.runId}`;
@@ -430,12 +432,7 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             type: "event",
             topic: runTopic,
             ts: event.ts,
-            data: {
-              kind: "removed",
-              runId: event.runId,
-              conversationId: event.conversationId,
-              finalizedTrajectoryId: event.finalizedTrajectoryId,
-            },
+            data: removedData,
           });
         }
       }

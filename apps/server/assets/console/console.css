@@ -9220,6 +9220,21 @@ h6.df-md-h {
   font-size: 12.5px;
 }
 
+.df-live-lost-banner {
+  margin: 12px 20px 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--border));
+  background: color-mix(in srgb, var(--amber) 10%, var(--bg-panel));
+  color: var(--text-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
 .df-live-steps-scroll {
   flex: 1;
   min-height: 0;

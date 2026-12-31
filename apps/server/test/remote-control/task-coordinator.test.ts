@@ -729,3 +729,191 @@ test("本地侧边栏正在运行同一会话时，远程 agent.run 等待其返
     [queued.task.taskId],
   );
 });
+
+test("P1: 连续两次 claimForClient 未 accept 时，mode=last（无 tabId）与 mode=session 保留 claim 作用域锁不重复认领", async () => {
+  const { store, endpoint, advance } = await memoryStore();
+  await store.upsertEndpoint(endpoint("tab-a", "doc-a"));
+
+  const t1 = await store.create({
+    action: "agent.run",
+    target: { clientId: "browser", conversation: { mode: "last" } },
+    input: { text: "last-1" },
+  });
+  const t2 = await store.create({
+    action: "agent.run",
+    target: { clientId: "browser", conversation: { mode: "last" } },
+    input: { text: "last-2" },
+  });
+
+  const first = await store.claimForClient("browser");
+  assert.deepEqual(
+    first.map((item) => item.task.taskId),
+    [t1.task.taskId],
+  );
+  // 未 accept 时第二次 WS claimForClient 与 HTTP claim 均不得把 t2 派发到同一个 tab-a
+  assert.deepEqual(await store.claimForClient("browser"), []);
+  assert.equal((await store.claim(endpoint("tab-a", "doc-a"))).task, null);
+  assert.equal((await store.get(t2.task.taskId))?.status, "queued");
+
+  // 无 target.clientId 的 mode=session 在 claimed 状态同样通过 claim.clientId 锁定同会话
+  const s1 = await store.create({
+    action: "agent.run",
+    target: { conversation: { mode: "session", sessionKey: "shared-sess" } },
+    input: { text: "sess-1" },
+  });
+  const s2 = await store.create({
+    action: "agent.run",
+    target: { clientId: "browser", conversation: { mode: "session", sessionKey: "shared-sess" } },
+    input: { text: "sess-2" },
+  });
+  const sessFirst = await store.claimForClient("browser");
+  assert.deepEqual(
+    sessFirst.map((item) => item.task.taskId),
+    [s1.task.taskId],
+  );
+  assert.deepEqual(await store.claimForClient("browser"), []);
+  assert.equal((await store.get(s2.task.taskId))?.status, "queued");
+
+  // claim 过期回收后可重新按 FIFO 认领 t1 与 s1
+  advance(31_000);
+  const reclaimed = await store.claimForClient("browser");
+  assert.deepEqual(
+    reclaimed.map((item) => item.task.taskId),
+    [t1.task.taskId, s1.task.taskId],
+  );
+});
+
+test("P2: 同 sessionKey / convId 队头指向离线 Tab 时，WS 与 HTTP 均保持 FIFO、不饿死无关队列且放行 agent.steer", async () => {
+  const { store, endpoint } = await memoryStore();
+  await store.upsertEndpoint(endpoint("tab-a", "doc-a"));
+
+  // 同 sessionKey：队头指向离线 Tab，后续指向在线 tab-a
+  const sessBlockedHead = await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "browser",
+      tabId: "offline",
+      conversation: { mode: "session", sessionKey: "same" },
+    },
+    input: { text: "sess-head-offline" },
+  });
+  const sessSecondOnline = await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "browser",
+      tabId: "tab-a",
+      conversation: { mode: "session", sessionKey: "same" },
+    },
+    input: { text: "sess-second-online" },
+  });
+  // 同 convId：队头指向离线 Tab，后续指向在线 tab-a
+  const convBlockedHead = await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "browser",
+      tabId: "offline",
+      conversation: { mode: "id", id: "conv-fifo" },
+    },
+    input: { text: "conv-head-offline" },
+  });
+  const convSecondOnline = await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "browser",
+      tabId: "tab-a",
+      conversation: { mode: "id", id: "conv-fifo" },
+    },
+    input: { text: "conv-second-online" },
+  });
+  // 无关 sessionKey（公平性验证）
+  const unrelatedSession = await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "browser",
+      tabId: "tab-a",
+      conversation: { mode: "session", sessionKey: "other" },
+    },
+    input: { text: "sess-other" },
+  });
+
+  // WS 路径：仅认领无关 session，blocked sessionKey 与 convId 的后续任务不得越位
+  const wsClaim = await store.claimForClient("browser");
+  assert.deepEqual(
+    wsClaim.map((item) => item.task.taskId),
+    [unrelatedSession.task.taskId],
+  );
+  assert.equal((await store.get(sessSecondOnline.task.taskId))?.status, "queued");
+  assert.equal((await store.get(convSecondOnline.task.taskId))?.status, "queued");
+
+  // HTTP 路径：同样不得跳过离线队头去认领 sessSecondOnline 或 convSecondOnline
+  assert.equal((await store.claim(endpoint("tab-a", "doc-a"))).task, null);
+
+  // HTTP 路径公平性：新提交的无关 session 任务可立即通过 HTTP claim 认领
+  const unrelatedHttp = await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "browser",
+      tabId: "tab-a",
+      conversation: { mode: "session", sessionKey: "other-http" },
+    },
+    input: { text: "sess-other-http" },
+  });
+  const httpFair = await store.claim(endpoint("tab-a", "doc-a"));
+  assert.equal(httpFair.task?.taskId, unrelatedHttp.task.taskId);
+
+  // agent.steer 即使同 sessionKey 队头阻塞，只要端点可插话也立即放行（WS 与 HTTP）
+  await store.upsertEndpoint({
+    ...endpoint("tab-a", "doc-a"),
+    tab: {
+      tabId: "tab-a",
+      host: "example.test",
+      url: "https://example.test/a",
+      state: "waiting_model",
+      activeConvId: "conv-fifo",
+    },
+  });
+  const steerWs = await store.create({
+    action: "agent.steer",
+    target: {
+      clientId: "browser",
+      tabId: "tab-a",
+      conversation: { mode: "session", sessionKey: "same" },
+    },
+    input: { text: "steer-ws" },
+  });
+  const wsSteerClaim = await store.claimForClient("browser");
+  assert.deepEqual(
+    wsSteerClaim.map((item) => item.task.taskId),
+    [steerWs.task.taskId],
+  );
+  const steerHttp = await store.create({
+    action: "agent.steer",
+    target: {
+      clientId: "browser",
+      tabId: "tab-a",
+      conversation: { mode: "id", id: "conv-fifo" },
+    },
+    input: { text: "steer-http" },
+  });
+  const httpSteerClaim = await store.claim({
+    ...endpoint("tab-a", "doc-a"),
+    tab: {
+      tabId: "tab-a",
+      host: "example.test",
+      url: "https://example.test/a",
+      state: "waiting_model",
+      activeConvId: "conv-fifo",
+    },
+  });
+  assert.equal(httpSteerClaim.task?.taskId, steerHttp.task.taskId);
+
+  // 离线 Tab 上线后，队头任务 sessBlockedHead 与 convBlockedHead 优先于后续任务被认领
+  await store.upsertEndpoint(endpoint("offline", "doc-offline"));
+  const headClaim = await store.claimForClient("browser");
+  assert.deepEqual(
+    headClaim.map((item) => item.task.taskId),
+    [sessBlockedHead.task.taskId, convBlockedHead.task.taskId],
+  );
+  assert.equal((await store.get(sessSecondOnline.task.taskId))?.status, "queued");
+  assert.equal((await store.get(convSecondOnline.task.taskId))?.status, "queued");
+});

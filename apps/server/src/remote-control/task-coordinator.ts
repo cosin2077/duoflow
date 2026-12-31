@@ -42,6 +42,7 @@ const SWEEP_INTERVAL_MS = 60 * 1000;
 const DEADLINE_STATUSES = new Set<RemoteTaskStatus>(["cancel_requested", "uncertain"]);
 
 type UnknownRecord = Record<string, unknown>;
+type CancelCommand = { taskId: string; executionToken: string; tabId: string };
 export interface RemoteTaskStoreOptions {
   readonly root: string;
   readonly repository?: RemoteTaskRepository;
@@ -478,12 +479,21 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   const isActiveTabState = (state: string): boolean => !NON_ACTIVE_TAB_STATES.has(state);
   const IN_FLIGHT_QUEUE_STATUSES = new Set<RemoteTaskStatus>([
     "claimed",
+    "opening",
     "dispatched",
     "running",
     "cancel_requested",
   ]);
 
-  const hasRunningTaskOnEndpoint = (endpoint: RemoteEndpoint): boolean => {
+  const endpointKey = (clientId: string, tabId: string): string => `${clientId}\0${tabId}`;
+
+  const hasRunningTaskOnEndpoint = (
+    endpoint: RemoteEndpoint,
+    runningEndpoints?: ReadonlySet<string>,
+  ): boolean => {
+    if (runningEndpoints) {
+      return runningEndpoints.has(endpointKey(endpoint.clientId, endpoint.tab.tabId));
+    }
     for (const candidate of tasks.values()) {
       if (
         candidate.action === "agent.steer" ||
@@ -501,87 +511,154 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     return false;
   };
 
-  const isEndpointSteerable = (endpoint: RemoteEndpoint): boolean =>
-    isActiveTabState(endpoint.tab.state) || hasRunningTaskOnEndpoint(endpoint);
+  const isEndpointSteerable = (
+    endpoint: RemoteEndpoint,
+    runningEndpoints?: ReadonlySet<string>,
+  ): boolean =>
+    isActiveTabState(endpoint.tab.state) || hasRunningTaskOnEndpoint(endpoint, runningEndpoints);
 
-  const conversationQueueKeys = (
-    task: Pick<
-      RemoteTask,
-      "taskId" | "action" | "target" | "resolvedClientId" | "resolvedTabId" | "resolvedConvId"
-    >,
-    endpoint?: RemoteEndpoint,
-  ): string[] => {
+  type QueueKeyTask = Pick<
+    RemoteTask,
+    | "taskId"
+    | "action"
+    | "target"
+    | "resolvedClientId"
+    | "resolvedTabId"
+    | "resolvedConvId"
+    | "claim"
+    | "execution"
+    | "opening"
+  >;
+
+  const conversationQueueKeys = (task: QueueKeyTask, endpoint?: RemoteEndpoint): string[] => {
     if (task.action === "agent.steer") return [];
     const keys = new Set<string>();
     const origin = task.taskId.startsWith("a2a_") ? "a2a" : "remote";
-    const clientScope = task.resolvedClientId || endpoint?.clientId || task.target.clientId || "*";
-    if (task.resolvedConvId) {
-      keys.add(`conv:${task.resolvedConvId}`);
+    const clientScope =
+      task.resolvedClientId ||
+      task.execution?.clientId ||
+      task.claim?.clientId ||
+      task.opening?.clientId ||
+      endpoint?.clientId ||
+      task.target.clientId ||
+      "*";
+    const resolvedConvId = task.resolvedConvId || task.execution?.convId || "";
+    if (resolvedConvId) {
+      keys.add(`conv:${resolvedConvId}`);
     }
     const conv = task.target.conversation;
     if (conv.mode === "id" && conv.id) {
       keys.add(`conv:${conv.id}`);
     } else if (conv.mode === "session" && conv.sessionKey) {
       keys.add(`session:${origin}:${clientScope}:${conv.sessionKey}`);
-    } else if (conv.mode === "last") {
+    } else if (conv.mode === "last" && task.action !== "tab.open_run") {
       const tabScope =
-        task.resolvedTabId || endpoint?.tab.tabId || task.target.tabId || task.target.host || "*";
+        task.resolvedTabId ||
+        task.execution?.tabId ||
+        task.claim?.tabId ||
+        task.opening?.tabId ||
+        endpoint?.tab.tabId ||
+        task.target.tabId ||
+        task.target.host ||
+        "*";
       keys.add(`last:${clientScope}:${tabScope}`);
     }
     return [...keys];
   };
 
-  const activeConversationLockKeys = (): Set<string> => {
-    const busy = new Set<string>();
-    for (const candidate of tasks.values()) {
-      if (
-        candidate.action === "agent.steer" ||
-        candidate.finishedAt !== null ||
-        !IN_FLIGHT_QUEUE_STATUSES.has(candidate.status)
-      ) {
-        continue;
-      }
-      for (const key of conversationQueueKeys(candidate)) {
-        busy.add(key);
+  const headOfLineBlockKeys = (task: QueueKeyTask): string[] => {
+    if (task.action === "agent.steer") return [];
+    const keys = new Set<string>();
+    const origin = task.taskId.startsWith("a2a_") ? "a2a" : "remote";
+    const clientScope =
+      task.resolvedClientId ||
+      task.execution?.clientId ||
+      task.claim?.clientId ||
+      task.opening?.clientId ||
+      task.target.clientId ||
+      "*";
+    const resolvedConvId = task.resolvedConvId || task.execution?.convId || "";
+    if (resolvedConvId) {
+      keys.add(`conv:${resolvedConvId}`);
+    }
+    const conv = task.target.conversation;
+    if (conv.mode === "id" && conv.id) {
+      keys.add(`conv:${conv.id}`);
+    } else if (conv.mode === "session" && conv.sessionKey) {
+      keys.add(`session:${origin}:${clientScope}:${conv.sessionKey}`);
+    } else if (conv.mode === "last" && task.action !== "tab.open_run") {
+      // Only a queued task pinned to a concrete tabId owns that tab's "last" FIFO queue;
+      // wildcard-tab "last" tasks must not starve unrelated tabs.
+      const concreteTabId =
+        task.resolvedTabId ||
+        task.execution?.tabId ||
+        task.claim?.tabId ||
+        task.opening?.tabId ||
+        task.target.tabId ||
+        "";
+      if (concreteTabId) {
+        keys.add(`last:${clientScope}:${concreteTabId}`);
       }
     }
-    return busy;
+    return [...keys];
   };
 
-  const latestFinishedAtForEndpoint = (endpoint: RemoteEndpoint, convId?: string): number => {
-    let latest = 0;
-    for (const candidate of tasks.values()) {
-      if (candidate.action === "agent.steer" || candidate.finishedAt === null) continue;
-      if (
-        convId &&
-        (candidate.resolvedConvId === convId ||
-          (candidate.target.conversation.mode === "id" &&
-            candidate.target.conversation.id === convId))
-      ) {
-        if (candidate.finishedAt > latest) latest = candidate.finishedAt;
-        continue;
+  const isConversationKeyBusy = (key: string, busyKeys: ReadonlySet<string>): boolean => {
+    if (busyKeys.has(key)) return true;
+    if (key.startsWith("session:")) {
+      const firstSep = key.indexOf(":", 8);
+      if (firstSep > 0) {
+        const secondSep = key.indexOf(":", firstSep + 1);
+        if (secondSep > firstSep + 1) {
+          const clientScope = key.slice(firstSep + 1, secondSep);
+          if (clientScope !== "*") {
+            if (busyKeys.has(`${key.slice(0, firstSep + 1)}*${key.slice(secondSep)}`)) {
+              return true;
+            }
+          }
+        }
       }
-      const taskClientId = candidate.resolvedClientId || candidate.execution?.clientId || "";
-      const taskTabId = candidate.resolvedTabId || candidate.execution?.tabId || "";
-      if (
-        taskClientId === endpoint.clientId &&
-        taskTabId === endpoint.tab.tabId &&
-        candidate.finishedAt > latest
-      ) {
-        latest = candidate.finishedAt;
+    } else if (key.startsWith("last:")) {
+      const sep = key.indexOf(":", 5);
+      if (sep > 5) {
+        const clientScope = key.slice(5, sep);
+        if (clientScope !== "*") {
+          if (busyKeys.has(`last:*${key.slice(sep)}`)) return true;
+        }
       }
     }
-    return latest;
+    return false;
+  };
+
+  interface ClaimScanState {
+    readonly busyKeys: Set<string>;
+    readonly runningEndpoints: Set<string>;
+    readonly latestFinishedAtByEndpoint: Map<string, number>;
+    readonly latestFinishedAtByConv: Map<string, number>;
+    readonly readyQueued: RemoteTask[];
+    readonly allQueued: RemoteTask[];
+    readonly cancelCommands: CancelCommand[];
+  }
+
+  const latestFinishedAtFromScan = (
+    scan: ClaimScanState,
+    endpoint: RemoteEndpoint,
+    convId?: string,
+  ): number => {
+    const byEndpoint =
+      scan.latestFinishedAtByEndpoint.get(endpointKey(endpoint.clientId, endpoint.tab.tabId)) ?? 0;
+    const byConv = convId ? (scan.latestFinishedAtByConv.get(convId) ?? 0) : 0;
+    return byConv > byEndpoint ? byConv : byEndpoint;
   };
 
   const isCandidateConversationBusy = (
     candidate: RemoteTask,
     endpoint: RemoteEndpoint,
-    busyKeys: ReadonlySet<string>,
+    scan: ClaimScanState,
   ): boolean => {
     if (candidate.action === "agent.steer") return false;
     const candidateKeys = conversationQueueKeys(candidate, endpoint);
-    if (candidateKeys.some((key) => busyKeys.has(key))) return true;
+    if (candidateKeys.some((key) => isConversationKeyBusy(key, scan.busyKeys))) return true;
     // Also respect an active non-remote (e.g. Side Panel) run on the exact same conversation/tab,
     // ignoring stale pre-completion endpoint snapshots captured before our last finished task.
     if (candidate.action === "agent.run" && isActiveTabState(endpoint.tab.state)) {
@@ -591,7 +668,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       const sameLastTab = candidate.target.conversation.mode === "last";
       if (
         (sameConv || sameLastTab) &&
-        endpoint.updatedAt > latestFinishedAtForEndpoint(endpoint, targetConvId || undefined)
+        endpoint.updatedAt > latestFinishedAtFromScan(scan, endpoint, targetConvId || undefined)
       ) {
         return true;
       }
@@ -602,6 +679,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   const taskMatchesEndpoint = (
     task: Pick<RemoteTask, "action" | "target" | "taskId">,
     endpoint: RemoteEndpoint,
+    runningEndpoints?: ReadonlySet<string>,
   ): boolean => {
     if (task.taskId.startsWith("a2a_") && endpoint.a2aVersion !== "1.0") return false;
     if (task.target.clientId && task.target.clientId !== endpoint.clientId) return false;
@@ -609,12 +687,16 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     if (isRemoteAgentTabId(endpoint.tab.tabId)) {
       if (task.action === "tab.open_run") return true;
       if (!isRemoteAgentTabId(task.target.tabId)) return false;
-      if (task.action === "agent.steer" && !isEndpointSteerable(endpoint)) return false;
+      if (task.action === "agent.steer" && !isEndpointSteerable(endpoint, runningEndpoints)) {
+        return false;
+      }
       return true;
     }
     if (task.action === "tab.open_run") return true;
     if (task.target.host && task.target.host !== endpoint.tab.host) return false;
-    if (task.action === "agent.steer" && !isEndpointSteerable(endpoint)) return false;
+    if (task.action === "agent.steer" && !isEndpointSteerable(endpoint, runningEndpoints)) {
+      return false;
+    }
     return true;
   };
 
@@ -762,17 +844,115 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     await sweepLocked();
   };
 
-  // claim 专用：只回收已过期的 claim，命中才 clone/persist。
-  const releaseExpiredClaimsLocked = async (): Promise<void> => {
-    const timestamp = now();
-    for (const task of [...tasks.values()]) {
-      if (task.status !== "claimed" || !task.claim || timestamp < task.claim.expiresAt) continue;
-      const next = cloneTask(task);
+  // 单次全表扫描同时完成：过期 claim 回收、活跃会话锁、运行端点索引、最近完成时间索引、
+  // 可认领候选队列与待取消指令提取，避免串行 claim 热路径出现 O(Q * E * N) 重复全表扫描。
+  const prepareClaimScanLocked = async (
+    timestamp: number,
+    options?: {
+      readonly collectAllQueued?: boolean;
+      readonly cancelFilter?: { readonly clientId: string; readonly tabId?: string };
+    },
+  ): Promise<ClaimScanState> => {
+    const busyKeys = new Set<string>();
+    const runningEndpoints = new Set<string>();
+    const latestFinishedAtByEndpoint = new Map<string, number>();
+    const latestFinishedAtByConv = new Map<string, number>();
+    const readyQueued: RemoteTask[] = [];
+    const allQueued: RemoteTask[] = [];
+    const cancelCommands: CancelCommand[] = [];
+    const expiredClaims: RemoteTask[] = [];
+
+    const recordLatestFinished = (map: Map<string, number>, key: string, finishedAt: number) => {
+      if (!key) return;
+      const prev = map.get(key) ?? 0;
+      if (finishedAt > prev) map.set(key, finishedAt);
+    };
+
+    for (const task of tasks.values()) {
+      if (task.status === "claimed" && task.claim && timestamp >= task.claim.expiresAt) {
+        expiredClaims.push(task);
+        continue;
+      }
+      if (task.finishedAt !== null) {
+        if (task.action !== "agent.steer") {
+          const taskClientId = task.resolvedClientId || task.execution?.clientId || "";
+          const taskTabId = task.resolvedTabId || task.execution?.tabId || "";
+          if (taskClientId && taskTabId) {
+            recordLatestFinished(
+              latestFinishedAtByEndpoint,
+              endpointKey(taskClientId, taskTabId),
+              task.finishedAt,
+            );
+          }
+          if (task.resolvedConvId) {
+            recordLatestFinished(latestFinishedAtByConv, task.resolvedConvId, task.finishedAt);
+          }
+          if (task.target.conversation.mode === "id" && task.target.conversation.id) {
+            recordLatestFinished(
+              latestFinishedAtByConv,
+              task.target.conversation.id,
+              task.finishedAt,
+            );
+          }
+        }
+        continue;
+      }
+      if (task.status === "queued") {
+        if (options?.collectAllQueued) allQueued.push(task);
+        if (!task.execution && timestamp >= (task.notBefore ?? 0) && timestamp < task.expiresAt) {
+          readyQueued.push(task);
+        }
+        continue;
+      }
+      if (
+        task.status === "cancel_requested" &&
+        task.execution &&
+        options?.cancelFilter &&
+        task.execution.clientId === options.cancelFilter.clientId &&
+        (!options.cancelFilter.tabId || task.execution.tabId === options.cancelFilter.tabId)
+      ) {
+        cancelCommands.push({
+          taskId: task.taskId,
+          executionToken: task.execution.token,
+          tabId: task.execution.tabId,
+        });
+      }
+      if (task.action !== "agent.steer" && IN_FLIGHT_QUEUE_STATUSES.has(task.status)) {
+        for (const key of conversationQueueKeys(task)) {
+          busyKeys.add(key);
+        }
+        if (task.status === "running") {
+          const taskClientId = task.resolvedClientId || task.execution?.clientId || "";
+          const taskTabId = task.resolvedTabId || task.execution?.tabId || "";
+          if (taskClientId && taskTabId) {
+            runningEndpoints.add(endpointKey(taskClientId, taskTabId));
+          }
+        }
+      }
+    }
+
+    for (const expired of expiredClaims) {
+      const next = cloneTask(expired);
       enterState(next, "queued", timestamp);
       Object.assign(next, { claim: null, updatedAt: timestamp });
       await persist(next);
       tasks.set(next.taskId, next);
+      if (options?.collectAllQueued) allQueued.push(next);
+      if (!next.execution && timestamp >= (next.notBefore ?? 0) && timestamp < next.expiresAt) {
+        readyQueued.push(next);
+      }
     }
+
+    readyQueued.sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId));
+    return {
+      busyKeys,
+      runningEndpoints,
+      latestFinishedAtByEndpoint,
+      latestFinishedAtByConv,
+      readyQueued,
+      allQueued,
+      cancelCommands,
+    };
   };
 
   const sweepTimer = setInterval(() => {
@@ -1019,45 +1199,53 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       const poll = registry.begin(endpoint, signal);
       try {
         if (!registry.closed() && !poll.signal.aborted) {
-          const claimed = await serialize(async () => {
+          const result = await serialize(async () => {
             if (registry.closed() || poll.signal.aborted) return null;
             await sweepIfDueLocked();
-            // 短轮询是唯一依赖"刚刚过期"的入口：过期 claim 必须在这里就地回收，
-            // 否则认领要等下一次定时 sweep 才放行。只改命中的任务，不做全量扫描。
-            await releaseExpiredClaimsLocked();
-            for (const queued of [...tasks.values()].filter(
-              (candidate) => candidate.status === "queued",
-            )) {
+            const timestamp = now();
+            // 单次扫描回收过期 claim 并构建会话锁、运行端点与排队候选视图。
+            const scan = await prepareClaimScanLocked(timestamp, {
+              collectAllQueued: true,
+              ...(registerOnly
+                ? {}
+                : { cancelFilter: { clientId: endpoint.clientId, tabId: endpoint.tab.tabId } }),
+            });
+            const knownEndpoints = registry.all();
+            for (const queued of scan.allQueued) {
               const blockedReason =
-                queued.notBefore && queued.notBefore > now()
+                queued.notBefore && queued.notBefore > timestamp
                   ? "scheduled"
-                  : registry.all().some((known) => taskMatchesEndpoint(queued, known))
+                  : knownEndpoints.some((known) =>
+                        taskMatchesEndpoint(queued, known, scan.runningEndpoints),
+                      )
                     ? ""
                     : "waiting_target";
               if (queued.blockedReason === blockedReason) continue;
               const refreshed = cloneTask(queued);
-              Object.assign(refreshed, { blockedReason, updatedAt: now() });
+              Object.assign(refreshed, { blockedReason, updatedAt: timestamp });
               await persist(refreshed);
               tasks.set(refreshed.taskId, refreshed);
             }
-            if (registerOnly) return null;
-            const timestamp = now();
-            const busyKeys = activeConversationLockKeys();
-            const task = [...tasks.values()]
-              .filter(
-                (candidate) =>
-                  candidate.status === "queued" &&
-                  !candidate.execution &&
-                  // sweep 现在最多每 60s 跑一次，过期的排队任务可能还留在 queued 上。
-                  // 在这里挡掉，认领语义才不受 sweep 降频影响。
-                  timestamp >= (candidate.notBefore ?? 0) &&
-                  timestamp < candidate.expiresAt &&
-                  taskMatchesEndpoint(candidate, endpoint) &&
-                  !isCandidateConversationBusy(candidate, endpoint, busyKeys),
-              )
-              .sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId))[0];
-            if (!task) return null;
-            const next = cloneTask(task);
+            if (registerOnly) return { task: null, claimToken: "", cancelCommands: [] };
+            let selected: RemoteTask | null = null;
+            for (const candidate of scan.readyQueued) {
+              if (
+                taskMatchesEndpoint(candidate, endpoint, scan.runningEndpoints) &&
+                !isCandidateConversationBusy(candidate, endpoint, scan)
+              ) {
+                selected = candidate;
+                break;
+              }
+              // 同会话 / 同 sessionKey 队头 FIFO 保序：不可在当前端点执行的队头任务
+              // 仍保留其队列锁，阻止同队列后续任务越位抢跑，同时不阻塞无关会话。
+              for (const key of headOfLineBlockKeys(candidate)) {
+                scan.busyKeys.add(key);
+              }
+            }
+            if (!selected) {
+              return { task: null, claimToken: "", cancelCommands: scan.cancelCommands };
+            }
+            const next = cloneTask(selected);
             const claimToken = randomId("claim");
             enterState(next, "claimed", timestamp);
             next.blockedReason = "";
@@ -1072,24 +1260,16 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
             next.updatedAt = timestamp;
             await persist(next);
             tasks.set(next.taskId, next);
-            return { task: exposeTask(next), claimToken };
+            return {
+              task: exposeTask(next),
+              claimToken,
+              cancelCommands: scan.cancelCommands,
+            };
           });
-          if (registry.closed() || poll.signal.aborted)
+          if (registry.closed() || poll.signal.aborted || !result)
             return { task: null, claimToken: "", cancelCommands: [] };
           if (registerOnly) return { task: null, claimToken: "", cancelCommands: [] };
-          const cancelCommands = [...tasks.values()]
-            .filter(
-              (task): task is RemoteTask & { execution: RemoteExecution } =>
-                task.status === "cancel_requested" &&
-                task.execution?.clientId === endpoint.clientId &&
-                task.execution.tabId === endpoint.tab.tabId,
-            )
-            .map((task) => ({
-              taskId: task.taskId,
-              executionToken: task.execution.token,
-              tabId: task.execution.tabId,
-            }));
-          return { ...(claimed ?? { task: null, claimToken: "" }), cancelCommands };
+          return result;
         }
         return { task: null, claimToken: "", cancelCommands: [] };
       } finally {
@@ -1634,28 +1814,25 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       return serialize(async () => {
         if (registry.closed()) return [];
         await sweepIfDueLocked();
-        await releaseExpiredClaimsLocked();
         const clientEndpoints = registry.all().filter((endpoint) => endpoint.clientId === clientId);
         if (clientEndpoints.length === 0) return [];
-        const claimed: Array<{ task: PublicRemoteTask; claimToken: string }> = [];
         const timestamp = now();
-        const busyKeys = activeConversationLockKeys();
-        const candidates = [...tasks.values()]
-          .filter(
-            (candidate) =>
-              candidate.status === "queued" &&
-              !candidate.execution &&
-              timestamp >= (candidate.notBefore ?? 0) &&
-              timestamp < candidate.expiresAt,
-          )
-          .sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId));
-        for (const candidate of candidates) {
+        const scan = await prepareClaimScanLocked(timestamp);
+        const claimed: Array<{ task: PublicRemoteTask; claimToken: string }> = [];
+        for (const candidate of scan.readyQueued) {
           const endpoint = clientEndpoints.find(
             (ep) =>
-              taskMatchesEndpoint(candidate, ep) &&
-              !isCandidateConversationBusy(candidate, ep, busyKeys),
+              taskMatchesEndpoint(candidate, ep, scan.runningEndpoints) &&
+              !isCandidateConversationBusy(candidate, ep, scan),
           );
-          if (!endpoint) continue;
+          if (!endpoint) {
+            // 同会话 / 同 sessionKey 队头 FIFO 保序：不可认领的队头保留其队列锁，
+            // 阻止同队列后续任务越位执行，同时不阻塞无关会话或 agent.steer。
+            for (const key of headOfLineBlockKeys(candidate)) {
+              scan.busyKeys.add(key);
+            }
+            continue;
+          }
           const next = cloneTask(candidate);
           const claimToken = randomId("claim");
           enterState(next, "claimed", timestamp);
@@ -1672,7 +1849,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           await persist(next);
           tasks.set(next.taskId, next);
           for (const key of conversationQueueKeys(next, endpoint)) {
-            busyKeys.add(key);
+            scan.busyKeys.add(key);
           }
           claimed.push({ task: exposeTask(next), claimToken });
         }
@@ -1681,16 +1858,17 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     },
     async cancelCommandsForClient(clientId) {
       await initialize();
-      return [...tasks.values()]
-        .filter(
-          (task): task is RemoteTask & { execution: RemoteExecution } =>
-            task.status === "cancel_requested" && task.execution?.clientId === clientId,
-        )
-        .map((task) => ({
-          taskId: task.taskId,
-          executionToken: task.execution.token,
-          tabId: task.execution.tabId,
-        }));
+      const commands: CancelCommand[] = [];
+      for (const task of tasks.values()) {
+        if (task.status === "cancel_requested" && task.execution?.clientId === clientId) {
+          commands.push({
+            taskId: task.taskId,
+            executionToken: task.execution.token,
+            tabId: task.execution.tabId,
+          });
+        }
+      }
+      return commands;
     },
     async emitDelta(taskId, executionToken, delta) {
       await initialize();
