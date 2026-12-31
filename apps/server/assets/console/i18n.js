@@ -454,6 +454,7 @@ const DICT = {
     "traj.aborted": "已中止",
     "traj.issuesOnly": "仅看异常",
     "traj.emptyShort": "暂无轨迹",
+    "traj.emptyArchivedShort": "暂无已归档轨迹",
     "traj.emptyTitle": "尚未收到运行轨迹",
     "traj.emptyHint":
       "在 DuoFlow 扩展中开启轨迹上传并执行 Agent 任务后，完整调用链与诊断指标会保存在此。",
@@ -1397,6 +1398,7 @@ const DICT = {
     "traj.aborted": "Aborted",
     "traj.issuesOnly": "Issues only",
     "traj.emptyShort": "No traces yet",
+    "traj.emptyArchivedShort": "No archived traces yet",
     "traj.emptyTitle": "No trajectories uploaded yet",
     "traj.emptyHint":
       "Enable trajectory upload in the DuoFlow extension to inspect full runs, tool calls, and token metrics.",

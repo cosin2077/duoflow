@@ -85,6 +85,8 @@ export interface RemoteTask {
   parentTaskId?: string;
   /** Only accepted from the execution owner. Kept off the strict v1 wire format. */
   runProgress?: { revision: number; state: "working" | "approval" | "paused" | "uncertain" };
+  /** Monotonic enqueue sequence for deterministic FIFO ordering within the same millisecond. */
+  queueSeq?: number;
   createdAt: number;
   updatedAt: number;
   expiresAt: number;
@@ -99,6 +101,7 @@ export type PublicRemoteTask = Omit<
   | "controllerId"
   | "parentTaskId"
   | "runProgress"
+  | "queueSeq"
   | "claim"
   | "execution"
 > & {

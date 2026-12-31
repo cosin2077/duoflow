@@ -53,6 +53,7 @@ const taskSchema = z.object({
       state: z.enum(["working", "approval", "paused", "uncertain"]),
     })
     .optional(),
+  queueSeq: z.number().int().nonnegative().optional(),
   claim: z
     .object({
       token: z.string().min(1),

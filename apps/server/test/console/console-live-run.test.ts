@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { type ConsoleBusEvent, createConsoleEventBus } from "../../src/console/console-events.js";
 import type { EvalJobStore } from "../../src/evals/job-store.js";
 import type { RemoteTaskStore } from "../../src/remote-control/task-coordinator.js";
@@ -41,6 +44,22 @@ function createFakeElement(id = ""): FakeElement {
   const attrs = new Map<string, string>();
   const classes = new Set<string>();
   const children = new Map<string, FakeElement>();
+  let elapsedNodes: FakeElement[] = [];
+
+  const syncElapsedNodes = (nextHtml: string) => {
+    elapsedNodes = [];
+    const matches = [
+      ...nextHtml.matchAll(/<([a-z]+)([^>]*?)data-live-elapsed-start="(\d+)"[^>]*>([^<]*)<\/\1>/g),
+    ];
+    for (const m of matches) {
+      const idMatch = m[2]?.match(/id="([^"]+)"/);
+      const node = createFakeElement(idMatch?.[1] ?? "");
+      node.setAttribute("data-live-elapsed-start", m[3] ?? "");
+      node.textContent = m[4] ?? "";
+      elapsedNodes.push(node);
+    }
+  };
+
   const el: FakeElement = {
     id,
     isConnected: true,
@@ -72,6 +91,7 @@ function createFakeElement(id = ""): FakeElement {
     set innerHTML(next: string) {
       html = String(next);
       renderCount += 1;
+      syncElapsedNodes(html);
       // Refresh interactive button stubs when pane HTML updates
       if (id === "tr-inspector-pane") {
         children.delete("#tr-live-retry");
@@ -97,6 +117,13 @@ function createFakeElement(id = ""): FakeElement {
       return children.get(selector) ?? null;
     },
     querySelectorAll(selector: string) {
+      if (selector === "[data-live-elapsed-start]") {
+        const collected: FakeElement[] = [...elapsedNodes];
+        for (const child of children.values()) {
+          collected.push(...child.querySelectorAll(selector));
+        }
+        return collected;
+      }
       if (selector === "[data-live-run-id]") {
         const matches = [...html.matchAll(/data-live-run-id="([^"]+)"/g)];
         return matches.map((m) => {
@@ -427,4 +454,377 @@ test("Console view-trajectories: 超时失联退出 running 并支持自动/手�
   assert.doesNotMatch(paneEl.innerHTML, /df-live-lost-banner/, "命中归档轨迹后应退出失联横幅");
   assert.match(paneEl.innerHTML, /df-live-finalized-banner/, "应显示可跳转归档轨迹横幅");
   assert.match(paneEl.innerHTML, /id="tr-open-finalized"/);
+});
+
+test("Console view-trajectories: 断连清空服务端缓存重连后同 step.id 权威替换旧步骤，且保留正常连接增量去重", async (t) => {
+  const prevDoc = (globalThis as Record<string, unknown>).document;
+  const prevWin = (globalThis as Record<string, unknown>).window;
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevHtmlEl = (globalThis as Record<string, unknown>).HTMLElement;
+
+  Object.assign(globalThis, {
+    document: {
+      querySelector: () => null,
+      getElementById: () => null,
+      activeElement: null,
+      documentElement: { lang: "zh-CN" },
+    },
+    window: {
+      location: { pathname: "/duoflow/console", protocol: "http:", host: "127.0.0.1:8787" },
+      innerWidth: 390,
+      matchMedia: () => ({ matches: true, addEventListener() {} }),
+    },
+    CSS: { escape: (s: string) => s },
+    HTMLElement: class {},
+  });
+  t.after(() => {
+    if (prevDoc === undefined) Reflect.deleteProperty(globalThis, "document");
+    else (globalThis as Record<string, unknown>).document = prevDoc;
+    if (prevWin === undefined) Reflect.deleteProperty(globalThis, "window");
+    else (globalThis as Record<string, unknown>).window = prevWin;
+    if (prevCss === undefined) Reflect.deleteProperty(globalThis, "CSS");
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+    if (prevHtmlEl === undefined) Reflect.deleteProperty(globalThis, "HTMLElement");
+    else (globalThis as Record<string, unknown>).HTMLElement = prevHtmlEl;
+  });
+
+  const asset = (name: string) =>
+    import(new URL(`../../assets/console/${name}.js`, import.meta.url).href);
+  const view = await asset("view-trajectories");
+  const { api } = await asset("api");
+  const { consoleWs } = await asset("ws-client");
+
+  const topicHandlers = new Map<string, Set<(ev: unknown) => void>>();
+  const origSubscribe = consoleWs.subscribe.bind(consoleWs);
+  const origGetLiveRun = api.getLiveRun;
+  consoleWs.subscribe = (topic: string, handler: (ev: unknown) => void) => {
+    let set = topicHandlers.get(topic);
+    if (!set) {
+      set = new Set();
+      topicHandlers.set(topic, set);
+    }
+    set.add(handler);
+    return () => {
+      set?.delete(handler);
+      if (set?.size === 0) topicHandlers.delete(topic);
+    };
+  };
+
+  let httpLiveRunResponse: Record<string, unknown> | null = null;
+  api.getLiveRun = async () => {
+    if (!httpLiveRunResponse) {
+      const err = new Error("Not found") as Error & { status?: number };
+      err.status = 404;
+      throw err;
+    }
+    return { ok: true, run: httpLiveRunResponse };
+  };
+
+  t.after(() => {
+    view.resetTrajectoriesState();
+    consoleWs.subscribe = origSubscribe;
+    api.getLiveRun = origGetLiveRun;
+  });
+
+  const emitDetail = (runId: string, ev: Record<string, unknown>) => {
+    for (const fn of topicHandlers.get(`live-run:${runId}`) ?? []) {
+      fn(ev);
+    }
+  };
+
+  // 用真实服务端 ConsoleEventBus 驱动完整“清空缓存 -> 失联 -> 同 run_B 新一轮缓存”链路
+  let clock = 2_000_000;
+  const bus = createConsoleEventBus({
+    remote: { subscribe: () => () => {} } as unknown as RemoteTaskStore,
+    evalJobs: { subscribe: () => () => {} } as unknown as EvalJobStore,
+    now: () => clock,
+  });
+  t.after(() => bus.shutdown());
+
+  const container = createFakeElement("df-view");
+  container.dataset.view = "trajectories";
+  const splitRoot = createFakeElement("tr-split-root");
+  const listEl = createFakeElement("tr-list-scroll");
+  const paneEl = createFakeElement("tr-inspector-pane");
+  const countEl = createFakeElement("tr-list-count");
+  container.registerChild("#tr-split-root", splitRoot);
+  container.registerChild("#tr-list-scroll", listEl);
+  container.registerChild("#tr-inspector-pane", paneEl);
+  container.registerChild("#tr-list-count", countEl);
+
+  const runId = "run_B";
+  bus.ingestLiveTelemetry("ext:uuid", "Chrome", [
+    {
+      runId,
+      conversationId: "conv_B",
+      title: "Run B",
+      eventType: "run.start",
+      ts: clock,
+      data: { prompt: "Initial prompt" },
+    },
+  ]);
+
+  const initialDetail = bus.getLiveRun(runId);
+  assert.ok(initialDetail);
+  httpLiveRunResponse = initialDetail as unknown as Record<string, unknown>;
+  const ctx = {
+    trajectories: [] as Array<Record<string, unknown>>,
+    liveRuns: bus.listLiveRuns() as unknown as Array<Record<string, unknown>>,
+    clients: [],
+    allClients: [],
+  };
+
+  view.renderTrajectoriesView(container, ctx, { isPoll: true });
+  // 没有归档但有直播时应显示“暂无已归档轨迹 / No archived traces yet”而非“暂无轨迹 / No traces yet”
+  assert.match(listEl.innerHTML, />(暂无已归档轨迹|No archived traces yet)</);
+  assert.doesNotMatch(listEl.innerHTML, />(暂无轨迹|No traces yet)</);
+
+  const row = listEl.querySelector(`[data-live-run-id="${runId}"]`);
+  assert.ok(row);
+  row.click();
+  emitDetail(runId, { kind: "snapshot", run: initialDetail as unknown as Record<string, unknown> });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.match(paneEl.innerHTML, /run\.start/);
+  assert.match(paneEl.innerHTML, /df-live-inspector-stats/);
+
+  // 1. 看板断连 -> 服务端 clearUnwatchedRuns 清空内存缓存 -> 重连收到空快照进入失联
+  bus.clearUnwatchedRuns();
+  assert.equal(bus.listLiveRuns().length, 0);
+  httpLiveRunResponse = null;
+  ctx.liveRuns = [];
+  view.handleLiveRunEventFromWs({ kind: "snapshot", runs: [] }, ctx);
+  assert.match(paneEl.innerHTML, /df-live-lost-banner/);
+  assert.match(listEl.innerHTML, />(暂无轨迹|No traces yet)</, "无直播且无归档时应显示暂无轨迹");
+
+  // 2. 扩展继续推送同 run_B 的 model.response (240 tok)：服务端重建缓存，step.id 仍为 run_B:1
+  clock += 5_000;
+  const busEvents: ConsoleBusEvent[] = [];
+  const unsubBus = bus.subscribe((ev) => busEvents.push(ev));
+  bus.ingestLiveTelemetry("ext:uuid", "Chrome", [
+    {
+      runId,
+      conversationId: "conv_B",
+      title: "Run B",
+      eventType: "model.response",
+      ts: clock,
+      model: "gpt-5.4",
+      data: { totalTokens: 240, durationMs: 320 },
+    },
+  ]);
+  unsubBus();
+
+  const updatedEv = busEvents.find(
+    (ev): ev is Extract<ConsoleBusEvent, { type: "live_run.updated" }> =>
+      ev.type === "live_run.updated" && ev.run.runId === runId,
+  );
+  assert.ok(updatedEv?.step);
+  assert.equal(updatedEv.step.id, "run_B:1");
+  assert.equal(updatedEv.step.eventType, "model.response");
+
+  httpLiveRunResponse = bus.getLiveRun(runId) as unknown as Record<string, unknown>;
+  ctx.liveRuns = bus.listLiveRuns() as unknown as Array<Record<string, unknown>>;
+  paneEl.resetRenderCount();
+  view.handleLiveRunEventFromWs({ kind: "updated", run: updatedEv.run }, ctx);
+  emitDetail(runId, { kind: "updated", run: updatedEv.run, step: updatedEv.step });
+
+  assert.equal(paneEl.renderCount, 1, "同 run_B 重建缓存推送单步应仅重绘一次详情");
+  assert.match(paneEl.innerHTML, /df-pill-green">(Running|运行中)</);
+  assert.match(paneEl.innerHTML, /240/);
+  assert.match(paneEl.innerHTML, /model\.response/, "UI 必须显示新一轮缓存的 model.response 步骤");
+  assert.doesNotMatch(paneEl.innerHTML, /run\.start/, "不得串入断连前旧缓存的 run.start 步骤");
+
+  // 3. 验证“摘要先到、详情快照后到”的替换链路（同样使用碰撞 step.id = run_B:1）
+  bus.clearUnwatchedRuns();
+  httpLiveRunResponse = null;
+  ctx.liveRuns = [];
+  view.handleLiveRunEventFromWs({ kind: "snapshot", runs: [] }, ctx);
+  assert.match(paneEl.innerHTML, /df-live-lost-banner/);
+
+  clock += 5_000;
+  bus.ingestLiveTelemetry("ext:uuid", "Chrome", [
+    {
+      runId,
+      conversationId: "conv_B",
+      title: "Run B",
+      eventType: "tool.call",
+      ts: clock,
+      data: { name: "read_dom", argsPreview: '{"selector":"main"}' },
+    },
+  ]);
+  const authoritativeRun = bus.getLiveRun(runId);
+  assert.ok(authoritativeRun);
+  assert.equal(authoritativeRun.steps[0]?.id, "run_B:1");
+  httpLiveRunResponse = authoritativeRun as unknown as Record<string, unknown>;
+  ctx.liveRuns = bus.listLiveRuns() as unknown as Array<Record<string, unknown>>;
+
+  // 摘要 live-runs snapshot 先到，随后异步 GET 返回权威详情
+  view.handleLiveRunEventFromWs({ kind: "snapshot", runs: ctx.liveRuns }, ctx);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.match(paneEl.innerHTML, /tool\.call/);
+  assert.match(paneEl.innerHTML, /read_dom/);
+  assert.doesNotMatch(paneEl.innerHTML, /model\.response/, "摘要先到后权威详情必须替换旧缓存步骤");
+
+  // 4. 正常连接期间重复推送完全相同的步骤应被去重（0 次额外重绘）
+  paneEl.resetRenderCount();
+  emitDetail(runId, {
+    kind: "updated",
+    run: bus.listLiveRuns()[0] as unknown as Record<string, unknown>,
+    step: authoritativeRun.steps[0] as unknown as Record<string, unknown>,
+  });
+  assert.equal(paneEl.renderCount, 0, "正常连接下完全相同的步骤重放应被去重且不重绘");
+});
+
+test("Console view-trajectories: 单一定时器同步更新列表与详情计时文本且不触发整页重绘，390px CSS 允许操作栏换行并显示实时指标", async (t) => {
+  const prevDoc = (globalThis as Record<string, unknown>).document;
+  const prevWin = (globalThis as Record<string, unknown>).window;
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevHtmlEl = (globalThis as Record<string, unknown>).HTMLElement;
+  const origSetInterval = globalThis.setInterval;
+  const origClearInterval = globalThis.clearInterval;
+
+  const intervals = new Map<number, () => void>();
+  let nextTimerId = 1;
+  (globalThis as Record<string, unknown>).setInterval = (fn: () => void) => {
+    const id = nextTimerId++;
+    intervals.set(id, fn);
+    return id;
+  };
+  (globalThis as Record<string, unknown>).clearInterval = (id: number) => {
+    intervals.delete(id);
+  };
+
+  Object.assign(globalThis, {
+    document: {
+      querySelector: () => null,
+      getElementById: () => null,
+      activeElement: null,
+      documentElement: { lang: "zh-CN" },
+    },
+    window: {
+      location: { pathname: "/duoflow/console", protocol: "http:", host: "127.0.0.1:8787" },
+      innerWidth: 390,
+      matchMedia: () => ({ matches: true, addEventListener() {} }),
+    },
+    CSS: { escape: (s: string) => s },
+    HTMLElement: class {},
+  });
+  t.after(() => {
+    globalThis.setInterval = origSetInterval;
+    globalThis.clearInterval = origClearInterval;
+    if (prevDoc === undefined) Reflect.deleteProperty(globalThis, "document");
+    else (globalThis as Record<string, unknown>).document = prevDoc;
+    if (prevWin === undefined) Reflect.deleteProperty(globalThis, "window");
+    else (globalThis as Record<string, unknown>).window = prevWin;
+    if (prevCss === undefined) Reflect.deleteProperty(globalThis, "CSS");
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+    if (prevHtmlEl === undefined) Reflect.deleteProperty(globalThis, "HTMLElement");
+    else (globalThis as Record<string, unknown>).HTMLElement = prevHtmlEl;
+  });
+
+  const asset = (name: string) =>
+    import(new URL(`../../assets/console/${name}.js`, import.meta.url).href);
+  const view = await asset("view-trajectories");
+  const { api } = await asset("api");
+  const { consoleWs } = await asset("ws-client");
+
+  const origSubscribe = consoleWs.subscribe.bind(consoleWs);
+  const origGetLiveRun = api.getLiveRun;
+  consoleWs.subscribe = () => () => {};
+  const startedAt = Date.now() - 91_000;
+  const liveRun = {
+    runId: "run_clock_1",
+    revision: 1,
+    conversationId: "conv_clock_1",
+    clientId: "ext:uuid",
+    clientName: "Chrome",
+    title: "Clock sync test",
+    origin: "https://example.com",
+    siteUrl: "https://example.com/",
+    model: "gpt-5.4",
+    mode: "autonomous",
+    source: "user",
+    extensionVersion: "0.101.29",
+    status: "running",
+    startedAt,
+    updatedAt: startedAt + 91_000,
+    endedAt: null,
+    durationMs: 91_000,
+    modelCalls: 1,
+    toolCalls: 1,
+    toolFailureCount: 0,
+    totalTokens: 240,
+    stepCount: 1,
+    lastStepSummary: "运行中",
+    finalizedTrajectoryId: null,
+    steps: [{ id: "run_clock_1:1", eventType: "run.start", ts: startedAt }],
+  };
+  api.getLiveRun = async () => ({ ok: true, run: liveRun });
+
+  t.after(() => {
+    view.resetTrajectoriesState();
+    consoleWs.subscribe = origSubscribe;
+    api.getLiveRun = origGetLiveRun;
+  });
+
+  const container = createFakeElement("df-view");
+  container.dataset.view = "trajectories";
+  const splitRoot = createFakeElement("tr-split-root");
+  const listEl = createFakeElement("tr-list-scroll");
+  const paneEl = createFakeElement("tr-inspector-pane");
+  const countEl = createFakeElement("tr-list-count");
+  container.registerChild("#tr-split-root", splitRoot);
+  container.registerChild("#tr-list-scroll", listEl);
+  container.registerChild("#tr-inspector-pane", paneEl);
+  container.registerChild("#tr-list-count", countEl);
+
+  const ctx = {
+    trajectories: [] as Array<Record<string, unknown>>,
+    liveRuns: [liveRun],
+    clients: [],
+    allClients: [],
+  };
+
+  view.renderTrajectoriesView(container, ctx, { isPoll: true });
+  assert.equal(intervals.size, 1, "渲染运行中列表行应启动且仅启动 1 个共享定时器");
+
+  const row = listEl.querySelector('[data-live-run-id="run_clock_1"]');
+  assert.ok(row);
+  row.click();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(intervals.size, 1, "打开实时详情后仍应复用同一共享定时器");
+
+  const elapsedNodes = container.querySelectorAll("[data-live-elapsed-start]");
+  assert.equal(elapsedNodes.length, 2, "列表行与详情头部应各有一个可同步的计时节点");
+
+  // 触发单次定时器 tick：不触发 list/pane innerHTML 重绘，且列表与详情文本完全一致
+  listEl.resetRenderCount();
+  paneEl.resetRenderCount();
+  const origDateNow = Date.now;
+  Date.now = () => startedAt + 100_000;
+  try {
+    for (const tick of intervals.values()) tick();
+  } finally {
+    Date.now = origDateNow;
+  }
+  assert.equal(listEl.renderCount, 0, "计时 tick 不得重绘左侧列表");
+  assert.equal(paneEl.renderCount, 0, "计时 tick 不得重绘右侧详情");
+  assert.equal(elapsedNodes[0]?.textContent, "1m 40s");
+  assert.equal(elapsedNodes[1]?.textContent, "1m 40s");
+
+  // 校验 390px 响应式 CSS：操作栏允许收缩换行且实时指标不被 640px 规则隐藏
+  const cssPath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../assets/console/console.css",
+  );
+  const css = fs.readFileSync(cssPath, "utf8");
+  assert.match(
+    css,
+    /\.df-inspector-actions\s*\{[^}]*flex-wrap:\s*wrap[^}]*flex:\s*0 1 auto[^}]*max-width:\s*100%/s,
+    "详情操作栏应允许收缩并换行，避免 390px 裁切 #tr-delete",
+  );
+  assert.match(
+    css,
+    /\.df-inspector-stats:not\(\.is-mobile-open\):not\(\.df-live-inspector-stats\)\s*\{\s*display:\s*none;/,
+    "640px 下实时运行指标栏不得被永久隐藏",
+  );
 });

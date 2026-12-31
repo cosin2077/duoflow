@@ -917,3 +917,171 @@ test("P2: 同 sessionKey / convId 队头指向离线 Tab 时，WS 与 HTTP 均�
   assert.equal((await store.get(sessSecondOnline.task.taskId))?.status, "queued");
   assert.equal((await store.get(convSecondOnline.task.taskId))?.status, "queued");
 });
+
+test("TaskCoordinator: 含冒号 clientId (ext:uuid) 的 sessionKey 与 last 通配队头阻塞互不穿透", async (t) => {
+  const { store } = await memoryStore();
+  t.after(() => store.shutdown());
+
+  const makeEp = (clientId: string, tabId: string, host = "example.test") => ({
+    clientId,
+    clientName: clientId,
+    documentId: `doc-${clientId}-${tabId}`,
+    documentSequence: 1,
+    tab: { tabId, host, url: `https://${host}/${tabId}`, state: "idle" },
+  });
+
+  await store.upsertEndpoint(makeEp("plain", "tab-a"));
+  await store.upsertEndpoint(makeEp("ext:uuid:1", "tab-a"));
+
+  // 1. 未指定 clientId 的 sessionKey 队头指向 offline，第二条指向 tab-a；
+  //    plain 与含冒号 ext:uuid:1 均不得越过队头认领 rt-2（WS 与 HTTP 均拦截）。
+  await store.create({
+    action: "agent.run",
+    target: { tabId: "offline", conversation: { mode: "session", sessionKey: "team:ns:same" } },
+    input: { text: "head-offline" },
+  });
+  const secondSession = await store.create({
+    action: "agent.run",
+    target: { tabId: "tab-a", conversation: { mode: "session", sessionKey: "team:ns:same" } },
+    input: { text: "second-online" },
+  });
+
+  assert.deepEqual(await store.claimForClient("plain"), []);
+  assert.deepEqual(await store.claimForClient("ext:uuid:1"), []);
+  assert.equal((await store.claim(makeEp("ext:uuid:1", "tab-a"))).task, null);
+  assert.equal((await store.get(secondSession.task.taskId))?.status, "queued");
+
+  // 2. 定向其他 client (ext:other) 的同 sessionKey 队头不应误伤 ext:uuid:1 的独立队列
+  await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "ext:other",
+      tabId: "offline",
+      conversation: { mode: "session", sessionKey: "isolated:key" },
+    },
+    input: { text: "other-client-head" },
+  });
+  const ownClientTask = await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "ext:uuid:1",
+      tabId: "tab-a",
+      conversation: { mode: "session", sessionKey: "isolated:key" },
+    },
+    input: { text: "own-client-run" },
+  });
+  const claimedOwn = await store.claimForClient("ext:uuid:1");
+  assert.deepEqual(
+    claimedOwn.map((c) => c.task.taskId),
+    [ownClientTask.task.taskId],
+  );
+
+  // 3. 未指定 clientId 的 mode=last 队头指向 tab-b (host=other.test)，第二条指向 ext:uuid:1 的 tab-b (host=example.test)；
+  //    ext:uuid:1 不得因冒号拆分失效而跳过通配 last 队头。
+  await store.upsertEndpoint(makeEp("ext:uuid:1", "tab-b", "example.test"));
+  await store.create({
+    action: "agent.run",
+    target: { tabId: "tab-b", host: "other.test", conversation: { mode: "last" } },
+    input: { text: "last-head-unmatched-host" },
+  });
+  const lastSecond = await store.create({
+    action: "agent.run",
+    target: {
+      clientId: "ext:uuid:1",
+      tabId: "tab-b",
+      host: "example.test",
+      conversation: { mode: "last" },
+    },
+    input: { text: "last-second" },
+  });
+  assert.deepEqual(await store.claimForClient("ext:uuid:1"), []);
+  assert.equal((await store.claim(makeEp("ext:uuid:1", "tab-b", "example.test"))).task, null);
+  assert.equal((await store.get(lastSecond.task.taskId))?.status, "queued");
+});
+
+test("TaskCoordinator: 同毫秒逆序随机 ID 保持真实入队 FIFO 顺序，并在持久化重启后不退化", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "duoflow-rc-fifo-seq-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const fixedNow = 1_000_000;
+  let seq = 0;
+  const store1 = createRemoteTaskStore({
+    root: dir,
+    now: () => fixedNow,
+    randomId: (prefix) => `${prefix}-${100 - ++seq}`,
+  });
+
+  const createdIds: string[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const res = await store1.create({
+      action: "agent.run",
+      target: {
+        clientId: "ext:uuid",
+        tabId: "tab-a",
+        conversation: { mode: "session", sessionKey: "fifo-tie" },
+      },
+      input: { text: `step-${i}` },
+    });
+    createdIds.push(res.task.taskId);
+    // 内部 queueSeq 不应泄漏到公开任务结构
+    assert.equal("queueSeq" in res.task, false);
+  }
+  assert.deepEqual(createdIds, ["rt-99", "rt-98", "rt-97", "rt-96", "rt-95", "rt-94"]);
+  await store1.shutdown();
+
+  // 模拟服务重启：从同一目录重新加载，并在同一毫秒再写入字典序更小的 ID (rt-01)
+  const store2 = createRemoteTaskStore({
+    root: dir,
+    now: () => fixedNow,
+    randomId: (prefix) => (prefix === "rt" ? "rt-01" : `${prefix}-after`),
+  });
+  t.after(() => store2.shutdown());
+
+  const afterRestart = await store2.create({
+    action: "agent.run",
+    target: {
+      clientId: "ext:uuid",
+      tabId: "tab-a",
+      conversation: { mode: "session", sessionKey: "fifo-tie" },
+    },
+    input: { text: "after-restart" },
+  });
+  assert.equal(afterRestart.task.taskId, "rt-01");
+
+  await store2.upsertEndpoint({
+    clientId: "ext:uuid",
+    clientName: "Chrome",
+    documentId: "doc-1",
+    documentSequence: 1,
+    tab: { tabId: "tab-a", host: "example.test", url: "https://example.test/a", state: "idle" },
+  });
+
+  const expectedOrder = [...createdIds, "rt-01"];
+  const claimedOrder: string[] = [];
+  for (const expectedId of expectedOrder) {
+    const claimed = await store2.claimForClient("ext:uuid");
+    assert.equal(claimed.length, 1);
+    const first = claimed[0];
+    assert.ok(first);
+    assert.equal(first.task.taskId, expectedId);
+    claimedOrder.push(first.task.taskId);
+    // 接受并完成该任务，推进队头到下一条
+    const accepted = await store2.accept(first.task.taskId, first.claimToken, {
+      clientId: "ext:uuid",
+      tabId: "tab-a",
+      convId: "conv-fifo-tie",
+      documentId: "doc-1",
+      documentSequence: 1,
+    });
+    await store2.transition(first.task.taskId, accepted.executionToken, {
+      sequence: 1,
+      type: "running",
+    });
+    await store2.transition(first.task.taskId, accepted.executionToken, {
+      sequence: 2,
+      type: "completed",
+      result: "ok",
+    });
+  }
+  assert.deepEqual(claimedOrder, expectedOrder);
+});

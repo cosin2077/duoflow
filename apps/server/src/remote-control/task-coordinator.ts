@@ -403,6 +403,7 @@ export function publicRemoteTask(task: RemoteTask | null): PublicRemoteTask | nu
     controllerId: _controllerId,
     parentTaskId: _parentTaskId,
     runProgress: _runProgress,
+    queueSeq: _queueSeq,
     claim: rawClaim,
     execution: rawExecution,
     ...rest
@@ -444,6 +445,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   const clientDirectory = createClientDirectory(options.root, options.storagePolicy, now, warn);
   let initializePromise: Promise<void> | undefined;
   let mutationQueue: Promise<unknown> = Promise.resolve();
+  let nextQueueSeq = 1;
   // null 表示还从未 sweep 过（含刚重启）：此时定时器不主动开扫，由第一个请求补做一次，
   // 从而保留"重启后立刻清理过期任务"的原语义。
   let lastSweepAt: number | null = null;
@@ -464,10 +466,19 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     initializePromise ??= (async () => {
       await access.load();
       await clientDirectory.load();
+      let maxQueueSeq = 0;
       for (const task of await repository.loadAll()) {
         tasks.set(task.taskId, task);
         if (task.idempotencyKey) idempotency.set(keyOf(task), task.taskId);
+        if (
+          typeof task.queueSeq === "number" &&
+          Number.isSafeInteger(task.queueSeq) &&
+          task.queueSeq > maxQueueSeq
+        ) {
+          maxQueueSeq = task.queueSeq;
+        }
       }
+      nextQueueSeq = maxQueueSeq + 1;
     })().catch((error: unknown) => {
       initializePromise = undefined;
       throw error;
@@ -530,9 +541,24 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     | "opening"
   >;
 
-  const conversationQueueKeys = (task: QueueKeyTask, endpoint?: RemoteEndpoint): string[] => {
-    if (task.action === "agent.steer") return [];
-    const keys = new Set<string>();
+  const encodeQueueKey = (...parts: readonly string[]): string => JSON.stringify(parts);
+
+  interface ConversationQueueKeySet {
+    readonly exact: string[];
+    readonly lookup: string[];
+  }
+
+  const buildConversationQueueKeys = (
+    task: QueueKeyTask,
+    endpoint?: RemoteEndpoint,
+  ): ConversationQueueKeySet => {
+    if (task.action === "agent.steer") return { exact: [], lookup: [] };
+    const exact = new Set<string>();
+    const lookup = new Set<string>();
+    const addExact = (key: string) => {
+      exact.add(key);
+      lookup.add(key);
+    };
     const origin = task.taskId.startsWith("a2a_") ? "a2a" : "remote";
     const clientScope =
       task.resolvedClientId ||
@@ -544,13 +570,16 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       "*";
     const resolvedConvId = task.resolvedConvId || task.execution?.convId || "";
     if (resolvedConvId) {
-      keys.add(`conv:${resolvedConvId}`);
+      addExact(encodeQueueKey("conv", resolvedConvId));
     }
     const conv = task.target.conversation;
     if (conv.mode === "id" && conv.id) {
-      keys.add(`conv:${conv.id}`);
+      addExact(encodeQueueKey("conv", conv.id));
     } else if (conv.mode === "session" && conv.sessionKey) {
-      keys.add(`session:${origin}:${clientScope}:${conv.sessionKey}`);
+      addExact(encodeQueueKey("session", origin, clientScope, conv.sessionKey));
+      if (clientScope !== "*") {
+        lookup.add(encodeQueueKey("session", origin, "*", conv.sessionKey));
+      }
     } else if (conv.mode === "last" && task.action !== "tab.open_run") {
       const tabScope =
         task.resolvedTabId ||
@@ -561,9 +590,12 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         task.target.tabId ||
         task.target.host ||
         "*";
-      keys.add(`last:${clientScope}:${tabScope}`);
+      addExact(encodeQueueKey("last", clientScope, tabScope));
+      if (clientScope !== "*") {
+        lookup.add(encodeQueueKey("last", "*", tabScope));
+      }
     }
-    return [...keys];
+    return { exact: [...exact], lookup: [...lookup] };
   };
 
   const headOfLineBlockKeys = (task: QueueKeyTask): string[] => {
@@ -579,13 +611,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       "*";
     const resolvedConvId = task.resolvedConvId || task.execution?.convId || "";
     if (resolvedConvId) {
-      keys.add(`conv:${resolvedConvId}`);
+      keys.add(encodeQueueKey("conv", resolvedConvId));
     }
     const conv = task.target.conversation;
     if (conv.mode === "id" && conv.id) {
-      keys.add(`conv:${conv.id}`);
+      keys.add(encodeQueueKey("conv", conv.id));
     } else if (conv.mode === "session" && conv.sessionKey) {
-      keys.add(`session:${origin}:${clientScope}:${conv.sessionKey}`);
+      keys.add(encodeQueueKey("session", origin, clientScope, conv.sessionKey));
     } else if (conv.mode === "last" && task.action !== "tab.open_run") {
       // Only a queued task pinned to a concrete tabId owns that tab's "last" FIFO queue;
       // wildcard-tab "last" tasks must not starve unrelated tabs.
@@ -597,37 +629,22 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         task.target.tabId ||
         "";
       if (concreteTabId) {
-        keys.add(`last:${clientScope}:${concreteTabId}`);
+        keys.add(encodeQueueKey("last", clientScope, concreteTabId));
       }
     }
     return [...keys];
   };
 
-  const isConversationKeyBusy = (key: string, busyKeys: ReadonlySet<string>): boolean => {
-    if (busyKeys.has(key)) return true;
-    if (key.startsWith("session:")) {
-      const firstSep = key.indexOf(":", 8);
-      if (firstSep > 0) {
-        const secondSep = key.indexOf(":", firstSep + 1);
-        if (secondSep > firstSep + 1) {
-          const clientScope = key.slice(firstSep + 1, secondSep);
-          if (clientScope !== "*") {
-            if (busyKeys.has(`${key.slice(0, firstSep + 1)}*${key.slice(secondSep)}`)) {
-              return true;
-            }
-          }
-        }
-      }
-    } else if (key.startsWith("last:")) {
-      const sep = key.indexOf(":", 5);
-      if (sep > 5) {
-        const clientScope = key.slice(5, sep);
-        if (clientScope !== "*") {
-          if (busyKeys.has(`last:*${key.slice(sep)}`)) return true;
-        }
-      }
+  const compareTaskEnqueueOrder = (a: RemoteTask, b: RemoteTask): number => {
+    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+    const aSeq = a.queueSeq;
+    const bSeq = b.queueSeq;
+    if (aSeq !== undefined && bSeq !== undefined && aSeq !== bSeq) {
+      return aSeq - bSeq;
     }
-    return false;
+    if (aSeq !== undefined && bSeq === undefined) return 1;
+    if (aSeq === undefined && bSeq !== undefined) return -1;
+    return a.taskId.localeCompare(b.taskId);
   };
 
   interface ClaimScanState {
@@ -657,8 +674,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     scan: ClaimScanState,
   ): boolean => {
     if (candidate.action === "agent.steer") return false;
-    const candidateKeys = conversationQueueKeys(candidate, endpoint);
-    if (candidateKeys.some((key) => isConversationKeyBusy(key, scan.busyKeys))) return true;
+    const candidateKeys = buildConversationQueueKeys(candidate, endpoint);
+    if (candidateKeys.lookup.some((key) => scan.busyKeys.has(key))) return true;
     // Also respect an active non-remote (e.g. Side Panel) run on the exact same conversation/tab,
     // ignoring stale pre-completion endpoint snapshots captured before our last finished task.
     if (candidate.action === "agent.run" && isActiveTabState(endpoint.tab.state)) {
@@ -918,7 +935,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         });
       }
       if (task.action !== "agent.steer" && IN_FLIGHT_QUEUE_STATUSES.has(task.status)) {
-        for (const key of conversationQueueKeys(task)) {
+        for (const key of buildConversationQueueKeys(task).exact) {
           busyKeys.add(key);
         }
         if (task.status === "running") {
@@ -943,7 +960,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       }
     }
 
-    readyQueued.sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId));
+    readyQueued.sort(compareTaskEnqueueOrder);
     return {
       busyKeys,
       runningEndpoints,
@@ -1001,7 +1018,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         }
         return true;
       })
-      .sort((a, b) => b.createdAt - a.createdAt || b.taskId.localeCompare(a.taskId));
+      .sort((a, b) => compareTaskEnqueueOrder(b, a));
     const offset = Math.max(0, options?.offset ?? 0);
     const summary = {
       activeCount: 0,
@@ -1047,25 +1064,23 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async collaboration() {
       await initialize();
       await ensureFresh();
-      return [...tasks.values()]
-        .sort((a, b) => a.createdAt - b.createdAt)
-        .map((t) => ({
-          taskId: t.taskId,
-          parentTaskId: t.parentTaskId ?? null,
-          controllerId: t.controllerId ?? null,
-          clientId:
-            t.resolvedClientId ||
-            t.execution?.clientId ||
-            t.target.clientId ||
-            t.claim?.clientId ||
-            "",
-          status: t.status,
-          createdAt: t.createdAt,
-          finishedAt: t.finishedAt,
-          action: t.action,
-          contextId: t.resolvedConvId || t.target.conversation.id || null,
-          directChat: isRemoteAgentTabId(t.resolvedTabId || t.target.tabId),
-        }));
+      return [...tasks.values()].sort(compareTaskEnqueueOrder).map((t) => ({
+        taskId: t.taskId,
+        parentTaskId: t.parentTaskId ?? null,
+        controllerId: t.controllerId ?? null,
+        clientId:
+          t.resolvedClientId ||
+          t.execution?.clientId ||
+          t.target.clientId ||
+          t.claim?.clientId ||
+          "",
+        status: t.status,
+        createdAt: t.createdAt,
+        finishedAt: t.finishedAt,
+        action: t.action,
+        contextId: t.resolvedConvId || t.target.conversation.id || null,
+        directChat: isRemoteAgentTabId(t.resolvedTabId || t.target.tabId),
+      }));
     },
     async access() {
       await initialize();
@@ -1164,6 +1179,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           result: "",
           error: "",
           requestHash,
+          queueSeq: nextQueueSeq++,
           createdAt: timestamp,
           updatedAt: timestamp,
           expiresAt: notBefore === undefined ? expiresAt : notBefore + DEFAULT_TTL,
@@ -1848,7 +1864,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           next.updatedAt = timestamp;
           await persist(next);
           tasks.set(next.taskId, next);
-          for (const key of conversationQueueKeys(next, endpoint)) {
+          for (const key of buildConversationQueueKeys(next, endpoint).exact) {
             scan.busyKeys.add(key);
           }
           claimed.push({ task: exposeTask(next), claimToken });
