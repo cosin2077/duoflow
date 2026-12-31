@@ -52,8 +52,16 @@ async function startServer(t, env = {}) {
   const headers = env.WA_AUTH_TOKEN ? { authorization: `Bearer ${env.WA_AUTH_TOKEN}` } : {};
   await waitForServer(baseUrl, headers);
   t.after(async () => {
-    child.kill("SIGTERM");
-    await rm(root, { recursive: true, force: true });
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGTERM");
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 3000))]);
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGKILL");
+        await new Promise((resolve) => child.once("exit", resolve));
+      }
+    }
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
   return { baseUrl, wsBaseUrl, headers };
 }
@@ -650,4 +658,176 @@ test("Remote Control WS 通过 ws-ticket 鉴权、实时派发任务并回传 re
   // Server 仍然存活并可响应请求
   const healthAfterOversize = await fetch(`${baseUrl}/health`, { headers });
   assert.equal(healthAfterOversize.status, 200);
+});
+
+test("Remote Control WS: 同会话连续多条自动排队、waiting_model 中途插话、完成后自动续派下一条", async (t) => {
+  const { baseUrl, wsBaseUrl, headers } = await startServer(t, { WA_AUTH_TOKEN: "secret-token" });
+
+  const ticketRes = await fetch(`${baseUrl}/remote-control/ws-ticket`, { method: "POST", headers });
+  const { ticket } = await ticketRes.json();
+  const ws = new WebSocket(`${wsBaseUrl}/remote-control/ws?ticket=${encodeURIComponent(ticket)}`);
+  const queue = createMessageQueue(ws);
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("error", reject);
+  });
+  t.after(() => {
+    if (ws.readyState === WebSocket.OPEN) ws.close();
+  });
+
+  await queue.next((m) => m.type === "server.welcome");
+  ws.send(
+    JSON.stringify({
+      type: "client.hello",
+      requestId: "req-hello",
+      clientId: "client-q1",
+      clientName: "Queue Test Chrome",
+      endpoints: [
+        {
+          clientId: "client-q1",
+          clientName: "Queue Test Chrome",
+          documentId: "doc-q1",
+          documentSequence: 1,
+          tab: {
+            tabId: "201",
+            host: "example.com",
+            url: "https://example.com/",
+            title: "Example",
+            state: "idle",
+            activeConvId: "conv-q1",
+            recentConversations: [],
+          },
+        },
+      ],
+    }),
+  );
+  await queue.next((m) => m.type === "ack" && m.requestId === "req-hello");
+
+  // 一次性连续创建 2 条同一会话任务
+  const createRun = async (text) => {
+    const res = await fetch(`${baseUrl}/remote-control/tasks`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "agent.run",
+        target: {
+          clientId: "client-q1",
+          tabId: "201",
+          conversation: { mode: "id", id: "conv-q1" },
+        },
+        input: { text },
+      }),
+    });
+    assert.equal(res.status, 201);
+    return (await res.json()).task;
+  };
+
+  const task1 = await createRun("第一条消息");
+  const task2 = await createRun("第二条消息");
+
+  const dispatch1 = await queue.next(
+    (m) => m.type === "task.dispatch" && m.task.taskId === task1.taskId,
+  );
+  assert.equal(
+    (await (await fetch(`${baseUrl}/remote-control/tasks/${task2.taskId}`, { headers })).json())
+      .task.status,
+    "queued",
+  );
+
+  // 扩展接纳并运行 task1，同时上报 waiting_model
+  ws.send(
+    JSON.stringify({
+      type: "task.accept",
+      requestId: "req-acc-1",
+      taskId: task1.taskId,
+      claimToken: dispatch1.claimToken,
+      clientId: "client-q1",
+      tabId: "201",
+      documentId: "doc-q1",
+      convId: "conv-q1",
+    }),
+  );
+  const acc1 = await queue.next((m) => m.type === "ack" && m.requestId === "req-acc-1");
+  const execToken1 = acc1.data.executionToken;
+  ws.send(
+    JSON.stringify({
+      type: "task.event",
+      requestId: "req-run-1",
+      taskId: task1.taskId,
+      executionToken: execToken1,
+      sequence: 1,
+      eventType: "running",
+    }),
+  );
+  await queue.next((m) => m.type === "ack" && m.requestId === "req-run-1");
+  ws.send(
+    JSON.stringify({
+      type: "endpoint.upsert",
+      requestId: "req-upsert-wait",
+      endpoint: {
+        clientId: "client-q1",
+        clientName: "Queue Test Chrome",
+        documentId: "doc-q1",
+        documentSequence: 2,
+        tab: {
+          tabId: "201",
+          host: "example.com",
+          url: "https://example.com/",
+          title: "Example",
+          state: "waiting_model",
+          activeConvId: "conv-q1",
+          recentConversations: [],
+        },
+      },
+    }),
+  );
+  await queue.next((m) => m.type === "ack" && m.requestId === "req-upsert-wait");
+
+  // waiting_model 期间发起中途插话 agent.steer，必须立即派发
+  const steerRes = await fetch(`${baseUrl}/remote-control/tasks`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({
+      action: "agent.steer",
+      target: { clientId: "client-q1", tabId: "201", conversation: { mode: "id", id: "conv-q1" } },
+      input: { text: "顺便加一句总结" },
+    }),
+  });
+  assert.equal(steerRes.status, 201);
+  const steerTask = (await steerRes.json()).task;
+  const steerDispatch = await queue.next(
+    (m) => m.type === "task.dispatch" && m.task.taskId === steerTask.taskId,
+  );
+  assert.equal(steerDispatch.task.action, "agent.steer");
+
+  // task2 在 task1 未结束前仍保持 queued
+  assert.equal(
+    (await (await fetch(`${baseUrl}/remote-control/tasks/${task2.taskId}`, { headers })).json())
+      .task.status,
+    "queued",
+  );
+
+  // task1 完成后，WS 自动立即派发排队的 task2
+  ws.send(
+    JSON.stringify({
+      type: "task.event",
+      requestId: "req-done-1",
+      taskId: task1.taskId,
+      executionToken: execToken1,
+      sequence: 2,
+      eventType: "completed",
+      result: "第一条完成",
+    }),
+  );
+  await queue.next((m) => m.type === "ack" && m.requestId === "req-done-1");
+  const dispatch2 = await queue.next(
+    (m) => m.type === "task.dispatch" && m.task.taskId === task2.taskId,
+  );
+  assert.equal(dispatch2.task.taskId, task2.taskId);
+
+  if (ws.readyState === WebSocket.OPEN) {
+    const closed = new Promise((resolve) => ws.once("close", resolve));
+    ws.close();
+    await closed;
+  }
 });

@@ -2795,4 +2795,207 @@ describe("RemoteControlCoordinator", () => {
       database.close();
     }
   });
+
+  it("blocks overlapping remote runs without leaking an orphan draft and self-heals stale created drafts", async () => {
+    const database = new DuoFlowDatabase(`remote-orphan-draft-guard-${crypto.randomUUID()}`);
+    const documents = new DocumentRegistry();
+    const now = Date.now();
+    documents.registerNew({
+      tabId: 10,
+      frameId: 0,
+      documentId: "doc-10",
+      url: "https://example.com/work",
+      registeredAt: now,
+    });
+    const convId = createId("conversation");
+    const activeRunId = createId("run");
+    await database.conversations.put({
+      id: convId,
+      currentRunId: activeRunId,
+      title: "活跃会话",
+      origin: "remote",
+      messageIds: [],
+      createdAt: now,
+      updatedAt: now,
+      revision: 1,
+    });
+    await database.runs.put(
+      AgentRunSchema.parse({
+        id: activeRunId,
+        sessionId: createId("session"),
+        conversationId: convId,
+        target: { tabId: 10, frameId: 0, documentId: "doc-10", url: "https://example.com/work" },
+        status: "waiting_model",
+        mode: "autonomous",
+        source: "server-remote",
+        createdAt: now,
+        updatedAt: now,
+        revision: 1,
+        eventSequence: 1,
+      }),
+    );
+
+    const createConversationDraft = vi.fn(async (targetConvId: string) => {
+      const draftRunId = createId("run");
+      const draftRun = AgentRunSchema.parse({
+        id: draftRunId,
+        sessionId: createId("session"),
+        conversationId: targetConvId,
+        target: { tabId: 10, frameId: 0, documentId: "doc-10", url: "https://example.com/work" },
+        status: "created",
+        mode: "autonomous",
+        source: "server-remote",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        revision: 1,
+        eventSequence: 0,
+      });
+      await database.runs.put(draftRun);
+      const conv = await database.conversations.get(targetConvId as never);
+      return { run: draftRun, conversation: conv, messages: [], artifacts: [] };
+    });
+    const discardDraft = vi.fn(async (runId: string) => {
+      await database.runs.delete(runId as never);
+    });
+
+    const remoteTasks = new RemoteControlTaskRepository(database);
+    const coordinator = new RemoteControlCoordinator({
+      database,
+      documents,
+      extensionId: "ext-orphan",
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+      remoteTasks,
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async (id) => database.runs.get(id),
+        transition: async () => {
+          throw new Error("unused");
+        },
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () =>
+        ({
+          createConversationDraft,
+          discardDraft,
+          deleteConversation: vi.fn(async () => undefined),
+        }) as never,
+      tabs: {
+        create: async () => ({ id: 10 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "Work", url: "https://example.com/work" }),
+        queryActive: async () => [{ id: 10 }],
+      },
+      createConversationRepository: (db) => new ConversationRepository(db),
+    });
+
+    const internal = coordinator as unknown as {
+      resolveTarget(
+        task: RemoteTask,
+        clientId: string,
+        claimToken: string,
+        endpoint: ReturnType<typeof RemoteEndpointSchema.parse>,
+      ): Promise<{ tabId: string; convId: string }>;
+    };
+    const ep = RemoteEndpointSchema.parse({
+      clientId: "ext-orphan:c1",
+      clientName: "Orphan Test",
+      documentId: "doc-10",
+      documentSequence: 1,
+      tab: {
+        tabId: "10",
+        host: "example.com",
+        url: "https://example.com/work",
+        title: "Work",
+        state: "waiting_model",
+        activeConvId: convId,
+        recentConversations: [],
+      },
+    });
+    const makeRunTask = (taskId: string) =>
+      RemoteTaskSchema.parse({
+        taskId,
+        idempotencyKey: taskId,
+        action: "agent.run",
+        target: {
+          clientId: "ext-orphan:c1",
+          tabId: "10",
+          host: "",
+          conversation: { mode: "id", id: convId },
+        },
+        input: { text: "overlap", url: "" },
+        resolvedClientId: "",
+        resolvedTabId: "",
+        resolvedConvId: "",
+        status: "claimed",
+        blockedReason: "",
+        claim: null,
+        execution: null,
+        opening: null,
+        result: "",
+        error: "",
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: now + 60_000,
+        finishedAt: null,
+      });
+
+    const resolveClaimed = async (
+      taskId: string,
+      claimToken: string,
+      endpoint: ReturnType<typeof RemoteEndpointSchema.parse>,
+    ) => {
+      const task = makeRunTask(taskId);
+      await remoteTasks.receiveClaim({
+        ...task,
+        claimToken,
+        resolvedClientId: endpoint.clientId,
+        resolvedTabId: endpoint.tab.tabId,
+      });
+      return internal.resolveTarget(task, endpoint.clientId, claimToken, endpoint);
+    };
+
+    try {
+      // 1. Overlapping run is rejected BEFORE creating any orphan "created" draft
+      await expect(resolveClaimed("rt_overlap_1", "claim_1", ep)).rejects.toThrow(
+        "The conversation already has an active run",
+      );
+      expect(createConversationDraft).not.toHaveBeenCalled();
+
+      // 2. Once the active run completes, even if a stale unstarted "created" draft on an older
+      // document exists, resolveTarget discards the stale draft instead of locking the conversation.
+      await database.runs.update(activeRunId, { status: "completed", updatedAt: now + 10 });
+      const staleDraftId = createId("run");
+      await database.runs.put(
+        AgentRunSchema.parse({
+          id: staleDraftId,
+          sessionId: createId("session"),
+          conversationId: convId,
+          target: {
+            tabId: 10,
+            frameId: 0,
+            documentId: "doc-old-stale",
+            url: "https://example.com/old",
+          },
+          status: "created",
+          mode: "autonomous",
+          source: "server-remote",
+          createdAt: now + 5,
+          updatedAt: now + 5,
+          revision: 1,
+          eventSequence: 0,
+        }),
+      );
+
+      const resolved = await resolveClaimed("rt_recover_1", "claim_2", {
+        ...ep,
+        tab: { ...ep.tab, state: "idle" },
+      });
+      expect(resolved.convId).toBe(convId);
+      expect(discardDraft).toHaveBeenCalledWith(staleDraftId);
+      expect(createConversationDraft).toHaveBeenCalledTimes(1);
+    } finally {
+      database.close();
+    }
+  });
 });

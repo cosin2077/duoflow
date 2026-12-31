@@ -369,7 +369,8 @@ test("renderRemoteView renders welcome, conversation switcher, quick chips, and 
 
   const prevRaf = Reflect.get(globalThis, "requestAnimationFrame");
   const prevFetch = Reflect.get(globalThis, "fetch");
-  Object.assign(globalThis.document, {
+  const doc = Reflect.get(globalThis, "document") as Record<string, unknown>;
+  Object.assign(doc, {
     getElementById: () => null,
     activeElement: null,
   });

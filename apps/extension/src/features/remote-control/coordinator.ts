@@ -1235,6 +1235,13 @@ export class RemoteControlCoordinator {
       };
     }
 
+    const conversationRuns = (await this.options.database.runs.toArray()).filter(
+      (run) => run.conversationId === requested,
+    );
+    if (conversationRuns.some((run) => isActiveRunStatus(run.status))) {
+      throw new Error("The conversation already has an active run");
+    }
+
     const existing = await this.latestRunForConversation(requested, pageTarget?.tabId);
     const matchesTarget =
       existing?.status === "created" &&
@@ -1251,6 +1258,21 @@ export class RemoteControlCoordinator {
         runOwnership: "none",
       };
     }
+
+    // Self-heal stale unstarted draft runs (e.g. left behind after an interrupted attempt or
+    // older extension version) before creating a fresh draft so they cannot lock the conversation.
+    const recoverable = await this.options.remoteTasks.listRecoverable();
+    const activeOwnedRunIds = new Set(
+      recoverable
+        .filter((record) => record.id !== task.taskId && record.runId !== undefined)
+        .map((record) => record.runId),
+    );
+    for (const staleDraft of conversationRuns) {
+      if (staleDraft.status !== "created") continue;
+      if (activeOwnedRunIds.has(staleDraft.id)) continue;
+      await workflow.discardDraft(staleDraft.id).catch(() => undefined);
+    }
+
     return {
       draft: await workflow.createConversationDraft(requested, pageTarget),
       runOwnership: "draft",
@@ -1326,6 +1348,22 @@ export class RemoteControlCoordinator {
         waitForIdle: (id) => workflow.waitForIdle(id),
         stop: (id) => workflow.stop(id, { kind: "programmatic", code: "REMOTE_CONTROL_CANCELLED" }),
       });
+    } catch (error) {
+      // Never leave an unstarted draft Run behind if execution failed before leaving "created".
+      const stored = await this.options.database.remoteTasks
+        .get(task.taskId)
+        .catch(() => undefined);
+      const currentRun = await this.options.supervisor
+        .then((supervisor) => supervisor.getRun(prepared.runId))
+        .catch(() => undefined);
+      if (currentRun?.status === "created") {
+        if (stored?.runOwnership === "draft") {
+          await workflow.discardDraft(prepared.runId).catch(() => undefined);
+        } else if (stored?.runOwnership === "conversation") {
+          await workflow.deleteConversation(prepared.runId).catch(() => undefined);
+        }
+      }
+      throw error;
     } finally {
       this.activeRemoteRuns.delete(prepared.runId);
     }

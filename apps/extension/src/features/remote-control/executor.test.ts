@@ -143,4 +143,20 @@ describe("RemoteTaskExecutor", () => {
       "IndexedDB transaction failed",
     );
   });
+
+  it("surfaces plain-object domainError messages instead of a generic failure string", async () => {
+    const deps = dependencies();
+    deps.run.mockRejectedValue({
+      code: "INVALID_CONFIGURATION",
+      message: "The conversation already has an active run",
+    });
+    const executor = new RemoteTaskExecutor(deps);
+
+    await executor.execute(task("agent.run"));
+
+    expect(deps.failExecution).toHaveBeenCalledWith(
+      "remote-task-1",
+      "The conversation already has an active run",
+    );
+  });
 });
