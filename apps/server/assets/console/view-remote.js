@@ -831,17 +831,25 @@ function formatTaskResultText(result) {
   return prettyJson(result);
 }
 
-function getStreamCopyText(activeTask) {
+function getStreamReplyOnlyText(activeTask) {
   const taskResult = formatTaskResultText(activeTask?.result);
+  const streamText =
+    activeTask?.taskId && state.streamTaskId && state.streamTaskId !== activeTask.taskId
+      ? ""
+      : state.streamText;
   if (
     activeTask &&
     TERMINAL_STATUSES.has(activeTask.status) &&
     taskResult &&
-    taskResult.length >= state.streamText.length
+    taskResult.length >= streamText.length
   ) {
     return taskResult;
   }
-  return state.streamText || taskResult || getActiveTaskErrorText(activeTask) || "";
+  return streamText || taskResult || "";
+}
+
+function getStreamCopyText(activeTask) {
+  return getStreamReplyOnlyText(activeTask) || getActiveTaskErrorText(activeTask) || "";
 }
 
 function isA2aTask(task) {
@@ -1791,6 +1799,14 @@ function attachTaskStream(taskId, onTerminal) {
 export function applyTaskUpdateFromWs(task) {
   if (!task?.taskId) return;
   const updatedInPlace = upsertTaskInPlace(task);
+  for (const turn of state.chatLocalTurns) {
+    if (!Array.isArray(turn.steers)) continue;
+    const steer = turn.steers.find((item) => item.taskId === task.taskId);
+    if (steer) {
+      steer.status = task.status;
+      if (task.error) steer.error = String(task.error);
+    }
+  }
   if (state.activeTask?.taskId === task.taskId) {
     applyActiveTaskFrame(task);
   }
@@ -2067,14 +2083,30 @@ function syncActiveTaskToChat(task) {
   if (!isTaskActive(task) && state.action === "agent.steer") {
     state.action = "agent.run";
   }
+  if (resolvedConvId) {
+    for (const item of state.chatLocalTurns) {
+      if (
+        !item.convId &&
+        (!item.clientId || item.clientId === state.selectedClientId) &&
+        (item.taskId === task.taskId || !item.taskId)
+      ) {
+        item.convId = resolvedConvId;
+      }
+    }
+  }
   const turn = state.chatLocalTurns.find((item) => item.taskId === task.taskId);
   if (turn) {
+    const streamMatchesTask = Boolean(task.taskId && state.streamTaskId === task.taskId);
     turn.status = task.status;
-    if (task.result) turn.reply = String(task.result);
-    else if (state.streamText) turn.reply = state.streamText;
-    if (task.error) turn.error = String(task.error);
-    if (state.streamReasoning) turn.reasoning = state.streamReasoning;
-    if (state.streamSteps.length > 0) turn.steps = state.streamSteps.map((s) => ({ ...s }));
+    if (resolvedConvId && !turn.convId) turn.convId = resolvedConvId;
+    const replyText = getStreamReplyOnlyText(task);
+    if (replyText) turn.reply = replyText;
+    const errText = getActiveTaskErrorText(task);
+    if (errText) turn.error = errText;
+    if (streamMatchesTask && state.streamReasoning) turn.reasoning = state.streamReasoning;
+    if (streamMatchesTask && state.streamSteps.length > 0) {
+      turn.steps = state.streamSteps.map((s) => ({ ...s }));
+    }
   }
 }
 
@@ -2093,9 +2125,25 @@ function handleActiveTaskTerminal(task, clientId, ctx) {
     const fresh = getFreshClient(liveCtx, clientId);
     if (fresh?.online && activeConvId) {
       void loadChatHistory(clientId, activeConvId, () => {
-        if (state.activeTask?.taskId === finishedTaskId && state.chatMessages.length > 0) {
-          state.activeTask = null;
-          state.chatLocalTurns = [];
+        if (state.chatMessages.length > 0) {
+          const doneIdx = state.chatLocalTurns.findIndex((item) => item.taskId === finishedTaskId);
+          const doneTurn = doneIdx >= 0 ? state.chatLocalTurns[doneIdx] : null;
+          const doneSubsumed = doneTurn
+            ? isCompletedTurnSubsumedByHistory(doneTurn, state.chatMessages)
+            : true;
+          if (doneIdx >= 0 && doneSubsumed) {
+            state.chatLocalTurns = state.chatLocalTurns.filter((item, idx) => {
+              if (idx > doneIdx) return true;
+              const st = String(item.status || "").toLowerCase();
+              return (
+                ["cancelled", "failed", "uncertain"].includes(st) &&
+                !isTurnPromptInHistory(item, state.chatMessages)
+              );
+            });
+          }
+          if (doneSubsumed && state.activeTask?.taskId === finishedTaskId) {
+            state.activeTask = null;
+          }
         }
         rerenderIfActive(clientId, "agent");
       });
@@ -2134,6 +2182,7 @@ async function cancelActiveTask(clientId, btn = null) {
       upsertTask(res.task);
       if (state.activeTask?.taskId === taskId && isTaskActive(state.activeTask)) {
         state.activeTask = res.task;
+        syncActiveTaskToChat(res.task);
         if (!isTaskActive(res.task)) closeRemoteStream();
         patchStreamDom();
       }
@@ -2251,55 +2300,99 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
       Boolean(liveContainer?.isConnected) &&
       liveContainer.dataset.view === "remote";
     if (canShowStream) {
+      const currentConvId = String(
+        res.task.resolvedConvId || getSelectedRemoteConvId() || "",
+      ).trim();
       if (effectiveAction === "agent.steer") {
-        // Steer injects into the active run: append user note locally and keep existing stream alive if running
-        state.chatLocalTurns.push({
-          taskId: res.task.taskId,
-          prompt: text,
-          reply: "",
-          status: res.task.status,
-          createdAt: res.task.createdAt || Date.now(),
-        });
-        if (!state.activeTask || !isTaskActive(state.activeTask)) {
+        // Steer injects into the active run: attach to the active turn in chronological order
+        // (after original prompt, before live output) and never overwrite or restart the stream.
+        const activeMatchesConv =
+          !currentConvId ||
+          !state.activeTask?.resolvedConvId ||
+          state.activeTask.resolvedConvId === currentConvId;
+        const canAttachToActive =
+          Boolean(state.activeTask) &&
+          isTaskActive(state.activeTask) &&
+          doesTaskBelongToClient(state.activeTask, clientId) &&
+          activeMatchesConv;
+        if (canAttachToActive) {
+          let activeTurn = state.chatLocalTurns.find(
+            (item) => item.taskId === state.activeTask.taskId,
+          );
+          if (!activeTurn) {
+            activeTurn = {
+              taskId: state.activeTask.taskId,
+              clientId,
+              convId: String(state.activeTask.resolvedConvId || currentConvId || "").trim(),
+              prompt: String(state.activeTask.input?.text || "").trim(),
+              reply: getStreamReplyOnlyText(state.activeTask),
+              error: getActiveTaskErrorText(state.activeTask),
+              reasoning: state.streamReasoning,
+              steps: state.streamSteps.map((s) => ({ ...s })),
+              steers: [],
+              status: state.activeTask.status,
+              createdAt: state.activeTask.createdAt || Date.now(),
+            };
+            state.chatLocalTurns.push(activeTurn);
+          }
+          if (!Array.isArray(activeTurn.steers)) activeTurn.steers = [];
+          if (!activeTurn.steers.some((s) => s.taskId === res.task.taskId)) {
+            activeTurn.steers.push({
+              taskId: res.task.taskId,
+              prompt: text,
+              status: res.task.status,
+              createdAt: res.task.createdAt || Date.now(),
+            });
+          }
+        } else {
+          if (state.activeTask && state.activeTask.taskId !== res.task.taskId) {
+            flushActiveTaskToLocalTurns(state.activeTask, clientId, currentConvId);
+          }
+          state.chatLocalTurns.push({
+            taskId: res.task.taskId,
+            clientId,
+            convId: currentConvId,
+            prompt: text,
+            reply: "",
+            error: "",
+            reasoning: "",
+            steps: [],
+            steers: [],
+            isSteer: true,
+            status: res.task.status,
+            createdAt: res.task.createdAt || Date.now(),
+          });
           state.activeTask = res.task;
-          syncActiveTaskToChat(res.task);
           state.streamJustCreated = true;
           attachTaskStream(res.task.taskId, (doneTask) =>
             handleActiveTaskTerminal(doneTask, clientId, liveCtx),
           );
+          syncActiveTaskToChat(res.task);
         }
         showToast(`${t("remote.steerNow")} · ${res.task.taskId}`, "success");
       } else {
-        if (
-          state.activeTask &&
-          state.activeTask.taskId !== res.task.taskId &&
-          !state.chatLocalTurns.some((tItem) => tItem.taskId === state.activeTask.taskId)
-        ) {
-          state.chatLocalTurns.push({
-            taskId: state.activeTask.taskId,
-            prompt: String(state.activeTask.input?.text || "").trim(),
-            reply: getStreamCopyText(state.activeTask),
-            reasoning: state.streamReasoning,
-            steps: state.streamSteps.map((s) => ({ ...s })),
-            status: state.activeTask.status,
-            createdAt: state.activeTask.createdAt || Date.now(),
-          });
+        if (state.activeTask && state.activeTask.taskId !== res.task.taskId) {
+          flushActiveTaskToLocalTurns(state.activeTask, clientId, currentConvId);
         }
         state.chatLocalTurns.push({
           taskId: res.task.taskId,
+          clientId,
+          convId: currentConvId,
           prompt: text,
           reply: "",
+          error: "",
           reasoning: "",
           steps: [],
+          steers: [],
           status: res.task.status,
           createdAt: res.task.createdAt || Date.now(),
         });
         state.activeTask = res.task;
-        syncActiveTaskToChat(res.task);
         state.streamJustCreated = true;
         attachTaskStream(res.task.taskId, (doneTask) =>
           handleActiveTaskTerminal(doneTask, clientId, liveCtx),
         );
+        syncActiveTaskToChat(res.task);
         showToast(`${t("remote.dispatchedPrefix")} ${res.task.taskId}`, "success");
       }
     } else if (liveContainer?.isConnected && liveContainer.dataset.view === "remote") {
@@ -3339,11 +3432,140 @@ function patchAgentConvChrome(container, client, ctx) {
   }
 }
 
+function flushActiveTaskToLocalTurns(task, fallbackClientId, fallbackConvId) {
+  if (!task?.taskId) return;
+  const streamMatchesTask = state.streamTaskId === task.taskId;
+  const replyText = getStreamReplyOnlyText(task);
+  const errorText = getActiveTaskErrorText(task);
+  const existing = state.chatLocalTurns.find((item) => item.taskId === task.taskId);
+  if (existing) {
+    existing.status = task.status;
+    if (!existing.convId && (task.resolvedConvId || fallbackConvId)) {
+      existing.convId = String(task.resolvedConvId || fallbackConvId).trim();
+    }
+    if (replyText) existing.reply = replyText;
+    if (errorText) existing.error = errorText;
+    if (streamMatchesTask && state.streamReasoning) existing.reasoning = state.streamReasoning;
+    if (streamMatchesTask && state.streamSteps.length > 0) {
+      existing.steps = state.streamSteps.map((s) => ({ ...s }));
+    }
+    return;
+  }
+  state.chatLocalTurns.push({
+    taskId: task.taskId,
+    clientId: String(task.resolvedClientId || task.target?.clientId || fallbackClientId || ""),
+    convId: String(task.resolvedConvId || fallbackConvId || "").trim(),
+    prompt: String(task.input?.text || "").trim(),
+    reply: replyText,
+    error: errorText,
+    reasoning: streamMatchesTask ? state.streamReasoning : "",
+    steps: streamMatchesTask ? state.streamSteps.map((s) => ({ ...s })) : [],
+    steers: [],
+    status: task.status,
+    createdAt: task.createdAt || Date.now(),
+  });
+}
+
+function doesLocalTurnBelongToView(turn, clientId, activeConvId) {
+  if (!turn) return false;
+  if (turn.clientId && clientId && turn.clientId !== clientId) return false;
+  if (activeConvId && turn.convId && turn.convId !== activeConvId) return false;
+  return true;
+}
+
+function isTurnPromptInHistory(turn, historyMessages) {
+  if (!Array.isArray(historyMessages) || historyMessages.length === 0) return false;
+  const prompt = String(turn?.prompt || "").trim();
+  if (!prompt) return false;
+  return historyMessages.some(
+    (msg) =>
+      String(msg?.role || "").toLowerCase() === "user" &&
+      String(msg?.content || "").trim() === prompt,
+  );
+}
+
+function isCompletedTurnSubsumedByHistory(turn, visibleHistory) {
+  const status = String(turn?.status || "").toLowerCase();
+  if (status !== "completed") return false;
+  if (!Array.isArray(visibleHistory) || visibleHistory.length === 0) return false;
+  const prompt = String(turn?.prompt || "").trim();
+  const reply = String(turn?.reply || "").trim();
+  if (!prompt) return false;
+  for (let i = visibleHistory.length - 1; i >= 0; i -= 1) {
+    const msg = visibleHistory[i];
+    if (
+      String(msg?.role || "").toLowerCase() === "user" &&
+      String(msg?.content || "").trim() === prompt
+    ) {
+      if (!reply) return true;
+      for (let j = i + 1; j < visibleHistory.length; j += 1) {
+        if (
+          String(visibleHistory[j]?.role || "").toLowerCase() === "assistant" &&
+          String(visibleHistory[j]?.content || "").trim().length > 0
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function reconcileActiveUserAndSteers(visibleHistory, activeUserPrompt, activeSteers) {
+  const trailingUsers = [];
+  for (let i = visibleHistory.length - 1; i >= 0; i -= 1) {
+    const msg = visibleHistory[i];
+    if (String(msg?.role || "").toLowerCase() !== "user") break;
+    trailingUsers.unshift(String(msg?.content || "").trim());
+  }
+  let matchIdx = -1;
+  if (activeUserPrompt) {
+    matchIdx = trailingUsers.indexOf(activeUserPrompt);
+  }
+  const activeUserAlreadyInHistory = matchIdx >= 0;
+  const remainingTrailing = activeUserAlreadyInHistory ? trailingUsers.slice(matchIdx + 1) : [];
+  const steers = Array.isArray(activeSteers) ? activeSteers : [];
+  let cursor = 0;
+  const visibleSteers = [];
+  for (const steer of steers) {
+    const steerText = String(steer?.prompt || "").trim();
+    if (!steerText) continue;
+    if (cursor < remainingTrailing.length && remainingTrailing[cursor] === steerText) {
+      cursor += 1;
+      continue;
+    }
+    visibleSteers.push(steer);
+  }
+  return { activeUserAlreadyInHistory, visibleSteers };
+}
+
 function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
   const role = String(m.role || "msg").toLowerCase();
   const isUser = role === "user";
   const isAssistant = role === "assistant";
-  const pillCls = isUser ? "df-pill-accent" : isAssistant ? "df-pill-green" : "df-pill-blue";
+  const rawTaskStatus = isAssistant
+    ? String(
+        m.taskStatus || m.status || (m.aborted ? "cancelled" : "") || (m.error ? "failed" : ""),
+      ).toLowerCase()
+    : "";
+  const isCancelled = isAssistant && (rawTaskStatus === "cancelled" || rawTaskStatus === "aborted");
+  const isFailed = isAssistant && (rawTaskStatus === "failed" || rawTaskStatus === "error");
+  const isUncertain = isAssistant && rawTaskStatus === "uncertain";
+  const isAbnormalTerminal = isCancelled || isFailed || isUncertain;
+  const canonicalStatus = isCancelled
+    ? "cancelled"
+    : isFailed
+      ? "failed"
+      : isUncertain
+        ? "uncertain"
+        : "";
+  const pillCls = isUser
+    ? "df-pill-accent"
+    : isAssistant
+      ? isAbnormalTerminal
+        ? ""
+        : "df-pill-green"
+      : "df-pill-blue";
   const isStringContent = typeof m.content === "string";
   const rawContent = isStringContent
     ? m.content.trim()
@@ -3353,6 +3575,7 @@ function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
   const contentText =
     rawContent ||
     (m.toolResult !== undefined && m.toolResult !== null ? prettyJson(m.toolResult) : "");
+  const errorText = isAssistant && typeof m.error === "string" ? m.error.trim() : "";
   const msgTs = m.timestamp || m.createdAt || m.updatedAt;
   const reasoning = typeof m.reasoning === "string" ? m.reasoning.trim() : "";
   const toolSteps = isAssistant
@@ -3372,7 +3595,11 @@ function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
         })
       : "";
 
-  if (!contentText && !traceHtml) return "";
+  if (!contentText && !traceHtml && !errorText && !isAbnormalTerminal) return "";
+
+  const errorHtml = errorText
+    ? `<div class="df-stream-error df-chat-bubble-error" role="alert">${icon("alert")}<span>${esc(errorText)}</span></div>`
+    : "";
 
   const bodyHtml = contentText
     ? isAssistant && isStringContent && rawContent
@@ -3382,23 +3609,66 @@ function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
         : `<pre class="df-pre" style="width:100%">${esc(contentText)}</pre>`
     : "";
 
+  let statusNoteHtml = "";
+  if (isAbnormalTerminal) {
+    const hasPartial = Boolean(contentText);
+    const noteKey = isCancelled
+      ? hasPartial
+        ? "remote.turnCancelledPartialNote"
+        : "remote.turnCancelledEmptyNote"
+      : isFailed
+        ? hasPartial
+          ? "remote.turnFailedPartialNote"
+          : errorText
+            ? ""
+            : "remote.turnFailedEmptyNote"
+        : hasPartial
+          ? "remote.turnUncertainPartialNote"
+          : "remote.turnUncertainEmptyNote";
+    if (noteKey) {
+      statusNoteHtml = `<div class="df-chat-bubble-status-note muted" role="status">${esc(t(noteKey))}</div>`;
+    }
+  }
+
+  const bubbleModifiers = [
+    isUser ? "df-chat-bubble-user" : "df-chat-bubble-assistant",
+    isUser && m.isSteer ? "is-steer" : "",
+    isCancelled ? "is-cancelled" : "",
+    isFailed ? "is-failed" : "",
+    isUncertain ? "is-uncertain" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const copyPayload = contentText || errorText;
+
   return `
-    <div class="df-chat-bubble ${isUser ? "df-chat-bubble-user" : "df-chat-bubble-assistant"}">
+    <div class="df-chat-bubble ${bubbleModifiers}"${canonicalStatus ? ` data-turn-status="${esc(canonicalStatus)}"` : ""}${isUser && m.isSteer ? ' data-turn-steer="true"' : ""}>
       <div class="df-chat-bubble-head">
         <span class="df-pill ${pillCls}">${esc(formatConversationRole(role))}</span>
+        ${isUser && m.isSteer ? `<span class="df-pill df-pill-blue">${esc(t("remote.steerBadge"))}</span>` : ""}
+        ${canonicalStatus ? `<span class="df-pill ${statusPillClass(canonicalStatus)}" data-turn-status-pill="${esc(canonicalStatus)}">${esc(formatTaskStatus(canonicalStatus))}</span>` : ""}
         ${msgTs ? `<span class="muted" style="font-size:11px">${esc(formatTime(msgTs))}</span>` : ""}
-        ${contentText ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-chat-hover-copy" style="margin-left:auto" data-chat-copy="${esc(contentText)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
+        ${copyPayload ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-chat-hover-copy" style="margin-left:auto" data-chat-copy="${esc(copyPayload)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>` : ""}
       </div>
+      ${errorHtml}
       ${traceHtml}
       ${bodyHtml}
+      ${statusNoteHtml}
     </div>
   `;
 }
 
 function renderAgentSubTab(client, locale, ctx) {
-  const activeTask = doesTaskBelongToClient(state.activeTask, client.clientId)
-    ? state.activeTask
-    : null;
+  const activeConvId =
+    state.chatConvId || (state.convMode === "id" ? state.convIdInput.trim() : "");
+  const activeTaskMatchesConv =
+    !activeConvId ||
+    !state.activeTask?.resolvedConvId ||
+    state.activeTask.resolvedConvId === activeConvId;
+  const activeTask =
+    doesTaskBelongToClient(state.activeTask, client.clientId) && activeTaskMatchesConv
+      ? state.activeTask
+      : null;
   const activeRunning = isTaskActive(activeTask);
   const isOnline = Boolean(client.online);
   const isSynthetic = Boolean(client.synthetic);
@@ -3412,8 +3682,6 @@ function renderAgentSubTab(client, locale, ctx) {
   const parentChipLabel = truncateLabel(state.parentTaskSummary || state.parentTaskId, 44);
   const activePromptText = String(activeTask?.input?.text || "").trim();
 
-  const activeConvId =
-    state.chatConvId || (state.convMode === "id" ? state.convIdInput.trim() : "");
   const showManualConvBar =
     state.convIdEntryOpen || (state.convMode === "id" && !state.convIdInput.trim());
   const manualConvTitle =
@@ -3434,21 +3702,21 @@ function renderAgentSubTab(client, locale, ctx) {
       : 0;
   const visibleHistory = hiddenCount > 0 ? historyMessages.slice(hiddenCount) : historyMessages;
 
-  // Render completed local turns only when persisted history isn't already showing them,
-  // plus the current activeTask's user prompt bubble immediately above the live stream bubble.
-  const priorLocalTurns =
-    historyMessages.length === 0
-      ? state.chatLocalTurns.filter((item) => item.taskId !== activeTask?.taskId)
-      : [];
+  // Render unabsorbed local turns belonging to the current client/conversation (including
+  // cancelled/failed turns even when earlier persisted history exists), keeping mid-run steers
+  // attached directly after their parent turn's original prompt and before its assistant output.
+  const priorLocalTurns = state.chatLocalTurns.filter(
+    (item) =>
+      item.taskId !== activeTask?.taskId &&
+      doesLocalTurnBelongToView(item, client.clientId, activeConvId) &&
+      !isCompletedTurnSubsumedByHistory(item, visibleHistory),
+  );
   const activeLocalTurn = activeTask
     ? state.chatLocalTurns.find((item) => item.taskId === activeTask.taskId) || null
     : null;
   const activeUserPrompt = activeLocalTurn?.prompt || activePromptText;
-  const lastHistMsg = visibleHistory[visibleHistory.length - 1];
-  const activeUserAlreadyInHistory =
-    Boolean(activeUserPrompt) &&
-    lastHistMsg?.role === "user" &&
-    String(lastHistMsg.content || "").trim() === activeUserPrompt;
+  const { activeUserAlreadyInHistory, visibleSteers: visibleActiveSteers } =
+    reconcileActiveUserAndSteers(visibleHistory, activeUserPrompt, activeLocalTurn?.steers || []);
 
   const hasChatContent =
     visibleHistory.length > 0 || priorLocalTurns.length > 0 || Boolean(activeTask);
@@ -3515,22 +3783,43 @@ function renderAgentSubTab(client, locale, ctx) {
         }
         ${renderHistoryMessages(visibleHistory)}
         ${priorLocalTurns
-          .map(
-            (turn) => `
-              ${renderChatMessageBubble({ role: "user", content: turn.prompt, createdAt: turn.createdAt })}
+          .map((turn) => {
+            const turnStatus = String(turn.status || "").toLowerCase();
+            const isAbnormalTurn = ["cancelled", "failed", "uncertain"].includes(turnStatus);
+            const steersHtml = (Array.isArray(turn.steers) ? turn.steers : [])
+              .map((steer) =>
+                renderChatMessageBubble({
+                  role: "user",
+                  content: steer.prompt,
+                  createdAt: steer.createdAt,
+                  isSteer: true,
+                }),
+              )
+              .join("");
+            const hasAssistantCard =
+              Boolean(turn.reply) ||
+              Boolean(turn.error) ||
+              Boolean(turn.reasoning) ||
+              (Array.isArray(turn.steps) && turn.steps.length > 0) ||
+              isAbnormalTurn;
+            return `
+              ${renderChatMessageBubble({ role: "user", content: turn.prompt, createdAt: turn.createdAt, isSteer: Boolean(turn.isSteer) })}
+              ${steersHtml}
               ${
-                turn.reply || turn.error || turn.reasoning || (turn.steps && turn.steps.length > 0)
+                hasAssistantCard
                   ? renderChatMessageBubble({
                       role: "assistant",
-                      content: turn.reply || turn.error || "",
+                      content: turn.reply || "",
+                      error: turn.error || "",
+                      taskStatus: turn.status || "",
                       reasoning: turn.reasoning || "",
                       steps: turn.steps || [],
                       createdAt: turn.createdAt,
                     })
                   : ""
               }
-            `,
-          )
+            `;
+          })
           .join("")}
         ${
           activeTask
@@ -3540,9 +3829,20 @@ function renderAgentSubTab(client, locale, ctx) {
                       role: "user",
                       content: activeUserPrompt,
                       createdAt: activeTask.createdAt,
+                      isSteer: Boolean(activeLocalTurn?.isSteer),
                     })
                   : ""
               }
+              ${visibleActiveSteers
+                .map((steer) =>
+                  renderChatMessageBubble({
+                    role: "user",
+                    content: steer.prompt,
+                    createdAt: steer.createdAt,
+                    isSteer: true,
+                  }),
+                )
+                .join("")}
               <div class="df-chat-bubble df-chat-bubble-assistant df-chat-bubble-streaming df-stream-card ${activeTask.status === "failed" ? "is-failed" : ""} ${activeRunning ? "is-running" : ""} ${state.streamJustCreated ? "is-entering" : ""}">
                 <div class="df-stream-error" id="rc-stream-error" role="alert" ${getActiveTaskErrorText(activeTask) ? "" : "hidden"}>
                   ${icon("alert")}
