@@ -9708,6 +9708,81 @@ h6.df-md-h {
   background: var(--bg-panel);
 }
 
+.df-chat-conv-crumb-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.df-tab-label-short {
+  display: none;
+}
+
+.df-mobile-fleet-bar {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  min-height: 44px;
+  background: var(--bg-panel);
+}
+
+.df-mobile-fleet-toggle {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  padding: 0 9px;
+  min-height: 36px;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color var(--dur-fast) ease-out,
+    background var(--dur-fast) ease-out;
+}
+
+.df-mobile-fleet-toggle:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-2);
+}
+
+.df-mobile-fleet-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.df-mobile-fleet-toggle .df-nav-badge {
+  margin-left: 0;
+  flex-shrink: 0;
+}
+
+.df-mobile-fleet-chevron {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transform: rotate(90deg);
+  transition: transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.df-fleet-rail.is-mobile-open .df-mobile-fleet-chevron {
+  transform: rotate(-90deg);
+}
+
+.df-fleet-rail.is-mobile-open .df-mobile-fleet-toggle {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
 @media (max-width: 1180px) {
   .df-remote-body.is-agent-chat {
     padding: 0;
@@ -9715,39 +9790,103 @@ h6.df-md-h {
 }
 
 @media (max-width: 960px) {
+  .df-remote-layout,
   .df-remote-layout.is-fleet-collapsed {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
   }
+  .df-remote-layout .df-fleet-rail,
   .df-remote-layout.is-fleet-collapsed .df-fleet-rail {
+    position: relative;
+    z-index: 30;
+    flex: 0 0 auto;
+    max-height: none;
+    overflow: visible;
     opacity: 1;
     pointer-events: auto;
     visibility: visible;
+    border-right: 0;
     border-bottom: 1px solid var(--border);
+  }
+  .df-fleet-rail > .df-card-header {
+    display: none;
+  }
+  .df-mobile-fleet-bar {
+    display: flex;
+  }
+  .df-fleet-rail > .df-scroll-pane {
+    display: none;
+  }
+  .df-fleet-rail.is-mobile-open > .df-scroll-pane {
+    display: block;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: min(56dvh, 380px);
+    overflow-y: auto;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+    z-index: 35;
   }
   .df-remote-layout .df-fleet-collapse-btn,
   .df-remote-layout .df-fleet-expand-btn,
   .df-remote-layout.is-fleet-collapsed .df-fleet-expand-btn {
     display: none;
   }
-  .df-chat-header-device {
-    display: inline-flex;
+  .df-remote-main {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .df-remote-body {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  /* Mobile device bar already displays the selected device; avoid duplicating in chat header */
+  .df-remote-layout .df-chat-header-device,
+  .df-remote-layout.is-fleet-collapsed .df-chat-header-device {
+    display: none;
   }
   .df-remote-body.is-agent-chat {
-    overflow: visible;
+    overflow: hidden;
     padding: 0;
   }
   .df-remote-body.is-agent-chat > .df-chat-workspace {
-    flex: 0 0 auto;
+    flex: 1 1 0%;
+    min-height: 0;
   }
   .df-remote-body.is-agent-chat .df-chat-messages {
-    max-height: min(56dvh, 460px);
-    min-height: 220px;
+    flex: 1 1 0%;
+    min-height: 0;
+    max-height: none;
+  }
+  .df-remote-body.is-agent-chat .df-chat-composer-wrap {
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
   }
 }
 
 @media (max-width: 640px) {
   .df-remote-body.is-agent-chat {
     padding: 0;
+  }
+  .df-tab-label-full {
+    display: none;
+  }
+  .df-tab-label-short {
+    display: inline;
+  }
+  .df-remote-tabs-header .df-tabs {
+    padding: 0 4px 0 8px;
+  }
+  .df-remote-tabs-header .df-tab {
+    padding: 9px 7px;
+    font-size: 12px;
   }
   .df-remote-tabs-actions {
     padding: 0 8px 0 4px;
@@ -9759,11 +9898,98 @@ h6.df-md-h {
     width: 100vw;
     border-left: 0;
   }
+  .df-remote-body.is-agent-chat .df-chat-header {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 6px 10px;
+  }
+  .df-remote-body.is-agent-chat .df-chat-header-title {
+    flex: 1 1 0%;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .df-remote-body.is-agent-chat .df-chat-conv-crumb {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .df-remote-body.is-agent-chat .df-chat-header-actions {
+    flex-shrink: 0;
+    gap: 3px;
+  }
+  .df-remote-body.is-agent-chat .df-chat-header-actions .df-btn-icon {
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0;
+  }
+  .df-remote-body.is-agent-chat .df-chat-header-actions .df-btn-sm:not(.df-btn-icon) {
+    min-height: 30px;
+    padding: 0 8px;
+  }
+  .df-chat-composer-card {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .df-chat-composer-card .df-chat-textarea {
+    min-height: 36px;
+    padding: 2px;
+  }
+  .df-chat-composer-card .df-composer-bar {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 6px;
+  }
+  .df-chat-composer-card .df-composer-bar-left {
+    gap: 5px;
+    flex: 1 1 0%;
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+  .df-chat-composer-card .df-composer-bar-left > div {
+    min-width: 0;
+    flex: 0 1 auto;
+    display: flex;
+  }
+  .df-chat-composer-card #rc-target-chip-slot {
+    flex: 0 0 auto;
+    max-width: 126px;
+  }
+  .df-chat-composer-card .df-composer-bar-right {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .df-chat-composer-card .df-chip-k {
+    display: none;
+  }
+  .df-chat-composer-card .df-target-chip {
+    padding: 0 7px;
+    gap: 4px;
+    max-width: 100%;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .df-chat-composer-card .df-target-chip svg {
+    flex-shrink: 0;
+  }
+  .df-chat-composer-card .df-schedule-toggle:not(.has-schedule) {
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .df-chat-composer-card .df-schedule-toggle:not(.has-schedule) .df-schedule-toggle-label {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .df-remote-layout,
-  .df-remote-tasks-drawer {
+  .df-remote-tasks-drawer,
+  .df-mobile-fleet-chevron {
     transition: none;
     animation: none;
   }

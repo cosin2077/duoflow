@@ -51,6 +51,7 @@ const FLEET_COLLAPSED_STORAGE_KEY = "df.console.remoteFleetCollapsed";
 
 let untrapTasksDrawer = null;
 let fleetSyncTimer = null;
+let unbindMobileFleetDismiss = null;
 
 function releaseTasksDrawerTrap() {
   if (untrapTasksDrawer) {
@@ -63,12 +64,40 @@ function releaseTasksDrawerTrap() {
   }
 }
 
+function releaseMobileFleetDismiss() {
+  if (unbindMobileFleetDismiss) {
+    try {
+      unbindMobileFleetDismiss();
+    } catch {
+      // ignore
+    }
+    unbindMobileFleetDismiss = null;
+  }
+}
+
+function renderSubTabLabelMarkup(fullLabel, shortLabel, count = null) {
+  const hasCount = count !== null && count !== undefined;
+  return `<span class="df-tab-label-full">${esc(fullLabel)}</span><span class="df-tab-label-short">${esc(shortLabel)}</span>${hasCount ? `<span class="df-tab-count"> (${esc(String(count))})</span>` : ""}`;
+}
+
+function getPromptPlaceholder(activeRunning) {
+  const isNarrow =
+    typeof window !== "undefined" && Number(window.innerWidth) > 0 && window.innerWidth <= 640;
+  if (activeRunning && !state.scheduleAt) {
+    return t(
+      isNarrow ? "remote.promptRunningPlaceholderMobile" : "remote.promptRunningPlaceholder",
+    );
+  }
+  return t(isNarrow ? "remote.promptPlaceholderMobile" : "remote.promptPlaceholder");
+}
+
 const state = {
   selectedClientId: null,
   lastRenderedClientId: null,
   prevSelectedOnline: null,
   prevSupportsDirect: null,
   fleetCollapsed: safeGetStorage(FLEET_COLLAPSED_STORAGE_KEY) === "1",
+  mobileFleetOpen: false,
   offlineRailOpen: null,
   agentsFilter: "all", // all | online | offline | archived
   expandedAgentTabs: new Set(),
@@ -265,7 +294,9 @@ export function resetRemoteState() {
   state.scheduleAt = "";
   state.scheduleOpen = false;
   state.recentTasksOpen = false;
+  state.mobileFleetOpen = false;
   releaseTasksDrawerTrap();
+  releaseMobileFleetDismiss();
   if (fleetSyncTimer) {
     clearTimeout(fleetSyncTimer);
     fleetSyncTimer = null;
@@ -2800,13 +2831,21 @@ export function renderRemoteView(container, ctx, opts = {}) {
   ) {
     patchFleetRail(container, ctx, locale);
     if (selectedClient) {
-      const tabsBtn = container.querySelector('[data-subtab="tabs"]');
+      const tabsBtn = container.querySelector("#rc-tab-tabs");
       if (tabsBtn) {
-        tabsBtn.textContent = `${t("remote.tabTabs")} (${(selectedClient.tabs || []).length})`;
+        tabsBtn.innerHTML = renderSubTabLabelMarkup(
+          t("remote.tabTabs"),
+          t("remote.tabTabsShort"),
+          (selectedClient.tabs || []).length,
+        );
       }
-      const trajBtn = container.querySelector('[data-subtab="trajectories"]');
+      const trajBtn = container.querySelector("#rc-tab-trajectories");
       if (trajBtn) {
-        trajBtn.textContent = `${t("remote.tabTraj")} (${clientTrajs.length})`;
+        trajBtn.innerHTML = renderSubTabLabelMarkup(
+          t("remote.tabTraj"),
+          t("remote.tabTrajShort"),
+          clientTrajs.length,
+        );
       }
       positionTabIndicator(container.querySelector("#rc-tabs-bar"), false);
       const nextTabsSig = computeTabsSig(selectedClient);
@@ -2840,14 +2879,39 @@ export function renderRemoteView(container, ctx, opts = {}) {
   }
 
   releaseTasksDrawerTrap();
+  releaseMobileFleetDismiss();
+
+  const fleetCountText =
+    clients.length > 0 && onlineCount !== clients.length
+      ? `${onlineCount}/${clients.length}`
+      : String(clients.length);
+  const mobileSelectedLabel = selectedClient
+    ? formatClientLabel(selectedClient, clients)
+    : t("remote.clients");
 
   container.innerHTML = `
     <div class="df-remote-layout ${state.fleetCollapsed ? "is-fleet-collapsed" : ""}" id="rc-layout-root">
-      <div class="df-fleet-rail" id="rc-fleet-rail">
+      <div class="df-fleet-rail ${state.mobileFleetOpen ? "is-mobile-open" : ""}" id="rc-fleet-rail">
+        <div class="df-mobile-fleet-bar" id="rc-mobile-fleet-bar">
+          <button type="button" class="df-mobile-fleet-toggle" id="rc-mobile-fleet-toggle" aria-expanded="${String(state.mobileFleetOpen)}" aria-controls="rc-fleet-list" aria-label="${esc(t("remote.mobileFleetToggle"))}">
+            <span class="df-live-dot ${selectedClient?.online ? "" : "is-off"}" id="rc-mobile-fleet-dot"></span>
+            <span class="df-mobile-fleet-name truncate" id="rc-mobile-fleet-name" title="${esc(selectedClient?.clientName || selectedClient?.clientId || t("remote.clients"))}">${esc(mobileSelectedLabel)}</span>
+            <span class="df-nav-badge ${onlineCount > 0 ? "is-live" : ""}" id="rc-mobile-fleet-count">${esc(fleetCountText)}</span>
+            <span class="df-mobile-fleet-chevron" aria-hidden="true">${icon("chevron")}</span>
+          </button>
+          ${
+            selectedClient
+              ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-mobile-copy-cid" aria-label="${esc(t("common.copyId"))}" title="${esc(selectedClient.clientId)}">${icon("copy")}</button>`
+              : ""
+          }
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-mobile-refresh-fleet" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}">
+            ${icon("refresh")}
+          </button>
+        </div>
         <div class="df-card-header">
           <div class="df-card-title">
             <span>${esc(t("remote.clients"))}</span>
-            <span class="df-nav-badge ${onlineCount > 0 ? "is-live" : ""}" id="rc-fleet-count">${clients.length > 0 && onlineCount !== clients.length ? `${onlineCount}/${clients.length}` : clients.length}</span>
+            <span class="df-nav-badge ${onlineCount > 0 ? "is-live" : ""}" id="rc-fleet-count">${esc(fleetCountText)}</span>
           </div>
           <div class="df-fleet-rail-actions">
             <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-refresh-fleet" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}">
@@ -2872,10 +2936,10 @@ export function renderRemoteView(container, ctx, opts = {}) {
               ${icon("panelLeftOpen")}<span>${esc(t("remote.fleetShort"))}</span>
             </button>
             <div class="df-tabs" id="rc-tabs-bar" role="tablist">
-              <button type="button" class="df-tab ${state.subTab === "agent" ? "is-active" : ""}" role="tab" id="rc-tab-agent" aria-controls="rc-remote-body" aria-selected="${state.subTab === "agent"}" data-subtab="agent">${esc(t("remote.tabAgent"))}</button>
-              <button type="button" class="df-tab ${state.subTab === "tabs" ? "is-active" : ""}" role="tab" id="rc-tab-tabs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "tabs"}" data-subtab="tabs">${esc(t("remote.tabTabs"))} (${(selectedClient.tabs || []).length})</button>
-              <button type="button" class="df-tab ${state.subTab === "convs" ? "is-active" : ""}" role="tab" id="rc-tab-convs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "convs"}" data-subtab="convs">${esc(t("remote.tabConvs"))}</button>
-              <button type="button" class="df-tab ${state.subTab === "trajectories" ? "is-active" : ""}" role="tab" id="rc-tab-trajectories" aria-controls="rc-remote-body" aria-selected="${state.subTab === "trajectories"}" data-subtab="trajectories">${esc(t("remote.tabTraj"))} (${clientTrajs.length})</button>
+              <button type="button" class="df-tab ${state.subTab === "agent" ? "is-active" : ""}" role="tab" id="rc-tab-agent" aria-controls="rc-remote-body" aria-selected="${state.subTab === "agent"}" data-subtab="agent">${renderSubTabLabelMarkup(t("remote.tabAgent"), t("remote.tabAgentShort"))}</button>
+              <button type="button" class="df-tab ${state.subTab === "tabs" ? "is-active" : ""}" role="tab" id="rc-tab-tabs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "tabs"}" data-subtab="tabs">${renderSubTabLabelMarkup(t("remote.tabTabs"), t("remote.tabTabsShort"), (selectedClient.tabs || []).length)}</button>
+              <button type="button" class="df-tab ${state.subTab === "convs" ? "is-active" : ""}" role="tab" id="rc-tab-convs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "convs"}" data-subtab="convs">${renderSubTabLabelMarkup(t("remote.tabConvs"), t("remote.tabConvsShort"))}</button>
+              <button type="button" class="df-tab ${state.subTab === "trajectories" ? "is-active" : ""}" role="tab" id="rc-tab-trajectories" aria-controls="rc-remote-body" aria-selected="${state.subTab === "trajectories"}" data-subtab="trajectories">${renderSubTabLabelMarkup(t("remote.tabTraj"), t("remote.tabTrajShort"), clientTrajs.length)}</button>
             </div>
             <div class="df-remote-tabs-actions" id="rc-tasks-drawer-trigger-slot">${renderTasksDrawerTriggerMarkup()}</div>
           </div>
@@ -3134,13 +3198,31 @@ function renderFleetListMarkup(clients, locale) {
 function patchFleetRail(container, ctx, locale) {
   const clients = ctx.clients || [];
   const onlineCount = clients.filter((c) => c.online).length;
+  const countText =
+    clients.length > 0 && onlineCount !== clients.length
+      ? `${onlineCount}/${clients.length}`
+      : String(clients.length);
+  const badgeClass = `df-nav-badge ${onlineCount > 0 ? "is-live" : ""}`;
   const countEl = container.querySelector("#rc-fleet-count");
   if (countEl) {
-    countEl.textContent =
-      clients.length > 0 && onlineCount !== clients.length
-        ? `${onlineCount}/${clients.length}`
-        : String(clients.length);
-    countEl.className = `df-nav-badge ${onlineCount > 0 ? "is-live" : ""}`;
+    countEl.textContent = countText;
+    countEl.className = badgeClass;
+  }
+  const mobileCountEl = container.querySelector("#rc-mobile-fleet-count");
+  if (mobileCountEl) {
+    mobileCountEl.textContent = countText;
+    mobileCountEl.className = badgeClass;
+  }
+  const selectedClient = clients.find((c) => c.clientId === state.selectedClientId) || null;
+  const mobileDot = container.querySelector("#rc-mobile-fleet-dot");
+  if (mobileDot) {
+    mobileDot.className = `df-live-dot ${selectedClient?.online ? "" : "is-off"}`;
+  }
+  const mobileName = container.querySelector("#rc-mobile-fleet-name");
+  if (mobileName) {
+    mobileName.textContent = selectedClient
+      ? formatClientLabel(selectedClient, clients)
+      : t("remote.clients");
   }
   const listEl = container.querySelector("#rc-fleet-list");
   if (listEl) {
@@ -3170,6 +3252,8 @@ function bindFleetSelection(container, ctx) {
     const activate = () => {
       const liveCtx = state.lastCtx || ctx;
       const nextId = el.getAttribute("data-client-id");
+      state.mobileFleetOpen = false;
+      releaseMobileFleetDismiss();
       selectRemoteClient(nextId);
       liveCtx.onSelectClient?.(nextId);
       renderRemoteView(container, liveCtx, { isPoll: false });
@@ -3214,21 +3298,67 @@ function setFleetCollapsed(container, next, persist = true) {
   }, 240);
 }
 
-function bindFleetEvents(container, ctx) {
-  container.querySelector("#rc-refresh-fleet")?.addEventListener("click", (e) => {
-    const btn = e.currentTarget;
-    btn.classList.add("is-refreshing");
-    btn.disabled = true;
+function setMobileFleetOpen(container, next) {
+  const open = Boolean(next);
+  state.mobileFleetOpen = open;
+  const rail = container?.querySelector("#rc-fleet-rail");
+  rail?.classList.toggle("is-mobile-open", open);
+  const toggleBtn = container?.querySelector("#rc-mobile-fleet-toggle");
+  if (toggleBtn) toggleBtn.setAttribute("aria-expanded", String(open));
+  releaseMobileFleetDismiss();
+  if (open && typeof document !== "undefined") {
+    const onPointerDown = (e) => {
+      const liveRail = container?.querySelector("#rc-fleet-rail");
+      if (!liveRail || !liveRail.contains?.(e.target)) {
+        setMobileFleetOpen(container, false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setMobileFleetOpen(container, false);
+        container?.querySelector("#rc-mobile-fleet-toggle")?.focus?.();
+      }
+    };
+    document.addEventListener?.("pointerdown", onPointerDown);
+    document.addEventListener?.("keydown", onKeyDown);
+    unbindMobileFleetDismiss = () => {
+      document.removeEventListener?.("pointerdown", onPointerDown);
+      document.removeEventListener?.("keydown", onKeyDown);
+    };
+  }
+}
+
+function bindRefreshFleetBtn(btn, ctx) {
+  btn?.addEventListener("click", (e) => {
+    const targetBtn = e.currentTarget;
+    targetBtn.classList.add("is-refreshing");
+    targetBtn.disabled = true;
     const started = Date.now();
     const liveCtx = state.lastCtx || ctx;
     void Promise.resolve(liveCtx.refreshAll()).finally(() => {
       const wait = Math.max(0, 420 - (Date.now() - started));
       setTimeout(() => {
-        btn.classList.remove("is-refreshing");
-        btn.disabled = false;
+        targetBtn.classList.remove("is-refreshing");
+        targetBtn.disabled = false;
       }, wait);
     });
   });
+}
+
+function bindFleetEvents(container, ctx) {
+  bindRefreshFleetBtn(container.querySelector("#rc-refresh-fleet"), ctx);
+  bindRefreshFleetBtn(container.querySelector("#rc-mobile-refresh-fleet"), ctx);
+  container.querySelector("#rc-mobile-fleet-toggle")?.addEventListener("click", () => {
+    setMobileFleetOpen(container, !state.mobileFleetOpen);
+  });
+  container.querySelector("#rc-mobile-copy-cid")?.addEventListener("click", () => {
+    const liveCtx = state.lastCtx || ctx;
+    const cur = getFreshClient(liveCtx);
+    if (cur?.clientId) void safeCopy(cur.clientId);
+  });
+  if (state.mobileFleetOpen) {
+    setMobileFleetOpen(container, true);
+  }
   container.querySelector("#rc-fleet-collapse")?.addEventListener("click", () => {
     setFleetCollapsed(container, true, true);
     requestAnimationFrame(() => container.querySelector("#rc-fleet-expand")?.focus());
@@ -3312,7 +3442,7 @@ function buildConvPickerItems(client, ctx) {
       value: "__new__",
       label: t("remote.chatNewConv"),
       sub: t("remote.convNewDesc"),
-      iconName: "sparkles",
+      iconName: "messageSquarePlus",
       active: !state.convIdEntryOpen && state.convMode === "new",
     },
   ];
@@ -3390,7 +3520,7 @@ function getConvCrumbInfo(client, ctx) {
     };
   }
   return {
-    iconName: "sparkles",
+    iconName: "messageSquarePlus",
     label: t("remote.chatNewConv"),
     title: t("remote.convNewDesc"),
     accent: false,
@@ -3402,6 +3532,8 @@ function syncConvCrumbDom(container, client, ctx) {
   if (!crumb) return;
   const info = getConvCrumbInfo(client, ctx);
   crumb.title = info.title;
+  const iconEl = crumb.querySelector(".df-chat-conv-crumb-icon");
+  if (iconEl) iconEl.innerHTML = icon(info.iconName);
   const textEl = crumb.querySelector(".df-chat-conv-crumb-text");
   if (textEl) textEl.textContent = info.label;
 }
@@ -3496,7 +3628,7 @@ function buildTargetPickerItems(client) {
       value: "__open_url__",
       label: t("remote.modeOpenUrl"),
       sub: t("remote.openUrlLabel"),
-      iconName: "link",
+      iconName: "externalLink",
       active: resolveComposerMode(client) === "open_url",
     });
   }
@@ -3548,7 +3680,7 @@ function renderTargetChipMarkup(client) {
     chipLabel = t("remote.targetChipDirect");
     chipTitle = t("remote.directAgentOption");
   } else if (mode === "open_url") {
-    chipIcon = "link";
+    chipIcon = "externalLink";
     chipLabel = state.openUrl.trim()
       ? truncateLabel(state.openUrl.trim().replace(/^https?:\/\//i, ""), 28)
       : t("remote.targetChipOpenUrl");
@@ -3807,10 +3939,7 @@ function syncComposerRightControls(container) {
   }
   const promptEl = container.querySelector("#rc-prompt");
   if (promptEl) {
-    const nextPh =
-      activeRunning && !state.scheduleAt
-        ? t("remote.promptRunningPlaceholder")
-        : t("remote.promptPlaceholder");
+    const nextPh = getPromptPlaceholder(activeRunning);
     if (promptEl.placeholder !== nextPh) promptEl.placeholder = nextPh;
   }
 }
@@ -4559,7 +4688,7 @@ function renderAgentSubTab(client, locale, ctx) {
             <span class="df-chat-header-sep" aria-hidden="true">/</span>
           </span>
           <span class="df-chat-conv-crumb" id="rc-conv-crumb" title="${esc(convCrumb.title)}">
-            ${icon(convCrumb.iconName)}
+            <span class="df-chat-conv-crumb-icon" aria-hidden="true">${icon(convCrumb.iconName)}</span>
             <span class="df-chat-conv-crumb-text truncate">${esc(convCrumb.label)}</span>
           </span>
           ${isOnline && !supportsDirect ? `<span class="df-pill df-pill-amber" title="${esc(t("remote.directChatUpgradeTooltip"))}">${esc(t("remote.directChatUpgradePill"))}</span>` : ""}
@@ -4609,12 +4738,12 @@ function renderAgentSubTab(client, locale, ctx) {
           ${
             mode === "open_url"
               ? `<div class="df-composer-subbar">
-                  <label class="df-composer-subbar-label" for="rc-open-url">${icon("link")}<span>${esc(t("remote.openUrlLabel"))}</span></label>
+                  <label class="df-composer-subbar-label" for="rc-open-url">${icon("externalLink")}<span>${esc(t("remote.openUrlLabel"))}</span></label>
                   <input class="df-input df-composer-subbar-input" id="rc-open-url" aria-label="${esc(t("remote.openUrlPlaceholder"))}" placeholder="${esc(t("remote.openUrlPlaceholder"))}" value="${esc(state.openUrl)}">
                 </div>`
               : ""
           }
-          <textarea class="df-textarea df-chat-textarea" id="rc-prompt" rows="1" aria-label="${esc(activeRunning && !state.scheduleAt ? t("remote.promptRunningPlaceholder") : t("remote.promptPlaceholder"))}" placeholder="${esc(activeRunning && !state.scheduleAt ? t("remote.promptRunningPlaceholder") : t("remote.promptPlaceholder"))}">${esc(state.prompt)}</textarea>
+          <textarea class="df-textarea df-chat-textarea" id="rc-prompt" rows="1" aria-label="${esc(getPromptPlaceholder(activeRunning))}" placeholder="${esc(getPromptPlaceholder(activeRunning))}">${esc(state.prompt)}</textarea>
           ${
             showScheduleBar
               ? `<div class="df-composer-subbar df-composer-schedule-bar">
@@ -4628,8 +4757,8 @@ function renderAgentSubTab(client, locale, ctx) {
             <div class="df-composer-bar-left">
               <div id="rc-conv-chip-slot">${renderConvChipMarkup(client, ctx)}</div>
               <div id="rc-target-chip-slot">${renderTargetChipMarkup(client)}</div>
-              <button type="button" class="df-btn df-btn-ghost df-btn-sm df-schedule-toggle ${showScheduleBar ? "is-active" : ""}" id="rc-schedule-toggle" aria-expanded="${showScheduleBar}" title="${esc(t("remote.scheduleLabel"))}">
-                ${icon("clock")}<span>${esc(formatCompactScheduleLabel(state.scheduleAt))}</span>
+              <button type="button" class="df-btn df-btn-ghost df-btn-sm df-schedule-toggle ${showScheduleBar ? "is-active" : ""} ${state.scheduleAt ? "has-schedule" : ""}" id="rc-schedule-toggle" aria-expanded="${showScheduleBar}" aria-label="${esc(t("remote.scheduleLabel"))}" title="${esc(t("remote.scheduleLabel"))}">
+                ${icon("clock")}<span class="df-schedule-toggle-label">${esc(formatCompactScheduleLabel(state.scheduleAt))}</span>
               </button>
             </div>
             <div class="df-composer-bar-right" id="rc-composer-actions">

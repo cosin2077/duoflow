@@ -76,10 +76,11 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
       "data-target-opt-idx",
       "data-subtab",
       "data-attach-task",
+      "data-client-id",
     ];
     for (const attr of attrNames) {
       const list: FakeEl[] = [];
-      const re = new RegExp(`<button\\b[^>]*?\\b${attr}="([^"]+)"`, "gi");
+      const re = new RegExp(`<(?:button|div)\\b[^>]*?\\b${attr}="([^"]+)"`, "gi");
       for (const match of markup.matchAll(re)) {
         const val = match[1] ?? "";
         const btn = createFakeEl("", "BUTTON");
@@ -1394,4 +1395,92 @@ test("Console view-remote: 视口锁定聊天容器、设备栏一键折叠持�
   attachBtn.click();
   assert.equal(h.container.querySelector("#rc-tasks-drawer-host")?.innerHTML ?? "", "");
   assert.equal(h.getDocKeyListenerCount(), 0);
+});
+
+test("Console view-remote: 会话与上下文胶囊图标区分、移动端单行设备切换器与短标签页回流保护", async (t) => {
+  const h = await setupRemoteHarness(t);
+  (h.client.capabilities as string[]).push("direct-chat");
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  // 1. 默认「新对话 + 直接对话」状态下，会话胶囊使用 messageSquarePlus，上下文胶囊使用 sparkles，图标不撞车
+  const convChipHtml =
+    h.container.querySelector("#rc-conv-chip-slot")?.innerHTML || h.getBodyHtml();
+  const targetChipHtml =
+    h.container.querySelector("#rc-target-chip-slot")?.innerHTML || h.getBodyHtml();
+  assert.match(convChipHtml, /M12 7v6/, "会话「新对话」应使用 messageSquarePlus 图标");
+  assert.doesNotMatch(convChipHtml, /M9\.937 15\.5/, "会话「新对话」不应复用 sparkles 图标");
+  assert.match(targetChipHtml, /M9\.937 15\.5/, "上下文「直接对话」应保留 sparkles 图标");
+
+  // 顶部面包屑同样使用 messageSquarePlus
+  const crumbHtml = h.container.querySelector("#rc-conv-crumb")?.innerHTML || h.getBodyHtml();
+  assert.match(crumbHtml, /M12 7v6/, "顶部会话面包屑「新对话」应同步使用 messageSquarePlus");
+
+  // 上下文弹窗中「打开网址」使用 externalLink（M15 3h6v6），不与「沿用原上下文」的 link 冲突
+  h.container.querySelector("#rc-target-chip")?.click();
+  const targetPopoverHtml = h.container.querySelector("#rc-target-popover-slot")?.innerHTML ?? "";
+  assert.match(targetPopoverHtml, /M15 3h6v6/, "打开网址选项应使用 externalLink 图标");
+  // 关闭上下文弹窗
+  h.container.querySelector("#rc-target-chip")?.click();
+
+  // 2. 移动端单行设备切换栏：展开/收起、Esc 关闭、选择设备后自动收起
+  const fleetRail = h.container.querySelector("#rc-fleet-rail");
+  const mobileToggle = h.container.querySelector("#rc-mobile-fleet-toggle");
+  assert.ok(fleetRail && mobileToggle, "应渲染移动端单行设备切换按钮");
+  assert.equal(fleetRail.classList.contains("is-mobile-open"), false);
+  assert.match(h.container.innerHTML, /id="rc-mobile-fleet-toggle"[^>]*aria-expanded="false"/);
+
+  mobileToggle.click();
+  assert.equal(fleetRail.classList.contains("is-mobile-open"), true);
+  assert.equal(mobileToggle.getAttribute("aria-expanded"), "true");
+
+  // 按 Escape 关闭并释放监听
+  h.dispatchDocKeydown("Escape");
+  assert.equal(fleetRail.classList.contains("is-mobile-open"), false);
+  assert.equal(mobileToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(h.getDocKeyListenerCount(), 0);
+
+  // 再次展开并点击设备项，应自动收起
+  mobileToggle.click();
+  assert.equal(fleetRail.classList.contains("is-mobile-open"), true);
+  const firstClientItem = h.container.querySelectorAll("[data-client-id]")[0];
+  assert.ok(firstClientItem);
+  firstClientItem.click();
+  assert.equal(
+    h.container.querySelector("#rc-fleet-rail")?.classList.contains("is-mobile-open"),
+    false,
+    "选择设备后移动端设备列表应自动收起",
+  );
+
+  // 3. 子标签页双层文案（全称 + 移动端短称）在首次渲染与 6s 后台轮询中均保持完整
+  const tabsHtmlBeforePoll =
+    h.container.querySelector("#rc-tabs-bar")?.innerHTML || h.container.innerHTML;
+  assert.match(tabsHtmlBeforePoll, /class="df-tab-label-full">Agent 对话<\/span>/);
+  assert.match(tabsHtmlBeforePoll, /class="df-tab-label-short">对话<\/span>/);
+  assert.match(tabsHtmlBeforePoll, /class="df-tab-label-short">标签页<\/span>/);
+  assert.match(tabsHtmlBeforePoll, /class="df-tab-label-short">会话<\/span>/);
+  assert.match(tabsHtmlBeforePoll, /class="df-tab-label-short">轨迹<\/span>/);
+
+  h.view.renderRemoteView(h.container, h.ctx, { isPoll: true });
+  const tabsBtnHtmlAfterPoll = h.container.querySelector("#rc-tab-tabs")?.innerHTML ?? "";
+  assert.match(
+    tabsBtnHtmlAfterPoll,
+    /class="df-tab-label-short">标签页<\/span>/,
+    "后台轮询更新标签页计数时不得抹除移动端短称 span",
+  );
+
+  // 4. 窄屏（<= 640px）使用精简版输入占位符，不显示桌面快捷键提示
+  const win = (globalThis as unknown as { window: Record<string, unknown> }).window;
+  const prevWidth = win.innerWidth;
+  win.innerWidth = 390;
+  try {
+    h.view.renderRemoteView(h.container, h.ctx, { isPoll: false });
+    const mobileHtml = h.getBodyHtml();
+    assert.match(mobileHtml, /placeholder="输入消息或指令…"/);
+    assert.doesNotMatch(mobileHtml, /Shift\+Enter/);
+  } finally {
+    win.innerWidth = prevWidth;
+  }
 });
