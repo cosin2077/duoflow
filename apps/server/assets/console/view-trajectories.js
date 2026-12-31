@@ -69,6 +69,8 @@ import { consoleWs } from "./ws-client.js";
 const MAX_DETAIL_CACHE_ENTRIES = 8;
 const TIMELINE_INITIAL_ITEMS = 36;
 const TIMELINE_PAGE_SIZE = 50;
+const LARGE_TRAJECTORY_THRESHOLD_BYTES = 1_500_000;
+const PROJECTED_EVENTS_PAGE_SIZE = 40;
 const PRE_CHUNK_CHARS = 65_536;
 const LARGE_BLOCK_STEP_CHARS = 80_000;
 const SEARCH_DEBOUNCE_MS = 160;
@@ -158,6 +160,11 @@ const state = {
   errorCache: new Map(),
   inFlight: new Map(),
   revisions: new Map(),
+  projectedEventsCache: new Map(),
+  projectedSectionsLoading: new Set(),
+  projectedSectionsError: new Map(),
+  projectedLoadedSections: new Set(),
+  fullDocLoadingId: null,
   openDetails: new Set(),
   closedDetails: new Set(),
   expandedLargeBlocks: new Map(),
@@ -170,6 +177,37 @@ const state = {
   lastCtx: null,
 };
 
+function clearProjectedStateForId(id) {
+  if (!id) return;
+  const prefix = `${id}:`;
+  for (const key of state.projectedEventsCache.keys()) {
+    if (key.startsWith(prefix)) state.projectedEventsCache.delete(key);
+  }
+  for (const key of state.projectedSectionsLoading) {
+    if (key.startsWith(prefix)) state.projectedSectionsLoading.delete(key);
+  }
+  for (const key of state.projectedSectionsError.keys()) {
+    if (key.startsWith(prefix)) state.projectedSectionsError.delete(key);
+  }
+  for (const key of state.projectedLoadedSections) {
+    if (key.startsWith(prefix)) state.projectedLoadedSections.delete(key);
+  }
+  if (state.fullDocLoadingId === id) {
+    state.fullDocLoadingId = null;
+  }
+}
+
+function triggerNativeTrajectoryDownload(id) {
+  if (!id) return;
+  const a = document.createElement("a");
+  a.href = api.getTrajectoryDownloadUrl(id);
+  a.download = `${id}.json`;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 function putDetailCache(id, doc) {
   state.detailCache.delete(id);
   state.detailCache.set(id, doc);
@@ -180,6 +218,7 @@ function putDetailCache(id, doc) {
       continue;
     }
     state.detailCache.delete(cachedId);
+    clearProjectedStateForId(cachedId);
   }
 }
 
@@ -273,6 +312,11 @@ export function resetTrajectoriesState() {
   state.errorCache.clear();
   state.inFlight.clear();
   state.revisions.clear();
+  state.projectedEventsCache.clear();
+  state.projectedSectionsLoading.clear();
+  state.projectedSectionsError.clear();
+  state.projectedLoadedSections.clear();
+  state.fullDocLoadingId = null;
   state.openDetails.clear();
   state.closedDetails.clear();
   state.expandedLargeBlocks.clear();
@@ -538,6 +582,7 @@ export async function refreshTrajectoryDetails(items, manual, visible) {
     if (!active.has(id)) {
       if (stale) {
         state.detailCache.delete(id);
+        clearProjectedStateForId(id);
         state.errorCache.delete(id);
         state.revisions.delete(id);
         state.inFlight.delete(id);
@@ -557,11 +602,220 @@ export async function refreshTrajectoryDetails(items, manual, visible) {
   return (await Promise.all(requests)).filter(Boolean);
 }
 
+function buildProjectedDocFromOverview(ov, fallbackSizeBytes = 0) {
+  const base = ov?.trajectory && typeof ov.trajectory === "object" ? ov.trajectory : {};
+  return {
+    ...base,
+    _projected: true,
+    _sizeBytes: Number(ov?.sizeBytes || fallbackSizeBytes || 0),
+    _sections: ov?.sections || {},
+    _timelineCounts: ov?.timelineCounts || {},
+  };
+}
+
+function rerenderActiveProjectedTabBody(id, opts = {}) {
+  const container = state.lastContainer;
+  const ctx = state.lastCtx;
+  if (
+    !container?.isConnected ||
+    container.dataset.view !== "trajectories" ||
+    !ctx ||
+    state.rightMode !== "inspector" ||
+    state.selectedId !== id
+  ) {
+    return null;
+  }
+  const pane = container.querySelector("#tr-inspector-pane");
+  const doc = state.detailCache.get(id);
+  if (!pane || !doc) return null;
+  const item = (ctx.trajectories || []).find((row) => row.id === id) || null;
+  swapDetailBody(pane, doc, item, id, { skipScrollClamp: true, ...opts });
+  return pane;
+}
+
+async function loadProjectedEventsPage(
+  id,
+  filter = "all",
+  { offset = 0, limit = PROJECTED_EVENTS_PAGE_SIZE, tail = false, mode = "replace" } = {},
+) {
+  if (!id) return;
+  const cacheKey = `${id}:${filter}`;
+  const prev = state.projectedEventsCache.get(cacheKey);
+  if (prev?.loading && mode === "replace" && !tail && offset === prev.offset) {
+    return;
+  }
+  const seq = (prev?.seq || 0) + 1;
+  const nextEntry = {
+    items: prev?.items || [],
+    offset: prev?.offset ?? 0,
+    total: prev?.total ?? 0,
+    hasMore: Boolean(prev?.hasMore),
+    hasPrev: Boolean(prev?.hasPrev),
+    toolMetaById: prev?.toolMetaById || {},
+    loading: true,
+    error: null,
+    seq,
+  };
+  state.projectedEventsCache.set(cacheKey, nextEntry);
+  if (state.detailTab === "timeline" && state.timelineFilter === filter) {
+    rerenderActiveProjectedTabBody(id);
+  }
+
+  try {
+    const res = await api.getTrajectoryEvents(id, { filter, offset, limit, tail });
+    const latest = state.projectedEventsCache.get(cacheKey);
+    if (!latest || latest.seq !== seq) return;
+    const incoming = Array.isArray(res?.items) ? res.items : [];
+    const incomingMeta =
+      res?.toolMetaById && typeof res.toolMetaById === "object" ? res.toolMetaById : {};
+    const resOffset = Number(res?.offset || 0);
+    const total = Number(res?.total || 0);
+
+    let mergedItems = incoming;
+    let mergedOffset = resOffset;
+    let mergedHasMore = Boolean(res?.hasMore);
+    let mergedHasPrev = Boolean(res?.hasPrev);
+    let mergedMeta = { ...incomingMeta };
+
+    if (mode === "append" && prev && resOffset === prev.offset + prev.items.length) {
+      mergedItems = [...prev.items, ...incoming];
+      mergedOffset = prev.offset;
+      mergedHasPrev = prev.offset > 0;
+      mergedHasMore = mergedOffset + mergedItems.length < total;
+      mergedMeta = { ...(prev.toolMetaById || {}), ...incomingMeta };
+    } else if (mode === "prepend" && prev && resOffset + incoming.length === prev.offset) {
+      mergedItems = [...incoming, ...prev.items];
+      mergedOffset = resOffset;
+      mergedHasPrev = mergedOffset > 0;
+      mergedHasMore = mergedOffset + mergedItems.length < total;
+      mergedMeta = { ...(prev.toolMetaById || {}), ...incomingMeta };
+    }
+
+    state.projectedEventsCache.set(cacheKey, {
+      items: mergedItems,
+      offset: mergedOffset,
+      total,
+      hasMore: mergedHasMore,
+      hasPrev: mergedHasPrev,
+      toolMetaById: mergedMeta,
+      loading: false,
+      error: null,
+      seq,
+    });
+    const doc = state.detailCache.get(id);
+    if (doc?._projected) {
+      doc._timelineCounts = { ...(doc._timelineCounts || {}), [filter]: total };
+    }
+    if (state.detailTab === "timeline" && state.timelineFilter === filter) {
+      const pane = rerenderActiveProjectedTabBody(id);
+      if (tail && pane) {
+        const timeline = pane.querySelector("#tr-detail-body .df-timeline");
+        const cards = timeline?.querySelectorAll(".df-msg-card, .df-details, .df-subagent-card");
+        const lastCard = cards && cards.length > 0 ? cards[cards.length - 1] : null;
+        lastCard?.scrollIntoView({
+          block: "end",
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+        });
+      }
+    }
+  } catch (err) {
+    const latest = state.projectedEventsCache.get(cacheKey);
+    if (!latest || latest.seq !== seq) return;
+    state.projectedEventsCache.set(cacheKey, {
+      ...latest,
+      loading: false,
+      error: captureError(err, "error.loadFailed"),
+    });
+    if (state.detailTab === "timeline" && state.timelineFilter === filter) {
+      rerenderActiveProjectedTabBody(id);
+    }
+  }
+}
+
+async function loadProjectedSection(id, section) {
+  if (!id || !section) return;
+  const key = `${id}:${section}`;
+  if (state.projectedLoadedSections.has(key) || state.projectedSectionsLoading.has(key)) return;
+  state.projectedSectionsLoading.add(key);
+  state.projectedSectionsError.delete(key);
+  try {
+    const res = await api.getTrajectorySection(id, section);
+    const doc = state.detailCache.get(id);
+    if (!doc) return;
+    if (section === "defs") {
+      doc.contextDefinitions = res?.contextDefinitions ?? {};
+    } else if (section === "payload") {
+      doc.latestRequestPayload = res?.latestRequestPayload ?? null;
+    } else if (section === "diagnostics") {
+      doc.runRecords = Array.isArray(res?.runRecords) ? res.runRecords : [];
+    }
+    state.projectedLoadedSections.add(key);
+  } catch (err) {
+    state.projectedSectionsError.set(key, captureError(err, "error.loadFailed"));
+  } finally {
+    state.projectedSectionsLoading.delete(key);
+    const tabMatches =
+      (section === "defs" && state.detailTab === "defs") ||
+      (section === "payload" && state.detailTab === "payload") ||
+      (section === "diagnostics" && state.detailTab === "diag");
+    if (tabMatches) {
+      rerenderActiveProjectedTabBody(id);
+    }
+  }
+}
+
+async function loadFullRawDocument(id) {
+  if (!id || state.fullDocLoadingId === id) return;
+  state.fullDocLoadingId = id;
+  if (state.detailTab === "raw") {
+    rerenderActiveProjectedTabBody(id);
+  }
+  try {
+    const res = await api.getTrajectory(id, { timeoutMs: 180_000 });
+    const fullDoc = res?.trajectory ?? res;
+    if (!Array.isArray(fullDoc?.runs)) throw new Error(t("traj.invalidData"));
+    clearProjectedStateForId(id);
+    putDetailCache(id, fullDoc);
+    rerenderActiveInspector();
+  } catch (err) {
+    if (state.fullDocLoadingId === id) {
+      state.fullDocLoadingId = null;
+    }
+    if (err?.status !== 401) {
+      showToast(err?.message || t("error.loadFailed"), "error");
+    }
+    if (state.detailTab === "raw") {
+      rerenderActiveProjectedTabBody(id);
+    }
+  }
+}
+
+function hydrateProjectedToolLookup(doc, toolMetaById) {
+  const base = buildToolLookup(doc);
+  if (!toolMetaById || typeof toolMetaById !== "object") return base;
+  const merged = new Map(base);
+  for (const [key, meta] of Object.entries(toolMetaById)) {
+    if (!key || !meta || typeof meta !== "object") continue;
+    const prev = merged.get(key);
+    merged.set(key, {
+      ...(prev || {}),
+      name: meta.name || prev?.name || "",
+      status: meta.status || (meta.isError ? "failed" : prev?.status || ""),
+      ok: meta.isError ? false : prev?.ok,
+      durationMs: meta.durationMs ?? prev?.durationMs ?? null,
+    });
+  }
+  return merged;
+}
+
 async function loadDetail(id, force = false, summary) {
   if (!id || (!force && state.inFlight.has(id))) return;
   if (!force && (state.detailCache.has(id) || state.errorCache.has(id))) {
     rerenderActiveInspector();
     return;
+  }
+  if (force) {
+    clearProjectedStateForId(id);
   }
   const previous = state.detailCache.get(id);
   const item = summary ?? state.lastCtx?.trajectories?.find((row) => row.id === id);
@@ -578,9 +832,45 @@ async function loadDetail(id, force = false, summary) {
   }
   let updated = false;
   try {
-    const res = await api.getTrajectory(id);
-    if (state.inFlight.get(id) !== request) return;
-    const doc = res?.trajectory ?? res;
+    const knownSizeBytes = Number(item?.sizeBytes || 0);
+    const preferProjected = !item || knownSizeBytes > LARGE_TRAJECTORY_THRESHOLD_BYTES;
+    let doc = null;
+
+    if (preferProjected) {
+      const ov = await api.getTrajectoryOverview(id);
+      if (state.inFlight.get(id) !== request) return;
+      const actualSize = Number(ov?.sizeBytes || knownSizeBytes || 0);
+      if (ov?.projected && actualSize > LARGE_TRAJECTORY_THRESHOLD_BYTES) {
+        doc = buildProjectedDocFromOverview(ov, actualSize);
+      } else {
+        try {
+          const fullRes = await api.getTrajectory(id);
+          if (state.inFlight.get(id) !== request) return;
+          doc = fullRes?.trajectory ?? fullRes;
+        } catch (fullErr) {
+          if (fullErr?.code === "TIMEOUT" && ov?.projected) {
+            doc = buildProjectedDocFromOverview(ov, actualSize);
+          } else {
+            throw fullErr;
+          }
+        }
+      }
+    } else {
+      try {
+        const res = await api.getTrajectory(id);
+        if (state.inFlight.get(id) !== request) return;
+        doc = res?.trajectory ?? res;
+      } catch (fullErr) {
+        if (fullErr?.code === "TIMEOUT") {
+          const ov = await api.getTrajectoryOverview(id);
+          if (state.inFlight.get(id) !== request) return;
+          doc = buildProjectedDocFromOverview(ov, knownSizeBytes);
+        } else {
+          throw fullErr;
+        }
+      }
+    }
+
     if (!Array.isArray(doc?.runs)) throw new Error(t("traj.invalidData"));
     if (
       Number(doc.meta?.receivedAt) <
@@ -597,10 +887,29 @@ async function loadDetail(id, force = false, summary) {
     state.revisions.set(id, request.revision);
     state.errorCache.delete(id);
     updated = true;
+
+    if (doc._projected && state.rightMode === "inspector" && state.selectedId === id) {
+      if (state.detailTab === "timeline") {
+        void loadProjectedEventsPage(id, state.timelineFilter, {
+          offset: 0,
+          limit: PROJECTED_EVENTS_PAGE_SIZE,
+          mode: "replace",
+        });
+      } else if (state.detailTab === "defs" && doc._sections?.hasContextDefinitions) {
+        void loadProjectedSection(id, "defs");
+      } else if (state.detailTab === "payload" && doc._sections?.hasLatestRequestPayload) {
+        void loadProjectedSection(id, "payload");
+      } else if (state.detailTab === "diag" && (doc._sections?.runRecordCount || 0) > 0) {
+        void loadProjectedSection(id, "diagnostics");
+      }
+    }
   } catch (err) {
     if (state.inFlight.get(id) !== request) return;
     const missing = err.status === 400 || err.status === 404;
-    if (missing) state.detailCache.delete(id);
+    if (missing) {
+      state.detailCache.delete(id);
+      clearProjectedStateForId(id);
+    }
     if (!previous) state.revisions.set(id, request.revision);
     const error = missing
       ? {
@@ -947,6 +1256,7 @@ export function invalidateTrajectoryDetailCache(id, overwritten = false) {
   if (!id) return;
   if (overwritten) {
     state.detailCache.delete(id);
+    clearProjectedStateForId(id);
     state.errorCache.delete(id);
     state.revisions.delete(id);
     if (
@@ -3256,6 +3566,10 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
   });
 
   pane.querySelector("#tr-export")?.addEventListener("click", () => {
+    if (selectedDoc?._projected) {
+      triggerNativeTrajectoryDownload(renderedId);
+      return;
+    }
     downloadJson(`${renderedId}.json`, selectedDoc);
   });
 
@@ -3281,6 +3595,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
       await api.deleteTrajectory(targetId);
       const liveCtx = state.lastCtx || ctx;
       state.detailCache.delete(targetId);
+      clearProjectedStateForId(targetId);
       state.revisions.delete(targetId);
       state.inFlight.delete(targetId);
       state.errorCache.delete(targetId);
@@ -3677,7 +3992,72 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
 
       // 4. Timeline windowed pager actions
       if (target.closest("#tr-tl-load-more")) {
+        if (doc?._projected) {
+          const evState = state.projectedEventsCache.get(`${docId}:${state.timelineFilter}`);
+          if (evState && !evState.loading && evState.hasMore) {
+            void loadProjectedEventsPage(docId, state.timelineFilter, {
+              offset: evState.offset + evState.items.length,
+              limit: PROJECTED_EVENTS_PAGE_SIZE,
+              mode: "append",
+            });
+          }
+          return;
+        }
         appendTimelineItems(activePane, state.timelineRenderedCount + TIMELINE_PAGE_SIZE);
+        return;
+      }
+
+      if (target.closest("#tr-tl-load-prev")) {
+        if (doc?._projected) {
+          const evState = state.projectedEventsCache.get(`${docId}:${state.timelineFilter}`);
+          if (evState && !evState.loading && evState.hasPrev) {
+            const prevOffset = Math.max(0, evState.offset - PROJECTED_EVENTS_PAGE_SIZE);
+            const prevLimit = Math.max(1, evState.offset - prevOffset);
+            void loadProjectedEventsPage(docId, state.timelineFilter, {
+              offset: prevOffset,
+              limit: prevLimit,
+              mode: "prepend",
+            });
+          }
+        }
+        return;
+      }
+
+      if (target.closest("#tr-tl-back-start")) {
+        if (doc?._projected) {
+          void loadProjectedEventsPage(docId, state.timelineFilter, {
+            offset: 0,
+            limit: PROJECTED_EVENTS_PAGE_SIZE,
+            mode: "replace",
+          });
+        }
+        return;
+      }
+
+      if (target.closest("#tr-tl-proj-retry")) {
+        if (doc?._projected) {
+          void loadProjectedEventsPage(docId, state.timelineFilter, {
+            offset: 0,
+            limit: PROJECTED_EVENTS_PAGE_SIZE,
+            mode: "replace",
+          });
+        }
+        return;
+      }
+
+      const retrySecBtn = target.closest("[data-retry-section]");
+      if (retrySecBtn) {
+        const sec = retrySecBtn.getAttribute("data-retry-section") || "";
+        if (sec && doc?._projected) {
+          state.projectedSectionsError.delete(`${docId}:${sec}`);
+          void loadProjectedSection(docId, sec);
+          swapDetailBody(activePane, doc, item, docId, { skipScrollClamp: true });
+        }
+        return;
+      }
+
+      if (target.closest("#tr-projected-download")) {
+        triggerNativeTrajectoryDownload(docId);
         return;
       }
 
@@ -3700,6 +4080,14 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
       }
 
       if (target.closest("#tr-tl-jump-latest")) {
+        if (doc?._projected) {
+          void loadProjectedEventsPage(docId, state.timelineFilter, {
+            tail: true,
+            limit: PROJECTED_EVENTS_PAGE_SIZE,
+            mode: "replace",
+          });
+          return;
+        }
         appendTimelineItems(activePane, state.timelineItems.length);
         const timeline = activePane.querySelector("#tr-detail-body .df-timeline");
         const lastCard = timeline?.lastElementChild;
@@ -3805,7 +4193,16 @@ function bindTabBodyEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
       }
 
       if (target.closest("#tr-download-raw")) {
+        if (doc?._projected) {
+          triggerNativeTrajectoryDownload(docId);
+          return;
+        }
         downloadJson(`${docId}.json`, doc);
+        return;
+      }
+
+      if (target.closest("#tr-load-full-raw")) {
+        void loadFullRawDocument(docId);
         return;
       }
 
@@ -4708,7 +5105,339 @@ function renderMessageCard(m, i, docKey, toolLookup, options = {}) {
   `;
 }
 
+function createRunCardDescriptor(run, rIdx, { docKey, runRec, subAgentRuns, toolLookup, filter }) {
+  const ghostCount = (Array.isArray(run.calls) ? run.calls : []).filter(isGhostModelCall).length;
+  const causalSteps = buildRunCausalSteps(run, subAgentRuns, toolLookup);
+  const allCallsCount = causalSteps.filter((s) => s.kind === "llm").length;
+  const allToolsCount = causalSteps.filter((s) => s.kind === "tool").length;
+  const runErrors = Array.isArray(run.errors) ? run.errors : [];
+  const visibleSteps = filter === "errors" ? causalSteps.filter((s) => s.isError) : causalSteps;
+  const isRunErr =
+    ["failed", "aborted"].includes(String(run.outcome || "").toLowerCase()) ||
+    runErrors.length > 0 ||
+    Boolean(runRec?.taskError);
+  const runId = run.runId || `run-${rIdx + 1}`;
+  const errToolCount = visibleSteps.filter((s) => s.kind === "tool").length;
+  const toolsMeta =
+    filter === "errors"
+      ? `${errToolCount} ${esc(t("traj.errOfTools"))} ${allToolsCount} ${esc(t("traj.toolsShort"))}`
+      : `${allToolsCount} ${esc(t("traj.toolsShort"))}`;
+
+  const renderRunInnerBody = (showPrompt) => {
+    const promptCopyKey =
+      showPrompt && run.input?.prompt ? registerCopyText(String(run.input.prompt)) : "";
+    const stepsHtml =
+      visibleSteps.length === 0
+        ? filter === "errors"
+          ? ""
+          : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
+        : visibleSteps
+            .map((step) => {
+              if (step.kind === "llm") {
+                return renderLlmCallDetails(step.call, rIdx, step.idx, docKey);
+              }
+              if (step.kind === "tool") {
+                return renderToolCallDetails(
+                  step.tool,
+                  rIdx,
+                  step.idx,
+                  docKey,
+                  step.subAgents,
+                  step.mergedLookup,
+                );
+              }
+              return renderSubAgentCard(step.sub, `${docKey}:run:${rIdx}:sub:${step.idx}`);
+            })
+            .join("");
+
+    return `
+      ${
+        showPrompt && run.input?.prompt
+          ? `<div class="df-prompt-box">
+              <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
+              <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
+            </div>`
+          : ""
+      }
+      ${
+        runRec?.compactionRequestedReason
+          ? `<div class="df-compaction-banner"><strong>${esc(t("traj.compactionEvent"))}</strong>: ${esc(runRec.compactionRequestedMode || "")} (${esc(runRec.compactionRequestedReason)})</div>`
+          : ""
+      }
+      ${
+        runErrors.length > 0 || runRec?.taskError
+          ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))}</span></div>
+             ${renderTruncatablePre(prettyJson(runErrors.length > 0 ? runErrors : runRec.taskError), `${docKey}:run:${rIdx}:errors`)}`
+          : ""
+      }
+      ${stepsHtml}
+    `;
+  };
+
+  const drawerKey = `${docKey}:run-drawer:${rIdx}`;
+  return {
+    run,
+    runId,
+    runIdx: rIdx,
+    visibleSteps,
+    isRunErr,
+    startedAt: typeof run.startedAt === "number" ? run.startedAt : Number.MAX_SAFE_INTEGER,
+    renderCard() {
+      return `
+        <div class="df-msg-card" data-run-id="${esc(runId)}" data-run-idx="${rIdx}">
+          <div class="df-msg-head">
+            <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
+            <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
+            ${run.mode ? `<span class="df-pill" title="${esc(run.mode)}">${esc(formatExecutionMode(run.mode))}</span>` : ""}
+            ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
+            ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
+            ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
+            <span class="muted" style="margin-left:auto">
+              ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+            </span>
+          </div>
+          <div class="df-msg-body">
+            ${renderRunInnerBody(true)}
+          </div>
+        </div>`;
+    },
+    renderDrawer(defaultOpen, hasTurnPrompt) {
+      const timeSpan =
+        typeof run.startedAt === "number" && typeof run.endedAt === "number"
+          ? `${formatTime(run.startedAt).split(" ").pop()} → ${formatTime(run.endedAt).split(" ").pop()}`
+          : "";
+      return renderLazyDetails({
+        key: drawerKey,
+        cls: "df-details df-run-trace-drawer",
+        attrs: `data-run-id="${esc(runId)}" data-run-idx="${rIdx}"`,
+        defaultOpen,
+        bodyStyle: "display:flex;flex-direction:column;gap:8px",
+        summaryHtml: `
+          ${icon("chevron")}
+          <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
+          <span class="mono" style="font-weight:600">${esc(t("traj.runTraceDrawer"))} · ${esc(runId)}</span>
+          ${run.mode ? `<span class="df-pill" title="${esc(run.mode)}">${esc(formatExecutionMode(run.mode))}</span>` : ""}
+          ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
+          ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
+          ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
+          <span class="muted mono" style="margin-left:auto;flex-shrink:0">
+            ${timeSpan ? `${esc(timeSpan)} · ` : ""}${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
+          </span>
+        `,
+        renderBody: () => renderRunInnerBody(!hasTurnPrompt),
+      });
+    },
+  };
+}
+
+function renderProjectedTimelineTab(doc, renderedId, indexItem = null) {
+  const docKey = renderedId || "doc";
+  const filter = state.timelineFilter;
+  const counts = doc._timelineCounts || {};
+  const sections = doc._sections || {};
+  const subAgentRuns = Array.isArray(doc.subAgentRuns) ? doc.subAgentRuns : [];
+  const cacheKey = `${docKey}:${filter}`;
+  const evState = state.projectedEventsCache.get(cacheKey);
+
+  if (!evState) {
+    queueMicrotask(() => {
+      if (state.selectedId === renderedId && !state.projectedEventsCache.has(cacheKey)) {
+        void loadProjectedEventsPage(renderedId, filter, {
+          offset: 0,
+          limit: PROJECTED_EVENTS_PAGE_SIZE,
+          mode: "replace",
+        });
+      }
+    });
+  }
+
+  const toolbarHtml = `
+    <div class="df-timeline-toolbar">
+      <div class="df-filter-chips">
+        ${[
+          ["all", t("traj.filterAll")],
+          ["conv", t("traj.filterConv")],
+          ["runs", t("traj.filterRuns")],
+          ["errors", t("traj.filterErrors")],
+        ]
+          .map(([val, label]) => {
+            const countNum = typeof counts[val] === "number" ? counts[val] : null;
+            return `
+          <button type="button" class="df-filter-chip ${filter === val ? "is-active" : ""}" aria-pressed="${filter === val}" data-tl-filter="${val}">
+            ${esc(label)}${countNum !== null ? ` <span class="muted mono" style="font-size:10.5px">(${formatNumber(countNum)})</span>` : ""}
+          </button>`;
+          })
+          .join("")}
+      </div>
+      <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-expand-all">
+        ${esc(t("common.expandAll"))}
+      </button>
+    </div>
+  `;
+
+  const projectedBarHtml = `
+    <div class="df-projected-bar">
+      <div class="df-projected-bar-main">
+        <span class="df-pill df-pill-blue">${esc(t("traj.projectedBanner"))}</span>
+        <span class="mono">${esc(formatBytes(doc._sizeBytes || sections.rawBytes || 0))}</span>
+        ${sections.messageCount ? `<span class="mono">· ${formatNumber(sections.messageCount)} ${esc(t("traj.payloadMessagesUnit"))}</span>` : ""}
+        <span class="muted">${esc(t("traj.projectedBannerMeta"))}</span>
+      </div>
+      <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-projected-download">
+        ${icon("download")}<span>${esc(t("common.exportJson"))}</span>
+      </button>
+    </div>
+  `;
+
+  if (!evState || (evState.loading && evState.items.length === 0)) {
+    return `
+      <div class="df-timeline">
+        ${toolbarHtml}
+        ${projectedBarHtml}
+        <div class="muted" style="font-size:12px;padding:6px 2px">${esc(t("traj.loadingEvents"))}</div>
+        ${renderSkeletonRows(4)}
+      </div>
+    `;
+  }
+
+  if (evState.error && evState.items.length === 0) {
+    return `
+      <div class="df-timeline">
+        ${toolbarHtml}
+        ${projectedBarHtml}
+        ${renderErrorBanner({
+          message: formatCapturedError(evState.error),
+          retryId: "tr-tl-proj-retry",
+        })}
+      </div>
+    `;
+  }
+
+  const items = Array.isArray(evState.items) ? evState.items : [];
+  if (items.length === 0) {
+    const effectiveTools = computeEffectiveToolCounts(doc, indexItem);
+    const hasUnrecordedFailureSignal =
+      filter === "errors" &&
+      (effectiveTools.toolFailures > 0 ||
+        (Array.isArray(doc.diagnostics?.signals) &&
+          doc.diagnostics.signals.includes("tool_failures")) ||
+        (Array.isArray(indexItem?.signals) && indexItem.signals.includes("tool_failures")));
+    const emptyTitle =
+      filter === "errors"
+        ? hasUnrecordedFailureSignal
+          ? t("traj.emptyErrorsUnrecordedTitle")
+          : t("traj.emptyErrors")
+        : filter === "runs"
+          ? t("traj.emptyRuns")
+          : t("traj.emptyTimeline");
+    const emptyHint = hasUnrecordedFailureSignal ? t("traj.emptyErrorsUnrecordedHint") : "";
+    const resetAction =
+      filter !== "all"
+        ? `<button type="button" class="df-btn df-btn-sm" id="tr-tl-reset">${esc(t("traj.showAllEvents"))}</button>`
+        : "";
+    return `<div class="df-timeline">${toolbarHtml}${projectedBarHtml}${renderEmptyState({ title: emptyTitle, hint: emptyHint, actionHtml: resetAction, compact: true })}</div>`;
+  }
+
+  const toolLookup = hydrateProjectedToolLookup(doc, evState.toolMetaById);
+  const autoOpenFailedRecords = filter === "errors" && evState.total <= 5;
+
+  const cardsHtml = items
+    .map((ev, localIdx) => {
+      if (ev.kind === "msg" && ev.message) {
+        return renderMessageCard(ev.message, ev.index ?? localIdx, docKey, toolLookup, {
+          dialogueOnly: filter === "conv",
+          displayNumber: ev.displayNumber ?? (ev.index ?? localIdx) + 1,
+        });
+      }
+      if (ev.kind === "tcrec" && ev.record) {
+        return renderFailedToolRecordCard(
+          ev.record,
+          ev.index ?? localIdx,
+          docKey,
+          autoOpenFailedRecords,
+        );
+      }
+      if (ev.kind === "subagent" && ev.sub) {
+        return renderSubAgentCard(ev.sub, `${docKey}:orphan-sub:${ev.index ?? localIdx}`);
+      }
+      if (ev.kind === "run" && ev.run) {
+        const rc = createRunCardDescriptor(ev.run, ev.runIdx ?? localIdx, {
+          docKey,
+          runRec: ev.runRecord,
+          subAgentRuns,
+          toolLookup,
+          filter,
+        });
+        return ev.asDrawer ? rc.renderDrawer(false, Boolean(ev.hasTurnPrompt)) : rc.renderCard();
+      }
+      return "";
+    })
+    .join("");
+
+  const rangeStart = evState.offset + 1;
+  const rangeEnd = evState.offset + items.length;
+  const remainingAfter = Math.max(0, evState.total - rangeEnd);
+  const nextStep = Math.min(PROJECTED_EVENTS_PAGE_SIZE, remainingAfter);
+
+  const prevBarHtml = evState.hasPrev
+    ? `
+      <div class="df-timeline-pager">
+        <span>${esc(t("traj.timelineShowing"))} <strong>#${formatNumber(rangeStart)}–#${formatNumber(rangeEnd)}</strong> / ${formatNumber(evState.total)} ${esc(t("traj.timelineItemsUnit"))}</span>
+        <div class="df-timeline-pager-actions">
+          <button type="button" class="df-btn df-btn-sm df-btn-accent-subtle" id="tr-tl-load-prev" ${evState.loading ? "disabled" : ""}>
+            ↑ ${esc(t("traj.loadPrevPage"))} ${formatNumber(Math.min(PROJECTED_EVENTS_PAGE_SIZE, evState.offset))} ${esc(t("traj.timelineItemsUnit"))}
+          </button>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-tl-back-start" ${evState.loading ? "disabled" : ""}>
+            ${esc(t("traj.backToStart"))}
+          </button>
+        </div>
+      </div>
+    `
+    : "";
+
+  const bottomPagerHtml =
+    evState.hasMore || evState.hasPrev || evState.loading
+      ? `
+      <div class="df-timeline-pager" id="tr-tl-pager">
+        <span>${esc(t("traj.timelineShowing"))} <strong>#${formatNumber(rangeStart)}–#${formatNumber(rangeEnd)}</strong> / ${formatNumber(evState.total)} ${esc(t("traj.timelineItemsUnit"))}${evState.loading ? ` · ${esc(t("common.working"))}` : ""}</span>
+        <div class="df-timeline-pager-actions">
+          ${
+            evState.hasMore
+              ? `<button type="button" class="df-btn df-btn-sm df-btn-accent-subtle" id="tr-tl-load-more" ${evState.loading ? "disabled" : ""}>
+                  ${esc(t("traj.timelineLoadMore"))} ${formatNumber(nextStep)} ${esc(t("traj.timelineItemsUnit"))}
+                </button>
+                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-tl-jump-latest" ${evState.loading ? "disabled" : ""}>
+                  ${esc(t("traj.timelineJumpLatest"))} ↓
+                </button>`
+              : ""
+          }
+        </div>
+      </div>
+    `
+      : "";
+
+  const knownClients = state.lastCtx?.allClients || state.lastCtx?.clients || [];
+  const continueTarget = resolveTrajectoryContinueTarget(doc, indexItem, renderedId, knownClients);
+  const continueBarHtml = continueTarget.canContinue
+    ? `<div class="df-tl-continue-bar">
+        <span class="df-tl-continue-text">
+          <span class="df-live-dot ${continueTarget.online ? "" : "is-off"}"></span>
+          <span>${esc(t("traj.continueChatTimelineHint"))}</span>
+        </span>
+        <button type="button" class="df-btn ${continueTarget.online ? "df-btn-primary" : "df-btn-accent-subtle"} df-btn-sm" id="tr-tl-continue-chat">
+          ${icon(continueTarget.online ? "messageSquare" : "clock")}
+          <span>${esc(continueTarget.online ? t("traj.continueChat") : t("traj.continueChatOffline"))}</span>
+        </button>
+      </div>`
+    : "";
+
+  return `<div class="df-timeline">${toolbarHtml}${projectedBarHtml}${prevBarHtml}${cardsHtml}${bottomPagerHtml}${continueBarHtml}</div>`;
+}
+
 function renderTimelineTab(doc, renderedId, indexItem = null) {
+  if (doc?._projected) {
+    return renderProjectedTimelineTab(doc, renderedId, indexItem);
+  }
   const rawMessages = Array.isArray(doc.messages)
     ? doc.messages
     : Array.isArray(doc.conversation?.messages)
@@ -4771,134 +5500,17 @@ function renderTimelineTab(doc, renderedId, indexItem = null) {
     for (let rIdx = 0; rIdx < runs.length; rIdx += 1) {
       const run = runs[rIdx];
       const runRec = runRecordsById.get(run.runId);
-      const ghostCount = (Array.isArray(run.calls) ? run.calls : []).filter(
-        isGhostModelCall,
-      ).length;
-      const causalSteps = buildRunCausalSteps(run, subAgentRuns, toolLookup);
-      const allCallsCount = causalSteps.filter((s) => s.kind === "llm").length;
-      const allToolsCount = causalSteps.filter((s) => s.kind === "tool").length;
-      const runErrors = Array.isArray(run.errors) ? run.errors : [];
-      const visibleSteps =
-        state.timelineFilter === "errors" ? causalSteps.filter((s) => s.isError) : causalSteps;
-      const isRunErr =
-        ["failed", "aborted"].includes(String(run.outcome || "").toLowerCase()) ||
-        runErrors.length > 0 ||
-        Boolean(runRec?.taskError);
-      if (state.timelineFilter === "errors" && visibleSteps.length === 0 && !isRunErr) {
+      const desc = createRunCardDescriptor(run, rIdx, {
+        docKey,
+        runRec,
+        subAgentRuns,
+        toolLookup,
+        filter: state.timelineFilter,
+      });
+      if (state.timelineFilter === "errors" && desc.visibleSteps.length === 0 && !desc.isRunErr) {
         continue;
       }
-
-      const runId = run.runId || `run-${rIdx + 1}`;
-      const errToolCount = visibleSteps.filter((s) => s.kind === "tool").length;
-      const toolsMeta =
-        state.timelineFilter === "errors"
-          ? `${errToolCount} ${esc(t("traj.errOfTools"))} ${allToolsCount} ${esc(t("traj.toolsShort"))}`
-          : `${allToolsCount} ${esc(t("traj.toolsShort"))}`;
-
-      const renderRunInnerBody = (showPrompt) => {
-        const promptCopyKey =
-          showPrompt && run.input?.prompt ? registerCopyText(String(run.input.prompt)) : "";
-        const stepsHtml =
-          visibleSteps.length === 0
-            ? state.timelineFilter === "errors"
-              ? ""
-              : `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t("traj.noTools"))}</div>`
-            : visibleSteps
-                .map((step) => {
-                  if (step.kind === "llm") {
-                    return renderLlmCallDetails(step.call, rIdx, step.idx, docKey);
-                  }
-                  if (step.kind === "tool") {
-                    return renderToolCallDetails(
-                      step.tool,
-                      rIdx,
-                      step.idx,
-                      docKey,
-                      step.subAgents,
-                      step.mergedLookup,
-                    );
-                  }
-                  return renderSubAgentCard(step.sub, `${docKey}:run:${rIdx}:sub:${step.idx}`);
-                })
-                .join("");
-
-        return `
-          ${
-            showPrompt && run.input?.prompt
-              ? `<div class="df-prompt-box">
-                  <div class="df-msg-text"><strong>${esc(t("traj.promptLabel"))}:</strong> ${esc(String(run.input.prompt).trim())}</div>
-                  <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-copy-key="${esc(promptCopyKey)}" aria-label="${esc(t("common.copy"))}" title="${esc(t("common.copy"))}">${icon("copy")}</button>
-                </div>`
-              : ""
-          }
-          ${
-            runRec?.compactionRequestedReason
-              ? `<div class="df-compaction-banner"><strong>${esc(t("traj.compactionEvent"))}</strong>: ${esc(runRec.compactionRequestedMode || "")} (${esc(runRec.compactionRequestedReason)})</div>`
-              : ""
-          }
-          ${
-            runErrors.length > 0 || runRec?.taskError
-              ? `<div class="df-tool-section-head" style="color:var(--red-text);margin-bottom:4px"><span>${esc(t("traj.errorLabel"))}</span></div>
-                 ${renderTruncatablePre(prettyJson(runErrors.length > 0 ? runErrors : runRec.taskError), `${docKey}:run:${rIdx}:errors`)}`
-              : ""
-          }
-          ${stepsHtml}
-        `;
-      };
-
-      const drawerKey = `${docKey}:run-drawer:${rIdx}`;
-      runCards.push({
-        run,
-        runId,
-        runIdx: rIdx,
-        visibleSteps,
-        startedAt: typeof run.startedAt === "number" ? run.startedAt : Number.MAX_SAFE_INTEGER,
-        renderCard() {
-          return `
-            <div class="df-msg-card" data-run-id="${esc(runId)}" data-run-idx="${rIdx}">
-              <div class="df-msg-head">
-                <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
-                <span class="mono" style="font-weight:600">${esc(t("traj.runLabel"))} #${rIdx + 1} · ${esc(runId)}</span>
-                ${run.mode ? `<span class="df-pill" title="${esc(run.mode)}">${esc(formatExecutionMode(run.mode))}</span>` : ""}
-                ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
-                ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
-                ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
-                <span class="muted" style="margin-left:auto">
-                  ${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
-                </span>
-              </div>
-              <div class="df-msg-body">
-                ${renderRunInnerBody(true)}
-              </div>
-            </div>`;
-        },
-        renderDrawer(defaultOpen, hasTurnPrompt) {
-          const timeSpan =
-            typeof run.startedAt === "number" && typeof run.endedAt === "number"
-              ? `${formatTime(run.startedAt).split(" ").pop()} → ${formatTime(run.endedAt).split(" ").pop()}`
-              : "";
-          return renderLazyDetails({
-            key: drawerKey,
-            cls: "df-details df-run-trace-drawer",
-            attrs: `data-run-id="${esc(runId)}" data-run-idx="${rIdx}"`,
-            defaultOpen,
-            bodyStyle: "display:flex;flex-direction:column;gap:8px",
-            summaryHtml: `
-              ${icon("chevron")}
-              <span class="df-pill ${statusPillClass(run.outcome)}">${esc(formatOutcomeLabel(run.outcome || "run"))}</span>
-              <span class="mono" style="font-weight:600">${esc(t("traj.runTraceDrawer"))} · ${esc(runId)}</span>
-              ${run.mode ? `<span class="df-pill" title="${esc(run.mode)}">${esc(formatExecutionMode(run.mode))}</span>` : ""}
-              ${runRec?.autoSteeringCount ? `<span class="df-pill df-pill-amber">${esc(t("traj.autoSteer"))} ×${runRec.autoSteeringCount}</span>` : ""}
-              ${run.recordingComplete === false ? `<span class="df-pill df-pill-amber">${esc(t("traj.recordingIncomplete"))}</span>` : ""}
-              ${ghostCount > 0 ? `<span class="df-pill">${esc(t("traj.ghostCallsFolded"))} ×${ghostCount}</span>` : ""}
-              <span class="muted mono" style="margin-left:auto;flex-shrink:0">
-                ${timeSpan ? `${esc(timeSpan)} · ` : ""}${allCallsCount} ${esc(t("traj.modelShort"))} · ${toolsMeta} · ${esc(formatDuration(run.durationMs))}
-              </span>
-            `,
-            renderBody: () => renderRunInnerBody(!hasTurnPrompt),
-          });
-        },
-      });
+      runCards.push(desc);
     }
 
     if (state.timelineFilter === "all" && messages.length > 0) {
@@ -5149,6 +5761,20 @@ function renderTimelineTab(doc, renderedId, indexItem = null) {
 }
 
 function renderDiagnosticsTab(doc, renderedId) {
+  const docKey = renderedId || "doc";
+  const diagSecKey = `${docKey}:diagnostics`;
+  const pendingRunRecords =
+    Boolean(doc?._projected) &&
+    Number(doc._sections?.runRecordCount || 0) > 0 &&
+    !state.projectedLoadedSections.has(diagSecKey);
+  const diagSecErr = pendingRunRecords ? state.projectedSectionsError.get(diagSecKey) : null;
+  if (pendingRunRecords && !diagSecErr && !state.projectedSectionsLoading.has(diagSecKey)) {
+    queueMicrotask(() => {
+      if (state.selectedId === renderedId && !state.projectedLoadedSections.has(diagSecKey)) {
+        void loadProjectedSection(renderedId, "diagnostics");
+      }
+    });
+  }
   const waterfallRuns = buildWaterfallData(doc);
   const ctxTrend = buildContextTrendData(doc);
   const meta = doc.meta || {};
@@ -5157,7 +5783,6 @@ function renderDiagnosticsTab(doc, renderedId) {
   const runRecords = Array.isArray(doc.runRecords) ? doc.runRecords : [];
   const settingsEntries = Object.entries(meta.settingsSummary || {});
   const providerEntries = Object.entries(meta.provider || {});
-  const docKey = renderedId || "doc";
 
   return `
     <div class="df-timeline">
@@ -5401,7 +6026,14 @@ function renderDiagnosticsTab(doc, renderedId) {
                       t("traj.showFullRawJson"),
                     ),
                 })
-              : ""
+              : pendingRunRecords
+                ? diagSecErr
+                  ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px">
+                      <span style="color:var(--red-text)">${esc(formatCapturedError(diagSecErr))}</span>
+                      <button type="button" class="df-btn df-btn-sm" data-retry-section="diagnostics">${esc(t("common.retry"))}</button>
+                    </div>`
+                  : `<div class="muted" style="font-size:12px">${esc(t("traj.runRecordsLoading"))} (${formatNumber(doc._sections?.runRecordCount || 0)})</div>`
+                : ""
           }
         </div>
       </div>
@@ -5512,6 +6144,35 @@ function renderToolSetViewer({ key, tools, names, rawJson, showCopyAll = false }
 }
 
 function renderDefsTab(doc, renderedId) {
+  const docKey = renderedId || "doc";
+  const defsSecKey = `${docKey}:defs`;
+  if (
+    doc?._projected &&
+    doc._sections?.hasContextDefinitions &&
+    !state.projectedLoadedSections.has(defsSecKey)
+  ) {
+    const secErr = state.projectedSectionsError.get(defsSecKey);
+    if (secErr) {
+      return `<div class="df-timeline">
+        <div class="df-alert df-alert-error">
+          ${icon("alert")}
+          <span>${esc(formatCapturedError(secErr))}</span>
+          <button type="button" class="df-btn df-btn-sm" style="margin-left:auto" data-retry-section="defs">${esc(t("common.retry"))}</button>
+        </div>
+      </div>`;
+    }
+    if (!state.projectedSectionsLoading.has(defsSecKey)) {
+      queueMicrotask(() => {
+        if (state.selectedId === renderedId && !state.projectedLoadedSections.has(defsSecKey)) {
+          void loadProjectedSection(renderedId, "defs");
+        }
+      });
+    }
+    return `<div class="df-timeline">
+      <div class="muted" style="font-size:12px;padding:6px 2px">${esc(t("traj.loadingSection"))} (${esc(formatBytes(doc._sections?.contextDefinitionsBytes || 0))})</div>
+      ${renderSkeletonRows(3)}
+    </div>`;
+  }
   const defs = doc.contextDefinitions;
   const promptEntries =
     defs && typeof defs === "object"
@@ -5544,7 +6205,6 @@ function renderDefsTab(doc, renderedId) {
       compact: true,
     });
   }
-  const docKey = renderedId || "doc";
 
   // Compute inline System Prompt diff if multiple prompts exist
   const promptDiff =
@@ -5661,6 +6321,35 @@ function formatCompactChars(chars) {
 }
 
 function renderLatestPayloadTab(doc, renderedId) {
+  const docKey = renderedId || "doc";
+  const payloadSecKey = `${docKey}:payload`;
+  if (
+    doc?._projected &&
+    doc._sections?.hasLatestRequestPayload &&
+    !state.projectedLoadedSections.has(payloadSecKey)
+  ) {
+    const secErr = state.projectedSectionsError.get(payloadSecKey);
+    if (secErr) {
+      return `<div class="df-timeline">
+        <div class="df-alert df-alert-error">
+          ${icon("alert")}
+          <span>${esc(formatCapturedError(secErr))}</span>
+          <button type="button" class="df-btn df-btn-sm" style="margin-left:auto" data-retry-section="payload">${esc(t("common.retry"))}</button>
+        </div>
+      </div>`;
+    }
+    if (!state.projectedSectionsLoading.has(payloadSecKey)) {
+      queueMicrotask(() => {
+        if (state.selectedId === renderedId && !state.projectedLoadedSections.has(payloadSecKey)) {
+          void loadProjectedSection(renderedId, "payload");
+        }
+      });
+    }
+    return `<div class="df-timeline">
+      <div class="muted" style="font-size:12px;padding:6px 2px">${esc(t("traj.loadingSection"))} (${esc(formatBytes(doc._sections?.latestRequestPayloadBytes || 0))})</div>
+      ${renderSkeletonRows(3)}
+    </div>`;
+  }
   const view = projectLatestPayloadForDisplay(doc, {
     hideSystem: state.payloadHideSystem,
     hideTools: state.payloadHideTools,
@@ -5690,7 +6379,6 @@ function renderLatestPayloadTab(doc, renderedId) {
   }
 
   const { context, systemSummary, toolsSummary } = view;
-  const docKey = renderedId || "doc";
   const modeKey = `${view.hideSystem ? "hs" : "ss"}:${view.hideTools ? "ht" : "st"}`;
   const cached = getCachedFormattedJson(doc, `payload-json:${modeKey}`, () => view.displayBody);
   const payloadKey = `${docKey}:latest-payload:${modeKey}`;
@@ -5902,6 +6590,31 @@ function renderTriageTab(_doc, indexItem) {
 }
 
 function renderRawTab(doc, renderedId) {
+  if (doc?._projected) {
+    const loadingFull = state.fullDocLoadingId === renderedId;
+    const sizeBytes = Number(doc._sizeBytes || doc._sections?.rawBytes || 0);
+    return `
+      <div class="df-timeline">
+        <div class="df-raw-guard-card">
+          <div class="df-raw-guard-head">
+            ${icon("docs")}
+            <span>${esc(t("traj.rawLargeTitle"))}</span>
+            ${sizeBytes > 0 ? `<span class="df-pill df-pill-amber mono">${esc(formatBytes(sizeBytes))}</span>` : ""}
+          </div>
+          <p class="muted" style="margin:0;font-size:12.5px;line-height:1.55">${esc(t("traj.rawLargeHint"))}</p>
+          <div class="df-raw-guard-actions">
+            <button type="button" class="df-btn df-btn-primary df-btn-sm" id="tr-download-raw">
+              ${icon("download")}<span>${esc(t("traj.rawDownloadDirect"))}</span>
+            </button>
+            <button type="button" class="df-btn df-btn-sm" id="tr-load-full-raw" ${loadingFull ? "disabled" : ""}>
+              <span>${esc(loadingFull ? t("traj.rawLoadingFull") : t("traj.rawLoadFullBtn"))}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   const cached = getCachedFormattedJson(doc, "raw-json", doc);
   const rawKey = `${renderedId || "doc"}:raw:json`;
   const { html: bodyHtml, matchInfo } = renderJsonSearchOrPreview(

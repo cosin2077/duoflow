@@ -473,6 +473,19 @@ export function reconcileToolCalls(doc) {
  */
 export function computeEffectiveToolCounts(doc, indexItem) {
   const diag = doc?.diagnostics || {};
+  if (doc?._projected) {
+    const totalFromSections = Number(doc._sections?.toolCallRecordCount || 0) || 0;
+    const failedFromSections = Number(doc._sections?.failedToolCallRecordCount || 0) || 0;
+    const diagCalls = Number(diag.toolCalls ?? indexItem?.toolCalls ?? 0) || 0;
+    const diagFails =
+      Number(
+        diag.toolFailureCount ?? indexItem?.toolFailures ?? indexItem?.toolFailureCount ?? 0,
+      ) || 0;
+    return {
+      toolCalls: Math.max(diagCalls, totalFromSections),
+      toolFailures: Math.max(diagFails, failedFromSections),
+    };
+  }
   const reconciled = reconcileToolCalls(doc);
   if (reconciled.hasToolEvidence) {
     return {

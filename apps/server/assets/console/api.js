@@ -234,7 +234,30 @@ export const api = {
     if (params.triageStatus) qs.set("triageStatus", params.triageStatus);
     return apiRequest(`/trajectories?${qs}`);
   },
-  getTrajectory: (id) => apiRequest(`/trajectories/${encodeURIComponent(id)}`),
+  getTrajectory: (id, opts = {}) =>
+    apiRequest(`/trajectories/${encodeURIComponent(id)}`, { timeoutMs: 120_000, ...opts }),
+  getTrajectoryOverview: (id) =>
+    apiRequest(`/trajectories/${encodeURIComponent(id)}/overview`, { timeoutMs: 45_000 }),
+  getTrajectoryEvents: (id, params = {}) => {
+    const qs = new URLSearchParams();
+    if (params.filter) qs.set("filter", String(params.filter));
+    if (params.offset !== undefined && params.offset !== null) {
+      qs.set("offset", String(params.offset));
+    }
+    if (params.limit !== undefined && params.limit !== null) {
+      qs.set("limit", String(params.limit));
+    }
+    if (params.tail) qs.set("tail", "1");
+    const suffix = qs.toString() ? `?${qs}` : "";
+    return apiRequest(`/trajectories/${encodeURIComponent(id)}/events${suffix}`, {
+      timeoutMs: 45_000,
+    });
+  },
+  getTrajectorySection: (id, section) =>
+    apiRequest(`/trajectories/${encodeURIComponent(id)}/section/${encodeURIComponent(section)}`, {
+      timeoutMs: 60_000,
+    }),
+  getTrajectoryDownloadUrl: (id) => `${API_BASE}/trajectories/${encodeURIComponent(id)}?download=1`,
   deleteTrajectory: (id) =>
     apiRequest(`/trajectories/${encodeURIComponent(id)}`, { method: "DELETE" }),
   updateTrajectoryAnnotation: (id, body) =>

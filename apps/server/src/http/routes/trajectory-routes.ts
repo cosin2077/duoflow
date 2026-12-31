@@ -9,6 +9,16 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { AppError, isNodeError } from "../../shared/errors.js";
 import type { RouteContext } from "../route-context.js";
+import {
+  buildTrajectoryEventsPageResponse,
+  buildTrajectoryOverviewResponse,
+  buildTrajectorySectionResponse,
+  invalidateParsedTrajectoryCache,
+  loadParsedTrajectoryEntry,
+  removeBrotliCacheFile,
+  trajectoryBrotliCachePath,
+  writeBrotliCacheFile,
+} from "./trajectory-projection.js";
 
 const gzipAsync = promisify(zlib.gzip);
 const brotliCompressAsync = promisify(zlib.brotliCompress);
@@ -367,12 +377,63 @@ const TrajectoryIdParamsSchema = z.object({
   id: z.string().regex(TRAJECTORY_ID_REGEX),
 });
 
+const TrajectoryGetQuerySchema = z
+  .object({
+    download: z
+      .union([z.literal("1"), z.literal("true"), z.literal("0"), z.literal("false")])
+      .optional(),
+  })
+  .strict();
+
+const TrajectoryEventsQuerySchema = z
+  .object({
+    filter: z.enum(["all", "conv", "runs", "errors"]).default("all"),
+    offset: z.coerce.number().int().min(0).default(0),
+    limit: z.coerce.number().int().min(1).max(100).default(40),
+    tail: z
+      .union([z.literal("1"), z.literal("true"), z.literal("0"), z.literal("false")])
+      .optional(),
+  })
+  .strict();
+
+const TrajectorySectionParamsSchema = z
+  .object({
+    id: z.string().regex(TRAJECTORY_ID_REGEX),
+    section: z.enum(["defs", "payload", "diagnostics"]),
+  })
+  .strict();
+
 const TrajectoryDeleteResponseSchema = z
   .object({
     ok: z.literal(true),
     deleted: z.boolean(),
   })
   .strict();
+
+async function sendCompressedJsonReply(
+  acceptEncodingHeader: string | string[] | undefined,
+  rawReply: FastifyReply,
+  payload: unknown,
+): Promise<FastifyReply> {
+  const rawBuf = Buffer.from(JSON.stringify(payload), "utf8");
+  rawReply.type("application/json; charset=utf-8");
+  const acceptEncoding = String(acceptEncodingHeader ?? "").toLowerCase();
+  if (rawBuf.byteLength >= MIN_COMPRESS_BYTES) {
+    if (/\bbr\b/.test(acceptEncoding)) {
+      const compressed = await brotliCompressAsync(rawBuf, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+      });
+      rawReply.header("content-encoding", "br");
+      return rawReply.send(compressed);
+    }
+    if (/\bgzip\b/.test(acceptEncoding)) {
+      const compressed = await gzipAsync(rawBuf, { level: 5 });
+      rawReply.header("content-encoding", "gzip");
+      return rawReply.send(compressed);
+    }
+  }
+  return rawReply.send(rawBuf);
+}
 
 function trajectoriesDir(tenantBase: string): string {
   return path.join(tenantBase, TRAJECTORIES_DIRNAME);
@@ -1747,7 +1808,7 @@ export async function registerTrajectoryRoutes(
           receivedAt,
         },
       };
-      const serialized = `${JSON.stringify(storedDocument, null, 2)}\n`;
+      const serialized = `${JSON.stringify(storedDocument)}\n`;
       const sizeBytes = Buffer.byteLength(serialized, "utf8");
       const summary = summarizeTrajectory(id, receivedAt, sizeBytes, body);
 
@@ -1791,12 +1852,24 @@ export async function registerTrajectoryRoutes(
 
           await atomicWriteUtf8(targetPath, serialized);
           await atomicWriteUtf8(indexPath, serializedIndex);
+          invalidateParsedTrajectoryCache(targetPath);
+          const trajDir = trajectoriesDir(tenant.paths.base);
+          if (sizeBytes >= MIN_COMPRESS_BYTES) {
+            await writeBrotliCacheFile(trajectoryBrotliCachePath(trajDir, id), serialized).catch(
+              () => undefined,
+            );
+          } else {
+            await removeBrotliCacheFile(trajDir, id);
+          }
           await Promise.all(
-            evictedItems.map((item) =>
-              fs.promises
-                .unlink(trajectoryFilePath(tenant.paths.base, item.id))
-                .catch(() => undefined),
-            ),
+            evictedItems.map(async (item) => {
+              const evictedPath = trajectoryFilePath(tenant.paths.base, item.id);
+              invalidateParsedTrajectoryCache(evictedPath);
+              await Promise.all([
+                fs.promises.unlink(evictedPath).catch(() => undefined),
+                removeBrotliCacheFile(trajDir, item.id),
+              ]);
+            }),
           );
         },
       );
@@ -1914,16 +1987,107 @@ export async function registerTrajectoryRoutes(
   );
 
   api.get(
+    `${apiMount}/trajectories/:id/overview`,
+    {
+      schema: {
+        params: TrajectoryIdParamsSchema,
+      },
+    },
+    async (request, reply) => {
+      const tenant = context.getTenant(request);
+      const id = request.params.id;
+      const filePath = trajectoryFilePath(tenant.paths.base, id);
+      const { entry, stat } = await loadParsedTrajectoryEntry(filePath);
+
+      const rawReply = reply as unknown as FastifyReply;
+      const etag = `"traj-ov-${stat.size.toString(36)}-${Math.trunc(stat.mtimeMs).toString(36)}"`;
+      rawReply.header("etag", etag);
+      rawReply.header("cache-control", "private, no-cache");
+      rawReply.header("vary", "Accept-Encoding");
+      if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
+        return rawReply.code(304).send();
+      }
+
+      const overview = buildTrajectoryOverviewResponse(id, entry);
+      return sendCompressedJsonReply(request.headers["accept-encoding"], rawReply, overview);
+    },
+  );
+
+  api.get(
+    `${apiMount}/trajectories/:id/events`,
+    {
+      schema: {
+        params: TrajectoryIdParamsSchema,
+        querystring: TrajectoryEventsQuerySchema,
+      },
+    },
+    async (request, reply) => {
+      const tenant = context.getTenant(request);
+      const id = request.params.id;
+      const filePath = trajectoryFilePath(tenant.paths.base, id);
+      const { entry, stat } = await loadParsedTrajectoryEntry(filePath);
+
+      const { filter, offset, limit, tail } = request.query;
+      const isTail = tail === "1" || tail === "true";
+      const rawReply = reply as unknown as FastifyReply;
+      const etag = `"traj-ev-${filter}-${isTail ? "tail" : offset}-${limit}-${stat.size.toString(36)}-${Math.trunc(stat.mtimeMs).toString(36)}"`;
+      rawReply.header("etag", etag);
+      rawReply.header("cache-control", "private, no-cache");
+      rawReply.header("vary", "Accept-Encoding");
+      if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
+        return rawReply.code(304).send();
+      }
+
+      const page = buildTrajectoryEventsPageResponse(id, entry, {
+        filter,
+        offset,
+        limit,
+        tail: isTail,
+      });
+      return sendCompressedJsonReply(request.headers["accept-encoding"], rawReply, page);
+    },
+  );
+
+  api.get(
+    `${apiMount}/trajectories/:id/section/:section`,
+    {
+      schema: {
+        params: TrajectorySectionParamsSchema,
+      },
+    },
+    async (request, reply) => {
+      const tenant = context.getTenant(request);
+      const { id, section } = request.params;
+      const filePath = trajectoryFilePath(tenant.paths.base, id);
+      const { entry, stat } = await loadParsedTrajectoryEntry(filePath);
+
+      const rawReply = reply as unknown as FastifyReply;
+      const etag = `"traj-sec-${section}-${stat.size.toString(36)}-${Math.trunc(stat.mtimeMs).toString(36)}"`;
+      rawReply.header("etag", etag);
+      rawReply.header("cache-control", "private, no-cache");
+      rawReply.header("vary", "Accept-Encoding");
+      if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
+        return rawReply.code(304).send();
+      }
+
+      const payload = buildTrajectorySectionResponse(id, entry, section);
+      return sendCompressedJsonReply(request.headers["accept-encoding"], rawReply, payload);
+    },
+  );
+
+  api.get(
     `${apiMount}/trajectories/:id`,
     {
       schema: {
         params: TrajectoryIdParamsSchema,
+        querystring: TrajectoryGetQuerySchema,
         response: { 200: TrajectoryUploadBodySchema },
       },
     },
     async (request, reply) => {
       const tenant = context.getTenant(request);
-      const filePath = trajectoryFilePath(tenant.paths.base, request.params.id);
+      const id = request.params.id;
+      const filePath = trajectoryFilePath(tenant.paths.base, id);
       let stat: fs.Stats;
       try {
         stat = await fs.promises.stat(filePath);
@@ -1935,13 +2099,32 @@ export async function registerTrajectoryRoutes(
       }
 
       const rawReply = reply as unknown as FastifyReply;
+      const isDownload = request.query.download === "1" || request.query.download === "true";
       const etag = `"traj-${stat.size.toString(36)}-${Math.trunc(stat.mtimeMs).toString(36)}"`;
       rawReply.header("etag", etag);
       rawReply.header("cache-control", "private, no-cache");
       rawReply.header("vary", "Accept-Encoding");
+      if (isDownload) {
+        rawReply.header("content-disposition", `attachment; filename="${id}.json"`);
+      }
 
-      if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
+      if (!isDownload && matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
         return rawReply.code(304).send();
+      }
+
+      const acceptEncoding = String(request.headers["accept-encoding"] ?? "").toLowerCase();
+      const trajDir = trajectoriesDir(tenant.paths.base);
+      const brPath = trajectoryBrotliCachePath(trajDir, id);
+
+      // Fast path: stream precompressed Brotli sidecar directly from disk without loading full JSON into RAM.
+      if (stat.size >= MIN_COMPRESS_BYTES && /\bbr\b/.test(acceptEncoding)) {
+        const brStat = await fs.promises.stat(brPath).catch(() => null);
+        if (brStat && brStat.isFile() && brStat.size > 0 && brStat.mtimeMs >= stat.mtimeMs) {
+          rawReply.type("application/json; charset=utf-8");
+          rawReply.header("content-encoding", "br");
+          rawReply.header("content-length", String(brStat.size));
+          return rawReply.send(fs.createReadStream(brPath));
+        }
       }
 
       let rawBuf: Buffer;
@@ -1960,22 +2143,22 @@ export async function registerTrajectoryRoutes(
 
       rawReply.type("application/json; charset=utf-8");
 
-      const acceptEncoding = String(request.headers["accept-encoding"] ?? "").toLowerCase();
       if (rawBuf.byteLength >= MIN_COMPRESS_BYTES) {
         if (/\bbr\b/.test(acceptEncoding)) {
-          const compressed = await brotliCompressAsync(rawBuf, {
-            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
-          });
+          const compressed = await writeBrotliCacheFile(brPath, rawBuf);
           rawReply.header("content-encoding", "br");
+          rawReply.header("content-length", String(compressed.byteLength));
           return rawReply.send(compressed);
         }
         if (/\bgzip\b/.test(acceptEncoding)) {
           const compressed = await gzipAsync(rawBuf, { level: 5 });
           rawReply.header("content-encoding", "gzip");
+          rawReply.header("content-length", String(compressed.byteLength));
           return rawReply.send(compressed);
         }
       }
 
+      rawReply.header("content-length", String(rawBuf.byteLength));
       return rawReply.send(rawBuf);
     },
   );
@@ -2080,6 +2263,8 @@ export async function registerTrajectoryRoutes(
           } catch (error) {
             if (!(isNodeError(error) && error.code === "ENOENT")) throw error;
           }
+          invalidateParsedTrajectoryCache(targetPath);
+          await removeBrotliCacheFile(trajectoriesDir(tenant.paths.base), id);
           if (deleted || nextItems.length !== existingItems.length) {
             await atomicWriteUtf8(indexPath, serializedIndex);
           }

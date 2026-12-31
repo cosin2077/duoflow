@@ -1643,3 +1643,283 @@ test("POST /trajectories accepts gzip-compressed JSON, rejects corrupt/unsupport
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("trajectory routes store compact JSON, stream precompressed .br sidecar, support ?download=1, and serve Layer 2 overview/events/section APIs with cache invalidation", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "duoflow-trajectories-layer2-"));
+  const authFile = path.join(root, "users.env");
+  fs.writeFileSync(authFile, "alice|pass-a|token-alice-1234567890\n", "utf8");
+  const config = loadConfig(["--root", root, "--auth-file", authFile], {
+    WA_ROOT_API_ALIAS: "true",
+  });
+  const app = await buildApp({ config, logger: false });
+  const authHeaders = { authorization: "Bearer token-alice-1234567890" };
+
+  try {
+    const convId = "conversation_layer2_large";
+    const messages = [];
+    const toolCallRecords = [];
+    for (let i = 0; i < 65; i += 1) {
+      messages.push({
+        id: `m_u_${i}`,
+        role: "user",
+        content: `Turn ${i}: run step`,
+        createdAt: 1_764_000_000_000 + i * 1000,
+      });
+      messages.push({
+        id: `m_a_${i}`,
+        role: "assistant",
+        content: i === 64 ? "Final summary answer" : "",
+        toolCalls: [
+          {
+            id: `ext_tc_${i}`,
+            name: i % 10 === 0 ? "flaky_tool" : "read_page",
+            arguments: { step: i },
+          },
+        ],
+        createdAt: 1_764_000_000_200 + i * 1000,
+      });
+      const failed = i % 10 === 0;
+      messages.push({
+        id: `m_t_${i}`,
+        role: "tool",
+        runId: "run_layer2_1",
+        toolCallIds: [`int_tc_${i}`],
+        content: failed
+          ? JSON.stringify({ ok: false, error: `boom_${i}` })
+          : JSON.stringify({ ok: true, value: i }),
+        toolResult: {
+          toolCallId: `ext_tc_${i}`,
+          name: failed ? "flaky_tool" : "read_page",
+          status: failed ? "failed" : "succeeded",
+          durationMs: 25,
+        },
+        createdAt: 1_764_000_000_400 + i * 1000,
+      });
+      toolCallRecords.push({
+        id: `int_tc_${i}`,
+        idempotencyKey: `ext_tc_${i}`,
+        runId: "run_layer2_1",
+        name: failed ? "flaky_tool" : "read_page",
+        status: failed ? "failed" : "succeeded",
+        arguments: { step: i },
+        ...(failed ? { error: { message: `boom_${i}` } } : {}),
+        createdAt: 1_764_000_000_300 + i * 1000,
+        updatedAt: 1_764_000_000_400 + i * 1000,
+      });
+    }
+
+    const doc = sampleTrajectory({
+      messages,
+      toolCallRecords,
+      runRecords: [
+        { id: "run_layer2_1", status: "completed", startedAt: 1_764_000_000_000 },
+        { id: "run_layer2_2", status: "completed", startedAt: 1_764_000_060_000 },
+      ],
+      contextDefinitions: {
+        systemPrompts: { sys_h1: { hash: "sys_h1", chars: 20, text: "System prompt body" } },
+        toolDefinitions: {
+          tools_h1: {
+            hash: "tools_h1",
+            count: 2,
+            chars: 120,
+            names: ["read_page", "flaky_tool"],
+            tools: [],
+          },
+        },
+      },
+      latestRequestPayload: {
+        callOrdinal: 2,
+        model: "gpt-4o-mini",
+        body: { model: "gpt-4o-mini", messages: [{ role: "user", content: "final" }] },
+      },
+      diagnostics: {
+        turnCount: 65,
+        runCount: 1,
+        messageCount: messages.length,
+        modelCalls: 1,
+        toolCalls: toolCallRecords.length,
+        toolFailureCount: 7,
+        totalTokens: 12345,
+        signals: ["tool_failures"],
+        hasIssues: true,
+      },
+      meta: {
+        uploadMode: "conversation-overwrite",
+        schemaVersion: 2,
+        runId: "run_layer2_1",
+        traceId: `trace_${convId}`,
+        conversationId: convId,
+        title: "Layer 2 Large Session",
+        origin: "https://example.com",
+        extensionVersion: "0.101.32",
+      },
+    });
+
+    const postRes = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: authHeaders,
+      payload: doc,
+    });
+    assert.equal(postRes.statusCode, 200);
+    const trajId = postRes.json().id as string;
+    assert.equal(trajId, `conv-${convId}`);
+
+    // 1. Compact JSON on disk (no pretty-print newlines/indentation) + .cache/<id>.json.br created
+    const usersDir = path.join(root, "duoflow-data", "users");
+    const aliceDir = fs.readdirSync(usersDir).find((name) => name.startsWith("alice--"));
+    assert.ok(aliceDir);
+    const trajDir = path.join(usersDir, aliceDir, "trajectories");
+    const storedRaw = fs.readFileSync(path.join(trajDir, `${trajId}.json`), "utf8");
+    assert.equal(
+      storedRaw.trim().includes("\n  "),
+      false,
+      "stored JSON should be compact without pretty indentation",
+    );
+    const brCachePath = path.join(trajDir, ".cache", `${trajId}.json.br`);
+    assert.equal(fs.existsSync(brCachePath), true, ".br sidecar should be precompressed on upload");
+
+    // 2. GET with Accept-Encoding: br streams precompressed sidecar, and ?download=1 sets Content-Disposition
+    const brRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}?download=1`,
+      headers: { ...authHeaders, "accept-encoding": "br" },
+    });
+    assert.equal(brRes.statusCode, 200);
+    assert.equal(brRes.headers["content-encoding"], "br");
+    assert.match(
+      String(brRes.headers["content-disposition"]),
+      new RegExp(`attachment; filename="${trajId}\\.json"`),
+    );
+    const decoded = JSON.parse(zlib.brotliDecompressSync(brRes.rawPayload).toString("utf8"));
+    assert.equal(decoded.messages.length, messages.length);
+
+    // 3. GET /overview strips bulky fields and includes exact counts & failedToolCallRecords
+    const ovRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}/overview`,
+      headers: authHeaders,
+    });
+    assert.equal(ovRes.statusCode, 200);
+    const ov = ovRes.json();
+    assert.equal(ov.ok, true);
+    assert.equal(ov.projected, true);
+    assert.equal(ov.trajectory.messages, undefined);
+    assert.equal(ov.trajectory.contextDefinitions, undefined);
+    assert.equal(ov.trajectory.latestRequestPayload, undefined);
+    assert.equal(ov.trajectory.runRecords, undefined);
+    assert.equal(ov.trajectory.toolCallRecords.length, 7);
+    assert.equal(ov.sections.messageCount, messages.length);
+    assert.equal(ov.sections.toolCallRecordCount, 65);
+    assert.equal(ov.sections.failedToolCallRecordCount, 7);
+    assert.equal(ov.sections.hasContextDefinitions, true);
+    assert.equal(ov.sections.hasLatestRequestPayload, true);
+    assert.equal(ov.sections.runRecordCount, 2);
+    assert.equal(ov.timelineCounts.errors, 7);
+    assert.ok(ov.timelineCounts.all >= messages.length);
+    assert.ok(ov.timelineCounts.conv >= 65);
+
+    // 4. ETag 304 on /overview
+    const ovEtag = String(ovRes.headers.etag || "");
+    assert.ok(ovEtag.length > 0);
+    const ov304 = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}/overview`,
+      headers: { ...authHeaders, "if-none-match": ovEtag },
+    });
+    assert.equal(ov304.statusCode, 304);
+
+    // 5. GET /events pagination, tail=1, filter=errors, toolMetaById
+    const evPage1 = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}/events?filter=all&offset=0&limit=30`,
+      headers: authHeaders,
+    });
+    assert.equal(evPage1.statusCode, 200);
+    const page1 = evPage1.json();
+    assert.equal(page1.items.length, 30);
+    assert.equal(page1.offset, 0);
+    assert.equal(page1.hasPrev, false);
+    assert.equal(page1.hasMore, true);
+    assert.ok(Object.keys(page1.toolMetaById).length > 0);
+
+    const evTail = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}/events?filter=all&limit=20&tail=1`,
+      headers: authHeaders,
+    });
+    assert.equal(evTail.statusCode, 200);
+    const tailPage = evTail.json();
+    assert.equal(tailPage.items.length, 20);
+    assert.equal(tailPage.hasMore, false);
+    assert.equal(tailPage.hasPrev, true);
+    assert.equal(tailPage.offset, tailPage.total - 20);
+
+    const evErrors = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}/events?filter=errors&offset=0&limit=40`,
+      headers: authHeaders,
+    });
+    assert.equal(evErrors.statusCode, 200);
+    assert.equal(evErrors.json().total, 7);
+    assert.equal(evErrors.json().items.length, 7);
+
+    // 6. GET /section/defs, /section/payload, /section/diagnostics
+    const defsRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}/section/defs`,
+      headers: authHeaders,
+    });
+    assert.equal(defsRes.statusCode, 200);
+    assert.equal(defsRes.json().contextDefinitions.systemPrompts.sys_h1.text, "System prompt body");
+
+    const payloadRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}/section/payload`,
+      headers: authHeaders,
+    });
+    assert.equal(payloadRes.statusCode, 200);
+    assert.equal(payloadRes.json().latestRequestPayload.model, "gpt-4o-mini");
+
+    const diagRes = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}/section/diagnostics`,
+      headers: authHeaders,
+    });
+    assert.equal(diagRes.statusCode, 200);
+    assert.equal(diagRes.json().runRecords.length, 2);
+
+    // 7. Overwrite invalidates parsed cache & .br sidecar immediately
+    const updatedDoc = { ...doc, meta: { ...doc.meta, title: "Updated Layer 2 Title" } };
+    const post2 = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: authHeaders,
+      payload: updatedDoc,
+    });
+    assert.equal(post2.statusCode, 200);
+    const ovAfter = await app.inject({
+      method: "GET",
+      url: `/duoflow/api/trajectories/${trajId}/overview`,
+      headers: authHeaders,
+    });
+    assert.equal(ovAfter.statusCode, 200);
+    assert.equal(ovAfter.json().trajectory.meta.title, "Updated Layer 2 Title");
+
+    // 8. DELETE removes both .json and .cache/<id>.json.br
+    const delRes = await app.inject({
+      method: "DELETE",
+      url: `/duoflow/api/trajectories/${trajId}`,
+      headers: authHeaders,
+    });
+    assert.equal(delRes.statusCode, 200);
+    assert.equal(
+      fs.existsSync(brCachePath),
+      false,
+      ".br sidecar should be deleted with trajectory",
+    );
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

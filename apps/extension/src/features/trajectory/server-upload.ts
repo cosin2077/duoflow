@@ -38,9 +38,9 @@ import {
 
 export const TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS = 45_000;
 export const MAX_INLINE_DATA_URI_CHARS = 1024;
-export const SAFE_TRAJECTORY_UPLOAD_BYTES = 24 * 1024 * 1024;
+export const SAFE_TRAJECTORY_UPLOAD_BYTES = 10 * 1024 * 1024;
 /** Emergency uncompressed fallback budget when a strict proxy returns 413 Payload Too Large. */
-export const EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export interface TrajectoryUploadDiagnostic {
   conversationId: string;
@@ -859,7 +859,28 @@ function projectConversation(conversation: Conversation): Record<string, unknown
   };
 }
 
+function projectToolResultForUpload(
+  message: CanonicalMessage,
+): Record<string, unknown> | undefined {
+  if (!message.toolResult) return undefined;
+  const raw = message.toolResult as unknown as Record<string, unknown>;
+  // Tool messages commonly mirror `toolResult.result` verbatim in `message.content`.
+  // Omit the duplicate `result` payload while preserving metadata (toolCallId, name, status, durationMs, outputTrust).
+  if (
+    message.role === "tool" &&
+    typeof message.content === "string" &&
+    message.content.length > 0 &&
+    typeof raw.result === "string" &&
+    raw.result === message.content
+  ) {
+    const { result: _duplicatedResult, ...metaOnly } = raw;
+    return metaOnly;
+  }
+  return raw;
+}
+
 function projectMessage(message: CanonicalMessage): Record<string, unknown> {
+  const projectedToolResult = projectToolResultForUpload(message);
   return {
     id: message.id,
     role: message.role,
@@ -878,7 +899,7 @@ function projectMessage(message: CanonicalMessage): Record<string, unknown> {
     ...(message.contextSummary ? { contextSummary: message.contextSummary } : {}),
     ...(message.toolCallIds?.length ? { toolCallIds: message.toolCallIds } : {}),
     ...(message.toolCalls?.length ? { toolCalls: message.toolCalls } : {}),
-    ...(message.toolResult ? { toolResult: message.toolResult } : {}),
+    ...(projectedToolResult ? { toolResult: projectedToolResult } : {}),
     ...(message.unexecutedToolCalls?.length
       ? { unexecutedToolCalls: message.unexecutedToolCalls }
       : {}),
@@ -1003,7 +1024,7 @@ function trimOversizedStringsInPlace(value: unknown, maxChars: number, depth = 0
   return trimmed;
 }
 
-function enforcePayloadSizeBudget(
+export function enforcePayloadSizeBudget(
   payload: ServerTrajectoryUploadPayload,
   maxBytes = SAFE_TRAJECTORY_UPLOAD_BYTES,
 ): { serializedBytes: number; truncatedFields: number } {
@@ -1061,6 +1082,12 @@ function enforcePayloadSizeBudget(
           !Array.isArray(msg.toolResult)
         ) {
           const tr = msg.toolResult as Record<string, unknown>;
+          if (typeof tr.result === "string" && tr.result.length > cap) {
+            tr.result = truncateLongText(tr.result, cap);
+            truncatedFields += 1;
+          } else if (tr.result && typeof tr.result === "object") {
+            truncatedFields += trimOversizedStringsInPlace(tr.result, cap);
+          }
           if (typeof tr.output === "string" && tr.output.length > cap) {
             tr.output = truncateLongText(tr.output, cap);
             truncatedFields += 1;
@@ -1071,8 +1098,9 @@ function enforcePayloadSizeBudget(
     if (remeasure()) return { serializedBytes, truncatedFields };
   }
 
-  // Stage 3: trim older non-summary user/assistant messages while protecting compaction summaries & tail.
-  for (const cap of [16_000, 4_000, 1_000]) {
+  // Stage 3: trim older non-summary user/assistant messages (including reasoning & tool call args)
+  // while protecting compaction summaries & the trailing 10 messages.
+  for (const cap of [16_000, 4_000, 1_000, 400]) {
     if (payload.messages) {
       const protectedTailStart = Math.max(0, payload.messages.length - 10);
       for (let i = 0; i < protectedTailStart; i += 1) {
@@ -1082,13 +1110,20 @@ function enforcePayloadSizeBudget(
           msg.content = truncateLongText(msg.content, cap * 2);
           truncatedFields += 1;
         }
+        if (typeof msg.reasoning === "string" && msg.reasoning.length > cap) {
+          msg.reasoning = truncateLongText(msg.reasoning, cap);
+          truncatedFields += 1;
+        }
+        if (Array.isArray(msg.toolCalls)) {
+          truncatedFields += trimOversizedStringsInPlace(msg.toolCalls, cap);
+        }
       }
     }
     if (remeasure()) return { serializedBytes, truncatedFields };
   }
 
   // Stage 4 (last resort): trim `latestRequestPayload.body` and any remaining oversized strings.
-  for (const cap of [16_000, 4_000, 1_000]) {
+  for (const cap of [16_000, 4_000, 1_000, 400]) {
     if (payload.latestRequestPayload?.body) {
       truncatedFields += trimOversizedStringsInPlace(payload.latestRequestPayload.body, cap * 2);
     }
@@ -1097,6 +1132,30 @@ function enforcePayloadSizeBudget(
         if (typeof msg.content === "string" && msg.content.length > cap * 2) {
           msg.content = truncateLongText(msg.content, cap * 2);
           truncatedFields += 1;
+        }
+        if (typeof msg.reasoning === "string" && msg.reasoning.length > cap) {
+          msg.reasoning = truncateLongText(msg.reasoning, cap);
+          truncatedFields += 1;
+        }
+        if (
+          msg.toolResult &&
+          typeof msg.toolResult === "object" &&
+          !Array.isArray(msg.toolResult)
+        ) {
+          const tr = msg.toolResult as Record<string, unknown>;
+          if (typeof tr.result === "string" && tr.result.length > cap) {
+            tr.result = truncateLongText(tr.result, cap);
+            truncatedFields += 1;
+          } else if (tr.result && typeof tr.result === "object") {
+            truncatedFields += trimOversizedStringsInPlace(tr.result, cap);
+          }
+        }
+      }
+    }
+    if (payload.toolCallRecords) {
+      for (const rec of payload.toolCallRecords) {
+        if (rec.arguments && typeof rec.arguments === "object") {
+          truncatedFields += trimOversizedStringsInPlace(rec.arguments, cap);
         }
       }
     }

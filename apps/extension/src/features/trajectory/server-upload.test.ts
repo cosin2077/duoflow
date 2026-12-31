@@ -17,6 +17,7 @@ import {
 import {
   buildServerTrajectoryPayload,
   EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES,
+  enforcePayloadSizeBudget,
   getLastTrajectoryUploadDiagnostic,
   resetTrajectoryUploadStateForTests,
   type ServerTrajectoryUploadPayload,
@@ -1932,5 +1933,150 @@ describe("trajectory server auto-upload", () => {
         httpStatus: 502,
       }),
     );
+  });
+
+  it("deduplicates identical toolResult.result against content and trims toolResult.result + assistant reasoning under budget", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      serverUrl: "https://server.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    const convId = run.conversationId;
+    const sharedToolBody = `{"ok":true,"data":"${"X".repeat(2500)}"}`;
+    const diffToolResult = `{"ok":false,"error":"distinct-result-${"Y".repeat(1200)}"}`;
+    const userMsg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "user",
+      content: "Run tools and reason",
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    const toolDupMsg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "tool",
+      content: sharedToolBody,
+      toolResult: {
+        toolCallId: "tc_dup_1",
+        name: "read_page",
+        result: sharedToolBody,
+        status: "completed",
+        outputTrust: "page",
+        durationMs: 42,
+      },
+      createdAt: 1100,
+      updatedAt: 1100,
+    });
+    const toolDiffMsg = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: convId,
+      role: "tool",
+      content: "short summary",
+      toolResult: {
+        toolCallId: "tc_diff_2",
+        name: "click_element",
+        result: diffToolResult,
+        status: "failed",
+        outputTrust: "trusted-status",
+        durationMs: 17,
+      },
+      createdAt: 1200,
+      updatedAt: 1200,
+    });
+    await database.conversations.put({
+      id: convId,
+      currentRunId: run.id,
+      title: "Dedup & Budget Test",
+      titleSource: "auto",
+      siteOrigin: "https://app.example",
+      messageIds: [userMsg.id, toolDupMsg.id, toolDiffMsg.id],
+      createdAt: 1000,
+      updatedAt: 1500,
+      revision: 3,
+    });
+    await database.messages.bulkPut([userMsg, toolDupMsg, toolDiffMsg]);
+    await database.runs.put(run);
+
+    recorder.startRun({ run, messages: [userMsg] });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    const trace = (await recorder.list())[0];
+    if (!trace) throw new Error("expected trace");
+
+    let uploadedBody: Record<string, unknown> | null = null;
+    const jsonSpy = vi.fn().mockImplementation(async (_srv, _endpoint, body) => {
+      uploadedBody = body as Record<string, unknown>;
+      return { ok: true, id: "dedup-ok" };
+    });
+    const uploadRes = await uploadFinalizedTrajectoryToServer({
+      database,
+      recorder,
+      event: {
+        runId: run.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: convId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      getSettings: async () => settings,
+      serverClient: { json: jsonSpy },
+    });
+    expect(uploadRes.uploaded).toBe(true);
+    expect(uploadedBody).not.toBeNull();
+    const msgs = ((uploadedBody as unknown as Record<string, unknown>)?.messages ?? []) as Array<
+      Record<string, unknown>
+    >;
+    const dupOut = msgs.find(
+      (m) => (m.toolResult as Record<string, unknown> | undefined)?.toolCallId === "tc_dup_1",
+    );
+    expect(dupOut).toBeDefined();
+    expect(dupOut?.content).toBe(sharedToolBody);
+    expect((dupOut?.toolResult as Record<string, unknown>)?.result).toBeUndefined();
+    expect((dupOut?.toolResult as Record<string, unknown>)?.name).toBe("read_page");
+    expect((dupOut?.toolResult as Record<string, unknown>)?.status).toBe("completed");
+    expect((dupOut?.toolResult as Record<string, unknown>)?.durationMs).toBe(42);
+
+    const diffOut = msgs.find(
+      (m) => (m.toolResult as Record<string, unknown> | undefined)?.toolCallId === "tc_diff_2",
+    );
+    expect(diffOut).toBeDefined();
+    expect((diffOut?.toolResult as Record<string, unknown>)?.result).toBe(diffToolResult);
+
+    // Verify Stage 2 & Stage 3 trim oversized toolResult.result and assistant.reasoning under tight budget
+    const oversizedDoc = {
+      runs: [],
+      messages: Array.from({ length: 12 }, (_, idx) => ({
+        role: idx % 2 === 0 ? "tool" : "assistant",
+        content: idx % 2 === 0 ? "short" : `reply ${idx}`,
+        ...(idx % 2 === 0
+          ? {
+              toolResult: {
+                toolCallId: `tc_${idx}`,
+                name: "big_tool",
+                result: "R".repeat(80_000),
+                status: "succeeded",
+              },
+            }
+          : {
+              reasoning: "T".repeat(80_000),
+            }),
+      })),
+    };
+    const budgeted = enforcePayloadSizeBudget(
+      oversizedDoc as unknown as ServerTrajectoryUploadPayload,
+      120_000,
+    );
+    expect(budgeted.serializedBytes).toBeLessThanOrEqual(120_000);
+    expect(budgeted.truncatedFields).toBeGreaterThan(0);
+    const trimmedMsgs = oversizedDoc.messages as Array<Record<string, unknown>>;
+    const firstToolRes = (trimmedMsgs[0]?.toolResult as Record<string, unknown>)?.result as string;
+    const firstReasoning = trimmedMsgs[1]?.reasoning as string;
+    expect(firstToolRes.length).toBeLessThan(10_000);
+    expect(firstReasoning.length).toBeLessThan(10_000);
   });
 });
