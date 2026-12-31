@@ -2530,7 +2530,8 @@ function upsertJobRecord(job, { updateSelectedDetail = true } = {}) {
     evalState.jobs.unshift(cleanJob);
   }
   if (updateSelectedDetail && evalState.selectedJobId === cleanJob.jobId) {
-    const prev = evalState.selectedJobDetail?.jobId === cleanJob.jobId ? evalState.selectedJobDetail : null;
+    const prev =
+      evalState.selectedJobDetail?.jobId === cleanJob.jobId ? evalState.selectedJobDetail : null;
     evalState.selectedJobDetail = {
       ...(prev || {}),
       ...cleanJob,

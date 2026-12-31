@@ -3532,6 +3532,24 @@ export class AgentWorkflow {
         verifyWriteLease: () => this.durableConversationLease.verify(run.conversationId),
       };
     };
+    const buildHeadlessRemoteApprovalRejection = (
+      callName: string,
+      durationMs?: number,
+    ): DispatchResult => {
+      const message = `工具 ${callName} 需要侧边栏人工审批，但当前为无头远程操控（Remote Control）模式，没有交互式审批界面`;
+      return {
+        ok: false,
+        error: domainError("APPROVAL_REQUIRED", message),
+        observation: JSON.stringify({
+          ok: false,
+          code: "APPROVAL_UNAVAILABLE_IN_REMOTE_MODE",
+          tool: callName,
+          error: message,
+          hint: "当前为无头远程操控（Remote Control）模式，无法弹出侧边栏人工审批。请勿在当前轮或后续轮次重复调用此需要人工审批的工具，请跳过该写操作或改用只读工具/工作区文件（file_system）继续完成任务。",
+        }),
+        ...(durationMs === undefined ? {} : { durationMs }),
+      };
+    };
     const recordImmediateToolRejection = (call: ToolCall, result: DispatchResult): void => {
       try {
         this.options.onTrajectoryEvent?.(run.id, "tool.call", {
@@ -3594,6 +3612,14 @@ export class AgentWorkflow {
         // Trajectory recording must not change tool policy.
       }
       if (approvalRequirement) {
+        if (isRemoteFullAccess) {
+          // Standard headless Remote Control runs have no interactive Side Panel approval UI.
+          // Fail fast with an actionable tool observation instead of pausing indefinitely so the
+          // model can adapt in the same turn and never enters a cross-turn self-retry loop.
+          const rejected = buildHeadlessRemoteApprovalRejection(call.name);
+          recordImmediateToolRejection(call, rejected);
+          return rejected;
+        }
         await this.options.supervisor.setActivity(run.id, "approval", call.name);
         const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
         await this.toolCalls.save(
@@ -3768,6 +3794,19 @@ export class AgentWorkflow {
         parsedServerShellApproval.success &&
         parsedServerShellApproval.data.kind === "server_shell"
       ) {
+        if (isRemoteFullAccess) {
+          const rejected = buildHeadlessRemoteApprovalRejection(call.name, result.durationMs);
+          try {
+            this.options.onTrajectoryEvent?.(run.id, "tool.result", {
+              callId: call.id,
+              name: call.name,
+              result: rejected,
+            });
+          } catch {
+            // Trajectory recording is best-effort.
+          }
+          return rejected;
+        }
         await this.toolCalls.save(
           ToolCallSchema.parse({
             ...((await this.options.toolCallProtection?.protect(call)) ?? call),
@@ -3817,7 +3856,7 @@ export class AgentWorkflow {
         const context = dispatchContext();
         for (const call of calls) {
           if (await preflightTool?.(call, context)) continue;
-          if (await requiresToolApproval(call, context)) return false;
+          if (!isRemoteFullAccess && (await requiresToolApproval(call, context))) return false;
         }
         return true;
       },
