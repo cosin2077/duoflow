@@ -74,6 +74,8 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
       "data-queue-remove",
       "data-conv-opt-idx",
       "data-target-opt-idx",
+      "data-subtab",
+      "data-attach-task",
     ];
     for (const attr of attrNames) {
       const list: FakeEl[] = [];
@@ -84,7 +86,17 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
         btn.setAttribute(attr, val);
         list.push(btn);
       }
-      if (list.length > 0) childrenByAttr.set(attr, list);
+      if (list.length > 0) {
+        if (attr === "data-subtab" && childrenById.has("rc-tabs-bar")) {
+          const tabsBarEl = childrenById.get("rc-tabs-bar");
+          if (tabsBarEl) {
+            const origQsa = tabsBarEl.querySelectorAll.bind(tabsBarEl);
+            tabsBarEl.querySelectorAll = (sel: string) =>
+              sel === "[data-subtab]" ? list : origQsa(sel);
+          }
+        }
+        childrenByAttr.set(attr, list);
+      }
     }
   };
 
@@ -235,6 +247,7 @@ async function setupRemoteHarness(t: test.TestContext) {
   const bodyEl = createFakeEl("body", "BODY");
   const toastRoot = createFakeEl("df-toasts");
   bodyEl.appendChild(toastRoot);
+  const docKeyListeners = new Set<(ev: unknown) => void>();
   Object.assign(globalThis, {
     document: {
       body: bodyEl,
@@ -242,6 +255,12 @@ async function setupRemoteHarness(t: test.TestContext) {
       querySelector: () => null,
       getElementById: (id: string) =>
         id === "df-toasts" ? toastRoot : bodyEl.querySelector(`#${id}`),
+      addEventListener: (type: string, fn: (ev: unknown) => void) => {
+        if (type === "keydown") docKeyListeners.add(fn);
+      },
+      removeEventListener: (type: string, fn: (ev: unknown) => void) => {
+        if (type === "keydown") docKeyListeners.delete(fn);
+      },
       activeElement: null,
       documentElement: { lang: "zh-CN" },
       createElement: (tag: string) => createFakeEl("", tag.toUpperCase()),
@@ -488,6 +507,7 @@ async function setupRemoteHarness(t: test.TestContext) {
     container,
     ctx,
     client,
+    storage,
     tasksById,
     historyByConv,
     createdPayloads,
@@ -496,6 +516,18 @@ async function setupRemoteHarness(t: test.TestContext) {
     setPromptAndClick,
     getBodyHtml,
     getAlertText,
+    dispatchDocKeydown(key: string) {
+      const ev = {
+        key,
+        preventDefault() {},
+        stopPropagation() {},
+        stopImmediatePropagation() {},
+      };
+      for (const fn of [...docKeyListeners]) fn(ev);
+    },
+    getDocKeyListenerCount() {
+      return docKeyListeners.size;
+    },
     setSyncCancelStatus(status: "cancel_requested" | "cancelled") {
       syncCancelStatus = status;
     },
@@ -1268,4 +1300,98 @@ test("Console view-remote: 方案一底部会话与执行上下文双胶囊、�
   convOpts2[1]?.click();
   assert.match(h.getBodyHtml(), /id="rc-conv-switcher"[\s\S]*新对话/);
   assert.doesNotMatch(h.getBodyHtml(), /沿用原上下文/);
+});
+
+test("Console view-remote: 视口锁定聊天容器、设备栏一键折叠持久化与最近任务侧滑抽屉生命周期", async (t) => {
+  const h = await setupRemoteHarness(t);
+  h.tasksById.set("rt_running_drawer", {
+    taskId: "rt_running_drawer",
+    status: "running",
+    action: "agent.run",
+    target: { clientId: h.client.clientId },
+    resolvedClientId: h.client.clientId,
+    resolvedConvId: "conv:shared",
+    input: { text: "抽屉里的运行中任务" },
+    createdAt: Date.now() - 2000,
+    updatedAt: Date.now(),
+  });
+
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // 1. Agent 对话页开启视口锁定 .is-agent-chat，不再把 #rc-tasks-slot 塞在聊天框正下方
+  const remoteBody = h.container.querySelector("#rc-remote-body");
+  assert.ok(remoteBody?.classList.contains("is-agent-chat"), "Agent 对话应开启视口锁定 class");
+  const agentHtml = h.getBodyHtml();
+  assert.doesNotMatch(agentHtml, /id="rc-tasks-slot"/, "最近任务不再内联堆叠在聊天框正下方");
+  assert.match(agentHtml, /class="df-chat-header-device"/, "聊天头设备名应由折叠响应式容器包裹");
+
+  // 切到「标签页直控」子 Tab 后退出 is-agent-chat，切回后恢复
+  const tabsBtn = h.container
+    .querySelectorAll("[data-subtab]")
+    .find((el) => el.getAttribute("data-subtab") === "tabs");
+  assert.ok(tabsBtn);
+  tabsBtn.click();
+  assert.equal(remoteBody?.classList.contains("is-agent-chat"), false);
+  const agentBtn = h.container
+    .querySelectorAll("[data-subtab]")
+    .find((el) => el.getAttribute("data-subtab") === "agent");
+  agentBtn?.click();
+  assert.equal(remoteBody?.classList.contains("is-agent-chat"), true);
+
+  // 2. 设备节点栏一键折叠与持久化
+  const layoutRoot = h.container.querySelector("#rc-layout-root");
+  assert.equal(layoutRoot?.classList.contains("is-fleet-collapsed"), false);
+  const collapseBtn = h.container.querySelector("#rc-fleet-collapse");
+  assert.ok(collapseBtn);
+  collapseBtn.click();
+  assert.equal(layoutRoot?.classList.contains("is-fleet-collapsed"), true);
+  assert.equal(h.storage.get("df.console.remoteFleetCollapsed"), "1");
+  assert.equal(collapseBtn.getAttribute("aria-expanded"), "false");
+
+  // 重新渲染应保留折叠偏好
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.match(h.container.innerHTML, /class="df-remote-layout is-fleet-collapsed"/);
+  const expandBtn = h.container.querySelector("#rc-fleet-expand");
+  assert.ok(expandBtn);
+  expandBtn.click();
+  assert.equal(h.storage.get("df.console.remoteFleetCollapsed"), "0");
+  assert.equal(
+    h.container.querySelector("#rc-layout-root")?.classList.contains("is-fleet-collapsed"),
+    false,
+  );
+
+  // 3. 右上角「最近任务」侧滑抽屉打开、任务列表渲染、Escape 关闭与焦点陷阱释放
+  const triggerHtml =
+    h.container.querySelector("#rc-tasks-drawer-trigger-slot")?.innerHTML || h.container.innerHTML;
+  assert.match(triggerHtml, /id="rc-open-tasks-drawer"/);
+  assert.match(triggerHtml, /最近任务/);
+  assert.equal(h.container.querySelector("#rc-tasks-drawer-host")?.innerHTML ?? "", "");
+
+  h.container.querySelector("#rc-open-tasks-drawer")?.click();
+  const drawerHostHtml = h.container.querySelector("#rc-tasks-drawer-host")?.innerHTML ?? "";
+  const drawerSlotHtml = h.container.querySelector("#rc-tasks-slot")?.innerHTML ?? "";
+  assert.match(drawerHostHtml, /id="rc-tasks-drawer"/);
+  assert.match(drawerHostHtml, /id="rc-tasks-slot"/);
+  assert.match(drawerSlotHtml, /抽屉里的运行中任务/);
+  assert.equal(h.getDocKeyListenerCount(), 1, "打开抽屉应挂载焦点陷阱");
+
+  // 按 Escape 关闭抽屉并释放焦点陷阱
+  h.dispatchDocKeydown("Escape");
+  assert.equal(h.container.querySelector("#rc-tasks-drawer-host")?.innerHTML ?? "", "");
+  assert.equal(h.getDocKeyListenerCount(), 0, "关闭抽屉后应释放焦点陷阱");
+
+  // 再次打开并在抽屉内点击「附着实时流」，应自动收起抽屉并附着任务
+  h.container.querySelector("#rc-open-tasks-drawer")?.click();
+  const attachBtn = h.container
+    .querySelector("#rc-tasks-drawer-host")
+    ?.querySelectorAll("[data-attach-task]")
+    .find((el) => el.getAttribute("data-attach-task") === "rt_running_drawer");
+  assert.ok(attachBtn, "抽屉内运行中任务应提供附着实时流按钮");
+  attachBtn.click();
+  assert.equal(h.container.querySelector("#rc-tasks-drawer-host")?.innerHTML ?? "", "");
+  assert.equal(h.getDocKeyListenerCount(), 0);
 });

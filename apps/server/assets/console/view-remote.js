@@ -10,6 +10,7 @@ import {
 import { bindMarkdownCopyButtons, renderSafeMarkdown } from "./markdown.js";
 import {
   bindAnimatedDetails,
+  bindModalFocusTrap,
   bindRovingListbox,
   bindTablistKeys,
   captureError,
@@ -46,12 +47,28 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const MAX_SCHEDULE_AHEAD_MS = 6 * 24 * 60 * 60 * 1000;
 export const REMOTE_AGENT_TAB_ID = "__agent__";
 const CHAT_VISIBLE_PAGE_SIZE = 50;
+const FLEET_COLLAPSED_STORAGE_KEY = "df.console.remoteFleetCollapsed";
+
+let untrapTasksDrawer = null;
+let fleetSyncTimer = null;
+
+function releaseTasksDrawerTrap() {
+  if (untrapTasksDrawer) {
+    try {
+      untrapTasksDrawer();
+    } catch {
+      // ignore
+    }
+    untrapTasksDrawer = null;
+  }
+}
 
 const state = {
   selectedClientId: null,
   lastRenderedClientId: null,
   prevSelectedOnline: null,
   prevSupportsDirect: null,
+  fleetCollapsed: safeGetStorage(FLEET_COLLAPSED_STORAGE_KEY) === "1",
   offlineRailOpen: null,
   agentsFilter: "all", // all | online | offline | archived
   expandedAgentTabs: new Set(),
@@ -248,6 +265,12 @@ export function resetRemoteState() {
   state.scheduleAt = "";
   state.scheduleOpen = false;
   state.recentTasksOpen = false;
+  releaseTasksDrawerTrap();
+  if (fleetSyncTimer) {
+    clearTimeout(fleetSyncTimer);
+    fleetSyncTimer = null;
+  }
+  state.fleetCollapsed = safeGetStorage(FLEET_COLLAPSED_STORAGE_KEY) === "1";
   state.prompt = "";
   state.parentTaskId = "";
   state.parentTaskSummary = "";
@@ -871,6 +894,10 @@ export function closeRemoteStream() {
     state.streamEndedAt = Date.now();
   }
   state.streamStatus = "closed";
+  if (!state.lastContainer?.isConnected) {
+    releaseTasksDrawerTrap();
+    state.recentTasksOpen = false;
+  }
 }
 
 function getStreamElapsedMs() {
@@ -2812,17 +2839,24 @@ export function renderRemoteView(container, ctx, opts = {}) {
     return;
   }
 
+  releaseTasksDrawerTrap();
+
   container.innerHTML = `
-    <div class="df-remote-layout" id="rc-layout-root">
-      <div class="df-fleet-rail">
+    <div class="df-remote-layout ${state.fleetCollapsed ? "is-fleet-collapsed" : ""}" id="rc-layout-root">
+      <div class="df-fleet-rail" id="rc-fleet-rail">
         <div class="df-card-header">
           <div class="df-card-title">
             <span>${esc(t("remote.clients"))}</span>
             <span class="df-nav-badge ${onlineCount > 0 ? "is-live" : ""}" id="rc-fleet-count">${clients.length > 0 && onlineCount !== clients.length ? `${onlineCount}/${clients.length}` : clients.length}</span>
           </div>
-          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-refresh-fleet" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}">
-            ${icon("refresh")}
-          </button>
+          <div class="df-fleet-rail-actions">
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-refresh-fleet" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}">
+              ${icon("refresh")}
+            </button>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon df-fleet-collapse-btn" id="rc-fleet-collapse" aria-label="${esc(t("remote.collapseFleet"))}" aria-controls="rc-fleet-rail" aria-expanded="${String(!state.fleetCollapsed)}" title="${esc(t("remote.collapseFleet"))}">
+              ${icon("panelLeftClose")}
+            </button>
+          </div>
         </div>
         <div class="df-scroll-pane" id="rc-fleet-list" role="listbox" aria-label="${esc(t("remote.clients"))}">
           ${renderFleetListMarkup(clients, locale)}
@@ -2833,13 +2867,20 @@ export function renderRemoteView(container, ctx, opts = {}) {
         ${
           selectedClient
             ? `
-          <div class="df-tabs" id="rc-tabs-bar" role="tablist">
-            <button type="button" class="df-tab ${state.subTab === "agent" ? "is-active" : ""}" role="tab" id="rc-tab-agent" aria-controls="rc-remote-body" aria-selected="${state.subTab === "agent"}" data-subtab="agent">${esc(t("remote.tabAgent"))}</button>
-            <button type="button" class="df-tab ${state.subTab === "tabs" ? "is-active" : ""}" role="tab" id="rc-tab-tabs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "tabs"}" data-subtab="tabs">${esc(t("remote.tabTabs"))} (${(selectedClient.tabs || []).length})</button>
-            <button type="button" class="df-tab ${state.subTab === "convs" ? "is-active" : ""}" role="tab" id="rc-tab-convs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "convs"}" data-subtab="convs">${esc(t("remote.tabConvs"))}</button>
-            <button type="button" class="df-tab ${state.subTab === "trajectories" ? "is-active" : ""}" role="tab" id="rc-tab-trajectories" aria-controls="rc-remote-body" aria-selected="${state.subTab === "trajectories"}" data-subtab="trajectories">${esc(t("remote.tabTraj"))} (${clientTrajs.length})</button>
+          <div class="df-remote-tabs-header">
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-fleet-expand-btn" id="rc-fleet-expand" aria-label="${esc(t("remote.expandFleet"))}" aria-controls="rc-fleet-rail" aria-expanded="${String(!state.fleetCollapsed)}" title="${esc(t("remote.expandFleet"))}">
+              ${icon("panelLeftOpen")}<span>${esc(t("remote.fleetShort"))}</span>
+            </button>
+            <div class="df-tabs" id="rc-tabs-bar" role="tablist">
+              <button type="button" class="df-tab ${state.subTab === "agent" ? "is-active" : ""}" role="tab" id="rc-tab-agent" aria-controls="rc-remote-body" aria-selected="${state.subTab === "agent"}" data-subtab="agent">${esc(t("remote.tabAgent"))}</button>
+              <button type="button" class="df-tab ${state.subTab === "tabs" ? "is-active" : ""}" role="tab" id="rc-tab-tabs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "tabs"}" data-subtab="tabs">${esc(t("remote.tabTabs"))} (${(selectedClient.tabs || []).length})</button>
+              <button type="button" class="df-tab ${state.subTab === "convs" ? "is-active" : ""}" role="tab" id="rc-tab-convs" aria-controls="rc-remote-body" aria-selected="${state.subTab === "convs"}" data-subtab="convs">${esc(t("remote.tabConvs"))}</button>
+              <button type="button" class="df-tab ${state.subTab === "trajectories" ? "is-active" : ""}" role="tab" id="rc-tab-trajectories" aria-controls="rc-remote-body" aria-selected="${state.subTab === "trajectories"}" data-subtab="trajectories">${esc(t("remote.tabTraj"))} (${clientTrajs.length})</button>
+            </div>
+            <div class="df-remote-tabs-actions" id="rc-tasks-drawer-trigger-slot">${renderTasksDrawerTriggerMarkup()}</div>
           </div>
-          <div class="df-remote-body" id="rc-remote-body" role="tabpanel" aria-labelledby="rc-tab-${esc(state.subTab)}"></div>`
+          <div class="df-remote-body" id="rc-remote-body" role="tabpanel" aria-labelledby="rc-tab-${esc(state.subTab)}"></div>
+          <div id="rc-tasks-drawer-host"></div>`
             : renderNoClientPane(locale)
         }
       </div>
@@ -2849,6 +2890,10 @@ export function renderRemoteView(container, ctx, opts = {}) {
   bindFleetEvents(container, ctx);
 
   if (selectedClient) {
+    bindTasksDrawerTrigger(container, ctx);
+    if (state.recentTasksOpen) {
+      syncTasksDrawer(container, ctx, locale, { focus: false });
+    }
     const tabsBar = container.querySelector("#rc-tabs-bar");
     bindTablistKeys(tabsBar);
     positionTabIndicator(tabsBar, false);
@@ -2960,6 +3005,9 @@ function renderSubTabBody(container, client, ctx, animate = false) {
   const prevFpPre = bodyEl.querySelector("#fp-output-card pre");
   const prevFpScroll = prevFpPre ? prevFpPre.scrollTop : 0;
 
+  const isAgentChatPane = state.subTab === "agent" && !client.synthetic;
+  bodyEl.classList.toggle("is-agent-chat", isAgentChatPane);
+
   if (state.subTab === "agent") {
     bodyEl.innerHTML = renderAgentSubTab(client, locale, ctx);
   } else if (state.subTab === "tabs") {
@@ -3007,7 +3055,6 @@ function renderSubTabBody(container, client, ctx, animate = false) {
 
   if (state.subTab === "agent") {
     bindAgentSubTab(container, client, ctx);
-    bindRecentTasksCard(container, ctx, locale);
   } else if (state.subTab === "tabs") {
     if (client.online) bindTabsSubTab(container, client, ctx);
   } else if (state.subTab === "trajectories") {
@@ -3141,6 +3188,32 @@ function bindFleetSelection(container, ctx) {
   });
 }
 
+function setFleetCollapsed(container, next, persist = true) {
+  const collapsed = Boolean(next);
+  state.fleetCollapsed = collapsed;
+  if (persist) {
+    safeSetStorage(FLEET_COLLAPSED_STORAGE_KEY, collapsed ? "1" : "0");
+  }
+  const root = container?.querySelector("#rc-layout-root");
+  root?.classList.toggle("is-fleet-collapsed", collapsed);
+  const collapseBtn = container?.querySelector("#rc-fleet-collapse");
+  if (collapseBtn) collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+  const expandBtn = container?.querySelector("#rc-fleet-expand");
+  if (expandBtn) expandBtn.setAttribute("aria-expanded", String(!collapsed));
+  if (fleetSyncTimer) clearTimeout(fleetSyncTimer);
+  const resyncTabs = () => {
+    const tabsBar = container?.querySelector("#rc-tabs-bar");
+    if (!tabsBar) return;
+    positionTabIndicator(tabsBar, false);
+    syncTabsScrollMask(tabsBar);
+  };
+  requestAnimationFrame(resyncTabs);
+  fleetSyncTimer = setTimeout(() => {
+    fleetSyncTimer = null;
+    resyncTabs();
+  }, 240);
+}
+
 function bindFleetEvents(container, ctx) {
   container.querySelector("#rc-refresh-fleet")?.addEventListener("click", (e) => {
     const btn = e.currentTarget;
@@ -3155,6 +3228,14 @@ function bindFleetEvents(container, ctx) {
         btn.disabled = false;
       }, wait);
     });
+  });
+  container.querySelector("#rc-fleet-collapse")?.addEventListener("click", () => {
+    setFleetCollapsed(container, true, true);
+    requestAnimationFrame(() => container.querySelector("#rc-fleet-expand")?.focus());
+  });
+  container.querySelector("#rc-fleet-expand")?.addEventListener("click", () => {
+    setFleetCollapsed(container, false, true);
+    requestAnimationFrame(() => container.querySelector("#rc-fleet-collapse")?.focus());
   });
   bindFleetSelection(container, ctx);
 }
@@ -4459,14 +4540,24 @@ function renderAgentSubTab(client, locale, ctx) {
     ${!isOnline ? renderOfflineBanner(client, locale) : ""}
     ${
       isSynthetic
-        ? ""
+        ? renderEmptyState({
+            iconName: "remote",
+            title: t("remote.offlineBannerTitle"),
+            hint: t("remote.syntheticOfflineHint"),
+            actionHtml: `
+              <button type="button" class="df-btn df-btn-sm df-btn-accent-subtle" data-switch-subtab="trajectories">${esc(t("remote.tabTraj"))}</button>
+              <button type="button" class="df-btn df-btn-sm" id="rc-open-tasks-from-empty">${esc(t("remote.recentTasks"))}</button>
+            `,
+          })
         : `<div class="df-chat-workspace">
       <div class="df-chat-header">
         <div class="df-chat-header-title">
-          <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
-          <span class="truncate" title="${esc(client.clientName || client.clientId)}">${esc(client.clientName || client.clientId)}</span>
-          <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-copy-cid" aria-label="${esc(t("common.copyId"))}" title="${esc(client.clientId)}">${icon("copy")}</button>
-          <span class="df-chat-header-sep" aria-hidden="true">/</span>
+          <span class="df-chat-header-device">
+            <span class="df-live-dot ${isOnline ? "" : "is-off"}"></span>
+            <span class="truncate" title="${esc(client.clientName || client.clientId)}">${esc(client.clientName || client.clientId)}</span>
+            <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-copy-cid" aria-label="${esc(t("common.copyId"))}" title="${esc(client.clientId)}">${icon("copy")}</button>
+            <span class="df-chat-header-sep" aria-hidden="true">/</span>
+          </span>
           <span class="df-chat-conv-crumb" id="rc-conv-crumb" title="${esc(convCrumb.title)}">
             ${icon(convCrumb.iconName)}
             <span class="df-chat-conv-crumb-text truncate">${esc(convCrumb.label)}</span>
@@ -4549,12 +4640,10 @@ function renderAgentSubTab(client, locale, ctx) {
       </div>
     </div>`
     }
-
-    <div id="rc-tasks-slot">${renderRecentTasksCard(locale)}</div>
   `;
 }
 
-function renderRecentTasksCard(locale) {
+function getRecentTasksCounts() {
   const a2aCount =
     state.summary.a2aTaskCount ?? state.tasks.filter((task) => isA2aTask(task)).length;
   const attentionCount =
@@ -4564,9 +4653,151 @@ function renderRecentTasksCard(locale) {
   const activeCount = state.tasks.filter(
     (task) => isTaskActive(task) && !isTaskScheduled(task),
   ).length;
+  const isInitialLoading = !state.tasksLoaded && !state.tasksError;
+  const showLoading = state.tasksLoading || isInitialLoading;
+  return {
+    a2aCount,
+    attentionCount,
+    scheduledCount,
+    activeCount,
+    isInitialLoading,
+    showLoading,
+  };
+}
+
+function renderTasksDrawerTriggerMarkup() {
+  const { attentionCount, activeCount, isInitialLoading } = getRecentTasksCounts();
+  return `
+    <button type="button" class="df-btn df-btn-ghost df-btn-sm df-remote-tasks-trigger ${state.recentTasksOpen ? "is-active" : ""}" id="rc-open-tasks-drawer" aria-expanded="${String(state.recentTasksOpen)}" aria-controls="rc-tasks-drawer" title="${esc(t("remote.recentTasksToggle"))}">
+      ${icon("tasks")}
+      <span class="df-remote-tasks-trigger-label">${esc(t("remote.recentTasksShort"))}</span>
+      <span class="df-nav-badge ${activeCount > 0 ? "is-live" : ""}" id="rc-tasks-drawer-badge">${isInitialLoading ? "…" : state.taskTotal}</span>
+      ${attentionCount > 0 ? '<span class="df-remote-tasks-dot is-amber" aria-hidden="true"></span>' : ""}
+    </button>
+  `;
+}
+
+function syncTasksDrawerTrigger(container, ctx) {
+  const slot = container?.querySelector("#rc-tasks-drawer-trigger-slot");
+  if (!slot) return;
+  slot.innerHTML = renderTasksDrawerTriggerMarkup();
+  bindTasksDrawerTrigger(container, ctx);
+}
+
+function bindTasksDrawerTrigger(container, ctx) {
+  container.querySelector("#rc-open-tasks-drawer")?.addEventListener("click", () => {
+    const nextOpen = !state.recentTasksOpen;
+    state.recentTasksOpen = nextOpen;
+    if (!nextOpen) {
+      state.inspectedTaskId = null;
+    }
+    syncTasksDrawerTrigger(container, ctx);
+    syncTasksDrawer(container, ctx, getLocale(), { focus: nextOpen, restoreFocus: !nextOpen });
+  });
+}
+
+function renderTasksDrawerHeadInnerMarkup() {
+  const { attentionCount, scheduledCount, activeCount, isInitialLoading, showLoading } =
+    getRecentTasksCounts();
+  return `
+    <div class="df-card-title" id="rc-tasks-drawer-title">
+      ${icon("tasks")}
+      <span>${esc(t("remote.recentTasks"))}</span>
+      <span class="df-nav-badge ${activeCount > 0 ? "is-live" : ""}">${isInitialLoading ? "…" : state.taskTotal}</span>
+      ${activeCount > 0 ? `<span class="df-pill df-pill-green">${activeCount} ${esc(t("remote.taskFilterActive"))}</span>` : ""}
+      ${attentionCount > 0 ? `<span class="df-pill df-pill-amber">${attentionCount} ${esc(t("remote.taskFilterAttention"))}</span>` : ""}
+      ${scheduledCount > 0 ? `<span class="df-pill df-pill-accent">${scheduledCount} ${esc(t("remote.taskFilterScheduled"))}</span>` : ""}
+    </div>
+    <div class="df-remote-tasks-drawer-actions">
+      <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon ${showLoading ? "is-refreshing" : ""}" id="rc-reload-tasks" aria-label="${esc(t("common.refresh"))}" title="${esc(t("common.refresh"))}" ${showLoading ? "disabled" : ""}>
+        ${icon("refresh")}
+      </button>
+      <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" id="rc-close-tasks-drawer" aria-label="${esc(t("common.close"))}" title="${esc(t("common.close"))}">
+        ${icon("close")}
+      </button>
+    </div>
+  `;
+}
+
+function syncTasksDrawer(container, ctx, locale, opts = {}) {
+  const host = container?.querySelector("#rc-tasks-drawer-host");
+  if (!host) return;
+  if (!state.recentTasksOpen) {
+    releaseTasksDrawerTrap();
+    host.innerHTML = "";
+    if (opts.restoreFocus) {
+      container.querySelector("#rc-open-tasks-drawer")?.focus();
+    }
+    return;
+  }
+
+  const closeDrawer = (restoreFocus = true) => {
+    if (!state.recentTasksOpen) return;
+    state.recentTasksOpen = false;
+    state.inspectedTaskId = null;
+    syncTasksDrawerTrigger(container, ctx);
+    syncTasksDrawer(container, ctx, getLocale(), { restoreFocus });
+  };
+
+  const existingDrawer = host.querySelector("#rc-tasks-drawer");
+  if (existingDrawer && opts.inPlace) {
+    const head = host.querySelector(".df-remote-tasks-drawer-head");
+    if (head) {
+      head.innerHTML = renderTasksDrawerHeadInnerMarkup();
+      head
+        .querySelector("#rc-close-tasks-drawer")
+        ?.addEventListener("click", () => closeDrawer(true));
+    }
+    const slot = host.querySelector("#rc-tasks-slot");
+    if (slot) {
+      slot.innerHTML = renderRecentTasksCard(locale, { inDrawer: true });
+    }
+    bindRecentTasksCard(container, ctx, locale);
+    return;
+  }
+
+  releaseTasksDrawerTrap();
+  host.innerHTML = `
+    <div class="df-remote-tasks-backdrop" id="rc-tasks-drawer-backdrop">
+      <div class="df-remote-tasks-drawer" id="rc-tasks-drawer" role="dialog" aria-modal="true" aria-labelledby="rc-tasks-drawer-title" tabindex="-1">
+        <div class="df-remote-tasks-drawer-head">
+          ${renderTasksDrawerHeadInnerMarkup()}
+        </div>
+        <div class="df-remote-tasks-drawer-body">
+          <div id="rc-tasks-slot"></div>
+        </div>
+      </div>
+    </div>
+  `;
+  const drawerSlot = host.querySelector("#rc-tasks-slot");
+  if (drawerSlot) {
+    drawerSlot.innerHTML = renderRecentTasksCard(locale, { inDrawer: true });
+  }
+
+  const backdrop = host.querySelector("#rc-tasks-drawer-backdrop");
+  const drawer = host.querySelector("#rc-tasks-drawer");
+  backdrop?.addEventListener("click", (e) => {
+    if (e.target === backdrop) closeDrawer(true);
+  });
+  host.querySelector("#rc-close-tasks-drawer")?.addEventListener("click", () => closeDrawer(true));
+  if (drawer) {
+    untrapTasksDrawer = bindModalFocusTrap(drawer, () => closeDrawer(true));
+    if (opts.focus) {
+      requestAnimationFrame(() => {
+        host.querySelector("#rc-close-tasks-drawer")?.focus();
+      });
+    }
+  }
+  bindRecentTasksCard(container, ctx, locale);
+}
+
+function renderRecentTasksCard(locale, opts = {}) {
+  const inDrawer = Boolean(opts.inDrawer);
+  const { a2aCount, attentionCount, scheduledCount, activeCount, isInitialLoading, showLoading } =
+    getRecentTasksCounts();
   const filtered = filterRemoteTasks(state.tasks);
   const viewName = state.lastContainer?.dataset.view || "";
-  const isRemoteCollapsible = viewName === "remote";
+  const isRemoteCollapsible = viewName === "remote" && !inDrawer;
   const { showDeviceScope, hasUserFilter } = computeTaskListFilterState({
     view: viewName,
     selectedClientId: state.selectedClientId,
@@ -4575,9 +4806,8 @@ function renderRecentTasksCard(locale) {
     taskSourceFilter: state.taskSourceFilter,
     taskStateFilter: state.taskStateFilter,
   });
-  const isInitialLoading = !state.tasksLoaded && !state.tasksError;
-  const showLoading = state.tasksLoading || isInitialLoading;
   const isExpanded =
+    inDrawer ||
     !isRemoteCollapsible ||
     state.recentTasksOpen ||
     hasUserFilter ||
@@ -4604,9 +4834,11 @@ function renderRecentTasksCard(locale) {
       </div>
     `;
   }
-  return `
-    <div class="df-card df-card-tight">
-      <div class="df-card-header">
+  const innerHtml = `
+      ${
+        inDrawer
+          ? ""
+          : `<div class="df-card-header">
         <div class="df-card-title">
           ${
             isRemoteCollapsible
@@ -4630,7 +4862,8 @@ function renderRecentTasksCard(locale) {
             ${icon("refresh")}
           </button>
         </div>
-      </div>
+      </div>`
+      }
       ${
         hasUserFilter || state.tasks.length > 0 || showDeviceScope
           ? `<div class="df-task-filters">
@@ -4780,12 +5013,22 @@ function renderRecentTasksCard(locale) {
                 .join("")}
             </div>`
       }
-    </div>
   `;
+  return inDrawer ? innerHtml : `<div class="df-card df-card-tight">${innerHtml}</div>`;
 }
 
 function patchRecentTasksCard(container, ctx, locale) {
   if (!container.isConnected || !["remote", "tasks"].includes(container.dataset.view)) return;
+  if (container.querySelector("#rc-tasks-drawer-trigger-slot")) {
+    syncTasksDrawerTrigger(container, ctx);
+  }
+  const drawerHost = container.querySelector("#rc-tasks-drawer-host");
+  if (drawerHost) {
+    if (state.recentTasksOpen) {
+      syncTasksDrawer(container, ctx, locale, { inPlace: true });
+    }
+    return;
+  }
   const slot = container.querySelector("#rc-tasks-slot");
   if (!slot) return;
   slot.innerHTML = renderRecentTasksCard(locale);
@@ -4798,11 +5041,13 @@ function patchRecentTasksCard(container, ctx, locale) {
 }
 
 function bindRecentTasksCard(container, ctx) {
+  const drawerHost = container.querySelector("#rc-tasks-drawer-host");
   const slot = container.querySelector("#rc-tasks-slot") || container;
+  const reloadScope = drawerHost?.contains(slot) ? drawerHost : slot;
   bindAnimatedDetails(slot);
 
   const reloadTasks = () => {
-    const btn = slot.querySelector("#rc-reload-tasks");
+    const btn = reloadScope.querySelector("#rc-reload-tasks");
     if (btn) {
       btn.classList.add("is-refreshing");
       btn.disabled = true;
@@ -4840,7 +5085,7 @@ function bindRecentTasksCard(container, ctx) {
     .querySelector("#rc-prev")
     ?.addEventListener("click", () => changePage(Math.max(0, state.offset - 30)));
   slot.querySelector("#rc-next")?.addEventListener("click", () => changePage(state.offset + 30));
-  slot.querySelector("#rc-reload-tasks")?.addEventListener("click", reloadTasks);
+  reloadScope.querySelector("#rc-reload-tasks")?.addEventListener("click", reloadTasks);
   slot.querySelector("#rc-retry-tasks")?.addEventListener("click", reloadTasks);
 
   slot.querySelectorAll("[data-task-device-scope]").forEach((btn) => {
@@ -4914,6 +5159,8 @@ function bindRecentTasksCard(container, ctx) {
       state.tabModeExplicit = false;
       state.convPickerOpen = false;
       state.targetPickerOpen = false;
+      state.recentTasksOpen = false;
+      releaseTasksDrawerTrap();
       state.subTab = "agent";
       ctx.navigate("remote", { clientId });
       container.querySelector("#rc-prompt")?.focus();
@@ -4926,6 +5173,9 @@ function bindRecentTasksCard(container, ctx) {
       if (!task) return;
       state.activeTask = task;
       state.streamJustCreated = true;
+      state.recentTasksOpen = false;
+      syncTasksDrawerTrigger(container, ctx);
+      syncTasksDrawer(container, ctx, getLocale(), { restoreFocus: false });
       const cid = state.selectedClientId;
       attachTaskStream(task.taskId, (doneTask) => handleActiveTaskTerminal(doneTask, cid, ctx));
       rerenderIfActive(cid, "agent");
@@ -5348,6 +5598,10 @@ function bindAgentSubTab(container, client, ctx) {
     const fresh = getFreshClient(ctx, clientId) || client;
     applyConvPickerOption(container, fresh, ctx, { kind: "id", value: cleanId, title });
   };
+
+  container.querySelector("#rc-open-tasks-from-empty")?.addEventListener("click", () => {
+    container.querySelector("#rc-open-tasks-drawer")?.click();
+  });
 
   container.querySelector("#rc-chat-new-conv")?.addEventListener("click", resetToNewConversation);
   container
