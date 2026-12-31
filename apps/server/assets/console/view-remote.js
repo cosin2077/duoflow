@@ -2110,6 +2110,79 @@ function syncActiveTaskToChat(task) {
   }
 }
 
+function dispatchQueuedFollowUp(clientId, convId, itemId, mode, ctx, triggerBtn = null) {
+  if (!clientId || !itemId) return Promise.resolve(false);
+  const liveContainer = state.lastContainer;
+  if (!liveContainer?.isConnected || liveContainer.dataset.view !== "remote") {
+    return Promise.resolve(false);
+  }
+  if (state.selectedClientId !== clientId || getSelectedRemoteConvId() !== convId) {
+    return Promise.resolve(false);
+  }
+  if (state.dispatchingByClient.has(clientId)) {
+    return Promise.resolve(false);
+  }
+  if (
+    mode === "run" &&
+    doesTaskBelongToClient(state.activeTask, clientId) &&
+    isTaskActive(state.activeTask)
+  ) {
+    return Promise.resolve(false);
+  }
+  const initialQ = state.queueBySession.get(sessionQueueKey(clientId, convId));
+  const target = initialQ?.items.find((it) => it.id === itemId);
+  if (!target?.text) return Promise.resolve(false);
+  const text = target.text;
+
+  const findLiveQueueWithItem = (extraConvId = "") => {
+    const keys = new Set([
+      sessionQueueKey(clientId, convId),
+      sessionQueueKey(clientId, getSelectedRemoteConvId()),
+      ...(extraConvId ? [sessionQueueKey(clientId, extraConvId)] : []),
+    ]);
+    for (const key of keys) {
+      const entry = state.queueBySession.get(key);
+      if (entry?.items.some((it) => it.id === itemId)) return entry;
+    }
+    return null;
+  };
+
+  let handledFailure = false;
+  const pauseIfStillPresent = () => {
+    if (handledFailure) return;
+    handledFailure = true;
+    const liveQ = findLiveQueueWithItem();
+    if (liveQ) {
+      liveQ.paused = true;
+    }
+  };
+
+  return dispatchRemoteInstruction(clientId, text, {
+    mode,
+    ctx,
+    fromQueue: true,
+    triggerBtn,
+    onSuccess: (createdTask) => {
+      const liveQ = findLiveQueueWithItem(String(createdTask?.resolvedConvId || "").trim());
+      if (liveQ) {
+        liveQ.items = liveQ.items.filter((it) => it.id !== itemId);
+        if (mode === "run" || liveQ.items.length === 0) {
+          liveQ.paused = false;
+        }
+      }
+    },
+    onFailure: () => {
+      pauseIfStillPresent();
+    },
+  }).then((ok) => {
+    if (!ok && !handledFailure) {
+      pauseIfStillPresent();
+      rerenderIfActive(clientId, "agent");
+    }
+    return ok;
+  });
+}
+
 function handleActiveTaskTerminal(task, clientId, ctx) {
   void loadTasks(() => patchActiveRecentTasks());
   const liveCtx = state.lastCtx || ctx;
@@ -2119,30 +2192,40 @@ function handleActiveTaskTerminal(task, clientId, ctx) {
   syncActiveTaskToChat(task);
   const finishedTaskId = task.taskId;
   const activeConvId = String(task.resolvedConvId || getSelectedRemoteConvId() || "").trim();
-  const q = getSessionQueue(clientId, activeConvId);
+  const q = state.queueBySession.get(sessionQueueKey(clientId, activeConvId));
 
   if (task.status === "completed") {
     const fresh = getFreshClient(liveCtx, clientId);
     if (fresh?.online && activeConvId) {
-      void loadChatHistory(clientId, activeConvId, () => {
-        if (state.chatMessages.length > 0) {
+      const preLoadBaseline = captureHistoryBaseline(activeConvId);
+      void loadChatHistory(clientId, activeConvId, (evt) => {
+        if (evt?.phase === "end" && evt.ok && state.chatMessages.length > 0) {
           const doneIdx = state.chatLocalTurns.findIndex((item) => item.taskId === finishedTaskId);
           const doneTurn = doneIdx >= 0 ? state.chatLocalTurns[doneIdx] : null;
-          const doneSubsumed = doneTurn
-            ? isCompletedTurnSubsumedByHistory(doneTurn, state.chatMessages)
-            : true;
-          if (doneIdx >= 0 && doneSubsumed) {
-            state.chatLocalTurns = state.chatLocalTurns.filter((item, idx) => {
-              if (idx > doneIdx) return true;
-              const st = String(item.status || "").toLowerCase();
-              return (
-                ["cancelled", "failed", "uncertain"].includes(st) &&
-                !isTurnPromptInHistory(item, state.chatMessages)
-              );
-            });
-          }
-          if (doneSubsumed && state.activeTask?.taskId === finishedTaskId) {
-            state.activeTask = null;
+          const turnToMatch = doneTurn || {
+            taskId: finishedTaskId,
+            prompt: String(task.input?.text || "").trim(),
+            reply: getStreamReplyOnlyText(task),
+            status: task.status,
+            createdAt: task.createdAt || 0,
+            ...preLoadBaseline,
+          };
+          const doneSubsumed = isCompletedTurnSubsumedByHistory(turnToMatch, state.chatMessages);
+          if (doneSubsumed) {
+            if (doneIdx >= 0) {
+              state.chatLocalTurns = state.chatLocalTurns.filter((item, idx) => {
+                if (idx > doneIdx) return true;
+                if (idx === doneIdx) return false;
+                const st = normalizeHistoryMsgStatus(item);
+                if (["cancelled", "failed", "uncertain"].includes(st)) {
+                  return !isAbnormalTurnSubsumedByHistory(item, state.chatMessages);
+                }
+                return !isCompletedTurnSubsumedByHistory(item, state.chatMessages);
+              });
+            }
+            if (state.activeTask?.taskId === finishedTaskId) {
+              state.activeTask = null;
+            }
           }
         }
         rerenderIfActive(clientId, "agent");
@@ -2150,21 +2233,35 @@ function handleActiveTaskTerminal(task, clientId, ctx) {
     } else {
       rerenderIfActive(clientId, "agent");
     }
-    if (q.items.length > 0 && !q.paused && !state.dispatchingByClient.has(clientId)) {
-      const nextItem = q.items.shift();
-      if (nextItem?.text) {
+    if (q && q.items.length > 0 && !q.paused && !state.dispatchingByClient.has(clientId)) {
+      const nextItemId = q.items[0]?.id;
+      if (nextItemId) {
         setTimeout(() => {
-          if (state.selectedClientId !== clientId) return;
-          void dispatchRemoteInstruction(clientId, nextItem.text, {
-            mode: "run",
-            ctx: liveCtx,
-            fromQueue: true,
-          });
+          if (
+            !state.lastContainer?.isConnected ||
+            state.lastContainer.dataset.view !== "remote" ||
+            state.selectedClientId !== clientId ||
+            getSelectedRemoteConvId() !== activeConvId ||
+            state.dispatchingByClient.has(clientId)
+          ) {
+            return;
+          }
+          const liveQ = state.queueBySession.get(sessionQueueKey(clientId, activeConvId));
+          if (!liveQ || liveQ.paused || !liveQ.items.some((it) => it.id === nextItemId)) {
+            return;
+          }
+          if (
+            doesTaskBelongToClient(state.activeTask, clientId) &&
+            isTaskActive(state.activeTask)
+          ) {
+            return;
+          }
+          void dispatchQueuedFollowUp(clientId, activeConvId, nextItemId, "run", liveCtx);
         }, 120);
       }
     }
   } else {
-    if (q.items.length > 0) {
+    if (q && q.items.length > 0) {
       q.paused = true;
     }
     rerenderIfActive(clientId, "agent");
@@ -2280,6 +2377,7 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
       ...(notBefore !== undefined ? { notBefore } : {}),
     };
     const res = await api.createTask(payload);
+    opts.onSuccess?.(res.task);
     if (state.parentTaskId === payload.parentTaskId) {
       state.parentTaskId = "";
       state.parentTaskSummary = "";
@@ -2332,6 +2430,9 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
               steers: [],
               status: state.activeTask.status,
               createdAt: state.activeTask.createdAt || Date.now(),
+              ...captureHistoryBaseline(
+                String(state.activeTask.resolvedConvId || currentConvId || "").trim(),
+              ),
             };
             state.chatLocalTurns.push(activeTurn);
           }
@@ -2361,6 +2462,7 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
             isSteer: true,
             status: res.task.status,
             createdAt: res.task.createdAt || Date.now(),
+            ...captureHistoryBaseline(currentConvId),
           });
           state.activeTask = res.task;
           state.streamJustCreated = true;
@@ -2386,6 +2488,7 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
           steers: [],
           status: res.task.status,
           createdAt: res.task.createdAt || Date.now(),
+          ...captureHistoryBaseline(currentConvId),
         });
         state.activeTask = res.task;
         state.streamJustCreated = true;
@@ -2400,8 +2503,16 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
     }
     return true;
   } catch (err) {
+    opts.onFailure?.(err);
     if (err?.status !== 401) {
-      showToast(err.message || t("remote.dispatchFailed"), "error");
+      if (opts.fromQueue) {
+        const msg = err?.message
+          ? `${t("remote.queueDispatchFailedVerify")} · ${err.message}`
+          : t("remote.queueDispatchFailedVerify");
+        showToast(msg, "error");
+      } else {
+        showToast(err.message || t("remote.dispatchFailed"), "error");
+      }
     }
     return false;
   } finally {
@@ -2434,7 +2545,8 @@ async function loadChatHistory(clientId, convId, onDone) {
   state.chatLoading = true;
   state.chatHistoryError = null;
   state.chatShowAllHistory = false;
-  onDone?.();
+  let loaded = false;
+  onDone?.({ phase: "start", ok: false });
   try {
     const res = await api.getClientConversation(clientId, convId);
     if (
@@ -2452,6 +2564,7 @@ async function loadChatHistory(clientId, convId, onDone) {
         : [];
     state.chatMessages = messages.filter((m) => m && typeof m === "object");
     state.chatHistoryError = null;
+    loaded = true;
     if (conv.title && !state.convLabel) {
       state.convLabel = String(conv.title);
     }
@@ -2471,7 +2584,7 @@ async function loadChatHistory(clientId, convId, onDone) {
   } finally {
     if (reqId === state.chatReqSeq && state.selectedClientId === clientId) {
       state.chatLoading = false;
-      onDone?.();
+      onDone?.({ phase: "end", ok: loaded });
     }
   }
 }
@@ -3129,8 +3242,9 @@ function renderTargetPopoverMarkup(client) {
 }
 
 function renderFollowUpQueueMarkup(clientId, activeConvId, activeRunning) {
-  const q = getSessionQueue(clientId, activeConvId);
-  if (!q.items.length) return "";
+  const q = state.queueBySession.get(sessionQueueKey(clientId, activeConvId));
+  if (!q?.items.length) return "";
+  const isDispatching = state.dispatchingByClient.has(clientId);
   return `
     <div class="df-chat-queue-card" id="rc-follow-queue">
       <div class="df-chat-queue-head">
@@ -3143,7 +3257,7 @@ function renderFollowUpQueueMarkup(clientId, activeConvId, activeRunning) {
         <div class="df-chat-queue-head-actions">
           ${
             !activeRunning
-              ? `<button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" id="rc-queue-run-next">${icon("play")}<span>${esc(t("remote.queueRunNext"))}</span></button>`
+              ? `<button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" id="rc-queue-run-next" ${isDispatching ? "disabled" : ""}>${icon("play")}<span>${esc(t("remote.queueRunNext"))}</span></button>`
               : ""
           }
           <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-queue-clear">${esc(t("remote.queueClear"))}</button>
@@ -3157,7 +3271,7 @@ function renderFollowUpQueueMarkup(clientId, activeConvId, activeRunning) {
             <span class="df-chat-queue-idx mono">${idx + 1}</span>
             <span class="df-chat-queue-text truncate" title="${esc(item.text)}">${esc(item.text)}</span>
             <div class="df-chat-queue-item-actions">
-              <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-queue-steer="${esc(item.id)}" title="${esc(t("remote.queueSteerItem"))}" aria-label="${esc(t("remote.queueSteerItem"))}">${icon("zap")}</button>
+              <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-queue-steer="${esc(item.id)}" title="${esc(t("remote.queueSteerItem"))}" aria-label="${esc(t("remote.queueSteerItem"))}" ${isDispatching ? "disabled" : ""}>${icon("zap")}</button>
               <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-queue-edit="${esc(item.id)}" title="${esc(t("remote.queueEditItem"))}" aria-label="${esc(t("remote.queueEditItem"))}">${icon("edit")}</button>
               <button type="button" class="df-btn df-btn-ghost df-btn-sm df-btn-icon" data-queue-remove="${esc(item.id)}" title="${esc(t("remote.queueRemoveItem"))}" aria-label="${esc(t("remote.queueRemoveItem"))}">${icon("close")}</button>
             </div>
@@ -3463,7 +3577,43 @@ function flushActiveTaskToLocalTurns(task, fallbackClientId, fallbackConvId) {
     steers: [],
     status: task.status,
     createdAt: task.createdAt || Date.now(),
+    ...captureHistoryBaseline(String(task.resolvedConvId || fallbackConvId || "").trim()),
   });
+}
+
+function normalizeHistoryMsgStatus(msg) {
+  const raw = String(
+    msg?.taskStatus ||
+      msg?.status ||
+      (msg?.aborted ? "cancelled" : "") ||
+      (msg?.error ? "failed" : ""),
+  ).toLowerCase();
+  if (raw === "cancelled" || raw === "aborted") return "cancelled";
+  if (raw === "failed" || raw === "error") return "failed";
+  if (raw === "uncertain") return "uncertain";
+  return raw || "completed";
+}
+
+function getHistoryMessageKey(msg) {
+  if (!msg || typeof msg !== "object") return "";
+  const role = String(msg.role || "").toLowerCase();
+  const content = String(msg.content || "").trim();
+  const ts = String(msg.timestamp ?? msg.createdAt ?? "");
+  const st = role === "assistant" ? normalizeHistoryMsgStatus(msg) : "";
+  return `${role}\u0000${st}\u0000${ts}\u0000${content}`;
+}
+
+function captureHistoryBaseline(convId) {
+  const activeConv = String(state.chatConvId || "").trim();
+  const targetConv = String(convId || "").trim();
+  if (targetConv && activeConv && targetConv !== activeConv) {
+    return { historyBaselineCount: 0, historyBaselineTailKey: "" };
+  }
+  const msgs = Array.isArray(state.chatMessages) ? state.chatMessages : [];
+  return {
+    historyBaselineCount: msgs.length,
+    historyBaselineTailKey: msgs.length > 0 ? getHistoryMessageKey(msgs[msgs.length - 1]) : "",
+  };
 }
 
 function doesLocalTurnBelongToView(turn, clientId, activeConvId) {
@@ -3473,48 +3623,116 @@ function doesLocalTurnBelongToView(turn, clientId, activeConvId) {
   return true;
 }
 
-function isTurnPromptInHistory(turn, historyMessages) {
-  if (!Array.isArray(historyMessages) || historyMessages.length === 0) return false;
-  const prompt = String(turn?.prompt || "").trim();
-  if (!prompt) return false;
-  return historyMessages.some(
-    (msg) =>
-      String(msg?.role || "").toLowerCase() === "user" &&
-      String(msg?.content || "").trim() === prompt,
-  );
+function findHistorySearchStart(turn, historyMessages) {
+  if (!Array.isArray(historyMessages) || historyMessages.length === 0) return -1;
+  const baselineCount = Number(turn?.historyBaselineCount || 0);
+  const baselineTailKey = String(turn?.historyBaselineTailKey || "");
+  if (baselineCount > 0) {
+    if (historyMessages.length <= baselineCount) {
+      return -1;
+    }
+    if (
+      baselineTailKey &&
+      getHistoryMessageKey(historyMessages[baselineCount - 1]) === baselineTailKey
+    ) {
+      return baselineCount;
+    }
+    if (baselineTailKey) {
+      for (let i = historyMessages.length - 1; i >= 0; i -= 1) {
+        if (getHistoryMessageKey(historyMessages[i]) === baselineTailKey) {
+          return i + 1 < historyMessages.length ? i + 1 : -1;
+        }
+      }
+    }
+    return baselineCount;
+  }
+  return 0;
 }
 
-function isCompletedTurnSubsumedByHistory(turn, visibleHistory) {
-  const status = String(turn?.status || "").toLowerCase();
-  if (status !== "completed") return false;
-  if (!Array.isArray(visibleHistory) || visibleHistory.length === 0) return false;
+function collectTurnAssistantSlice(turn, historyMessages, userIdx) {
+  const steerPrompts = new Set(
+    (Array.isArray(turn?.steers) ? turn.steers : [])
+      .map((s) => String(s?.prompt || "").trim())
+      .filter(Boolean),
+  );
+  const assistants = [];
+  for (let j = userIdx + 1; j < historyMessages.length; j += 1) {
+    const msg = historyMessages[j];
+    const role = String(msg?.role || "").toLowerCase();
+    if (role === "user") {
+      const content = String(msg?.content || "").trim();
+      if (content && steerPrompts.has(content)) continue;
+      break;
+    }
+    if (role === "assistant") {
+      assistants.push(msg);
+    }
+  }
+  return assistants;
+}
+
+function isCompletedTurnSubsumedByHistory(turn, historyMessages) {
+  if (normalizeHistoryMsgStatus(turn) !== "completed") return false;
+  const startIdx = findHistorySearchStart(turn, historyMessages);
+  if (startIdx < 0) return false;
   const prompt = String(turn?.prompt || "").trim();
   const reply = String(turn?.reply || "").trim();
   if (!prompt) return false;
-  for (let i = visibleHistory.length - 1; i >= 0; i -= 1) {
-    const msg = visibleHistory[i];
+  for (let i = historyMessages.length - 1; i >= startIdx; i -= 1) {
+    const msg = historyMessages[i];
     if (
       String(msg?.role || "").toLowerCase() === "user" &&
       String(msg?.content || "").trim() === prompt
     ) {
-      if (!reply) return true;
-      for (let j = i + 1; j < visibleHistory.length; j += 1) {
-        if (
-          String(visibleHistory[j]?.role || "").toLowerCase() === "assistant" &&
-          String(visibleHistory[j]?.content || "").trim().length > 0
-        ) {
-          return true;
-        }
+      const assistants = collectTurnAssistantSlice(turn, historyMessages, i);
+      const normalParts = assistants
+        .filter((a) => normalizeHistoryMsgStatus(a) === "completed")
+        .map((a) => String(a?.content || "").trim())
+        .filter(Boolean);
+      if (!reply) {
+        if (normalParts.length > 0) return true;
+        continue;
+      }
+      if (normalParts.includes(reply) || normalParts.join("\n\n") === reply) {
+        return true;
       }
     }
   }
   return false;
 }
 
-function reconcileActiveUserAndSteers(visibleHistory, activeUserPrompt, activeSteers) {
+function isAbnormalTurnSubsumedByHistory(turn, historyMessages) {
+  const targetStatus = normalizeHistoryMsgStatus(turn);
+  if (!["cancelled", "failed", "uncertain"].includes(targetStatus)) return false;
+  const startIdx = findHistorySearchStart(turn, historyMessages);
+  if (startIdx < 0) return false;
+  const prompt = String(turn?.prompt || "").trim();
+  if (!prompt) return false;
+  for (let i = historyMessages.length - 1; i >= startIdx; i -= 1) {
+    const msg = historyMessages[i];
+    if (
+      String(msg?.role || "").toLowerCase() === "user" &&
+      String(msg?.content || "").trim() === prompt
+    ) {
+      const assistants = collectTurnAssistantSlice(turn, historyMessages, i);
+      if (assistants.some((a) => normalizeHistoryMsgStatus(a) === targetStatus)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function reconcileActiveUserAndSteers(
+  historyMessages,
+  activeUserPrompt,
+  activeSteers,
+  baselineCount = 0,
+) {
+  const minIdx = Math.max(0, Number(baselineCount || 0));
   const trailingUsers = [];
-  for (let i = visibleHistory.length - 1; i >= 0; i -= 1) {
-    const msg = visibleHistory[i];
+  for (let i = historyMessages.length - 1; i >= minIdx; i -= 1) {
+    const msg = historyMessages[i];
     if (String(msg?.role || "").toLowerCase() !== "user") break;
     trailingUsers.unshift(String(msg?.content || "").trim());
   }
@@ -3709,17 +3927,38 @@ function renderAgentSubTab(client, locale, ctx) {
     (item) =>
       item.taskId !== activeTask?.taskId &&
       doesLocalTurnBelongToView(item, client.clientId, activeConvId) &&
-      !isCompletedTurnSubsumedByHistory(item, visibleHistory),
+      !isCompletedTurnSubsumedByHistory(item, historyMessages) &&
+      !isAbnormalTurnSubsumedByHistory(item, historyMessages),
   );
   const activeLocalTurn = activeTask
     ? state.chatLocalTurns.find((item) => item.taskId === activeTask.taskId) || null
     : null;
+  const activeTaskSubsumed =
+    Boolean(activeTask) &&
+    activeTask.status === "completed" &&
+    isCompletedTurnSubsumedByHistory(
+      activeLocalTurn || {
+        taskId: activeTask.taskId,
+        prompt: activePromptText,
+        reply: getStreamReplyOnlyText(activeTask),
+        status: activeTask.status,
+        historyBaselineCount: 0,
+        historyBaselineTailKey: "",
+      },
+      historyMessages,
+    );
+  const displayActiveTask = activeTaskSubsumed ? null : activeTask;
   const activeUserPrompt = activeLocalTurn?.prompt || activePromptText;
   const { activeUserAlreadyInHistory, visibleSteers: visibleActiveSteers } =
-    reconcileActiveUserAndSteers(visibleHistory, activeUserPrompt, activeLocalTurn?.steers || []);
+    reconcileActiveUserAndSteers(
+      historyMessages,
+      activeUserPrompt,
+      activeLocalTurn?.steers || [],
+      activeLocalTurn?.historyBaselineCount || 0,
+    );
 
   const hasChatContent =
-    visibleHistory.length > 0 || priorLocalTurns.length > 0 || Boolean(activeTask);
+    visibleHistory.length > 0 || priorLocalTurns.length > 0 || Boolean(displayActiveTask);
   const showNewConvBtn = hasChatContent || Boolean(activeConvId) || state.convMode !== "new";
   const showScheduleBar = Boolean(state.scheduleOpen || state.scheduleAt);
   const showTabAutoBound = Boolean(state.tabAutoBound && state.tabId && mode === "tab");
@@ -3822,13 +4061,13 @@ function renderAgentSubTab(client, locale, ctx) {
           })
           .join("")}
         ${
-          activeTask
+          displayActiveTask
             ? `${
                 activeUserPrompt && !activeUserAlreadyInHistory
                   ? renderChatMessageBubble({
                       role: "user",
                       content: activeUserPrompt,
-                      createdAt: activeTask.createdAt,
+                      createdAt: displayActiveTask.createdAt,
                       isSteer: Boolean(activeLocalTurn?.isSteer),
                     })
                   : ""
@@ -4716,47 +4955,46 @@ function bindAgentSubTab(container, client, ctx) {
 
   // Follow-up queue actions
   const activeConvId = getSelectedRemoteConvId();
-  const q = getSessionQueue(clientId, activeConvId);
-  container.querySelector("#rc-queue-run-next")?.addEventListener("click", () => {
-    if (!q.items.length) return;
-    q.paused = false;
-    const nextItem = q.items.shift();
-    rerenderIfActive(clientId, "agent");
-    if (nextItem?.text) {
-      void dispatchRemoteInstruction(clientId, nextItem.text, {
-        mode: "run",
-        ctx,
-        fromQueue: true,
-      });
-    }
+  container.querySelector("#rc-queue-run-next")?.addEventListener("click", (e) => {
+    const liveConvId = getSelectedRemoteConvId();
+    const liveQ = state.queueBySession.get(sessionQueueKey(clientId, liveConvId));
+    const firstId = liveQ?.items[0]?.id;
+    if (!firstId) return;
+    void dispatchQueuedFollowUp(clientId, liveConvId, firstId, "run", ctx, e.currentTarget);
   });
   container.querySelector("#rc-queue-clear")?.addEventListener("click", () => {
-    q.items = [];
-    q.paused = false;
+    const liveQ = state.queueBySession.get(sessionQueueKey(clientId, activeConvId));
+    if (liveQ) {
+      liveQ.items = [];
+      liveQ.paused = false;
+    }
     rerenderIfActive(clientId, "agent", "#rc-prompt");
   });
   container.querySelectorAll("[data-queue-steer]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const qid = btn.getAttribute("data-queue-steer");
-      const idx = q.items.findIndex((it) => it.id === qid);
-      if (idx < 0) return;
-      const [item] = q.items.splice(idx, 1);
+      if (!qid) return;
+      const liveConvId = getSelectedRemoteConvId();
       const activeRunning =
         doesTaskBelongToClient(state.activeTask, clientId) && isTaskActive(state.activeTask);
-      rerenderIfActive(clientId, "agent");
-      void dispatchRemoteInstruction(clientId, item.text, {
-        mode: activeRunning ? "steer" : "run",
+      void dispatchQueuedFollowUp(
+        clientId,
+        liveConvId,
+        qid,
+        activeRunning ? "steer" : "run",
         ctx,
-        fromQueue: true,
-      });
+        btn,
+      );
     });
   });
   container.querySelectorAll("[data-queue-edit]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const qid = btn.getAttribute("data-queue-edit");
-      const idx = q.items.findIndex((it) => it.id === qid);
+      const liveQ = state.queueBySession.get(sessionQueueKey(clientId, activeConvId));
+      const idx = liveQ ? liveQ.items.findIndex((it) => it.id === qid) : -1;
       if (idx < 0) return;
-      const [item] = q.items.splice(idx, 1);
+      const [item] = liveQ.items.splice(idx, 1);
+      if (liveQ.items.length === 0) liveQ.paused = false;
       state.prompt = state.prompt.trim() ? `${item.text}\n${state.prompt}` : item.text;
       persistSessionDraft(clientId, activeConvId, state.prompt);
       rerenderIfActive(clientId, "agent", "#rc-prompt");
@@ -4765,8 +5003,10 @@ function bindAgentSubTab(container, client, ctx) {
   container.querySelectorAll("[data-queue-remove]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const qid = btn.getAttribute("data-queue-remove");
-      q.items = q.items.filter((it) => it.id !== qid);
-      if (q.items.length === 0) q.paused = false;
+      const liveQ = state.queueBySession.get(sessionQueueKey(clientId, activeConvId));
+      if (!liveQ) return;
+      liveQ.items = liveQ.items.filter((it) => it.id !== qid);
+      if (liveQ.items.length === 0) liveQ.paused = false;
       rerenderIfActive(clientId, "agent", "#rc-prompt");
     });
   });

@@ -328,7 +328,9 @@ const DICT = {
     "remote.queueAdd": "排队追问",
     "remote.queueAddHint": "加入待发队列，当前任务完成后自动发送",
     "remote.queueTitle": "待发队列",
-    "remote.queuePausedHint": "上一轮未完成，队列已暂停",
+    "remote.queuePausedHint": "队列已暂停",
+    "remote.queueDispatchFailedVerify":
+      "排队追问发送失败，队列已暂停并保留原文；请求可能已送达，请先核对任务列表再决定是否重发",
     "remote.queueRunNext": "发送下一条",
     "remote.queueClear": "清空",
     "remote.queueSteerItem": "立即插话",
@@ -1277,7 +1279,9 @@ const DICT = {
     "remote.queueAddHint":
       "Add to follow-up queue; sends automatically once the active task completes",
     "remote.queueTitle": "Queued follow-ups",
-    "remote.queuePausedHint": "Previous run did not complete; queue paused",
+    "remote.queuePausedHint": "Queue paused",
+    "remote.queueDispatchFailedVerify":
+      "Queued follow-up failed to send; queue paused with message kept. It may have reached the server — check tasks before resending",
     "remote.queueRunNext": "Send next",
     "remote.queueClear": "Clear",
     "remote.queueSteerItem": "Steer now",

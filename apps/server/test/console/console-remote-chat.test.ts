@@ -53,10 +53,12 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
   const attrs = new Map<string, string>();
   const classes = new Set<string>();
   const childrenById = new Map<string, FakeEl>();
+  const childrenByAttr = new Map<string, FakeEl[]>();
   const appendedChildren: FakeEl[] = [];
 
   const registerInteractiveDescendants = (markup: string) => {
     childrenById.clear();
+    childrenByAttr.clear();
     const idMatches = [
       ...markup.matchAll(/<(div|button|textarea|input|select|span)\b[^>]*?\bid="([^"]+)"/gi),
     ];
@@ -65,6 +67,18 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
       const childId = match[2] ?? "";
       if (!childId || childrenById.has(childId)) continue;
       childrenById.set(childId, createFakeEl(childId, childTag));
+    }
+    const attrNames = ["data-queue-steer", "data-queue-edit", "data-queue-remove"];
+    for (const attr of attrNames) {
+      const list: FakeEl[] = [];
+      const re = new RegExp(`<button\\b[^>]*?\\b${attr}="([^"]+)"`, "gi");
+      for (const match of markup.matchAll(re)) {
+        const val = match[1] ?? "";
+        const btn = createFakeEl("", "BUTTON");
+        btn.setAttribute(attr, val);
+        list.push(btn);
+      }
+      if (list.length > 0) childrenByAttr.set(attr, list);
     }
   };
 
@@ -146,7 +160,16 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
       }
       return null;
     },
-    querySelectorAll() {
+    querySelectorAll(selector: string) {
+      const attrMatch = selector.match(/^\[([a-z0-9-]+)\]$/i);
+      if (attrMatch) {
+        const attr = attrMatch[1] ?? "";
+        const found: FakeEl[] = [...(childrenByAttr.get(attr) ?? [])];
+        for (const child of childrenById.values()) {
+          found.push(...child.querySelectorAll(selector));
+        }
+        return found;
+      }
       return [];
     },
     addEventListener(type: string, fn: (ev: unknown) => void) {
@@ -296,30 +319,50 @@ async function setupRemoteHarness(t: test.TestContext) {
     },
   });
 
+  let createTaskInterceptor:
+    | ((
+        payload: Record<string, unknown>,
+        next: () => Promise<Record<string, unknown>>,
+      ) => Promise<Record<string, unknown>>)
+    | null = null;
+  let historyInterceptor:
+    | ((
+        clientId: string,
+        convId: string,
+        next: () => Promise<Record<string, unknown>>,
+      ) => Promise<Record<string, unknown>>)
+    | null = null;
+
   api.createTask = async (payload: Record<string, unknown>) => {
-    createdPayloads.push(payload);
-    taskSeq += 1;
-    nowTs += 1_000;
-    const target = (payload.target ?? {}) as Record<string, unknown>;
-    const conv = (target.conversation ?? {}) as Record<string, unknown>;
-    const taskId = `rt_test_${taskSeq}`;
-    const task: Record<string, unknown> = {
-      taskId,
-      action: payload.action,
-      target,
-      input: payload.input,
-      resolvedClientId: String(target.clientId || "ext:reconn-1"),
-      resolvedTabId: String(target.tabId || "tab-1"),
-      resolvedConvId: conv.mode === "id" ? String(conv.id || "") : "conv:shared",
-      status: "queued",
-      blockedReason: "",
-      result: "",
-      error: "",
-      createdAt: nowTs,
-      updatedAt: nowTs,
+    const runDefault = async () => {
+      createdPayloads.push(payload);
+      taskSeq += 1;
+      nowTs += 1_000;
+      const target = (payload.target ?? {}) as Record<string, unknown>;
+      const conv = (target.conversation ?? {}) as Record<string, unknown>;
+      const taskId = `rt_test_${taskSeq}`;
+      const task: Record<string, unknown> = {
+        taskId,
+        action: payload.action,
+        target,
+        input: payload.input,
+        resolvedClientId: String(target.clientId || "ext:reconn-1"),
+        resolvedTabId: String(target.tabId || "tab-1"),
+        resolvedConvId: conv.mode === "id" ? String(conv.id || "") : "conv:shared",
+        status: "queued",
+        blockedReason: "",
+        result: "",
+        error: "",
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      };
+      tasksById.set(taskId, task);
+      return { ok: true, task };
     };
-    tasksById.set(taskId, task);
-    return { ok: true, task };
+    if (createTaskInterceptor) {
+      return createTaskInterceptor(payload, runDefault);
+    }
+    return runDefault();
   };
 
   api.cancelTask = async (taskId: string) => {
@@ -335,11 +378,17 @@ async function setupRemoteHarness(t: test.TestContext) {
     return { ok: true, task: updated };
   };
 
-  api.getClientConversation = async (_clientId: string, convId: string) => ({
-    ok: true,
-    conversation: { id: convId, title: convId, messages: historyByConv.get(convId) ?? [] },
-    messages: historyByConv.get(convId) ?? [],
-  });
+  api.getClientConversation = async (clientId: string, convId: string) => {
+    const runDefault = async () => ({
+      ok: true,
+      conversation: { id: convId, title: convId, messages: historyByConv.get(convId) ?? [] },
+      messages: historyByConv.get(convId) ?? [],
+    });
+    if (historyInterceptor) {
+      return historyInterceptor(clientId, convId, runDefault);
+    }
+    return runDefault();
+  };
 
   t.after(() => {
     view.resetRemoteState();
@@ -426,6 +475,8 @@ async function setupRemoteHarness(t: test.TestContext) {
 
   const getBodyHtml = () => container.querySelector("#rc-remote-body")?.innerHTML ?? "";
 
+  const getAlertText = () => (bodyEl.querySelector("#df-toast-alert")?.textContent ?? "").trim();
+
   return {
     view,
     container,
@@ -438,8 +489,30 @@ async function setupRemoteHarness(t: test.TestContext) {
     emitTaskEvent,
     setPromptAndClick,
     getBodyHtml,
+    getAlertText,
     setSyncCancelStatus(status: "cancel_requested" | "cancelled") {
       syncCancelStatus = status;
+    },
+    setCreateTaskInterceptor(
+      fn:
+        | ((
+            payload: Record<string, unknown>,
+            next: () => Promise<Record<string, unknown>>,
+          ) => Promise<Record<string, unknown>>)
+        | null,
+    ) {
+      createTaskInterceptor = fn;
+    },
+    setHistoryInterceptor(
+      fn:
+        | ((
+            clientId: string,
+            convId: string,
+            next: () => Promise<Record<string, unknown>>,
+          ) => Promise<Record<string, unknown>>)
+        | null,
+    ) {
+      historyInterceptor = fn;
     },
   };
 }
@@ -679,4 +752,325 @@ test("Console view-remote: 取消与失败轮次在续发下一轮后保留明�
   assert.match(finalHtml, /任务执行失败，以上为失败前的部分输出/);
   assert.match(finalHtml, /任务在生成回复前已取消/, "无输出即被取消的轮次也必须保留明确取消气泡");
   assert.match(finalHtml, /第四轮指令/);
+});
+
+test("Console view-remote: 排队追问 503 失败保留原文原序并暂停、不自动重试，双击不重发且成功后精确移除", async (t) => {
+  const h = await setupRemoteHarness(t);
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation("conv:shared");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  // 1. 第一条“验证队首”进入运行态，并加入两条排队追问
+  await h.setPromptAndClick("验证队首", "#rc-dispatch");
+  const primary = h.tasksById.get("rt_test_1");
+  assert.ok(primary);
+  h.emitTaskEvent("rt_test_1", {
+    kind: "task",
+    task: { ...primary, status: "running", resolvedConvId: "conv:shared" },
+  });
+  await h.setPromptAndClick("队列项一", "#rc-queue-add");
+  await h.setPromptAndClick("队列项二", "#rc-queue-add");
+
+  // 2. 拦截自动派发的第二条返回 503 一次
+  let attemptsForQueue1 = 0;
+  h.setCreateTaskInterceptor(async (payload, next) => {
+    const input = (payload.input ?? {}) as Record<string, unknown>;
+    if (input.text === "队列项一") {
+      attemptsForQueue1 += 1;
+      const err = new Error("queue-test") as Error & { status?: number };
+      err.status = 503;
+      throw err;
+    }
+    return next();
+  });
+
+  h.emitTaskEvent("rt_test_1", {
+    kind: "task",
+    task: {
+      ...primary,
+      status: "completed",
+      resolvedConvId: "conv:shared",
+      result: "模拟任务已完成",
+    },
+  });
+  // 等待超过 120ms 派发延迟与额外观察窗，确认绝不自动重试
+  await new Promise((resolve) => setTimeout(resolve, 260));
+
+  assert.equal(attemptsForQueue1, 1, "503 失败后不得自动重试");
+  const htmlAfter503 = h.getBodyHtml();
+  const idxQ1 = htmlAfter503.indexOf("队列项一");
+  const idxQ2 = htmlAfter503.indexOf("队列项二");
+  assert.ok(idxQ1 >= 0 && idxQ2 > idxQ1, "503 失败后排队原文与原序必须保留在 #rc-follow-queue 中");
+  assert.match(htmlAfter503, /队列已暂停/, "失败后队列必须自动暂停");
+  assert.match(h.getAlertText(), /请求可能已送达.*核对/, "失败提示须明确告知可能已送达需核对");
+
+  // 3. 恢复后端可用并挂起一次请求，快速双击 #rc-queue-run-next 仅触发一次派发，成功后精确移除队首
+  let resolveRunNext!: (val: Record<string, unknown>) => void;
+  let manualAttempts = 0;
+  h.setCreateTaskInterceptor(async (_payload, next) => {
+    manualAttempts += 1;
+    const created = await next();
+    return new Promise((resolve) => {
+      resolveRunNext = () => resolve(created);
+    });
+  });
+
+  const runNextBtn = h.container.querySelector("#rc-queue-run-next");
+  assert.ok(runNextBtn);
+  runNextBtn.click();
+  runNextBtn.click();
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(manualAttempts, 1, "双击发送下一条不得重复提交");
+  // 请求未完成前队首仍在队列中
+  assert.match(h.getBodyHtml(), /队列项一/);
+
+  resolveRunNext({});
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const htmlAfterSuccess = h.getBodyHtml();
+  assert.doesNotMatch(htmlAfterSuccess, /data-queue-id="[^"]+">[\s\S]*?队列项一/);
+  assert.match(htmlAfterSuccess, /队列项二/, "成功后仅移除对应项，保留后续排队项");
+});
+
+test("Console view-remote: data-queue-steer 失败保留原序、切换会话不误投、主动清空或退出后失败不复活", async (t) => {
+  const h = await setupRemoteHarness(t);
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation("conv:shared");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  await h.setPromptAndClick("运行中主任务", "#rc-dispatch");
+  const primary = h.tasksById.get("rt_test_1");
+  assert.ok(primary);
+  h.emitTaskEvent("rt_test_1", {
+    kind: "task",
+    task: { ...primary, status: "running", resolvedConvId: "conv:shared" },
+  });
+  await h.setPromptAndClick("插队A", "#rc-queue-add");
+  await h.setPromptAndClick("插队B", "#rc-queue-add");
+
+  // 1. 点击第 2 项的 data-queue-steer 并模拟 503 失败：必须保持 [插队A, 插队B] 原序并暂停
+  h.setCreateTaskInterceptor(async () => {
+    const err = new Error("steer-503") as Error & { status?: number };
+    err.status = 503;
+    throw err;
+  });
+  const steerBtns = h.container.querySelectorAll("[data-queue-steer]");
+  assert.equal(steerBtns.length, 2);
+  steerBtns[1]?.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const htmlSteerFail = h.getBodyHtml();
+  const idxA = htmlSteerFail.indexOf("插队A");
+  const idxB = htmlSteerFail.indexOf("插队B");
+  assert.ok(idxA >= 0 && idxB > idxA, "data-queue-steer 失败后必须保留原序");
+  assert.match(htmlSteerFail, /队列已暂停/);
+
+  // 2. 在途期间用户主动清空队列，随后请求失败：已清空项不得复活
+  let rejectInFlight!: (err: Error) => void;
+  h.setCreateTaskInterceptor(
+    async () =>
+      new Promise((_resolve, reject) => {
+        rejectInFlight = reject;
+      }),
+  );
+  const steerBtns2 = h.container.querySelectorAll("[data-queue-steer]");
+  steerBtns2[0]?.click();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const clearBtn = h.container.querySelector("#rc-queue-clear");
+  assert.ok(clearBtn);
+  clearBtn.click();
+  const errClear = new Error("late-503") as Error & { status?: number };
+  errClear.status = 503;
+  rejectInFlight(errClear);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.doesNotMatch(h.getBodyHtml(), /插队A/, "用户主动清空后在途失败不得复活队列项");
+  assert.doesNotMatch(h.getBodyHtml(), /插队B/);
+
+  // 3. 120ms 自动派发前切换会话：不得误投到新会话，切回原会话时仍在队列
+  h.setCreateTaskInterceptor(null);
+  await h.setPromptAndClick("切会话保护项", "#rc-queue-add");
+  const createdBeforeDone = h.createdPayloads.length;
+  h.emitTaskEvent("rt_test_1", {
+    kind: "task",
+    task: {
+      ...primary,
+      status: "completed",
+      resolvedConvId: "conv:shared",
+      result: "主任务结束",
+    },
+  });
+  h.view.selectRemoteConversation("conv:other");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(
+    h.createdPayloads.length,
+    createdBeforeDone,
+    "切换会话后不得在 120ms 延迟里误投原会话队列项",
+  );
+  h.view.selectRemoteConversation("conv:shared");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.match(h.getBodyHtml(), /切会话保护项/, "切回原会话后未派发的队列项仍应保留");
+
+  // 4. 在途期间退出/重置（resetRemoteState），随后失败不得复活队列
+  let rejectLogout!: (err: Error) => void;
+  h.setCreateTaskInterceptor(
+    async () =>
+      new Promise((_resolve, reject) => {
+        rejectLogout = reject;
+      }),
+  );
+  const runNext = h.container.querySelector("#rc-queue-run-next");
+  assert.ok(runNext);
+  runNext.click();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  h.view.resetRemoteState();
+  const errLogout = new Error("post-logout-503") as Error & { status?: number };
+  errLogout.status = 503;
+  rejectLogout(errLogout);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation("conv:shared");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.doesNotMatch(h.getBodyHtml(), /切会话保护项/, "退出重置后在途失败不得复活队列项");
+});
+
+test("Console view-remote: 旧历史回源、重复提问与不同终态不吞掉已完成回答，权威历史到达后才无重消解", async (t) => {
+  const h = await setupRemoteHarness(t);
+  const staleOldHistory = [
+    { role: "user", content: "已持久化旧对话", timestamp: 1_767_145_000_000 },
+    { role: "assistant", content: "历史响应", timestamp: 1_767_145_001_000 },
+  ];
+  h.historyByConv.set("conv:stale", [...staleOldHistory]);
+
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation("conv:stale");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  // 1. 下发新任务“新任务-保留测试”，完成后拦截 conversations.get 延迟返回旧历史
+  await h.setPromptAndClick("新任务-保留测试", "#rc-dispatch");
+  const t1 = h.tasksById.get("rt_test_1");
+  assert.ok(t1);
+  h.emitTaskEvent("rt_test_1", {
+    kind: "task",
+    task: { ...t1, status: "running", resolvedConvId: "conv:stale" },
+  });
+  h.emitTaskEvent("rt_test_1", {
+    kind: "delta",
+    delta: { kind: "text", text: "模拟步骤回传中" },
+  });
+
+  let releaseStaleFetch!: () => void;
+  h.setHistoryInterceptor(async (_cid, _convId, next) => {
+    await new Promise<void>((resolve) => {
+      releaseStaleFetch = resolve;
+    });
+    return next();
+  });
+
+  h.emitTaskEvent("rt_test_1", {
+    kind: "task",
+    task: {
+      ...t1,
+      status: "completed",
+      resolvedConvId: "conv:stale",
+      result: "模拟任务已完成",
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  // 开始加载历史（onDone phase=start）期间不得清空已完成回答
+  const htmlDuringLoad = h.getBodyHtml();
+  assert.match(htmlDuringLoad, /新任务-保留测试/);
+  assert.match(htmlDuringLoad, /模拟任务已完成/);
+
+  // 放行旧历史返回：仍不得吞掉新任务的已完成回答
+  releaseStaleFetch();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  const htmlAfterStale = h.getBodyHtml();
+  assert.match(htmlAfterStale, /已持久化旧对话/);
+  assert.match(htmlAfterStale, /历史响应/);
+  assert.match(htmlAfterStale, /新任务-保留测试/);
+  assert.match(htmlAfterStale, /模拟任务已完成/);
+
+  // 2. 重复请求完全相同的旧句子“已持久化旧对话”并得到相同文本“历史响应”，旧历史回源不得误认旧轮
+  h.setHistoryInterceptor(null);
+  await h.setPromptAndClick("已持久化旧对话", "#rc-dispatch");
+  const t2 = h.tasksById.get("rt_test_2");
+  assert.ok(t2);
+  h.emitTaskEvent("rt_test_2", {
+    kind: "task",
+    task: {
+      ...t2,
+      status: "completed",
+      resolvedConvId: "conv:stale",
+      result: "历史响应",
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  const htmlRepeatStale = h.getBodyHtml();
+  assert.equal(
+    (htmlRepeatStale.match(/<div class="df-chat-bubble-body">已持久化旧对话<\/div>/g) ?? []).length,
+    2,
+    "重复提问同一句但远端仅返回旧历史时，不得认错旧轮吞掉本轮",
+  );
+
+  // 3. 再次重复提问“已持久化旧对话”但中途取消，然后完成新一轮“收尾提问”且远端权威历史落盘新轮：
+  //    已完成的新轮应消解不重复，而同句取消轮不得被旧历史或完成轮吞掉
+  await h.setPromptAndClick("已持久化旧对话", "#rc-dispatch");
+  const t3 = h.tasksById.get("rt_test_3");
+  assert.ok(t3);
+  h.emitTaskEvent("rt_test_3", {
+    kind: "task",
+    task: { ...t3, status: "running", resolvedConvId: "conv:stale" },
+  });
+  h.emitTaskEvent("rt_test_3", {
+    kind: "delta",
+    delta: { kind: "text", text: "取消前半截回答" },
+  });
+  h.emitTaskEvent("rt_test_3", {
+    kind: "task",
+    task: { ...t3, status: "cancelled", resolvedConvId: "conv:stale" },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  await h.setPromptAndClick("收尾提问", "#rc-dispatch");
+  const t4 = h.tasksById.get("rt_test_4");
+  assert.ok(t4);
+  // 模拟权威历史真正包含“收尾提问 -> 收尾回答”到达
+  h.historyByConv.set("conv:stale", [
+    ...staleOldHistory,
+    { role: "user", content: "收尾提问", timestamp: 1_767_145_020_000 },
+    { role: "assistant", content: "收尾回答", timestamp: 1_767_145_021_000 },
+  ]);
+  h.emitTaskEvent("rt_test_4", {
+    kind: "task",
+    task: {
+      ...t4,
+      status: "completed",
+      resolvedConvId: "conv:stale",
+      result: "收尾回答",
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  const htmlAuth = h.getBodyHtml();
+  assert.equal(
+    (htmlAuth.match(/<div class="df-chat-bubble-body">收尾提问<\/div>/g) ?? []).length,
+    1,
+    "匹配本次问答的权威历史到达后，本轮应消解且不重复",
+  );
+  assert.match(htmlAuth, /收尾回答/);
+  assert.match(
+    htmlAuth,
+    /data-turn-status="cancelled"/,
+    "同句取消轮次不得被旧历史或后续完成轮次吞掉",
+  );
+  assert.match(htmlAuth, /取消前半截回答/);
 });
