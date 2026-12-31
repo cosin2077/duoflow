@@ -8,6 +8,7 @@ import {
 } from "@duoflow/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DuoFlowDatabase } from "../../platform/storage/database";
+import { ServerHttpError } from "../server/types";
 import {
   isServerTrajectoryUploadActive,
   TrajectoryRecorder,
@@ -15,8 +16,13 @@ import {
 } from "./recorder";
 import {
   buildServerTrajectoryPayload,
+  EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES,
+  getLastTrajectoryUploadDiagnostic,
+  resetTrajectoryUploadStateForTests,
   type ServerTrajectoryUploadPayload,
   sanitizeTrajectoryForServerUpload,
+  TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS,
+  type TrajectoryUploadDiagnostic,
   uploadFinalizedTrajectoryToServer,
 } from "./server-upload";
 
@@ -99,6 +105,7 @@ function makeMessages(conversationId: string, content = "Analyze dashboard") {
 }
 
 afterEach(async () => {
+  resetTrajectoryUploadStateForTests();
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
@@ -1672,5 +1679,258 @@ describe("trajectory server auto-upload", () => {
     // 2 legacy read_page calls (NOT 4) + 2 distinct click_element calls (NOT 1) = 4 calls, 1 failure
     expect(payload.diagnostics.toolCalls).toBe(4);
     expect(payload.diagnostics.toolFailureCount).toBe(1);
+  });
+
+  it("uploads with gzip compression by default and records structured success diagnostics", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      serverUrl: "https://gzip-default.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    recorder.startRun({ run, messages: makeMessages(run.conversationId, "Check gzip upload") });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    const trace = (await recorder.list())[0];
+    if (!trace) throw new Error("expected trace");
+
+    const diagnostics: TrajectoryUploadDiagnostic[] = [];
+    const jsonSpy = vi.fn().mockResolvedValue({ ok: true, id: "traj-gzip-1" });
+    const result = await uploadFinalizedTrajectoryToServer({
+      event: {
+        runId: run.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: run.conversationId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      recorder,
+      getSettings: async () => settings,
+      serverClient: { json: jsonSpy },
+      onDiagnostic: (diag) => diagnostics.push(diag),
+    });
+
+    expect(result.uploaded).toBe(true);
+    expect(jsonSpy).toHaveBeenCalledTimes(1);
+    expect(jsonSpy.mock.calls[0]?.[4]).toEqual({
+      timeoutMs: TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS,
+      compress: "gzip",
+    });
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      conversationId: run.conversationId,
+      runId: run.id,
+      traceId: trace.traceId,
+      outcome: "uploaded",
+      compressed: true,
+    });
+    expect(diagnostics[0]?.serializedBytes).toBeGreaterThan(0);
+    expect(getLastTrajectoryUploadDiagnostic()).toEqual(diagnostics[0]);
+  });
+
+  it("falls back to uncompressed JSON on 415/400 from legacy servers and remembers server incompatibility", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      serverUrl: "https://legacy-server.example/duoflow/",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    recorder.startRun({ run, messages: makeMessages(run.conversationId, "Legacy server upload") });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    const trace = (await recorder.list())[0];
+    if (!trace) throw new Error("expected trace");
+
+    const event: TrajectoryRunFinalizedEvent = {
+      runId: run.id,
+      traceId: trace.traceId,
+      traceRecordId: trace.id,
+      conversationId: run.conversationId,
+      origin: "https://app.example",
+      status: "completed",
+    };
+
+    const jsonSpy = vi
+      .fn()
+      .mockRejectedValueOnce(new ServerHttpError(415))
+      .mockResolvedValueOnce({ ok: true, id: "legacy-1" })
+      .mockResolvedValueOnce({ ok: true, id: "legacy-2" });
+
+    const first = await uploadFinalizedTrajectoryToServer({
+      event,
+      recorder,
+      getSettings: async () => settings,
+      serverClient: { json: jsonSpy },
+    });
+    expect(first.uploaded).toBe(true);
+    expect(jsonSpy).toHaveBeenCalledTimes(2);
+    expect(jsonSpy.mock.calls[0]?.[4]).toEqual({
+      timeoutMs: TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS,
+      compress: "gzip",
+    });
+    expect(jsonSpy.mock.calls[1]?.[4]).toEqual({
+      timeoutMs: TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS,
+    });
+    expect(getLastTrajectoryUploadDiagnostic()).toMatchObject({
+      outcome: "uploaded",
+      compressed: false,
+      retriedUncompressed: true,
+    });
+
+    // Subsequent upload to the same server (even with normalized trailing slash) skips gzip directly.
+    const second = await uploadFinalizedTrajectoryToServer({
+      event,
+      recorder,
+      getSettings: async () =>
+        makeSettings({
+          serverUrl: "https://legacy-server.example/duoflow",
+          trajectoryEnabled: false,
+          trajectoryServerUploadEnabled: true,
+        }),
+      serverClient: { json: jsonSpy },
+    });
+    expect(second.uploaded).toBe(true);
+    expect(jsonSpy).toHaveBeenCalledTimes(3);
+    expect(jsonSpy.mock.calls[2]?.[4]).toEqual({
+      timeoutMs: TRAJECTORY_SERVER_UPLOAD_TIMEOUT_MS,
+    });
+    expect(getLastTrajectoryUploadDiagnostic()?.retriedUncompressed).toBeUndefined();
+  });
+
+  it("retries once with an 8 MiB emergency trim when a strict proxy responds with 413", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      serverUrl: "https://strict-proxy.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    const convId = run.conversationId;
+    const hugeToolMessages = Array.from({ length: 18 }, (_, index) =>
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId: convId,
+        role: "tool",
+        content: `tool-output-${index}-${"X".repeat(520_000)}`,
+        status: "complete",
+        toolResult: {
+          toolCallId: `call-${index}`,
+          name: "read_page",
+          status: "completed",
+          result: "ok",
+          outputTrust: "page",
+        },
+        createdAt: 1000 + index,
+        updatedAt: 1000 + index,
+      }),
+    );
+    await database.messages.bulkPut(hugeToolMessages);
+    await database.runs.put(run);
+
+    recorder.startRun({ run, messages: makeMessages(convId, "Huge session") });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    const trace = (await recorder.list())[0];
+    if (!trace) throw new Error("expected trace");
+
+    const observedSizes: number[] = [];
+    const jsonSpy = vi.fn().mockImplementation(async (_srv, _endpoint, body) => {
+      const size = new TextEncoder().encode(JSON.stringify(body)).byteLength;
+      observedSizes.push(size);
+      if (observedSizes.length === 1) {
+        throw new ServerHttpError(413);
+      }
+      return { ok: true, id: "trimmed-ok" };
+    });
+
+    const result = await uploadFinalizedTrajectoryToServer({
+      event: {
+        runId: run.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: convId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      recorder,
+      database,
+      getSettings: async () => settings,
+      serverClient: { json: jsonSpy },
+    });
+
+    expect(result.uploaded).toBe(true);
+    expect(jsonSpy).toHaveBeenCalledTimes(2);
+    expect(observedSizes[0]).toBeGreaterThan(EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES);
+    expect(observedSizes[1]).toBeLessThanOrEqual(EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES);
+    expect(getLastTrajectoryUploadDiagnostic()).toMatchObject({
+      outcome: "uploaded",
+      compressed: true,
+      retriedEmergencyTrim: true,
+    });
+    expect(getLastTrajectoryUploadDiagnostic()?.serializedBytes).toBeLessThanOrEqual(
+      EMERGENCY_FALLBACK_TRAJECTORY_UPLOAD_BYTES,
+    );
+  });
+
+  it("emits structured error diagnostics and logs HTTP status on upload failure", async () => {
+    const database = createDatabase();
+    const settings = makeSettings({
+      serverUrl: "https://broken-server.example/duoflow",
+      trajectoryEnabled: false,
+      trajectoryServerUploadEnabled: true,
+    });
+    const recorder = new TrajectoryRecorder(database, settings);
+    const run = makeRun();
+    recorder.startRun({ run, messages: makeMessages(run.conversationId, "Failing upload") });
+    recorder.endRun(run.id, { status: "completed" });
+    await recorder.flush();
+    const trace = (await recorder.list())[0];
+    if (!trace) throw new Error("expected trace");
+
+    const diagnostics: TrajectoryUploadDiagnostic[] = [];
+    const warn = vi.fn();
+    const result = await uploadFinalizedTrajectoryToServer({
+      event: {
+        runId: run.id,
+        traceId: trace.traceId,
+        traceRecordId: trace.id,
+        conversationId: run.conversationId,
+        origin: "https://app.example",
+        status: "completed",
+      },
+      recorder,
+      getSettings: async () => settings,
+      serverClient: { json: vi.fn().mockRejectedValue(new ServerHttpError(502)) },
+      logger: { warn },
+      onDiagnostic: (diag) => diagnostics.push(diag),
+    });
+
+    expect(result).toMatchObject({ uploaded: false, reason: "error" });
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      conversationId: run.conversationId,
+      runId: run.id,
+      traceId: trace.traceId,
+      outcome: "error",
+      compressed: true,
+      httpStatus: 502,
+    });
+    expect(diagnostics[0]?.error).toContain("502");
+    expect(getLastTrajectoryUploadDiagnostic()).toEqual(diagnostics[0]);
+    expect(warn).toHaveBeenCalledWith(
+      "[duoflow] Trajectory server upload failed",
+      expect.objectContaining({
+        runId: run.id,
+        conversationId: run.conversationId,
+        compressed: true,
+        httpStatus: 502,
+      }),
+    );
   });
 });
