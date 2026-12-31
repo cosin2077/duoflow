@@ -143,12 +143,12 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
     querySelector(selector: string) {
       if (selector.startsWith("#")) {
         const targetId = selector.slice(1);
-        const direct = childrenById.get(targetId);
-        if (direct) return direct;
         for (const child of childrenById.values()) {
           const nested = child.querySelector(selector);
           if (nested) return nested;
         }
+        const direct = childrenById.get(targetId);
+        if (direct) return direct;
       }
       if (selector.startsWith(".")) {
         const cls = selector.slice(1).split(".")[0] ?? "";
@@ -178,7 +178,7 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
       listeners.set(type, list);
     },
     dispatch(type: string, extra: Record<string, unknown> = {}) {
-      for (const fn of listeners.get(type) ?? []) {
+      for (const fn of [...(listeners.get(type) ?? [])]) {
         fn({
           target: el,
           currentTarget: el,
@@ -688,6 +688,9 @@ test("Console view-remote: 取消与失败轮次在续发下一轮后保留明�
   const stopBtn = h.container.querySelector("#rc-stop-active");
   assert.ok(stopBtn);
   stopBtn.click();
+  const confirmStopBtn = h.container.querySelector("#rc-stop-confirm-yes");
+  assert.ok(confirmStopBtn, "点击停止后必须先展示二次确认按钮");
+  confirmStopBtn.click();
   await new Promise((resolve) => setTimeout(resolve, 15));
   h.emitTaskEvent("rt_test_1", {
     kind: "task",
@@ -741,6 +744,9 @@ test("Console view-remote: 取消与失败轮次在续发下一轮后保留明�
   const stopBtn3 = h.container.querySelector("#rc-stop-active");
   assert.ok(stopBtn3);
   stopBtn3.click();
+  const confirmStopBtn3 = h.container.querySelector("#rc-stop-confirm-yes");
+  assert.ok(confirmStopBtn3);
+  confirmStopBtn3.click();
   await new Promise((resolve) => setTimeout(resolve, 15));
 
   await h.setPromptAndClick("第四轮指令", "#rc-dispatch");
@@ -1073,4 +1079,85 @@ test("Console view-remote: 旧历史回源、重复提问与不同终态不吞�
     "同句取消轮次不得被旧历史或后续完成轮次吞掉",
   );
   assert.match(htmlAuth, /取消前半截回答/);
+});
+
+test("Console view-remote: 停止按钮渲染旋转环与方块并采用 DuoFlow 同款内联二次确认", async (t) => {
+  const h = await setupRemoteHarness(t);
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation("conv:shared");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  await h.setPromptAndClick("测试停止二次确认", "#rc-dispatch");
+  const task = h.tasksById.get("rt_test_1");
+  assert.ok(task);
+  h.emitTaskEvent("rt_test_1", {
+    kind: "task",
+    task: { ...task, status: "running", resolvedConvId: "conv:shared" },
+  });
+
+  // 1. 按钮类名必须与 console.css 对齐（.df-composer-stop-ring / .df-composer-stop-square）
+  const runningActionsHtml =
+    h.container.querySelector("#rc-composer-actions")?.innerHTML || h.getBodyHtml();
+  assert.match(runningActionsHtml, /class="df-composer-stop-ring"/);
+  assert.match(runningActionsHtml, /class="df-composer-stop-square"/);
+
+  // 2. 首次点击仅打开内联确认条，不直接取消任务
+  const stopBtn = h.container.querySelector("#rc-stop-active");
+  assert.ok(stopBtn);
+  stopBtn.click();
+  const confirmSlotHtml = h.container.querySelector("#rc-stop-confirm-slot")?.innerHTML ?? "";
+  assert.match(confirmSlotHtml, /id="rc-stop-confirm"/);
+  assert.match(confirmSlotHtml, /停止当前任务？/);
+  assert.match(confirmSlotHtml, /已生成的内容会保留/);
+  assert.equal(h.tasksById.get("rt_test_1")?.status, "running", "首次点击不得直接发起取消");
+
+  // 3. 点击「继续运行」关闭确认条且保持运行
+  const continueBtn = h.container.querySelector("#rc-stop-confirm-continue");
+  assert.ok(continueBtn);
+  continueBtn.click();
+  assert.equal(h.container.querySelector("#rc-stop-confirm-slot")?.innerHTML ?? "", "");
+  assert.equal(h.tasksById.get("rt_test_1")?.status, "running");
+
+  // 4. 再次打开后按 Esc 关闭，仍不取消
+  h.container.querySelector("#rc-stop-active")?.click();
+  assert.ok(h.container.querySelector("#rc-stop-confirm"));
+  h.container.querySelector("#rc-stop-confirm")?.dispatch("keydown", { key: "Escape" });
+  assert.equal(h.container.querySelector("#rc-stop-confirm-slot")?.innerHTML ?? "", "");
+  assert.equal(h.tasksById.get("rt_test_1")?.status, "running");
+
+  // 5. 再次打开后若任务自然完成，确认条应自动收起
+  h.container.querySelector("#rc-stop-active")?.click();
+  assert.ok(h.container.querySelector("#rc-stop-confirm"));
+  h.emitTaskEvent("rt_test_1", {
+    kind: "task",
+    task: { ...task, status: "completed", resolvedConvId: "conv:shared", result: "已完成" },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(
+    h.container.querySelector("#rc-stop-confirm-slot")?.innerHTML ?? "",
+    "",
+    "任务自然结束后确认条必须自动收起",
+  );
+
+  // 6. 新任务中点击「确认停止」立即收起确认条并发起取消
+  await h.setPromptAndClick("确认停止测试", "#rc-dispatch");
+  const task2 = h.tasksById.get("rt_test_2");
+  assert.ok(task2);
+  h.emitTaskEvent("rt_test_2", {
+    kind: "task",
+    task: { ...task2, status: "running", resolvedConvId: "conv:shared" },
+  });
+  h.container.querySelector("#rc-stop-active")?.click();
+  const yesBtn = h.container.querySelector("#rc-stop-confirm-yes");
+  assert.ok(yesBtn);
+  yesBtn.click();
+  assert.equal(
+    h.container.querySelector("#rc-stop-confirm-slot")?.innerHTML ?? "",
+    "",
+    "点击确认停止后应立即收起确认条",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(h.tasksById.get("rt_test_2")?.status, "cancel_requested");
 });

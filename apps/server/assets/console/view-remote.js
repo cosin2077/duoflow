@@ -96,6 +96,8 @@ const state = {
   activeTask: null,
   activeTaskOnTerminal: null,
   activeTaskTerminalHandledId: null,
+  stopConfirmTaskId: null,
+  cancellingTaskId: null,
   wsTasksRefreshTimer: null,
   streamText: "",
   streamTextMessageId: "",
@@ -179,6 +181,8 @@ function clearPerClientState() {
   state.targetPickerOpen = false;
   state.targetPickerTrigger = "chip";
   state.targetPickerIndex = 0;
+  state.stopConfirmTaskId = null;
+  state.cancellingTaskId = null;
   state.convsFetchedForClient = null;
   state.prevSupportsDirect = null;
   state.openTabUrl = "";
@@ -208,6 +212,8 @@ export function resetRemoteState() {
   }
   state.activeTaskOnTerminal = null;
   state.activeTaskTerminalHandledId = null;
+  state.stopConfirmTaskId = null;
+  state.cancellingTaskId = null;
   clearPerClientState();
   state.selectedClientId = null;
   state.lastRenderedClientId = null;
@@ -351,6 +357,7 @@ export function selectRemoteConversation(convId, title = "", opts = {}) {
   state.pendingConvHistoryLoad = true;
   state.pendingPromptFocus = Boolean(opts.focusPrompt);
   state.targetPickerOpen = false;
+  state.stopConfirmTaskId = null;
   if (state.activeTask && state.activeTask.resolvedConvId !== cleanId) {
     closeRemoteStream();
     state.activeTask = null;
@@ -2270,7 +2277,9 @@ function handleActiveTaskTerminal(task, clientId, ctx) {
 
 async function cancelActiveTask(clientId, btn = null) {
   const taskId = state.activeTask?.taskId;
-  if (!taskId || (btn && btn.disabled)) return;
+  if (!taskId || (btn && btn.disabled) || state.cancellingTaskId === taskId) return;
+  state.stopConfirmTaskId = null;
+  state.cancellingTaskId = taskId;
   if (btn) setButtonBusy(btn, true);
   try {
     const res = await api.cancelTask(taskId);
@@ -2293,6 +2302,7 @@ async function cancelActiveTask(clientId, btn = null) {
       showToast(err.message || t("remote.cancelFailed"), "error");
     }
   } finally {
+    if (state.cancellingTaskId === taskId) state.cancellingTaskId = null;
     if (btn?.isConnected) setButtonBusy(btn, false);
     if (state.selectedClientId === clientId) {
       syncComposerRightControls(state.lastContainer);
@@ -3283,18 +3293,48 @@ function renderFollowUpQueueMarkup(clientId, activeConvId, activeRunning) {
   `;
 }
 
+function isStopConfirmOpenFor(activeTask, activeRunning) {
+  return Boolean(
+    activeRunning &&
+      activeTask?.taskId &&
+      state.stopConfirmTaskId === activeTask.taskId &&
+      state.cancellingTaskId !== activeTask.taskId,
+  );
+}
+
+function renderStopConfirmMarkup(activeTask, activeRunning) {
+  if (!isStopConfirmOpenFor(activeTask, activeRunning)) return "";
+  return `
+    <div class="df-stop-confirm" id="rc-stop-confirm" role="alertdialog" aria-labelledby="rc-stop-confirm-title" aria-describedby="rc-stop-confirm-desc">
+      <span class="df-stop-confirm-icon" aria-hidden="true">${icon("alert")}</span>
+      <div class="df-stop-confirm-text">
+        <strong id="rc-stop-confirm-title">${esc(t("remote.stopConfirmTitle"))}</strong>
+        <span id="rc-stop-confirm-desc">${esc(t("remote.stopConfirmDesc"))}</span>
+      </div>
+      <div class="df-stop-confirm-actions">
+        <button type="button" class="df-btn df-btn-sm" id="rc-stop-confirm-continue">${esc(t("remote.stopConfirmContinue"))}</button>
+        <button type="button" class="df-btn df-btn-danger df-btn-sm" id="rc-stop-confirm-yes" data-stop-confirm>${esc(t("remote.stopConfirmYes"))}</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderComposerRightActionsMarkup(client, activeRunning) {
   const isOnline = Boolean(client?.online);
   const isDispatching = Boolean(client && state.dispatchingByClient.has(client.clientId));
   const hasText = Boolean(state.prompt.trim());
   const isScheduled = Boolean(state.scheduleAt);
+  const activeTask =
+    client && doesTaskBelongToClient(state.activeTask, client.clientId) ? state.activeTask : null;
+  const isConfirming = isStopConfirmOpenFor(activeTask, activeRunning);
+  const isCancelling = Boolean(activeTask?.taskId && state.cancellingTaskId === activeTask.taskId);
 
   if (activeRunning && !isScheduled) {
     if (!hasText) {
       return `
-        <button type="button" class="df-composer-stop-btn" id="rc-stop-active" aria-label="${esc(t("remote.stopAria"))}" title="${esc(t("remote.cancelTask"))}">
-          <span class="df-stop-ring" aria-hidden="true"></span>
-          <span class="df-stop-square" aria-hidden="true"></span>
+        <button type="button" class="df-composer-stop-btn ${isConfirming ? "is-confirming" : ""}" id="rc-stop-active" aria-label="${esc(t("remote.stopAria"))}" aria-expanded="${isConfirming}" title="${esc(t("remote.cancelTask"))}" ${isCancelling ? "disabled" : ""}>
+          <span class="df-composer-stop-ring" aria-hidden="true"></span>
+          <span class="df-composer-stop-square" aria-hidden="true"></span>
         </button>
       `;
     }
@@ -3305,9 +3345,9 @@ function renderComposerRightActionsMarkup(client, activeRunning) {
       <button type="button" class="df-btn df-btn-primary df-btn-sm" id="rc-queue-add" title="${esc(t("remote.queueAddHint"))}" ${isDispatching ? "disabled" : ""}>
         ${icon("listPlus")}<span>${esc(t("remote.queueAdd"))}</span>
       </button>
-      <button type="button" class="df-composer-stop-btn is-compact" id="rc-stop-active" aria-label="${esc(t("remote.stopAria"))}" title="${esc(t("remote.cancelTask"))}">
-        <span class="df-stop-ring" aria-hidden="true"></span>
-        <span class="df-stop-square" aria-hidden="true"></span>
+      <button type="button" class="df-composer-stop-btn is-compact ${isConfirming ? "is-confirming" : ""}" id="rc-stop-active" aria-label="${esc(t("remote.stopAria"))}" aria-expanded="${isConfirming}" title="${esc(t("remote.cancelTask"))}" ${isCancelling ? "disabled" : ""}>
+        <span class="df-composer-stop-ring" aria-hidden="true"></span>
+        <span class="df-composer-stop-square" aria-hidden="true"></span>
       </button>
     `;
   }
@@ -3329,6 +3369,64 @@ function renderComposerRightActionsMarkup(client, activeRunning) {
   `;
 }
 
+function syncStopConfirmBar(container, clientId, focusConfirm = false) {
+  const slot = container?.querySelector("#rc-stop-confirm-slot");
+  const activeTask = doesTaskBelongToClient(state.activeTask, clientId) ? state.activeTask : null;
+  const activeRunning = isTaskActive(activeTask);
+  if (!activeRunning && state.stopConfirmTaskId) {
+    state.stopConfirmTaskId = null;
+  }
+  if (!slot) return;
+  const nextHtml = renderStopConfirmMarkup(activeTask, activeRunning);
+  if (slot.dataset.lastHtml !== nextHtml) {
+    slot.dataset.lastHtml = nextHtml;
+    slot.innerHTML = nextHtml;
+    if (nextHtml) {
+      bindStopConfirmEvents(container, clientId);
+    }
+  }
+  if (focusConfirm && nextHtml) {
+    container.querySelector("#rc-stop-confirm-yes")?.focus();
+  }
+}
+
+function bindStopConfirmEvents(container, clientId) {
+  const scope = container.querySelector("#rc-stop-confirm-slot");
+  const q = (sel) => scope?.querySelector(sel) || container.querySelector(sel);
+  const dismiss = (restorePromptFocus = true) => {
+    state.stopConfirmTaskId = null;
+    syncStopConfirmBar(container, clientId, false);
+    syncComposerRightControls(container);
+    if (restorePromptFocus) {
+      const promptEl = container.querySelector("#rc-prompt");
+      if (promptEl) {
+        promptEl.focus({ preventScroll: true });
+        promptEl.setSelectionRange?.(promptEl.value.length, promptEl.value.length);
+      }
+    }
+  };
+  q("#rc-stop-confirm-continue")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dismiss(true);
+  });
+  q("#rc-stop-confirm-yes")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    // Commit decision immediately and remove the cancellable bar before awaiting the network call.
+    state.stopConfirmTaskId = null;
+    syncStopConfirmBar(container, clientId, false);
+    syncComposerRightControls(container);
+    const stopBtn = container.querySelector("#rc-stop-active");
+    void cancelActiveTask(clientId, stopBtn);
+  });
+  q("#rc-stop-confirm")?.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      dismiss(true);
+    }
+  });
+}
+
 function syncComposerRightControls(container) {
   const slot = container?.querySelector("#rc-composer-actions");
   const liveCtx = state.lastCtx;
@@ -3339,6 +3437,10 @@ function syncComposerRightControls(container) {
     ? state.activeTask
     : null;
   const activeRunning = isTaskActive(activeTask);
+  if (!activeRunning && state.stopConfirmTaskId) {
+    state.stopConfirmTaskId = null;
+  }
+  syncStopConfirmBar(container, client.clientId, false);
   const nextHtml = renderComposerRightActionsMarkup(client, activeRunning);
   if (slot.dataset.lastHtml !== nextHtml) {
     slot.dataset.lastHtml = nextHtml;
@@ -4159,6 +4261,7 @@ function renderAgentSubTab(client, locale, ctx) {
         <div id="rc-follow-queue-slot">${renderFollowUpQueueMarkup(client.clientId, activeConvId, activeRunning)}</div>
         <div class="df-composer-box df-chat-composer-card">
           <div id="rc-target-popover-slot" class="df-target-popover-anchor">${renderTargetPopoverMarkup(client)}</div>
+          <div id="rc-stop-confirm-slot">${renderStopConfirmMarkup(activeTask, activeRunning)}</div>
           ${
             state.parentTaskId || showTabAutoBound
               ? `<div class="df-composer-chips-row">
@@ -4676,6 +4779,8 @@ function applyTargetPickerOption(container, client, ctx, opt) {
   state.targetPickerOpen = false;
   state.targetPickerTrigger = "chip";
   state.targetPickerIndex = 0;
+  state.stopConfirmTaskId = null;
+  state.cancellingTaskId = null;
 
   if (opt.kind === "direct") {
     state.action = "agent.run";
@@ -4730,25 +4835,38 @@ function bindTargetChipEvents(container, client, ctx) {
 
 function bindComposerRightActionEvents(container, client, ctx) {
   const clientId = client.clientId;
-  container.querySelector("#rc-dispatch")?.addEventListener("click", (e) => {
+  const scope = container.querySelector("#rc-composer-actions");
+  const q = (sel) => scope?.querySelector(sel) || container.querySelector(sel);
+  q("#rc-dispatch")?.addEventListener("click", (e) => {
     void dispatchRemoteInstruction(clientId, state.prompt, {
       mode: "run",
       ctx,
       triggerBtn: e.currentTarget,
     });
   });
-  container.querySelector("#rc-steer-now")?.addEventListener("click", (e) => {
+  q("#rc-steer-now")?.addEventListener("click", (e) => {
     void dispatchRemoteInstruction(clientId, state.prompt, {
       mode: "steer",
       ctx,
       triggerBtn: e.currentTarget,
     });
   });
-  container.querySelector("#rc-queue-add")?.addEventListener("click", () => {
+  q("#rc-queue-add")?.addEventListener("click", () => {
     enqueueFollowUpForSession(clientId, state.prompt);
   });
-  container.querySelector("#rc-stop-active")?.addEventListener("click", (e) => {
-    void cancelActiveTask(clientId, e.currentTarget);
+  q("#rc-stop-active")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const activeTask = doesTaskBelongToClient(state.activeTask, clientId) ? state.activeTask : null;
+    if (!activeTask?.taskId || !isTaskActive(activeTask)) return;
+    if (state.cancellingTaskId === activeTask.taskId) return;
+    const opening = state.stopConfirmTaskId !== activeTask.taskId;
+    state.stopConfirmTaskId = opening ? activeTask.taskId : null;
+    syncStopConfirmBar(container, clientId, opening);
+    syncComposerRightControls(container);
+    if (!opening) {
+      const promptEl = container.querySelector("#rc-prompt");
+      promptEl?.focus({ preventScroll: true });
+    }
   });
 }
 
@@ -4943,13 +5061,23 @@ function bindAgentSubTab(container, client, ctx) {
   if (state.targetPickerOpen) {
     renderAndBindTargetPopover(container, client, ctx);
   }
+  if (state.stopConfirmTaskId) {
+    bindStopConfirmEvents(container, clientId);
+  }
   const closePopoverOnOutside = (e) => {
-    if (!state.targetPickerOpen) return;
-    if (e.target?.closest?.("#rc-target-popover, #rc-target-chip")) return;
-    state.targetPickerOpen = false;
-    state.targetPickerTrigger = "chip";
-    const fresh = getFreshClient(state.lastCtx || ctx, clientId) || client;
-    if (container.isConnected) renderAndBindTargetPopover(container, fresh, ctx);
+    if (state.targetPickerOpen && !e.target?.closest?.("#rc-target-popover, #rc-target-chip")) {
+      state.targetPickerOpen = false;
+      state.targetPickerTrigger = "chip";
+      const fresh = getFreshClient(state.lastCtx || ctx, clientId) || client;
+      if (container.isConnected) renderAndBindTargetPopover(container, fresh, ctx);
+    }
+    if (state.stopConfirmTaskId && !e.target?.closest?.("#rc-stop-confirm, #rc-stop-active")) {
+      state.stopConfirmTaskId = null;
+      if (container.isConnected) {
+        syncStopConfirmBar(container, clientId, false);
+        syncComposerRightControls(container);
+      }
+    }
   };
   container.querySelector(".df-chat-workspace")?.addEventListener("click", closePopoverOnOutside);
 
@@ -5094,6 +5222,13 @@ function bindAgentSubTab(container, client, ctx) {
 
   promptEl?.addEventListener("keydown", (e) => {
     if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape" && state.stopConfirmTaskId) {
+      e.preventDefault();
+      state.stopConfirmTaskId = null;
+      syncStopConfirmBar(container, clientId, false);
+      syncComposerRightControls(container);
+      return;
+    }
     if (state.targetPickerOpen) {
       const fresh = getFreshClient(state.lastCtx || ctx, clientId) || client;
       const items = buildTargetPickerItems(fresh);
