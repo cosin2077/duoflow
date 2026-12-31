@@ -1235,12 +1235,18 @@ test("Console view-remote: 方案一底部会话与执行上下文双胶囊、�
   assert.match(bodyHtml, /<span class="df-chip-k">会话<\/span>/);
   assert.match(bodyHtml, /<span class="df-chip-k">上下文<\/span>/);
 
-  // 2. 点击底部会话胶囊展开列表：即使已有最近会话，首项仍常驻「继续当前会话」
+  // 2. 点击底部会话胶囊展开列表：即使已有最近会话，首项仍常驻「继续当前会话」；点击展开不误给首项叠加键盘高亮
   const convBtn = h.container.querySelector("#rc-conv-switcher");
   assert.ok(convBtn);
   convBtn.click();
   const convPopoverHtml = h.container.querySelector("#rc-conv-popover-slot")?.innerHTML ?? "";
   assert.match(convPopoverHtml, /id="rc-conv-popover"/);
+  assert.match(convPopoverHtml, /class="df-target-popover-list"/);
+  assert.doesNotMatch(
+    convPopoverHtml,
+    /is-highlighted/,
+    "鼠标点击展开会话菜单不应误给首项加键盘高亮",
+  );
   assert.match(convPopoverHtml, /继续当前会话/);
   assert.match(convPopoverHtml, /新对话/);
   assert.match(convPopoverHtml, /最近会话/);

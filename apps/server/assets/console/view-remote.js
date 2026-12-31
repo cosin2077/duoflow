@@ -3709,14 +3709,15 @@ function buildConvPickerItems(client, ctx) {
   }
   for (const cv of knownConvs.slice(0, 15)) {
     const label = cv.title ? truncateLabel(cv.title, 40) : formatConvShort(cv.id);
-    const subParts = [formatConvShort(cv.id)];
-    if (cv.updatedAt) subParts.push(formatRelativeTime(cv.updatedAt, locale));
+    const relTime = cv.updatedAt ? formatRelativeTime(cv.updatedAt, locale) : "";
+    const sub = cv.title ? relTime || formatConvShort(cv.id) : relTime;
     items.push({
       kind: "id",
       value: cv.id,
       title: cv.title || "",
+      tooltip: cv.title ? `${cv.title} (${cv.id})` : cv.id,
       label,
-      sub: subParts.join(" · "),
+      sub,
       iconName: "messageSquare",
       active: !state.convIdEntryOpen && state.convMode === "id" && activeConvId === cv.id,
       groupLabel: recentAdded ? "" : t("remote.chatConvGroupRecent"),
@@ -3730,6 +3731,7 @@ function buildConvPickerItems(client, ctx) {
     sub: t("remote.convManualDesc"),
     iconName: "edit",
     active: Boolean(state.convIdEntryOpen),
+    dividerBefore: true,
   });
   return items;
 }
@@ -3800,26 +3802,30 @@ function renderConvChipMarkup(client, ctx) {
 function renderConvPopoverMarkup(client, ctx) {
   if (!state.convPickerOpen) return "";
   const items = buildConvPickerItems(client, ctx);
-  if (state.convPickerIndex >= items.length) state.convPickerIndex = 0;
+  if (state.convPickerIndex >= items.length) state.convPickerIndex = -1;
   return `
     <div class="df-target-popover df-conv-popover" id="rc-conv-popover" role="listbox" aria-label="${esc(t("remote.convPickerTitle"))}">
       <div class="df-target-popover-head">${esc(t("remote.convPickerTitle"))}</div>
-      ${items
-        .map((it, idx) => {
-          const isSelected = idx === state.convPickerIndex;
-          return `
-            ${it.groupLabel ? `<div class="df-target-popover-group">${esc(it.groupLabel)}</div>` : ""}
-            <button type="button" class="df-target-popover-item ${it.active ? "is-current" : ""} ${isSelected ? "is-highlighted" : ""}" role="option" aria-selected="${it.active}" data-conv-opt-idx="${idx}" data-conv-opt-kind="${esc(it.kind)}">
-              <span class="df-target-popover-icon">${icon(it.iconName)}</span>
-              <span class="df-target-popover-main">
-                <span class="truncate">${esc(it.label)}</span>
-                ${it.sub ? `<span class="df-target-popover-sub truncate">${esc(it.sub)}</span>` : ""}
-              </span>
-              ${it.active ? `<span class="df-target-popover-check">${icon("check")}</span>` : ""}
-            </button>
-          `;
-        })
-        .join("")}
+      <div class="df-target-popover-list">
+        ${items
+          .map((it, idx) => {
+            const isSelected = state.convPickerIndex >= 0 && idx === state.convPickerIndex;
+            const tooltip = it.tooltip || it.label;
+            return `
+              ${it.groupLabel ? `<div class="df-target-popover-group">${esc(it.groupLabel)}</div>` : ""}
+              ${it.dividerBefore ? '<div class="df-target-popover-divider" role="separator"></div>' : ""}
+              <button type="button" class="df-target-popover-item ${it.active ? "is-current" : ""} ${isSelected ? "is-highlighted" : ""}" role="option" aria-selected="${it.active}" data-conv-opt-idx="${idx}" data-conv-opt-kind="${esc(it.kind)}" title="${esc(tooltip)}">
+                <span class="df-target-popover-icon">${icon(it.iconName)}</span>
+                <span class="df-target-popover-main">
+                  <span class="truncate">${esc(it.label)}</span>
+                  ${it.sub ? `<span class="df-target-popover-sub truncate">${esc(it.sub)}</span>` : ""}
+                </span>
+                ${it.active ? `<span class="df-target-popover-check">${icon("check")}</span>` : ""}
+              </button>
+            `;
+          })
+          .join("")}
+      </div>
     </div>
   `;
 }
@@ -3880,6 +3886,7 @@ function buildTargetPickerItems(client) {
     });
   }
   if (isOnline) {
+    let tabGroupAdded = state.targetPickerTrigger === "at";
     for (const tab of tabs) {
       const tid = String(tab.tabId);
       items.push({
@@ -3890,7 +3897,9 @@ function buildTargetPickerItems(client) {
         iconName: "globe",
         active:
           !inheritActive && resolveComposerMode(client) === "tab" && String(state.tabId) === tid,
+        groupLabel: tabGroupAdded ? "" : t("remote.targetPickerTabs"),
       });
+      tabGroupAdded = true;
     }
   }
   return items;
@@ -3957,7 +3966,7 @@ function renderTargetChipMarkup(client) {
 function renderTargetPopoverMarkup(client) {
   if (!state.targetPickerOpen) return "";
   const items = buildTargetPickerItems(client);
-  if (state.targetPickerIndex >= items.length) state.targetPickerIndex = 0;
+  if (state.targetPickerIndex >= items.length) state.targetPickerIndex = -1;
   const heading =
     state.targetPickerTrigger === "at"
       ? t("remote.targetPickerTabs")
@@ -3965,25 +3974,29 @@ function renderTargetPopoverMarkup(client) {
   return `
     <div class="df-target-popover" id="rc-target-popover" role="listbox" aria-label="${esc(heading)}">
       <div class="df-target-popover-head">${esc(heading)}</div>
-      ${
-        items.length === 0
-          ? `<div class="df-target-popover-empty">${esc(t("remote.targetPickerNoTabs"))}</div>`
-          : items
-              .map((it, idx) => {
-                const isSelected = idx === state.targetPickerIndex;
-                return `
-                  <button type="button" class="df-target-popover-item ${it.active ? "is-current" : ""} ${isSelected ? "is-highlighted" : ""}" role="option" aria-selected="${it.active}" data-target-opt-idx="${idx}">
-                    <span class="df-target-popover-icon">${icon(it.iconName)}</span>
-                    <span class="df-target-popover-main">
-                      <span class="truncate">${esc(it.label)}</span>
-                      ${it.sub ? `<span class="df-target-popover-sub mono truncate">${esc(it.sub)}</span>` : ""}
-                    </span>
-                    ${it.active ? `<span class="df-target-popover-check">${icon("check")}</span>` : ""}
-                  </button>
-                `;
-              })
-              .join("")
-      }
+      <div class="df-target-popover-list">
+        ${
+          items.length === 0
+            ? `<div class="df-target-popover-empty">${esc(t("remote.targetPickerNoTabs"))}</div>`
+            : items
+                .map((it, idx) => {
+                  const isSelected =
+                    state.targetPickerIndex >= 0 && idx === state.targetPickerIndex;
+                  return `
+                    ${it.groupLabel ? `<div class="df-target-popover-group">${esc(it.groupLabel)}</div>` : ""}
+                    <button type="button" class="df-target-popover-item ${it.active ? "is-current" : ""} ${isSelected ? "is-highlighted" : ""}" role="option" aria-selected="${it.active}" data-target-opt-idx="${idx}">
+                      <span class="df-target-popover-icon">${icon(it.iconName)}</span>
+                      <span class="df-target-popover-main">
+                        <span class="truncate">${esc(it.label)}</span>
+                        ${it.sub ? `<span class="df-target-popover-sub ${it.kind === "tab_item" ? "mono " : ""}truncate">${esc(it.sub)}</span>` : ""}
+                      </span>
+                      ${it.active ? `<span class="df-target-popover-check">${icon("check")}</span>` : ""}
+                    </button>
+                  `;
+                })
+                .join("")
+        }
+      </div>
     </div>
   `;
 }
@@ -4982,8 +4995,6 @@ function renderAgentSubTab(client, locale, ctx) {
       <div class="df-chat-composer-wrap">
         <div id="rc-follow-queue-slot">${renderFollowUpQueueMarkup(client.clientId, activeConvId, activeRunning)}</div>
         <div class="df-composer-box df-chat-composer-card">
-          <div id="rc-conv-popover-slot" class="df-target-popover-anchor">${renderConvPopoverMarkup(client, ctx)}</div>
-          <div id="rc-target-popover-slot" class="df-target-popover-anchor">${renderTargetPopoverMarkup(client)}</div>
           <div id="rc-stop-confirm-slot">${renderStopConfirmMarkup(activeTask, activeRunning)}</div>
           ${
             showManualConvBar
@@ -5025,8 +5036,14 @@ function renderAgentSubTab(client, locale, ctx) {
           }
           <div class="df-composer-bar">
             <div class="df-composer-bar-left">
-              <div id="rc-conv-chip-slot">${renderConvChipMarkup(client, ctx)}</div>
-              <div id="rc-target-chip-slot">${renderTargetChipMarkup(client)}</div>
+              <div class="df-composer-chip-anchor df-conv-chip-anchor">
+                <div id="rc-conv-popover-slot" class="df-target-popover-anchor">${renderConvPopoverMarkup(client, ctx)}</div>
+                <div id="rc-conv-chip-slot">${renderConvChipMarkup(client, ctx)}</div>
+              </div>
+              <div class="df-composer-chip-anchor df-target-chip-anchor">
+                <div id="rc-target-popover-slot" class="df-target-popover-anchor">${renderTargetPopoverMarkup(client)}</div>
+                <div id="rc-target-chip-slot">${renderTargetChipMarkup(client)}</div>
+              </div>
               <button type="button" class="df-btn df-btn-ghost df-btn-sm df-schedule-toggle ${showScheduleBar ? "is-active" : ""} ${state.scheduleAt ? "has-schedule" : ""}" id="rc-schedule-toggle" aria-expanded="${showScheduleBar}" aria-label="${esc(t("remote.scheduleLabel"))}" title="${esc(t("remote.scheduleLabel"))}">
                 ${icon("clock")}<span class="df-schedule-toggle-label">${esc(formatCompactScheduleLabel(state.scheduleAt))}</span>
               </button>
@@ -5821,6 +5838,23 @@ function applyConvPickerOption(container, client, ctx, opt) {
   }
 }
 
+function clampPopoverToComposer(container, popoverSelector) {
+  const card = container?.querySelector?.(".df-chat-composer-card");
+  const pop = container?.querySelector?.(popoverSelector);
+  if (!card?.getBoundingClientRect || !pop?.getBoundingClientRect) return;
+  pop.style.left = "";
+  pop.style.right = "";
+  const cardRect = card.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  if (!cardRect.width || !popRect.width) return;
+  const pad = 4;
+  if (popRect.right > cardRect.right - pad) {
+    const shift = Math.ceil(popRect.right - (cardRect.right - pad));
+    const maxShift = Math.max(0, Math.floor(popRect.left - (cardRect.left + pad)));
+    pop.style.left = `-${Math.min(shift, maxShift)}px`;
+  }
+}
+
 function renderAndBindConvPopover(container, client, ctx) {
   const popoverSlot = container.querySelector("#rc-conv-popover-slot");
   const chipSlot = container.querySelector("#rc-conv-chip-slot");
@@ -5834,6 +5868,7 @@ function renderAndBindConvPopover(container, client, ctx) {
         applyConvPickerOption(container, client, ctx, items[idx]);
       });
     });
+    if (state.convPickerOpen) clampPopoverToComposer(container, "#rc-conv-popover");
   }
   if (chipSlot) {
     chipSlot.innerHTML = renderConvChipMarkup(client, ctx);
@@ -5849,7 +5884,7 @@ function bindConvChipEvents(container, client, ctx) {
     e.stopPropagation();
     const opening = !state.convPickerOpen;
     state.convPickerOpen = opening;
-    state.convPickerIndex = 0;
+    state.convPickerIndex = -1;
     const fresh = getFreshClient(state.lastCtx || ctx, client.clientId) || client;
     if (opening) {
       if (state.targetPickerOpen) {
@@ -5880,6 +5915,7 @@ function renderAndBindTargetPopover(container, client, ctx) {
         applyTargetPickerOption(container, client, ctx, items[idx]);
       });
     });
+    if (state.targetPickerOpen) clampPopoverToComposer(container, "#rc-target-popover");
   }
   if (chipSlot) {
     chipSlot.innerHTML = renderTargetChipMarkup(client);
@@ -5895,7 +5931,7 @@ function bindTargetChipEvents(container, client, ctx) {
     const opening = !state.targetPickerOpen;
     state.targetPickerOpen = opening;
     state.targetPickerTrigger = "chip";
-    state.targetPickerIndex = 0;
+    state.targetPickerIndex = -1;
     const fresh = getFreshClient(state.lastCtx || ctx, client.clientId) || client;
     if (opening) {
       if (state.convPickerOpen) {
@@ -6290,15 +6326,26 @@ function bindAgentSubTab(container, client, ctx) {
         e.preventDefault();
         if (items.length > 0) {
           state.convPickerIndex =
-            (state.convPickerIndex + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
-            items.length;
+            state.convPickerIndex < 0
+              ? e.key === "ArrowDown"
+                ? 0
+                : items.length - 1
+              : (state.convPickerIndex + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
+                items.length;
           renderAndBindConvPopover(container, fresh, ctx);
         }
         return;
       }
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        applyConvPickerOption(container, fresh, ctx, items[state.convPickerIndex]);
+        const pickIdx =
+          state.convPickerIndex >= 0
+            ? state.convPickerIndex
+            : Math.max(
+                0,
+                items.findIndex((i) => i.active),
+              );
+        applyConvPickerOption(container, fresh, ctx, items[pickIdx]);
         return;
       }
     }
@@ -6316,15 +6363,26 @@ function bindAgentSubTab(container, client, ctx) {
         e.preventDefault();
         if (items.length > 0) {
           state.targetPickerIndex =
-            (state.targetPickerIndex + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
-            items.length;
+            state.targetPickerIndex < 0
+              ? e.key === "ArrowDown"
+                ? 0
+                : items.length - 1
+              : (state.targetPickerIndex + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
+                items.length;
           renderAndBindTargetPopover(container, fresh, ctx);
         }
         return;
       }
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        applyTargetPickerOption(container, fresh, ctx, items[state.targetPickerIndex]);
+        const pickIdx =
+          state.targetPickerIndex >= 0
+            ? state.targetPickerIndex
+            : Math.max(
+                0,
+                items.findIndex((i) => i.active),
+              );
+        applyTargetPickerOption(container, fresh, ctx, items[pickIdx]);
         return;
       }
     }
