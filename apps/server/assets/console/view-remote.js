@@ -47,6 +47,7 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const MAX_SCHEDULE_AHEAD_MS = 6 * 24 * 60 * 60 * 1000;
 export const REMOTE_AGENT_TAB_ID = "__agent__";
 const CHAT_VISIBLE_PAGE_SIZE = 50;
+const CHAT_HISTORY_PAGE_SIZE = 50;
 const FLEET_COLLAPSED_STORAGE_KEY = "df.console.remoteFleetCollapsed";
 
 let untrapTasksDrawer = null;
@@ -126,10 +127,19 @@ const state = {
   // Direct Agent Chat multi-turn workspace state (scoped per selected client)
   chatConvId: "",
   chatMessages: [],
+  chatTotalMessages: 0,
+  chatStartIndex: 0,
+  chatNextBeforeIndex: null,
+  chatHasMore: false,
+  chatTruncated: false,
   chatLoading: false,
+  chatLoadingEarlier: false,
   chatHistoryError: null, // null | { notFound: boolean, message: string }
+  chatEarlierError: null,
   chatReqSeq: 0,
+  chatEarlierReqSeq: 0,
   chatShowAllHistory: false,
+  chatPrependAnchor: null,
   chatLocalTurns: [], // [{ taskId, prompt, reply, error, reasoning, steps, status, createdAt }]
   pendingConvHistoryLoad: false,
   pendingPromptFocus: false,
@@ -206,6 +216,20 @@ const state = {
   lastCtx: null,
 };
 
+function resetChatHistoryPagination() {
+  state.chatMessages = [];
+  state.chatTotalMessages = 0;
+  state.chatStartIndex = 0;
+  state.chatNextBeforeIndex = null;
+  state.chatHasMore = false;
+  state.chatTruncated = false;
+  state.chatLoadingEarlier = false;
+  state.chatEarlierError = null;
+  state.chatEarlierReqSeq += 1;
+  state.chatShowAllHistory = false;
+  state.chatPrependAnchor = null;
+}
+
 function clearPerClientState() {
   state.action = "agent.run";
   state.tabId = "";
@@ -220,11 +244,10 @@ function clearPerClientState() {
   state.parentTaskId = "";
   state.parentTaskSummary = "";
   state.chatConvId = "";
-  state.chatMessages = [];
+  resetChatHistoryPagination();
   state.chatLoading = false;
   state.chatHistoryError = null;
   state.chatReqSeq += 1;
-  state.chatShowAllHistory = false;
   state.chatLocalTurns = [];
   state.pendingConvHistoryLoad = false;
   state.pendingPromptFocus = false;
@@ -416,10 +439,9 @@ export function selectRemoteConversation(convId, title = "", opts = {}) {
   state.contextInherit = true;
   state.tabModeExplicit = false;
   state.chatConvId = cleanId;
-  state.chatMessages = [];
+  resetChatHistoryPagination();
   state.chatLocalTurns = [];
   state.chatHistoryError = null;
-  state.chatShowAllHistory = false;
   state.pendingConvHistoryLoad = true;
   state.pendingPromptFocus = Boolean(opts.focusPrompt);
   state.convPickerOpen = false;
@@ -832,10 +854,16 @@ function renderClientTrajectoriesSubTab(client, ctx, locale) {
                         <div class="df-row-title">
                           <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
                           <span class="truncate" title="${esc(item.title || item.id)}">${esc(item.title || item.id)}</span>
+                          ${
+                            typeof item.turnCount === "number" && item.turnCount > 1
+                              ? `<span class="df-pill ${item.turnCount >= 50 ? "df-pill-accent" : ""} df-run-count">${formatNumber(item.turnCount)} ${locale === "zh-CN" ? "轮" : "turns"}</span>`
+                              : ""
+                          }
                         </div>
                         <div class="df-row-meta">
                           <span>${esc(item.origin || "—")}</span>
                           ${item.model ? `<span class="mono">${esc(item.model)}</span>` : ""}
+                          ${item.toolCalls > 0 ? `<span class="mono">${formatNumber(item.toolCalls)} ${esc(t("traj.toolsShort"))}</span>` : ""}
                           ${item.durationMs ? `<span class="mono">${esc(formatDuration(item.durationMs))}</span>` : ""}
                           ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
                           ${warmPct ? `<span class="mono">${esc(t("traj.cacheHit"))} ${esc(warmPct)}</span>` : ""}
@@ -2077,6 +2105,60 @@ async function loadConversations(clientId, onDone, opts = {}) {
   }
 }
 
+function parseConversationPage(res) {
+  const conv = res?.conversation && typeof res.conversation === "object" ? res.conversation : {};
+  const rawMessages = Array.isArray(res?.messages)
+    ? res.messages
+    : Array.isArray(conv.messages)
+      ? conv.messages
+      : [];
+  const messages = rawMessages.filter((m) => m && typeof m === "object");
+  const totalMessages =
+    typeof res?.totalMessages === "number" && Number.isFinite(res.totalMessages)
+      ? Math.max(messages.length, Math.floor(res.totalMessages))
+      : messages.length;
+  const startIndex =
+    typeof res?.startIndex === "number" && Number.isFinite(res.startIndex)
+      ? Math.max(0, Math.floor(res.startIndex))
+      : Math.max(0, totalMessages - messages.length);
+  const rawHasMore = typeof res?.hasMore === "boolean" ? res.hasMore : startIndex > 0;
+  const candidateBefore =
+    typeof res?.nextBeforeIndex === "number" && Number.isFinite(res.nextBeforeIndex)
+      ? Math.max(0, Math.floor(res.nextBeforeIndex))
+      : startIndex;
+  const hasMore = Boolean(rawHasMore && candidateBefore > 0);
+  return {
+    conv,
+    messages,
+    totalMessages,
+    startIndex,
+    nextBeforeIndex: hasMore ? candidateBefore : null,
+    hasMore,
+    truncated: Boolean(res?.truncated),
+  };
+}
+
+function dedupePrependMessages(olderMessages, currentMessages) {
+  const existingIds = new Set(
+    currentMessages.map((m) => (m?.id ? String(m.id) : "")).filter(Boolean),
+  );
+  const incoming = [];
+  const seenIncoming = new Set();
+  for (const msg of olderMessages) {
+    if (!msg || typeof msg !== "object") continue;
+    const id = msg.id ? String(msg.id) : "";
+    if (id) {
+      if (existingIds.has(id) || seenIncoming.has(id)) continue;
+      seenIncoming.add(id);
+    }
+    incoming.push(msg);
+  }
+  return {
+    incoming,
+    merged: [...incoming, ...currentMessages],
+  };
+}
+
 async function loadConversationDetail(clientId, convId, onDone) {
   if (!clientId || !convId) return;
   const reqId = ++state.convReqSeq;
@@ -2085,7 +2167,9 @@ async function loadConversationDetail(clientId, convId, onDone) {
   state.convDetailError = null;
   onDone?.();
   try {
-    const res = await api.getClientConversation(clientId, convId);
+    const res = await api.getClientConversation(clientId, convId, {
+      limit: CHAT_HISTORY_PAGE_SIZE,
+    });
     if (
       reqId !== state.convReqSeq ||
       state.selectedClientId !== clientId ||
@@ -2093,18 +2177,17 @@ async function loadConversationDetail(clientId, convId, onDone) {
     ) {
       return;
     }
-    const conv = res?.conversation && typeof res.conversation === "object" ? res.conversation : {};
-    const messages = Array.isArray(res?.messages)
-      ? res.messages
-      : Array.isArray(conv.messages)
-        ? conv.messages
-        : [];
+    const page = parseConversationPage(res);
     state.convDetail = {
-      ...conv,
-      messages,
-      totalMessages: typeof res?.totalMessages === "number" ? res.totalMessages : messages.length,
-      hasMore: Boolean(res?.hasMore),
-      truncated: Boolean(res?.truncated),
+      ...page.conv,
+      messages: page.messages,
+      totalMessages: page.totalMessages,
+      startIndex: page.startIndex,
+      nextBeforeIndex: page.nextBeforeIndex,
+      hasMore: page.hasMore,
+      truncated: page.truncated,
+      loadingEarlier: false,
+      earlierError: null,
     };
   } catch (err) {
     if (
@@ -2120,6 +2203,78 @@ async function loadConversationDetail(clientId, convId, onDone) {
   } finally {
     if (reqId === state.convReqSeq && state.selectedClientId === clientId) {
       state.convDetailLoading = false;
+      onDone?.();
+    }
+  }
+}
+
+async function loadEarlierConversationDetail(clientId, convId, onDone) {
+  const detail = state.convDetail;
+  if (!clientId || !convId || !detail || state.convDetailLoading || detail.loadingEarlier) return;
+  const requestedBefore = detail.nextBeforeIndex;
+  if (!detail.hasMore || typeof requestedBefore !== "number" || requestedBefore <= 0) return;
+
+  const baseReqSeq = state.convReqSeq;
+  detail.loadingEarlier = true;
+  detail.earlierError = null;
+  onDone?.();
+  try {
+    const res = await api.getClientConversation(clientId, convId, {
+      limit: CHAT_HISTORY_PAGE_SIZE,
+      beforeIndex: requestedBefore,
+    });
+    if (
+      baseReqSeq !== state.convReqSeq ||
+      state.selectedClientId !== clientId ||
+      state.selectedConvId !== convId ||
+      !state.convDetail
+    ) {
+      return;
+    }
+    const page = parseConversationPage(res);
+    const { merged } = dedupePrependMessages(page.messages, state.convDetail.messages || []);
+    const candidateBefore = page.nextBeforeIndex ?? page.startIndex;
+    const madeProgress =
+      typeof candidateBefore === "number" &&
+      candidateBefore < requestedBefore &&
+      page.messages.length > 0;
+    const hasMore = Boolean(page.hasMore && madeProgress && candidateBefore > 0);
+    state.convDetail = {
+      ...state.convDetail,
+      ...page.conv,
+      messages: merged,
+      totalMessages: Math.max(
+        state.convDetail.totalMessages || 0,
+        page.totalMessages,
+        merged.length,
+      ),
+      startIndex: Math.min(state.convDetail.startIndex ?? page.startIndex, page.startIndex),
+      nextBeforeIndex: hasMore ? candidateBefore : null,
+      hasMore,
+      truncated: Boolean(state.convDetail.truncated || page.truncated),
+      loadingEarlier: false,
+      earlierError: null,
+    };
+  } catch (err) {
+    if (
+      baseReqSeq === state.convReqSeq &&
+      state.selectedClientId === clientId &&
+      state.selectedConvId === convId &&
+      state.convDetail
+    ) {
+      state.convDetail.loadingEarlier = false;
+      state.convDetail.earlierError = String(
+        err?.message || t("remote.chatHistoryLoadEarlierFailed"),
+      );
+      if (err?.status !== 401) showToast(state.convDetail.earlierError, "error");
+    }
+  } finally {
+    if (
+      baseReqSeq === state.convReqSeq &&
+      state.selectedClientId === clientId &&
+      state.selectedConvId === convId
+    ) {
+      if (state.convDetail) state.convDetail.loadingEarlier = false;
       onDone?.();
     }
   }
@@ -2673,14 +2828,20 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
 async function loadChatHistory(clientId, convId, onDone) {
   if (!clientId || !convId) return;
   const reqId = ++state.chatReqSeq;
+  state.chatEarlierReqSeq += 1;
   state.chatConvId = convId;
   state.chatLoading = true;
+  state.chatLoadingEarlier = false;
   state.chatHistoryError = null;
+  state.chatEarlierError = null;
   state.chatShowAllHistory = false;
+  state.chatPrependAnchor = null;
   let loaded = false;
   onDone?.({ phase: "start", ok: false });
   try {
-    const res = await api.getClientConversation(clientId, convId);
+    const res = await api.getClientConversation(clientId, convId, {
+      limit: CHAT_HISTORY_PAGE_SIZE,
+    });
     if (
       reqId !== state.chatReqSeq ||
       state.selectedClientId !== clientId ||
@@ -2688,17 +2849,18 @@ async function loadChatHistory(clientId, convId, onDone) {
     ) {
       return;
     }
-    const conv = res?.conversation && typeof res.conversation === "object" ? res.conversation : {};
-    const messages = Array.isArray(res?.messages)
-      ? res.messages
-      : Array.isArray(conv.messages)
-        ? conv.messages
-        : [];
-    state.chatMessages = messages.filter((m) => m && typeof m === "object");
+    const page = parseConversationPage(res);
+    state.chatMessages = page.messages;
+    state.chatTotalMessages = page.totalMessages;
+    state.chatStartIndex = page.startIndex;
+    state.chatNextBeforeIndex = page.nextBeforeIndex;
+    state.chatHasMore = page.hasMore;
+    state.chatTruncated = page.truncated;
     state.chatHistoryError = null;
+    state.chatEarlierError = null;
     loaded = true;
-    if (conv.title && !state.convLabel) {
-      state.convLabel = String(conv.title);
+    if (page.conv.title && !state.convLabel) {
+      state.convLabel = String(page.conv.title);
     }
   } catch (err) {
     if (
@@ -2716,6 +2878,84 @@ async function loadChatHistory(clientId, convId, onDone) {
   } finally {
     if (reqId === state.chatReqSeq && state.selectedClientId === clientId) {
       state.chatLoading = false;
+      onDone?.({ phase: "end", ok: loaded });
+    }
+  }
+}
+
+async function loadEarlierChatHistory(clientId, convId, onDone) {
+  if (!clientId || !convId || state.chatLoading || state.chatLoadingEarlier) return;
+  const requestedBefore = state.chatNextBeforeIndex;
+  if (!state.chatHasMore || typeof requestedBefore !== "number" || requestedBefore <= 0) return;
+
+  const baseReqSeq = state.chatReqSeq;
+  const earlierReqSeq = ++state.chatEarlierReqSeq;
+  state.chatLoadingEarlier = true;
+  state.chatEarlierError = null;
+  onDone?.({ phase: "start", ok: false });
+  let loaded = false;
+  try {
+    const res = await api.getClientConversation(clientId, convId, {
+      limit: CHAT_HISTORY_PAGE_SIZE,
+      beforeIndex: requestedBefore,
+    });
+    if (
+      baseReqSeq !== state.chatReqSeq ||
+      earlierReqSeq !== state.chatEarlierReqSeq ||
+      state.selectedClientId !== clientId ||
+      state.chatConvId !== convId
+    ) {
+      return;
+    }
+    const page = parseConversationPage(res);
+    const listEl = state.lastContainer?.querySelector("#rc-chat-messages");
+    const anchor = listEl
+      ? { prevScrollHeight: listEl.scrollHeight, prevScrollTop: listEl.scrollTop }
+      : null;
+    const { incoming, merged } = dedupePrependMessages(page.messages, state.chatMessages || []);
+    state.chatMessages = merged;
+    if (incoming.length > 0) {
+      for (const turn of state.chatLocalTurns) {
+        if (
+          doesLocalTurnBelongToView(turn, clientId, convId) &&
+          typeof turn.historyBaselineCount === "number" &&
+          turn.historyBaselineCount > 0
+        ) {
+          turn.historyBaselineCount += incoming.length;
+        }
+      }
+    }
+    const candidateBefore = page.nextBeforeIndex ?? page.startIndex;
+    const madeProgress =
+      typeof candidateBefore === "number" &&
+      candidateBefore < requestedBefore &&
+      page.messages.length > 0;
+    state.chatTotalMessages = Math.max(state.chatTotalMessages, page.totalMessages, merged.length);
+    state.chatStartIndex = Math.min(state.chatStartIndex, page.startIndex);
+    state.chatHasMore = Boolean(page.hasMore && madeProgress && candidateBefore > 0);
+    state.chatNextBeforeIndex = state.chatHasMore ? candidateBefore : null;
+    state.chatTruncated = Boolean(state.chatTruncated || page.truncated);
+    state.chatShowAllHistory = true;
+    state.chatEarlierError = null;
+    state.chatPrependAnchor = anchor;
+    loaded = true;
+  } catch (err) {
+    if (
+      baseReqSeq === state.chatReqSeq &&
+      earlierReqSeq === state.chatEarlierReqSeq &&
+      state.selectedClientId === clientId &&
+      state.chatConvId === convId
+    ) {
+      state.chatEarlierError = String(err?.message || t("remote.chatHistoryLoadEarlierFailed"));
+      if (err?.status !== 401) showToast(state.chatEarlierError, "error");
+    }
+  } finally {
+    if (
+      baseReqSeq === state.chatReqSeq &&
+      earlierReqSeq === state.chatEarlierReqSeq &&
+      state.selectedClientId === clientId
+    ) {
+      state.chatLoadingEarlier = false;
       onDone?.({ phase: "end", ok: loaded });
     }
   }
@@ -3094,10 +3334,17 @@ function renderSubTabBody(container, client, ctx, animate = false) {
   }
   const nextChatList = bodyEl.querySelector("#rc-chat-messages");
   if (nextChatList) {
-    nextChatList.scrollTop =
-      !prevChatList || prevChatPinned || state.streamJustCreated
-        ? nextChatList.scrollHeight
-        : prevChatScroll;
+    if (state.chatPrependAnchor) {
+      const { prevScrollHeight, prevScrollTop } = state.chatPrependAnchor;
+      state.chatPrependAnchor = null;
+      const delta = Math.max(0, nextChatList.scrollHeight - prevScrollHeight);
+      nextChatList.scrollTop = prevScrollTop + delta;
+    } else {
+      nextChatList.scrollTop =
+        !prevChatList || prevChatPinned || state.streamJustCreated
+          ? nextChatList.scrollHeight
+          : prevChatScroll;
+    }
   }
   const nextFpPre = bodyEl.querySelector("#fp-output-card pre");
   if (nextFpPre && prevFpPre) {
@@ -4064,7 +4311,7 @@ function patchAgentConvChrome(container, client, ctx) {
         state.convLabel = matched?.title || "";
         state.convIdEntryOpen = false;
         state.chatConvId = id;
-        state.chatMessages = [];
+        resetChatHistoryPagination();
         state.chatHistoryError = null;
         state.chatLocalTurns = [];
         state.convPickerOpen = false;
@@ -4471,6 +4718,24 @@ function renderAgentSubTab(client, locale, ctx) {
       ? historyMessages.length - CHAT_VISIBLE_PAGE_SIZE
       : 0;
   const visibleHistory = hiddenCount > 0 ? historyMessages.slice(hiddenCount) : historyMessages;
+  const remoteEarlierCount = state.chatHasMore
+    ? Math.max(
+        1,
+        typeof state.chatNextBeforeIndex === "number"
+          ? state.chatNextBeforeIndex
+          : Math.max(0, state.chatTotalMessages - historyMessages.length),
+      )
+    : 0;
+  const totalEarlierCount = hiddenCount + remoteEarlierCount;
+  const totalKnownMessages = Math.max(state.chatTotalMessages, historyMessages.length);
+  const earlierBarSummary =
+    state.chatHasMore && totalKnownMessages > visibleHistory.length
+      ? `${t("remote.chatHistoryLoadedSummary")
+          .replace("{loaded}", formatNumber(visibleHistory.length))
+          .replace("{total}", formatNumber(totalKnownMessages))} · ${t(
+          "remote.chatHistoryEarlierRemaining",
+        ).replace("{count}", formatNumber(totalEarlierCount))}`
+      : `${formatNumber(totalEarlierCount)} ${t("remote.chatMessagesHidden")}`;
 
   // Render unabsorbed local turns belonging to the current client/conversation (including
   // cancelled/failed turns even when earlier persisted history exists), keeping mid-run steers
@@ -4569,10 +4834,15 @@ function renderAgentSubTab(client, locale, ctx) {
         : `
         ${historyErrorBannerHtml}
         ${
-          hiddenCount > 0
-            ? `<div class="df-chat-earlier-bar">
-                <span>${hiddenCount} ${esc(t("remote.chatMessagesHidden"))}</span>
-                <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-chat-load-earlier">${esc(t("remote.chatLoadEarlier"))}</button>
+          totalEarlierCount > 0
+            ? `<div class="df-chat-earlier-bar" id="rc-chat-earlier-bar">
+                <span>${esc(earlierBarSummary)}</span>
+                ${state.chatEarlierError ? `<span class="df-chat-earlier-error">${esc(state.chatEarlierError)}</span>` : ""}
+                <button type="button" class="df-btn df-btn-sm" id="rc-chat-load-earlier" ${state.chatLoadingEarlier ? "disabled" : ""}>${
+                  state.chatLoadingEarlier
+                    ? `<span class="df-inline-spinner" aria-hidden="true"></span><span>${esc(t("remote.chatLoadingEarlier"))}</span>`
+                    : esc(t("remote.chatLoadEarlier"))
+                }</button>
               </div>`
             : ""
         }
@@ -5464,10 +5734,9 @@ function applyConvPickerOption(container, client, ctx, opt) {
     closeRemoteStream();
     state.activeTask = null;
     state.chatConvId = "";
-    state.chatMessages = [];
+    resetChatHistoryPagination();
     state.chatHistoryError = null;
     state.chatLocalTurns = [];
-    state.chatShowAllHistory = false;
     state.convMode = "new";
     state.convIdInput = "";
     state.convLabel = "";
@@ -5492,7 +5761,7 @@ function applyConvPickerOption(container, client, ctx, opt) {
     state.convLabel = "";
     state.convIdEntryOpen = false;
     state.chatConvId = "";
-    state.chatMessages = [];
+    resetChatHistoryPagination();
     state.chatHistoryError = null;
     state.chatLocalTurns = [];
     state.prompt = loadSessionDraft(clientId, "");
@@ -5525,7 +5794,7 @@ function applyConvPickerOption(container, client, ctx, opt) {
     state.convLabel = opt.title || "";
     state.convIdEntryOpen = false;
     state.chatConvId = cleanId;
-    state.chatMessages = [];
+    resetChatHistoryPagination();
     state.chatHistoryError = null;
     state.chatLocalTurns = [];
     state.prompt = loadSessionDraft(clientId, cleanId);
@@ -5763,8 +6032,27 @@ function bindAgentSubTab(container, client, ctx) {
   });
 
   container.querySelector("#rc-chat-load-earlier")?.addEventListener("click", () => {
-    state.chatShowAllHistory = true;
-    rerenderIfActive(clientId, "agent");
+    const historyLen = (state.chatMessages || []).filter((m) => m && typeof m === "object").length;
+    const localHidden =
+      !state.chatShowAllHistory && historyLen > CHAT_VISIBLE_PAGE_SIZE
+        ? historyLen - CHAT_VISIBLE_PAGE_SIZE
+        : 0;
+    if (localHidden > 0) {
+      const listEl = container.querySelector("#rc-chat-messages");
+      if (listEl) {
+        state.chatPrependAnchor = {
+          prevScrollHeight: listEl.scrollHeight,
+          prevScrollTop: listEl.scrollTop,
+        };
+      }
+      state.chatShowAllHistory = true;
+      rerenderIfActive(clientId, "agent");
+      return;
+    }
+    const id = state.chatConvId || state.convIdInput.trim();
+    if (id && state.chatHasMore) {
+      void loadEarlierChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"));
+    }
   });
 
   container.querySelectorAll("[data-chat-pick-conv]").forEach((btn) => {
@@ -6661,7 +6949,36 @@ function renderConvsSubTab(_client, locale) {
                           retryId: "cv-retry-detail",
                           compact: true,
                         })
-                      : `<div class="df-conv-thread">
+                      : `<div class="df-conv-thread" id="cv-conv-thread">
+                        ${
+                          detail?.hasMore
+                            ? `<div class="df-chat-earlier-bar" id="cv-earlier-bar">
+                                <span>${esc(
+                                  `${t("remote.chatHistoryLoadedSummary")
+                                    .replace("{loaded}", formatNumber(messages.length))
+                                    .replace("{total}", formatNumber(totalMessages))} · ${t(
+                                    "remote.chatHistoryEarlierRemaining",
+                                  ).replace(
+                                    "{count}",
+                                    formatNumber(
+                                      Math.max(
+                                        1,
+                                        typeof detail.nextBeforeIndex === "number"
+                                          ? detail.nextBeforeIndex
+                                          : totalMessages - messages.length,
+                                      ),
+                                    ),
+                                  )}`,
+                                )}</span>
+                                ${detail.earlierError ? `<span class="df-chat-earlier-error">${esc(detail.earlierError)}</span>` : ""}
+                                <button type="button" class="df-btn df-btn-sm" id="cv-load-earlier" ${detail.loadingEarlier ? "disabled" : ""}>${
+                                  detail.loadingEarlier
+                                    ? `<span class="df-inline-spinner" aria-hidden="true"></span><span>${esc(t("remote.chatLoadingEarlier"))}</span>`
+                                    : esc(t("remote.chatLoadEarlier"))
+                                }</button>
+                              </div>`
+                            : ""
+                        }
                         ${
                           messages.length === 0
                             ? renderEmptyState({ title: t("common.noData"), compact: true })
@@ -6745,6 +7062,10 @@ function bindConvsSubTab(container, client, ctx) {
       "click",
       () => void loadConversationDetail(clientId, state.selectedConvId, rerenderBody),
     );
+  container.querySelector("#cv-load-earlier")?.addEventListener("click", () => {
+    if (!state.selectedConvId || !state.convDetail?.hasMore) return;
+    void loadEarlierConversationDetail(clientId, state.selectedConvId, rerenderBody);
+  });
 
   container.querySelector("#cv-copy-id")?.addEventListener("click", async (e) => {
     if (!state.selectedConvId) return;
@@ -6859,9 +7180,24 @@ function bindConvsSubTab(container, client, ctx) {
     state.convIdInput = convId;
     state.convLabel = state.convDetail?.title || selectedMeta?.title || "";
     state.chatConvId = convId;
+    resetChatHistoryPagination();
     state.chatMessages = Array.isArray(state.convDetail?.messages)
       ? [...state.convDetail.messages]
       : [];
+    state.chatTotalMessages =
+      typeof state.convDetail?.totalMessages === "number"
+        ? Math.max(state.convDetail.totalMessages, state.chatMessages.length)
+        : state.chatMessages.length;
+    state.chatStartIndex =
+      typeof state.convDetail?.startIndex === "number"
+        ? state.convDetail.startIndex
+        : Math.max(0, state.chatTotalMessages - state.chatMessages.length);
+    state.chatHasMore = Boolean(state.convDetail?.hasMore);
+    state.chatNextBeforeIndex =
+      state.chatHasMore && typeof state.convDetail?.nextBeforeIndex === "number"
+        ? state.convDetail.nextBeforeIndex
+        : null;
+    state.chatTruncated = Boolean(state.convDetail?.truncated);
     state.chatHistoryError = null;
     state.chatLocalTurns = [];
     state.prompt = loadSessionDraft(clientId, convId);

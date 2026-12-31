@@ -560,7 +560,10 @@ function selectAndLoadDetail(id, container, ctx) {
 }
 
 function revision(item) {
-  return item && JSON.stringify([item.receivedAt, item.runId, item.runCount, item.sizeBytes]);
+  return (
+    item &&
+    JSON.stringify([item.receivedAt, item.runId, item.runCount, item.turnCount, item.sizeBytes])
+  );
 }
 
 export async function refreshTrajectoryDetails(items, manual, visible) {
@@ -944,7 +947,13 @@ function runBadge(item) {
   const doc = state.detailCache.get(item.id);
   const sources = item.runSources ?? doc?.runs?.map((run) => run.source) ?? [];
   const count = item.runCount ?? doc?.runs?.length;
-  if (count == null) return "";
+  const turns =
+    typeof item.turnCount === "number" && Number.isFinite(item.turnCount) && item.turnCount > 0
+      ? item.turnCount
+      : typeof doc?.summary?.turnCount === "number" && doc.summary.turnCount > 0
+        ? doc.summary.turnCount
+        : null;
+  if (count == null && turns == null) return "";
   const zh = getLocale() === "zh-CN";
   const labels = new Set(
     sources
@@ -961,7 +970,39 @@ function runBadge(item) {
       .filter((v) => typeof v === "string"),
   );
   const source = labels.size > 1 ? (zh ? "混合" : "Mixed") : [...labels][0];
-  return `<span class="df-pill df-run-count">${source ? esc(source) + " · " : ""}${formatNumber(count)} ${zh ? "轮" : count === 1 ? "run" : "runs"}</span>`;
+  const runNum = count ?? 0;
+  const hasMultiTurns = turns !== null && turns > runNum;
+  const isLarge = (turns !== null && turns >= 50) || (item.toolCalls || 0) >= 100;
+  const parts = [];
+  if (source) parts.push(source);
+  if (hasMultiTurns) {
+    if (runNum > 1) {
+      parts.push(zh ? `${formatNumber(runNum)} 次` : `${formatNumber(runNum)} runs`);
+    }
+    parts.push(zh ? `${formatNumber(turns)} 轮` : `${formatNumber(turns)} turns`);
+  } else if (count != null) {
+    parts.push(
+      zh
+        ? `${formatNumber(runNum)} 次`
+        : `${formatNumber(runNum)} ${runNum === 1 ? "run" : "runs"}`,
+    );
+  }
+  const tooltipParts = [];
+  if (count != null) {
+    tooltipParts.push(
+      zh
+        ? `${formatNumber(runNum)} 次执行`
+        : `${formatNumber(runNum)} ${runNum === 1 ? "run" : "runs"}`,
+    );
+  }
+  if (turns !== null) {
+    tooltipParts.push(zh ? `${formatNumber(turns)} 个回合` : `${formatNumber(turns)} turns`);
+  }
+  if (typeof item.toolCalls === "number" && item.toolCalls > 0) {
+    tooltipParts.push(`${formatNumber(item.toolCalls)} ${t("traj.toolsShort")}`);
+  }
+  const pillCls = isLarge ? "df-pill df-pill-accent df-run-count" : "df-pill df-run-count";
+  return `<span class="${pillCls}" title="${esc(tooltipParts.join(" · "))}">${esc(parts.join(" · "))}</span>`;
 }
 
 function showNewRuns(pane, added, doc, item, id) {
@@ -2611,8 +2652,10 @@ function renderListOnly(container, ctx) {
           }
           <span class="truncate" style="max-width:150px" title="${esc(item.origin || "")}">${esc(item.origin || "—")}</span>
           ${item.model ? `<span class="mono truncate" style="max-width:130px" title="${esc(item.model)}">${esc(item.model)}</span>` : ""}
+          ${item.toolCalls > 0 ? `<span class="mono">${formatNumber(item.toolCalls)} ${esc(t("traj.toolsShort"))}</span>` : ""}
           ${item.durationMs ? `<span class="mono">${esc(formatDuration(item.durationMs))}</span>` : ""}
           ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
+          ${item.sizeBytes >= 2 * 1024 * 1024 ? `<span class="mono">${esc(formatBytes(item.sizeBytes))}</span>` : ""}
           <span>${esc(formatRelativeTime(item.receivedAt, locale))}</span>
         </div>
         ${

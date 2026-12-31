@@ -828,3 +828,128 @@ test("Console view-trajectories: 单一定时器同步更新列表与详情计�
     "640px 下实时运行指标栏不得被永久隐藏",
   );
 });
+
+test("Console view-trajectories: 区分调度次数(runCount)与对话轮次(turnCount)，并展示工具调用数与大文件体积", async (t) => {
+  const prevDoc = (globalThis as Record<string, unknown>).document;
+  const prevWin = (globalThis as Record<string, unknown>).window;
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevHtmlEl = (globalThis as Record<string, unknown>).HTMLElement;
+  const storage = new Map<string, string>();
+  storage.set("duoflow_console_locale", "zh-CN");
+
+  Object.assign(globalThis, {
+    document: {
+      querySelector: () => null,
+      getElementById: () => null,
+      activeElement: null,
+      documentElement: { lang: "zh-CN" },
+    },
+    window: {
+      location: { pathname: "/duoflow/console", protocol: "http:", host: "127.0.0.1:8787" },
+      innerWidth: 1280,
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => void storage.set(k, String(v)),
+        removeItem: (k: string) => void storage.delete(k),
+      },
+    },
+    CSS: { escape: (s: string) => s },
+    HTMLElement: class {},
+  });
+  t.after(() => {
+    if (prevDoc === undefined) Reflect.deleteProperty(globalThis, "document");
+    else (globalThis as Record<string, unknown>).document = prevDoc;
+    if (prevWin === undefined) Reflect.deleteProperty(globalThis, "window");
+    else (globalThis as Record<string, unknown>).window = prevWin;
+    if (prevCss === undefined) Reflect.deleteProperty(globalThis, "CSS");
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+    if (prevHtmlEl === undefined) Reflect.deleteProperty(globalThis, "HTMLElement");
+    else (globalThis as Record<string, unknown>).HTMLElement = prevHtmlEl;
+  });
+
+  const asset = (name: string) =>
+    import(new URL(`../../assets/console/${name}.js`, import.meta.url).href);
+  const view = await asset("view-trajectories");
+  const { setLocale } = await asset("i18n");
+  setLocale("zh-CN");
+  t.after(() => view.resetTrajectoriesState());
+
+  const container = createFakeElement("df-view");
+  container.dataset.view = "trajectories";
+  const splitRoot = createFakeElement("tr-split-root");
+  const listEl = createFakeElement("tr-list-scroll");
+  const paneEl = createFakeElement("tr-inspector-pane");
+  const countEl = createFakeElement("tr-list-count");
+  container.registerChild("#tr-split-root", splitRoot);
+  container.registerChild("#tr-list-scroll", listEl);
+  container.registerChild("#tr-inspector-pane", paneEl);
+  container.registerChild("#tr-list-count", countEl);
+
+  const now = Date.now();
+  const ctx = {
+    trajectories: [
+      {
+        id: "conv-mega-1000",
+        title: "1000 轮工具/技能/自动压缩极限压测 (Window)",
+        origin: "window",
+        clientName: "DuoFlow Browser window",
+        outcome: "completed",
+        runCount: 4,
+        turnCount: 1012,
+        toolCalls: 2097,
+        sizeBytes: 24_552_909,
+        runSources: ["server-remote"],
+        durationMs: 320_000,
+        updatedAt: now,
+      },
+      {
+        id: "conv-multi-run-101",
+        title: "AI评估指南认知脚手架",
+        origin: "https://example.com",
+        clientName: "DuoFlow Browser",
+        outcome: "completed",
+        runCount: 101,
+        turnCount: 115,
+        toolCalls: 66,
+        sizeBytes: 980_000,
+        runSources: ["server-remote"],
+        durationMs: 12_000,
+        updatedAt: now - 10_000,
+      },
+      {
+        id: "conv-single-1",
+        title: "单次简单查询",
+        origin: "https://example.com",
+        clientName: "DuoFlow Browser",
+        outcome: "completed",
+        runCount: 1,
+        turnCount: 1,
+        toolCalls: 0,
+        sizeBytes: 12_000,
+        runSources: ["server-remote"],
+        durationMs: 1_200,
+        updatedAt: now - 20_000,
+      },
+    ],
+    liveRuns: [],
+    clients: [],
+    allClients: [],
+  };
+
+  view.renderTrajectoriesView(container, ctx, { isPoll: true });
+  const listHtml = listEl.innerHTML;
+
+  // 1. 1012 轮极限压测：高亮显示「远控 · 4 次 · 1,012 轮」、工具数「2,097 次工具」与大体积「23.4 MB」
+  assert.match(listHtml, /df-pill-accent[^>]*>远控 · 4 次 · 1,012 轮</);
+  assert.match(listHtml, /2,097 次工具/);
+  assert.match(listHtml, /23\.4 MB/);
+
+  // 2. 101 次调度 / 115 轮对话：同时清晰区分「次」与「轮」
+  assert.match(listHtml, />远控 · 101 次 · 115 轮</);
+  assert.match(listHtml, /66 次工具/);
+
+  // 3. 单次 1 轮调度：不冗余重复显示「1 轮」
+  assert.match(listHtml, />远控 · 1 次</);
+  assert.doesNotMatch(listHtml, /远控 · 1 次 · 1 轮/);
+});

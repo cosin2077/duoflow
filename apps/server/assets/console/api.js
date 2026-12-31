@@ -188,10 +188,24 @@ export const api = {
       `/remote-control/clients/${encodeURIComponent(clientId)}/conversations?limit=${encodeURIComponent(String(lim))}`,
     );
   },
-  getClientConversation: (clientId, convId) =>
-    apiRequest(
-      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}?includeToolCalls=true`,
-    ),
+  getClientConversation: (clientId, convId, opts = {}) => {
+    const qs = new URLSearchParams();
+    const includeToolCalls = opts?.includeToolCalls !== false;
+    qs.set("includeToolCalls", includeToolCalls ? "true" : "false");
+    if (typeof opts?.limit === "number" && Number.isFinite(opts.limit) && opts.limit > 0) {
+      qs.set("limit", String(Math.min(500, Math.floor(opts.limit))));
+    }
+    if (
+      typeof opts?.beforeIndex === "number" &&
+      Number.isFinite(opts.beforeIndex) &&
+      opts.beforeIndex >= 0
+    ) {
+      qs.set("beforeIndex", String(Math.floor(opts.beforeIndex)));
+    }
+    return apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}?${qs}`,
+    );
+  },
   createClientConversation: (clientId, bodyOrTitle = {}) => {
     const body =
       typeof bodyOrTitle === "string"

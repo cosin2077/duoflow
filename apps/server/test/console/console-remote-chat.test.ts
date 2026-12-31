@@ -77,6 +77,7 @@ function createFakeEl(id = "", tagName = "DIV"): FakeEl {
       "data-subtab",
       "data-attach-task",
       "data-client-id",
+      "data-cv-id",
     ];
     for (const attr of attrNames) {
       const list: FakeEl[] = [];
@@ -307,6 +308,7 @@ async function setupRemoteHarness(t: test.TestContext) {
   const origCreateTask = api.createTask;
   const origCancelTask = api.cancelTask;
   const origGetClientConv = api.getClientConversation;
+  const origListClientConvs = api.listClientConversations;
   const origListTasks = api.listTasks;
 
   consoleWs.isConnected = () => true;
@@ -356,8 +358,15 @@ async function setupRemoteHarness(t: test.TestContext) {
         clientId: string,
         convId: string,
         next: () => Promise<Record<string, unknown>>,
+        opts?: Record<string, unknown>,
       ) => Promise<Record<string, unknown>>)
     | null = null;
+  let clientConvsList: Array<Record<string, unknown>> = [];
+
+  api.listClientConversations = async () => ({
+    ok: true,
+    conversations: clientConvsList,
+  });
 
   api.createTask = async (payload: Record<string, unknown>) => {
     const runDefault = async () => {
@@ -404,14 +413,18 @@ async function setupRemoteHarness(t: test.TestContext) {
     return { ok: true, task: updated };
   };
 
-  api.getClientConversation = async (clientId: string, convId: string) => {
+  api.getClientConversation = async (
+    clientId: string,
+    convId: string,
+    opts?: Record<string, unknown>,
+  ) => {
     const runDefault = async () => ({
       ok: true,
       conversation: { id: convId, title: convId, messages: historyByConv.get(convId) ?? [] },
       messages: historyByConv.get(convId) ?? [],
     });
     if (historyInterceptor) {
-      return historyInterceptor(clientId, convId, runDefault);
+      return historyInterceptor(clientId, convId, runDefault, opts);
     }
     return runDefault();
   };
@@ -425,6 +438,7 @@ async function setupRemoteHarness(t: test.TestContext) {
     api.createTask = origCreateTask;
     api.cancelTask = origCancelTask;
     api.getClientConversation = origGetClientConv;
+    api.listClientConversations = origListClientConvs;
     api.listTasks = origListTasks;
     const restore = (key: string, prev: unknown) => {
       if (prev === undefined) Reflect.deleteProperty(globalThis, key);
@@ -542,12 +556,16 @@ async function setupRemoteHarness(t: test.TestContext) {
     ) {
       createTaskInterceptor = fn;
     },
+    setClientConvsList(list: Array<Record<string, unknown>>) {
+      clientConvsList = list;
+    },
     setHistoryInterceptor(
       fn:
         | ((
             clientId: string,
             convId: string,
             next: () => Promise<Record<string, unknown>>,
+            opts?: Record<string, unknown>,
           ) => Promise<Record<string, unknown>>)
         | null,
     ) {
@@ -1483,4 +1501,174 @@ test("Console view-remote: 会话与上下文胶囊图标区分、移动端单�
   } finally {
     win.innerWidth = prevWidth;
   }
+});
+
+test("Console view-remote: 超长会话按 beforeIndex 真实向服务端翻页加载更早消息，支持去重、错误重试与客户端会话标签页翻页", async (t) => {
+  const h = await setupRemoteHarness(t);
+  const calls: Array<{ convId: string; opts: Record<string, unknown> | undefined }> = [];
+  let failNextBeforeIndex = false;
+
+  const pageLatest = Array.from({ length: 20 }, (_, i) => ({
+    id: `m_${5588 + i}`,
+    role: i % 2 === 0 ? "user" : "assistant",
+    content: `最新页消息#${5588 + i}`,
+    timestamp: 1_767_145_000_000 + (5588 + i) * 1000,
+  }));
+  const overlapMsg = pageLatest[0];
+  assert.ok(overlapMsg);
+  const pageMiddle = [
+    ...Array.from({ length: 25 }, (_, i) => ({
+      id: `m_${5563 + i}`,
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `中间页消息#${5563 + i}`,
+      timestamp: 1_767_145_000_000 + (5563 + i) * 1000,
+    })),
+    // 故意携带一条与最新页重叠的 id，验证前端去重
+    overlapMsg,
+  ];
+  const pageOldest = Array.from({ length: 10 }, (_, i) => ({
+    id: `m_${i}`,
+    role: i % 2 === 0 ? "user" : "assistant",
+    content: `最早页消息#${i}`,
+    timestamp: 1_767_145_000_000 + i * 1000,
+  }));
+
+  h.setHistoryInterceptor(async (_clientId, convId, _next, opts) => {
+    calls.push({ convId, opts });
+    const beforeIndex = opts?.beforeIndex;
+    if (beforeIndex === undefined) {
+      return {
+        ok: true,
+        conversation: { id: convId, title: "1000 轮压测" },
+        messages: pageLatest,
+        totalMessages: 5608,
+        startIndex: 5588,
+        nextBeforeIndex: 5588,
+        hasMore: true,
+        truncated: true,
+      };
+    }
+    if (beforeIndex === 5588) {
+      if (failNextBeforeIndex) {
+        failNextBeforeIndex = false;
+        throw new Error("RPC timeout");
+      }
+      return {
+        ok: true,
+        conversation: { id: convId, title: "1000 轮压测" },
+        messages: pageMiddle,
+        totalMessages: 5608,
+        startIndex: 5563,
+        nextBeforeIndex: 5563,
+        hasMore: true,
+        truncated: false,
+      };
+    }
+    if (beforeIndex === 5563) {
+      return {
+        ok: true,
+        conversation: { id: convId, title: "1000 轮压测" },
+        messages: pageOldest,
+        totalMessages: 5608,
+        startIndex: 0,
+        nextBeforeIndex: null,
+        hasMore: false,
+        truncated: false,
+      };
+    }
+    return {
+      ok: true,
+      conversation: { id: convId, title: "1000 轮压测" },
+      messages: [],
+      totalMessages: 5608,
+      startIndex: 0,
+      nextBeforeIndex: null,
+      hasMore: false,
+      truncated: false,
+    };
+  });
+
+  // 1. 打开超长会话：即便因 192KB 字节上限仅返回 20 条（< 50），也必须渲染翻页条与总数/剩余条数
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation("conv:mega-1000", "1000 轮压测");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0]?.opts, { limit: 50 });
+  const htmlPage1 = h.getBodyHtml();
+  assert.match(htmlPage1, /id="rc-chat-earlier-bar"/);
+  assert.match(htmlPage1, /id="rc-chat-load-earlier"/);
+  assert.match(htmlPage1, /已加载 20 \/ 5,608 条/);
+  assert.match(htmlPage1, /还有 5,588 条更早消息/);
+  assert.match(htmlPage1, /最新页消息#5607/);
+
+  // 2. 模拟首次点击「加载更早消息」遇到瞬时错误：保留已加载消息并展示内联错误提示，允许重试
+  failNextBeforeIndex = true;
+  h.container.querySelector("#rc-chat-load-earlier")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  const htmlAfterErr = h.getBodyHtml();
+  assert.match(htmlAfterErr, /class="df-chat-earlier-error"[^>]*>RPC timeout</);
+  assert.match(htmlAfterErr, /最新页消息#5607/, "翻页失败后不得清空已加载消息");
+  assert.match(htmlAfterErr, /id="rc-chat-load-earlier"/, "翻页失败后仍可继续点击重试");
+
+  // 3. 重试成功：以 beforeIndex=5588 拉取中间页、自动去重重叠消息、按时间顺序前置拼接
+  h.container.querySelector("#rc-chat-load-earlier")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.deepEqual(calls[2]?.opts, { limit: 50, beforeIndex: 5588 });
+  const htmlPage2 = h.getBodyHtml();
+  assert.doesNotMatch(htmlPage2, /class="df-chat-earlier-error"/);
+  assert.match(htmlPage2, /已加载 45 \/ 5,608 条/);
+  assert.match(htmlPage2, /还有 5,563 条更早消息/);
+  assert.equal(
+    (htmlPage2.match(/<div class="df-chat-bubble-body">最新页消息#5588<\/div>/g) ?? []).length,
+    1,
+    "跨页重叠消息 id 必须去重",
+  );
+  assert.ok(
+    htmlPage2.indexOf("中间页消息#5563") < htmlPage2.indexOf("最新页消息#5588"),
+    "更早消息必须前置拼接在原有消息之前",
+  );
+
+  // 4. 再点一次加载到最早一页（hasMore=false）：隐藏翻页条并展示最早消息
+  h.container.querySelector("#rc-chat-load-earlier")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.deepEqual(calls[3]?.opts, { limit: 50, beforeIndex: 5563 });
+  const htmlPage3 = h.getBodyHtml();
+  assert.doesNotMatch(htmlPage3, /id="rc-chat-earlier-bar"/, "加载完所有页后应隐藏翻页条");
+  assert.match(htmlPage3, /最早页消息#0/);
+  assert.ok(htmlPage3.indexOf("最早页消息#0") < htmlPage3.indexOf("中间页消息#5563"));
+
+  // 5. 切到「客户端会话」子 Tab：查看同一超长会话同样支持按 beforeIndex 分页加载更早消息
+  h.setClientConvsList([
+    {
+      id: "conv:mega-1000",
+      title: "1000 轮压测",
+      messageCount: 5608,
+      updatedAt: 1_767_145_999_000,
+    },
+  ]);
+  const convsTabBtn = h.container
+    .querySelectorAll("[data-subtab]")
+    .find((el) => el.getAttribute("data-subtab") === "convs");
+  assert.ok(convsTabBtn);
+  convsTabBtn.click();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  const convRow = h.container.querySelectorAll("[data-cv-id]")[0];
+  assert.ok(convRow, "客户端会话列表应渲染会话行");
+  convRow.click();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  const cvPage1 = h.getBodyHtml();
+  assert.match(cvPage1, /id="cv-earlier-bar"/);
+  assert.match(cvPage1, /id="cv-load-earlier"/);
+  assert.match(cvPage1, /已加载 20 \/ 5,608 条/);
+
+  h.container.querySelector("#cv-load-earlier")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  const cvPage2 = h.getBodyHtml();
+  assert.match(cvPage2, /已加载 45 \/ 5,608 条/);
+  assert.match(cvPage2, /中间页消息#5563/);
+  assert.ok(cvPage2.indexOf("中间页消息#5563") < cvPage2.indexOf("最新页消息#5588"));
 });

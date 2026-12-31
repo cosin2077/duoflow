@@ -6127,9 +6127,15 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
+  padding: 4px 8px;
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+.df-chat-earlier-error {
+  color: var(--red-text);
 }
 
 .df-chat-composer-wrap {
