@@ -1476,6 +1476,271 @@ describe("RemoteControlCoordinator", () => {
     }
   });
 
+  it("streams live assistant progress without DB throttle and flushes final reasoning/content tail on model_completed", async () => {
+    const database = new DuoFlowDatabase(`remote-live-thinking-${crypto.randomUUID()}`);
+    const server = {
+      url: "https://server.example",
+      authMode: "token" as const,
+      username: "",
+      password: "",
+      token: "token",
+    };
+    const clientId = "extension-id:client-live-thinking";
+    const runId = createId("run");
+    const conversationId = createId("conversation");
+    const messageId = createId("message");
+    const run = AgentRunSchema.parse({
+      id: runId,
+      sessionId: createId("session"),
+      conversationId,
+      mode: "autonomous",
+      source: "server-remote",
+      fullAccessEnabled: true,
+      status: "running",
+      target: {
+        tabId: 7,
+        frameId: 0,
+        documentId: "doc-1",
+        url: "https://example.com/",
+      },
+      revision: 1,
+      eventSequence: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await database.runs.put(run);
+    await database.conversations.put({
+      id: conversationId,
+      title: "Live Thinking Conv",
+      currentRunId: runId,
+      messageIds: [messageId],
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    } as never);
+    // Initial persisted snapshot only has the first chunk ("User"), simulating long-conversation
+    // DB write throttling where intermediate streaming checkpoints skip IndexedDB persistence.
+    await database.messages.put({
+      id: messageId,
+      conversationId,
+      role: "assistant",
+      reasoning: "User",
+      content: "",
+      status: "streaming",
+      createdAt: 1,
+      updatedAt: 1,
+    } as never);
+
+    const task = RemoteTaskSchema.parse({
+      v: 1,
+      taskId: "live-thinking-task",
+      idempotencyKey: "live-thinking-key",
+      action: "agent.run",
+      target: {
+        clientId,
+        tabId: "7",
+        host: "example.com",
+        conversation: { mode: "id", id: conversationId },
+      },
+      input: { text: "web3的新闻", url: "" },
+      resolvedClientId: clientId,
+      resolvedTabId: "7",
+      resolvedConvId: conversationId,
+      status: "running",
+      blockedReason: "",
+      claim: null,
+      execution: {
+        id: "execution-live-thinking",
+        phase: "running",
+        origin: "https://example.com",
+        navigation: null,
+        clientId,
+        tabId: "7",
+        convId: conversationId,
+        acceptedAt: 1,
+        lastEventAt: 2,
+        lastSequence: 1,
+        lastEventHash: "hash",
+      },
+      result: "",
+      error: "",
+      createdAt: 1,
+      updatedAt: 2,
+      expiresAt: Date.now() + 60_000,
+      finishedAt: null,
+      claimToken: "claim-live-thinking",
+      executionToken: "exec-live-thinking",
+    });
+    const repository = new RemoteControlTaskRepository(database);
+    await repository.prepare(
+      { ...task, status: "claimed", executionToken: undefined },
+      runId,
+      false,
+    );
+    await repository.receive(task);
+    await repository.claimExecution(task.taskId);
+
+    const emitted: Array<{ taskId: string; token: string; delta: Record<string, unknown> }> = [];
+    let snapshotListener: ((r: typeof run, event: Record<string, unknown>) => void) | undefined;
+    const documents = new DocumentRegistry();
+    documents.registerNew({
+      tabId: 7,
+      frameId: 0,
+      documentId: "doc-1",
+      url: "https://example.com/",
+      registeredAt: 1,
+    });
+    const snapshot = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: {
+        remoteControl: {
+          enabled: true,
+          acknowledgedAt: 1,
+          clientName: "Chrome Ext",
+          connectionFingerprint: await remoteControlConnectionFingerprint(server),
+        },
+      },
+      services: { server },
+    });
+
+    const coordinator = new RemoteControlCoordinator({
+      database,
+      documents,
+      extensionId: "extension-id",
+      clientIdStorage: {
+        get: async (key) => ({ [key]: clientId }),
+        set: async () => undefined,
+      },
+      loadSettings: async () => snapshot,
+      remoteTasks: repository,
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async () => run,
+        transition: async () => run,
+        subscribeSnapshots: (listener) => {
+          snapshotListener = listener as never;
+          return () => undefined;
+        },
+      }),
+      loadWorkflow: async () => ({ recoverRun: async () => undefined }) as never,
+      tabs: {
+        create: async () => ({ id: 7 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "Example" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: (source) => new ConversationRepository(source),
+      createClient: () => ({
+        start: async () => undefined,
+        stop: () => undefined,
+        report: async () => 1,
+        release: () => undefined,
+        recoverAcceptance: async () => task,
+        heartbeat: async () => undefined,
+        pull: async () => undefined,
+        emitDelta: (taskId, token, delta) => {
+          emitted.push({ taskId, token, delta });
+        },
+      }),
+    });
+
+    try {
+      coordinator.start();
+      await vi.waitFor(() => {
+        expect(snapshotListener).toBeDefined();
+        expect(coordinator.isStarted()).toBe(true);
+      });
+
+      // 1. First streaming chunk arrives via direct onAssistantProgress
+      coordinator.forwardAssistantProgress(runId, {
+        id: messageId,
+        conversationId,
+        role: "assistant",
+        content: "",
+        reasoning: "User",
+        toolCallIds: [],
+        artifactIds: [],
+        modelArtifactIds: [],
+        artifactDescriptions: {},
+        status: "streaming",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      await vi.waitFor(() => {
+        expect(emitted.length).toBe(1);
+      });
+      expect(emitted[0]?.delta).toEqual({
+        kind: "thinking",
+        text: "User",
+        detail: { messageId },
+      });
+
+      // 2. Subsequent streaming chunk arrives in-memory even though DB still only has "User"
+      coordinator.forwardAssistantProgress(runId, {
+        id: messageId,
+        conversationId,
+        role: "assistant",
+        content: "",
+        reasoning: "User asks about Web3",
+        toolCallIds: [],
+        artifactIds: [],
+        modelArtifactIds: [],
+        artifactDescriptions: {},
+        status: "streaming",
+        createdAt: 1,
+        updatedAt: 2,
+      });
+      expect(emitted.length).toBe(2);
+      expect(emitted[1]?.delta).toEqual({
+        kind: "thinking",
+        text: " asks about Web3",
+        detail: { messageId },
+      });
+
+      // 3. Stale transcript_updated reading older DB snapshot ("User") must not re-emit
+      snapshotListener?.(run, {
+        id: createId("event"),
+        runId,
+        sequence: 2,
+        type: "transcript_updated",
+        payload: { streamingCheckpoint: true, messageId },
+        createdAt: 2,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(emitted.length).toBe(2);
+
+      // 4. Turn finishes and persists final reasoning tail + content; model_completed flushes both
+      await database.messages.update(messageId, {
+        reasoning: "User asks about Web3 news. Let me search.",
+        content: "正在补齐结果：",
+        status: "complete",
+      });
+      snapshotListener?.(run, {
+        id: createId("event"),
+        runId,
+        sequence: 3,
+        type: "model_completed",
+        payload: { messageId, durationMs: 320 },
+        createdAt: 3,
+      });
+      await vi.waitFor(() => {
+        expect(emitted.length).toBe(4);
+      });
+      expect(emitted[2]?.delta).toEqual({
+        kind: "thinking",
+        text: " news. Let me search.",
+        detail: { messageId },
+      });
+      expect(emitted[3]?.delta).toEqual({
+        kind: "text",
+        text: "正在补齐结果：",
+        detail: { messageId },
+      });
+    } finally {
+      database.close();
+    }
+  });
+
   it("bounds conversations.get RPC response within the WebSocket payload budget", async () => {
     const database = new DuoFlowDatabase(`remote-rpc-bound-${crypto.randomUUID()}`);
     const conversationId = createId("conversation");

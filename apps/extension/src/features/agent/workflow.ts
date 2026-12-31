@@ -5015,6 +5015,7 @@ export class AgentWorkflow {
           runId,
           "model_completed",
           {
+            messageId: checkpoint.message.id,
             ...(checkpointUsage === undefined ? {} : { usage: checkpointUsage }),
             durationMs: checkpoint.durationMs,
           },

@@ -3656,6 +3656,7 @@ export default defineBackground(() => {
     ([ready, recorder]) =>
       new AgentWorkflow({
         onAssistantProgress(runId, message) {
+          remoteControlCoordinator?.forwardAssistantProgress(runId, message);
           for (const [port, stream] of progressPorts) {
             if (stream.id !== runId) continue;
             try {

@@ -352,7 +352,7 @@ export function createRemoteWsGateway(options: RemoteWsGatewayOptions): RemoteWs
     });
 
     const unsubscribe = tenant.remote.subscribe((event) => {
-      if (!conn.clientId) return;
+      if (!conn.clientId || event.type === "clients.changed") return;
       const matchesConnClient =
         !event.task.resolvedClientId || event.task.resolvedClientId === conn.clientId;
       if (
