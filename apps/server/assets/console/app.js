@@ -64,7 +64,7 @@ import {
   setTrajectoryFilters,
   stepTrajectorySelection,
 } from "./view-trajectories.js";
-import { consoleWs } from "./ws-client.js";
+import { applyLiveRunsEvent, consoleWs, createTrajectoryWsTracker } from "./ws-client.js";
 
 const appEl = document.getElementById("app");
 const logoHref =
@@ -105,8 +105,18 @@ const store = {
 let pollTimer = null;
 let syncLabelTimer = null;
 let wsUnsubs = [];
+let liveRunsUnsub = null;
+let liveRunsTopic = "";
+let wsClientsSeq = 0;
+let wsOverviewSeq = 0;
+let trajWriteSeq = 0;
+let overviewWriteSeq = 0;
+let clientsWriteSeq = 0;
+let initialHttpStarted = false;
+let wsCalibratedForConn = false;
 let wsClientsRefreshTimer = null;
 let wsOverviewRefreshTimer = null;
+const trajectoryWsTracker = createTrajectoryWsTracker();
 let shellMounted = false;
 let loginMounted = false;
 let pendingLoginLocaleRebuild = false;
@@ -420,12 +430,68 @@ function startPolling() {
   }, 5000);
 }
 
-function sortLiveRuns(items) {
-  return [...items].sort((a, b) => {
-    const aRunning = a?.status === "running" ? 1 : 0;
-    const bRunning = b?.status === "running" ? 1 : 0;
-    if (aRunning !== bRunning) return bRunning - aRunning;
-    return Number(b?.startedAt || 0) - Number(a?.startedAt || 0);
+function clearLiveRunsState({ notifyView = true } = {}) {
+  if (liveRunsUnsub) {
+    try {
+      liveRunsUnsub();
+    } catch {
+      // ignore
+    }
+    liveRunsUnsub = null;
+  }
+  liveRunsTopic = "";
+  const hadRuns = store.liveRuns.length > 0;
+  store.liveRuns = [];
+  if (notifyView && shellMounted) {
+    if (hadRuns) patchShellBadges();
+    if (store.view === "trajectories") {
+      if (hadRuns) {
+        handleLiveRunEventFromWs({ kind: "disconnected" }, buildViewCtx());
+      } else {
+        closeLiveRunSubscription();
+      }
+    }
+  }
+}
+
+function syncLiveRunsSubscription() {
+  const isVisible = typeof document === "undefined" || document.visibilityState !== "hidden";
+  const shouldWatch =
+    Boolean(store.auth?.authenticated) &&
+    store.view === "trajectories" &&
+    isVisible &&
+    consoleWs.isConnected() &&
+    consoleWs.hasReceivedWelcome();
+  if (!shouldWatch) {
+    clearLiveRunsState({ notifyView: true });
+    return;
+  }
+  const desiredTopic = consoleWs.hasCapability("live-runs:status")
+    ? "live-runs:status"
+    : "live-runs";
+  if (liveRunsUnsub && liveRunsTopic === desiredTopic) return;
+  if (liveRunsUnsub) {
+    try {
+      liveRunsUnsub();
+    } catch {
+      // ignore
+    }
+    liveRunsUnsub = null;
+  }
+  const gen = authGeneration;
+  liveRunsTopic = desiredTopic;
+  liveRunsUnsub = consoleWs.subscribe(desiredTopic, (ev) => {
+    if (gen !== authGeneration || !store.auth?.authenticated) return;
+    if (!consoleWs.isConnected() || store.view !== "trajectories") return;
+    const applied = applyLiveRunsEvent(store.liveRuns, ev);
+    if (!applied.changed) return;
+    store.liveRuns = applied.items;
+    if (shellMounted) {
+      patchShellBadges();
+      if (store.view === "trajectories") {
+        handleLiveRunEventFromWs(ev, buildViewCtx());
+      }
+    }
   });
 }
 
@@ -435,6 +501,10 @@ function scheduleClientsRefreshFromWs() {
     wsClientsRefreshTimer = null;
     if (!store.auth?.authenticated) return;
     const gen = authGeneration;
+    const reqClientsSeq = wsClientsSeq;
+    const reqOverviewSeq = wsOverviewSeq;
+    const ovGen = ++overviewWriteSeq;
+    const cliGen = ++clientsWriteSeq;
     void Promise.allSettled([
       api.overview(),
       api.listConsoleClients(),
@@ -442,11 +512,14 @@ function scheduleClientsRefreshFromWs() {
     ]).then(([ovRes, cliRes]) => {
       if (gen !== authGeneration || !store.auth?.authenticated) return;
       let changed = false;
-      if (ovRes.status === "fulfilled") {
+      if (ovRes.status === "fulfilled" && ovGen === overviewWriteSeq) {
         store.overview = ovRes.value;
         changed = true;
+        if (wsOverviewSeq > reqOverviewSeq) {
+          scheduleOverviewRefreshFromWs();
+        }
       }
-      if (cliRes.status === "fulfilled") {
+      if (cliRes.status === "fulfilled" && cliGen === clientsWriteSeq) {
         const rawClients = Array.isArray(cliRes.value?.clients)
           ? cliRes.value.clients.filter((c) => c && typeof c === "object")
           : [];
@@ -469,6 +542,9 @@ function scheduleClientsRefreshFromWs() {
           renderCurrentView({ isPoll: true, animate: false });
         }
       }
+      if (wsClientsSeq > reqClientsSeq) {
+        scheduleClientsRefreshFromWs();
+      }
     });
   }, 200);
 }
@@ -479,16 +555,22 @@ function scheduleOverviewRefreshFromWs() {
     wsOverviewRefreshTimer = null;
     if (!store.auth?.authenticated) return;
     const gen = authGeneration;
+    const reqOverviewSeq = wsOverviewSeq;
+    const ovGen = ++overviewWriteSeq;
     void api
       .overview()
       .then((ov) => {
         if (gen !== authGeneration || !store.auth?.authenticated) return;
+        if (ovGen !== overviewWriteSeq) return;
         store.overview = ov;
         store.lastSyncedAt = Date.now();
         patchShellBadges();
         patchSyncFreshness();
         if (store.view === "overview") {
           renderCurrentView({ isPoll: true, animate: false });
+        }
+        if (wsOverviewSeq > reqOverviewSeq) {
+          scheduleOverviewRefreshFromWs();
         }
       })
       .catch(() => undefined);
@@ -504,6 +586,7 @@ function stopRealtimeSession() {
     clearTimeout(wsOverviewRefreshTimer);
     wsOverviewRefreshTimer = null;
   }
+  clearLiveRunsState({ notifyView: false });
   for (const unsub of wsUnsubs) {
     try {
       unsub();
@@ -515,6 +598,14 @@ function stopRealtimeSession() {
   consoleWs.disconnect();
   store.wsStatus = "offline";
   store.liveRuns = [];
+  wsClientsSeq = 0;
+  wsOverviewSeq = 0;
+  trajWriteSeq += 1;
+  overviewWriteSeq += 1;
+  clientsWriteSeq += 1;
+  initialHttpStarted = false;
+  wsCalibratedForConn = false;
+  trajectoryWsTracker.reset();
 }
 
 function startRealtimeSession() {
@@ -522,13 +613,35 @@ function startRealtimeSession() {
   const gen = authGeneration;
 
   wsUnsubs.push(
-    consoleWs.onStatusChange((status, meta) => {
+    consoleWs.onStatusChange((status) => {
       if (gen !== authGeneration || !store.auth?.authenticated) return;
       store.wsStatus = status;
       startPolling();
+      if (status !== "connected") {
+        wsCalibratedForConn = false;
+        clearLiveRunsState({ notifyView: true });
+      }
       if (shellMounted) patchSyncFreshness();
-      if (status === "connected" && meta?.isReconnect) {
-        void refreshLiveData(false);
+    }),
+  );
+
+  wsUnsubs.push(
+    consoleWs.onWelcome(() => {
+      if (gen !== authGeneration || !store.auth?.authenticated) return;
+      syncLiveRunsSubscription();
+    }),
+  );
+
+  wsUnsubs.push(
+    consoleWs.onSubscribed(({ isReconnect }) => {
+      if (gen !== authGeneration || !store.auth?.authenticated) return;
+      if (wsCalibratedForConn) return;
+      wsCalibratedForConn = true;
+      // Calibrate only AFTER server confirms core topic subscriptions. If the initial HTTP load
+      // already started (possibly reading a pre-WS snapshot) or this is a reconnect, force a fresh
+      // snapshot to close any event gap between HTTP read and WS subscribe.
+      if (isReconnect || initialHttpStarted) {
+        void refreshLiveData(false, { force: true });
       }
     }),
   );
@@ -536,6 +649,8 @@ function startRealtimeSession() {
   wsUnsubs.push(
     consoleWs.subscribe("clients", () => {
       if (gen !== authGeneration || !store.auth?.authenticated) return;
+      wsClientsSeq += 1;
+      wsOverviewSeq += 1;
       scheduleClientsRefreshFromWs();
     }),
   );
@@ -547,6 +662,7 @@ function startRealtimeSession() {
         ev?.task &&
         (ev.kind === "created" || ev.kind === "updated" || ev.kind === "cancel_requested")
       ) {
+        wsOverviewSeq += 1;
         applyTaskUpdateFromWs(ev.task);
         store.lastSyncedAt = Date.now();
         scheduleOverviewRefreshFromWs();
@@ -561,7 +677,9 @@ function startRealtimeSession() {
     consoleWs.subscribe("trajectories", (ev) => {
       if (gen !== authGeneration || !store.auth?.authenticated) return;
       if (ev?.kind === "upserted" && ev.item) {
+        wsOverviewSeq += 1;
         const item = ev.item;
+        trajectoryWsTracker.recordUpsert(item);
         const prevLen = store.trajectories.length;
         const existed = store.trajectories.some((it) => it.id === item.id);
         const nextList = [item, ...store.trajectories.filter((it) => it.id !== item.id)]
@@ -594,6 +712,8 @@ function startRealtimeSession() {
           }
         }
       } else if (ev?.kind === "deleted" && ev.id) {
+        wsOverviewSeq += 1;
+        trajectoryWsTracker.recordDelete(ev.id);
         const before = store.trajectories.length;
         store.trajectories = store.trajectories.filter((it) => it.id !== ev.id);
         if (
@@ -616,29 +736,14 @@ function startRealtimeSession() {
     }),
   );
 
-  wsUnsubs.push(
-    consoleWs.subscribe("live-runs", (ev) => {
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    const onVisibility = () => {
       if (gen !== authGeneration || !store.auth?.authenticated) return;
-      if (ev?.kind === "snapshot") {
-        store.liveRuns = sortLiveRuns(Array.isArray(ev.items) ? ev.items : []);
-      } else if (ev?.kind === "updated" && ev.run) {
-        store.liveRuns = sortLiveRuns([
-          ev.run,
-          ...store.liveRuns.filter((r) => r.runId !== ev.run.runId),
-        ]);
-      } else if (ev?.kind === "removed" && ev.runId) {
-        store.liveRuns = store.liveRuns.filter((r) => r.runId !== ev.runId);
-      } else {
-        return;
-      }
-      if (shellMounted) {
-        patchShellBadges();
-        if (store.view === "trajectories") {
-          handleLiveRunEventFromWs(ev, buildViewCtx());
-        }
-      }
-    }),
-  );
+      syncLiveRunsSubscription();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    wsUnsubs.push(() => document.removeEventListener("visibilitychange", onVisibility));
+  }
 
   consoleWs.connect();
 }
@@ -708,11 +813,18 @@ function computeDataSignature(overview, clients, trajectories) {
   }
 }
 
-async function refreshLiveData(manual = true) {
+async function refreshLiveData(manual = true, { force = false } = {}) {
   if (!store.auth?.authenticated) return;
-  if (!manual && pollInFlight) return;
+  if (!manual && !force && pollInFlight) return;
   const gen = authGeneration;
   const seq = ++refreshSeq;
+  initialHttpStarted = true;
+  const reqTrajSeq = trajectoryWsTracker.snapshotSeq();
+  const reqClientsSeq = wsClientsSeq;
+  const reqOverviewSeq = wsOverviewSeq;
+  const trajGen = ++trajWriteSeq;
+  const ovGen = ++overviewWriteSeq;
+  const cliGen = ++clientsWriteSeq;
   pollInFlight = true;
   const startedAt = Date.now();
   if (manual) setRefreshingState(true);
@@ -733,7 +845,12 @@ async function refreshLiveData(manual = true) {
     let saw401 = false;
 
     if (ovRes.status === "fulfilled") {
-      store.overview = ovRes.value;
+      if (ovGen === overviewWriteSeq) {
+        store.overview = ovRes.value;
+        if (wsOverviewSeq > reqOverviewSeq) {
+          scheduleOverviewRefreshFromWs();
+        }
+      }
       anyFulfilled = true;
     } else {
       if (ovRes.reason?.status === 401) saw401 = true;
@@ -741,11 +858,16 @@ async function refreshLiveData(manual = true) {
     }
 
     if (cliRes.status === "fulfilled") {
-      const rawClients = Array.isArray(cliRes.value?.clients)
-        ? cliRes.value.clients.filter((c) => c && typeof c === "object")
-        : [];
-      store.allClients = rawClients;
-      store.clients = rawClients.filter((c) => !c.archived);
+      if (cliGen === clientsWriteSeq) {
+        const rawClients = Array.isArray(cliRes.value?.clients)
+          ? cliRes.value.clients.filter((c) => c && typeof c === "object")
+          : [];
+        store.allClients = rawClients;
+        store.clients = rawClients.filter((c) => !c.archived);
+        if (wsClientsSeq > reqClientsSeq) {
+          scheduleClientsRefreshFromWs();
+        }
+      }
       anyFulfilled = true;
     } else {
       if (cliRes.reason?.status === 401) saw401 = true;
@@ -753,9 +875,16 @@ async function refreshLiveData(manual = true) {
     }
 
     if (trajRes.status === "fulfilled") {
-      store.trajectories = Array.isArray(trajRes.value?.items)
-        ? trajRes.value.items.filter((it) => it && typeof it === "object")
-        : [];
+      if (trajGen === trajWriteSeq) {
+        const fetchedTrajectories = Array.isArray(trajRes.value?.items)
+          ? trajRes.value.items.filter((it) => it && typeof it === "object")
+          : [];
+        store.trajectories = trajectoryWsTracker.mergeHttpList(
+          fetchedTrajectories,
+          reqTrajSeq,
+          500,
+        );
+      }
       anyFulfilled = true;
     } else {
       if (trajRes.reason?.status === 401) saw401 = true;
@@ -813,16 +942,32 @@ async function refreshLiveData(manual = true) {
 
 async function reloadTrajectories() {
   const gen = authGeneration;
+  const reqTrajSeq = trajectoryWsTracker.snapshotSeq();
+  const reqOverviewSeq = wsOverviewSeq;
+  const trajGen = ++trajWriteSeq;
+  const ovGen = ++overviewWriteSeq;
   try {
     const [overview, trajRes] = await Promise.all([
       api.overview(),
       api.listTrajectories({ limit: 500 }),
     ]);
     if (gen !== authGeneration || !store.auth?.authenticated) return;
-    store.overview = overview;
-    store.trajectories = Array.isArray(trajRes.items)
-      ? trajRes.items.filter((it) => it && typeof it === "object")
-      : [];
+    let updated = false;
+    if (ovGen === overviewWriteSeq) {
+      store.overview = overview;
+      updated = true;
+      if (wsOverviewSeq > reqOverviewSeq) {
+        scheduleOverviewRefreshFromWs();
+      }
+    }
+    if (trajGen === trajWriteSeq) {
+      const fetched = Array.isArray(trajRes.items)
+        ? trajRes.items.filter((it) => it && typeof it === "object")
+        : [];
+      store.trajectories = trajectoryWsTracker.mergeHttpList(fetched, reqTrajSeq, 500);
+      updated = true;
+    }
+    if (!updated) return;
     store.lastDataSignature = computeDataSignature(
       store.overview,
       store.allClients,
@@ -952,6 +1097,7 @@ function navigate(nextView, opts = {}) {
     selectTaskScope(opts.taskScope);
   store.traceId = nextView === "collaboration" ? opts.taskScope?.task || "" : "";
   store.view = nextView;
+  syncLiveRunsSubscription();
   setNavOpen(false);
 
   if (opts.clientId) selectRemoteClient(opts.clientId);
@@ -1004,6 +1150,7 @@ function resetAuthenticatedSessionState({ loginError = "", loginErrorKey = "" } 
   stopPolling();
   stopRealtimeSession();
   closeRemoteStream();
+  closeEvalJobStream();
   closeLiveRunSubscription();
   closeCommandPalette(false);
   closeShortcutsModal(false);
@@ -1633,6 +1780,7 @@ function bindShellEvents() {
     stopPolling();
     stopRealtimeSession();
     closeRemoteStream();
+    closeEvalJobStream();
     closeLiveRunSubscription();
     try {
       await api.logout();
@@ -1804,6 +1952,8 @@ function buildViewCtx() {
     refreshSilently: () => refreshLiveData(false),
     reloadTrajectories,
     removeTrajectoryLocally: (id) => {
+      wsOverviewSeq += 1;
+      trajectoryWsTracker.recordDelete(id);
       store.trajectories = store.trajectories.filter((item) => item.id !== id);
       if (store.overview?.trajectories && typeof store.overview.trajectories.total === "number") {
         store.overview.trajectories.total = Math.max(0, store.overview.trajectories.total - 1);
