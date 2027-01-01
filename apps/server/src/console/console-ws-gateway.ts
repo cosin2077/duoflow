@@ -9,7 +9,7 @@ import type { ConsoleSessionStore } from "../auth/console-session.js";
 import type { PublicEvalJob } from "../evals/job-store.js";
 import type { TenantModules } from "../http/route-context.js";
 import { SERVER_VERSION } from "../version.js";
-import type { ConsoleBusEvent } from "./console-events.js";
+import { type ConsoleBusEvent, toLiveRunStatusSummary } from "./console-events.js";
 
 const DEFAULT_HEARTBEAT_MS = 20_000;
 const DEFAULT_ZOMBIE_TIMEOUT_MS = 45_000;
@@ -31,6 +31,7 @@ const TopicSchema = z
       topic === "trajectories" ||
       topic === "evals" ||
       topic === "live-runs" ||
+      topic === "live-runs:status" ||
       topic.startsWith("task:") ||
       topic.startsWith("eval:") ||
       topic.startsWith("live-run:"),
@@ -94,8 +95,10 @@ interface ActiveConsoleSocket {
   watchingLive: boolean;
 }
 
+const CONSOLE_WS_CAPABILITIES = ["live-runs:status"] as const;
+
 function isLiveTopic(topic: string): boolean {
-  return topic === "live-runs" || topic.startsWith("live-run:");
+  return topic === "live-runs" || topic === "live-runs:status" || topic.startsWith("live-run:");
 }
 
 function normalizeOrigin(raw: string | undefined): string | null {
@@ -395,6 +398,14 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             data: { kind: "updated", run: event.run },
           });
         }
+        if (event.statusChanged && conn.topics.has("live-runs:status")) {
+          sendJson(conn.socket, {
+            type: "event",
+            topic: "live-runs:status",
+            ts: event.ts,
+            data: { kind: "updated", run: toLiveRunStatusSummary(event.run) },
+          });
+        }
         const runTopic = `live-run:${event.run.runId}`;
         if (conn.topics.has(runTopic)) {
           sendJson(conn.socket, {
@@ -422,6 +433,14 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
           sendJson(conn.socket, {
             type: "event",
             topic: "live-runs",
+            ts: event.ts,
+            data: removedData,
+          });
+        }
+        if (conn.topics.has("live-runs:status")) {
+          sendJson(conn.socket, {
+            type: "event",
+            topic: "live-runs:status",
             ts: event.ts,
             data: removedData,
           });
@@ -481,6 +500,7 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       heartbeatMs,
       serverVersion: SERVER_VERSION,
       username: user.username,
+      capabilities: [...CONSOLE_WS_CAPABILITIES],
     });
 
     socket.on("message", (raw) => {
@@ -522,6 +542,14 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             topic: "live-runs",
             ts: now(),
             data: { kind: "snapshot", items: tenant.consoleEvents.listLiveRuns() },
+          });
+        }
+        if (newlyAdded.includes("live-runs:status")) {
+          sendJson(socket, {
+            type: "event",
+            topic: "live-runs:status",
+            ts: now(),
+            data: { kind: "snapshot", items: tenant.consoleEvents.listActiveLiveRunStatuses() },
           });
         }
         for (const topic of newlyAdded) {

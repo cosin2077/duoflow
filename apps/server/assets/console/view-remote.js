@@ -169,11 +169,15 @@ const state = {
   streamStartedAt: 0,
   streamEndedAt: 0,
   streamClock: null,
+  streamRetryTimer: null,
+  streamSessionSeq: 0,
   streamTaskId: null,
   eventSource: null,
   wsTaskUnsub: null,
   wsStatusUnsub: null,
   streamRaf: null,
+  wsTaskSeq: 0,
+  wsRecentTasks: new Map(),
   taskClient: "",
   taskQuery: "",
   tasks: [],
@@ -285,6 +289,8 @@ export function resetRemoteState() {
     clearTimeout(state.wsTasksRefreshTimer);
     state.wsTasksRefreshTimer = null;
   }
+  state.wsTaskSeq = 0;
+  state.wsRecentTasks.clear();
   state.activeTaskOnTerminal = null;
   state.activeTaskTerminalHandledId = null;
   state.stopConfirmTaskId = null;
@@ -916,6 +922,7 @@ function hasActiveRemoteStream() {
 }
 
 export function closeRemoteStream() {
+  state.streamSessionSeq += 1;
   if (state.streamRaf) {
     cancelAnimationFrame(state.streamRaf);
     state.streamRaf = null;
@@ -923,6 +930,10 @@ export function closeRemoteStream() {
   if (state.streamClock) {
     clearInterval(state.streamClock);
     state.streamClock = null;
+  }
+  if (state.streamRetryTimer) {
+    clearTimeout(state.streamRetryTimer);
+    state.streamRetryTimer = null;
   }
   if (state.eventSource) {
     try {
@@ -954,6 +965,10 @@ export function closeRemoteStream() {
   }
   state.streamStatus = "closed";
   if (!state.lastContainer?.isConnected) {
+    if (state.wsTasksRefreshTimer) {
+      clearTimeout(state.wsTasksRefreshTimer);
+      state.wsTasksRefreshTimer = null;
+    }
     releaseTasksDrawerTrap();
     state.recentTasksOpen = false;
   }
@@ -1460,6 +1475,8 @@ function patchStreamDom() {
 
 export function getRemoteStreamSnapshot() {
   return {
+    status: state.streamStatus,
+    taskId: state.streamTaskId,
     text: state.streamText,
     reasoning: state.streamReasoning,
     steps: state.streamSteps.map((s) => ({ ...s })),
@@ -1713,20 +1730,29 @@ function scheduleStreamPatch() {
   });
 }
 
-async function reconcileTaskAfterStreamClose(taskId, onTerminal) {
+async function reconcileTaskAfterStreamClose(taskId, onTerminal, expectedSessionSeq) {
   let unauthorized = false;
+  let reconciledTask = null;
   try {
     const res = await api.getTask(taskId);
+    if (expectedSessionSeq !== undefined && state.streamSessionSeq !== expectedSessionSeq) return;
     const fetched = res?.task || (res?.taskId ? res : null);
     if (fetched) {
+      reconciledTask = fetched;
       upsertTask(fetched);
       if (state.activeTask?.taskId === taskId) {
-        state.activeTask = fetched;
-        syncActiveTaskToChat(fetched);
+        if (!isStaleTaskUpdate(state.activeTask, fetched)) {
+          state.activeTask = fetched;
+          syncActiveTaskToChat(fetched);
+        }
+        if (finalizeActiveTaskIfTerminal(state.activeTask)) {
+          return;
+        }
         patchStreamDom();
       }
     }
   } catch (err) {
+    if (expectedSessionSeq !== undefined && state.streamSessionSeq !== expectedSessionSeq) return;
     if (err?.status === 401) {
       unauthorized = true;
     } else {
@@ -1738,9 +1764,52 @@ async function reconcileTaskAfterStreamClose(taskId, onTerminal) {
       }
       showToast(msg, "error");
     }
-  } finally {
-    if (!unauthorized) onTerminal?.();
   }
+  if (unauthorized) return;
+  if (expectedSessionSeq !== undefined && state.streamSessionSeq !== expectedSessionSeq) return;
+  const latest = state.activeTask?.taskId === taskId ? state.activeTask : reconciledTask;
+  if (latest && isTaskActive(latest)) {
+    // Task is still active after SSE/WS stream dropped; schedule a safe re-attach instead of
+    // falsely firing onTerminal while work is still running.
+    if (
+      state.lastContainer?.isConnected &&
+      state.lastContainer.dataset.view === "remote" &&
+      !state.streamRetryTimer
+    ) {
+      state.streamStatus = "reconnecting";
+      scheduleStreamPatch();
+      state.streamRetryTimer = setTimeout(() => {
+        state.streamRetryTimer = null;
+        if (
+          state.streamSessionSeq === expectedSessionSeq &&
+          state.activeTask?.taskId === taskId &&
+          isTaskActive(state.activeTask) &&
+          state.lastContainer?.isConnected &&
+          state.lastContainer.dataset.view === "remote"
+        ) {
+          attachTaskStream(taskId, onTerminal);
+        }
+      }, 1500);
+    }
+    return;
+  }
+  if (latest && finalizeActiveTaskIfTerminal(latest)) return;
+  if (state.activeTaskTerminalHandledId !== taskId) {
+    state.activeTaskTerminalHandledId = taskId;
+    state.activeTaskOnTerminal = null;
+    onTerminal?.(latest || state.activeTask);
+  }
+}
+
+function isSameTaskSnapshot(a, b) {
+  if (!a || !b || a.taskId !== b.taskId) return false;
+  return (
+    a.status === b.status &&
+    Number(a.updatedAt || 0) === Number(b.updatedAt || 0) &&
+    (a.finishedAt ?? null) === (b.finishedAt ?? null) &&
+    (a.error ?? null) === (b.error ?? null) &&
+    Boolean(a.result) === Boolean(b.result)
+  );
 }
 
 function isStaleTaskUpdate(current, incoming) {
@@ -1748,6 +1817,7 @@ function isStaleTaskUpdate(current, incoming) {
   const currentTerminal = current.finishedAt != null || TERMINAL_STATUSES.has(current.status);
   const incomingTerminal = incoming.finishedAt != null || TERMINAL_STATUSES.has(incoming.status);
   if (currentTerminal && !incomingTerminal) return true;
+  if (!currentTerminal && incomingTerminal) return false;
   const curUpdated = Number(current.updatedAt || 0);
   const incUpdated = Number(incoming.updatedAt || 0);
   if (curUpdated > 0 && incUpdated > 0 && incUpdated < curUpdated) return true;
@@ -1781,6 +1851,10 @@ function finalizeActiveTaskIfTerminal(task) {
 function applyActiveTaskFrame(task) {
   if (!task?.taskId) return;
   if (isStaleTaskUpdate(state.activeTask, task)) return;
+  const isTerminal = task.finishedAt != null || TERMINAL_STATUSES.has(task.status);
+  if (!isTerminal && state.streamStatus === "live" && isSameTaskSnapshot(state.activeTask, task)) {
+    return;
+  }
   state.activeTask = task;
   syncActiveTaskToChat(task);
   if (finalizeActiveTaskIfTerminal(task)) return;
@@ -1809,6 +1883,7 @@ function attachTaskStream(taskId, onTerminal) {
     return;
   }
   closeRemoteStream();
+  const sessionSeq = state.streamSessionSeq;
   state.streamTaskId = taskId;
   state.activeTaskOnTerminal = typeof onTerminal === "function" ? onTerminal : null;
   state.activeTaskTerminalHandledId = null;
@@ -1863,18 +1938,30 @@ function attachTaskStream(taskId, onTerminal) {
   };
 
   const attachEventSource = () => {
-    if (state.streamStatus === "closed" || state.eventSource) return;
+    if (
+      state.streamStatus === "closed" ||
+      state.eventSource ||
+      state.streamSessionSeq !== sessionSeq
+    ) {
+      return;
+    }
+    if (typeof EventSource !== "function") {
+      closeRemoteStream();
+      patchStreamDom();
+      void reconcileTaskAfterStreamClose(taskId, onTerminal, state.streamSessionSeq);
+      return;
+    }
     const es = api.openTaskStream(taskId);
     state.eventSource = es;
 
     es.onopen = () => {
-      if (state.eventSource !== es) return;
+      if (state.eventSource !== es || state.streamSessionSeq !== sessionSeq) return;
       state.streamStatus = "live";
       scheduleStreamPatch();
     };
 
     es.addEventListener("task", (e) => {
-      if (state.eventSource !== es) return;
+      if (state.eventSource !== es || state.streamSessionSeq !== sessionSeq) return;
       try {
         const data = JSON.parse(e.data);
         const task = data?.task || (data?.taskId ? data : null);
@@ -1885,7 +1972,7 @@ function attachTaskStream(taskId, onTerminal) {
     });
 
     es.addEventListener("delta", (e) => {
-      if (state.eventSource !== es) return;
+      if (state.eventSource !== es || state.streamSessionSeq !== sessionSeq) return;
       try {
         const data = JSON.parse(e.data);
         handleDeltaFrame(data?.delta || data || {});
@@ -1895,22 +1982,45 @@ function attachTaskStream(taskId, onTerminal) {
     });
 
     es.addEventListener("done", () => {
-      if (state.eventSource !== es) return;
+      if (state.eventSource !== es || state.streamSessionSeq !== sessionSeq) return;
       closeRemoteStream();
       patchStreamDom();
       if (state.activeTask?.taskId === taskId && isTaskActive(state.activeTask)) {
-        void reconcileTaskAfterStreamClose(taskId, () => onTerminal?.(state.activeTask));
+        void reconcileTaskAfterStreamClose(taskId, onTerminal, state.streamSessionSeq);
+      } else if (state.activeTask?.taskId === taskId) {
+        finalizeActiveTaskIfTerminal(state.activeTask);
       } else {
         onTerminal?.(state.activeTask);
       }
     });
 
     es.onerror = () => {
-      if (state.eventSource !== es || state.streamStatus === "closed") return;
+      if (
+        state.eventSource !== es ||
+        state.streamStatus === "closed" ||
+        state.streamSessionSeq !== sessionSeq
+      ) {
+        return;
+      }
+      if (state.activeTask?.taskId === taskId && !isTaskActive(state.activeTask)) {
+        finalizeActiveTaskIfTerminal(state.activeTask);
+        return;
+      }
       if (es.readyState === EventSource.CLOSED) {
         closeRemoteStream();
         patchStreamDom();
-        void reconcileTaskAfterStreamClose(taskId, () => onTerminal?.(state.activeTask));
+        void reconcileTaskAfterStreamClose(taskId, onTerminal, state.streamSessionSeq);
+        return;
+      }
+      if (consoleWs.isConnected()) {
+        // Shared WS is back while SSE is retrying: switch back cleanly to WS (server sends task snapshot).
+        try {
+          es.close();
+        } catch {
+          // ignore
+        }
+        state.eventSource = null;
+        attachWsTaskStream();
         return;
       }
       state.streamStatus = "reconnecting";
@@ -1918,10 +2028,17 @@ function attachTaskStream(taskId, onTerminal) {
     };
   };
 
-  if (consoleWs.isConnected()) {
+  const attachWsTaskStream = () => {
+    if (
+      state.streamStatus === "closed" ||
+      state.wsTaskUnsub ||
+      state.streamSessionSeq !== sessionSeq
+    ) {
+      return;
+    }
     const topic = `task:${taskId}`;
     state.wsTaskUnsub = consoleWs.subscribe(topic, (ev) => {
-      if (state.streamStatus === "closed") return;
+      if (state.streamStatus === "closed" || state.streamSessionSeq !== sessionSeq) return;
       if (ev?.kind === "task" && ev.task) {
         handleTaskFrame(ev.task);
       } else if (ev?.kind === "delta" && ev.delta) {
@@ -1929,9 +2046,9 @@ function attachTaskStream(taskId, onTerminal) {
       }
     });
     state.wsStatusUnsub = consoleWs.onStatusChange((status) => {
-      if (state.streamStatus === "closed") return;
+      if (state.streamStatus === "closed" || state.streamSessionSeq !== sessionSeq) return;
       if (status !== "connected") {
-        // WS disconnected mid-task: cleanly fall back to SSE and reconcile once.
+        // WS disconnected mid-task: cleanly fall back to SSE and converge if terminal during handoff.
         if (state.wsTaskUnsub) {
           state.wsTaskUnsub();
           state.wsTaskUnsub = null;
@@ -1945,6 +2062,10 @@ function attachTaskStream(taskId, onTerminal) {
         attachEventSource();
       }
     });
+  };
+
+  if (consoleWs.isConnected()) {
+    attachWsTaskStream();
     return;
   }
 
@@ -1953,6 +2074,17 @@ function attachTaskStream(taskId, onTerminal) {
 
 export function applyTaskUpdateFromWs(task) {
   if (!task?.taskId) return;
+  state.wsTaskSeq += 1;
+  const existingTracked = state.wsRecentTasks.get(task.taskId)?.task;
+  if (!existingTracked || !isStaleTaskUpdate(existingTracked, task)) {
+    state.wsRecentTasks.delete(task.taskId);
+    state.wsRecentTasks.set(task.taskId, { task, seq: state.wsTaskSeq });
+    while (state.wsRecentTasks.size > 100) {
+      const oldest = state.wsRecentTasks.keys().next().value;
+      if (oldest === undefined) break;
+      state.wsRecentTasks.delete(oldest);
+    }
+  }
   const updatedInPlace = upsertTaskInPlace(task);
   for (const turn of state.chatLocalTurns) {
     if (!Array.isArray(turn.steers)) continue;
@@ -1980,6 +2112,7 @@ function upsertTaskInPlace(task) {
   const idx = state.tasks.findIndex((tItem) => tItem.taskId === task.taskId);
   if (idx < 0) return false;
   if (isStaleTaskUpdate(state.tasks[idx], task)) return false;
+  if (isSameTaskSnapshot(state.tasks[idx], task)) return false;
   state.tasks[idx] = task;
   return true;
 }
@@ -2030,6 +2163,7 @@ async function loadTasks(onDone) {
     return;
   }
   const seq = ++state.tasksReqSeq;
+  const reqWsTaskSeq = state.wsTaskSeq;
   state.tasksLoading = true;
   state.tasksPendingReload = false;
   state.tasksError = null;
@@ -2045,15 +2179,44 @@ async function loadTasks(onDone) {
     });
     if (seq !== state.tasksReqSeq) return;
     const fetched = Array.isArray(res.tasks) ? res.tasks : [];
-    state.taskTotal = res.total ?? fetched.length;
+    const localById = new Map();
+    for (const existing of state.tasks) {
+      if (existing?.taskId) localById.set(existing.taskId, existing);
+    }
+    if (state.activeTask?.taskId) {
+      const prev = localById.get(state.activeTask.taskId);
+      if (!prev || !isStaleTaskUpdate(prev, state.activeTask)) {
+        localById.set(state.activeTask.taskId, state.activeTask);
+      }
+    }
+    for (const [tid, entry] of [...state.wsRecentTasks.entries()]) {
+      if (entry.seq > reqWsTaskSeq) {
+        const prev = localById.get(tid);
+        if (!prev || !isStaleTaskUpdate(prev, entry.task)) {
+          localById.set(tid, entry.task);
+        }
+      } else {
+        state.wsRecentTasks.delete(tid);
+      }
+    }
+    const merged = fetched.map((item) => {
+      const newer = item?.taskId ? localById.get(item.taskId) : null;
+      return newer && isStaleTaskUpdate(newer, item) ? newer : item;
+    });
+    state.taskTotal = res.total ?? merged.length;
     state.summary = res.summary ?? {};
-    if (state.offset && !fetched.length) {
+    if (state.offset && !merged.length) {
       state.offset = 0;
       state.lastCtx?.onFilterChange?.();
       state.tasksPendingReload = true;
     }
-    state.tasks = fetched;
+    state.tasks = merged;
     state.tasksLoaded = true;
+    if (state.wsTaskSeq > reqWsTaskSeq) {
+      // A newer WS task event arrived while this HTTP snapshot was in flight; re-sync once so
+      // summary counters & newly created rows converge cleanly.
+      state.tasksPendingReload = true;
+    }
   } catch (err) {
     if (seq !== state.tasksReqSeq) return;
     state.tasksLoaded = true;

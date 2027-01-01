@@ -59,8 +59,28 @@ export interface LiveRunSummary {
   readonly finalizedTrajectoryId: string | null;
 }
 
+export interface LiveRunStatusSummary {
+  readonly runId: string;
+  readonly revision: number;
+  readonly conversationId: string | null;
+  readonly clientId: string;
+  readonly status: LiveRunStatus;
+  readonly startedAt: number;
+}
+
 export interface LiveRunDetail extends LiveRunSummary {
   readonly steps: readonly LiveRunStep[];
+}
+
+export function toLiveRunStatusSummary(run: LiveRunSummary): LiveRunStatusSummary {
+  return {
+    runId: run.runId,
+    revision: run.revision,
+    conversationId: run.conversationId,
+    clientId: run.clientId,
+    status: run.status,
+    startedAt: run.startedAt,
+  };
 }
 
 export type ConsoleBusEvent =
@@ -90,6 +110,7 @@ export type ConsoleBusEvent =
       readonly type: "live_run.updated";
       readonly run: LiveRunSummary;
       readonly step?: LiveRunStep;
+      readonly statusChanged: boolean;
       readonly ts: number;
     }
   | {
@@ -119,6 +140,7 @@ export interface ConsoleEventBus {
   markClientDisconnected(clientId: string): void;
   clearUnwatchedRuns(): void;
   listLiveRuns(): LiveRunSummary[];
+  listActiveLiveRunStatuses(): LiveRunStatusSummary[];
   getLiveRun(runId: string): LiveRunDetail | null;
   shutdown(): void;
 }
@@ -430,6 +452,10 @@ export function createConsoleEventBus(options: {
         const data = ev.data ?? {};
         let run = liveRuns.get(ev.runId);
         const existed = Boolean(run);
+        const prevStatus = run?.status;
+        const prevConversationId = run?.conversationId ?? null;
+        const prevClientId = run?.clientId ?? null;
+        const prevStartedAt = run?.startedAt ?? null;
         if (!run) {
           // When a new run starts in the same conversation, clear any stale terminal runs for that
           // conversation so completed runs never pile up alongside the newly active run.
@@ -504,7 +530,12 @@ export function createConsoleEventBus(options: {
             run.endedAt = null;
             run.revision += 1;
             run.updatedAt = tsNow;
-            emit({ type: "live_run.updated", run: toSummary(run, tsNow), ts: tsNow });
+            emit({
+              type: "live_run.updated",
+              run: toSummary(run, tsNow),
+              statusChanged: true,
+              ts: tsNow,
+            });
           }
           continue;
         } else if (evSeq !== undefined && evSeq > run.lastEventSeq) {
@@ -542,9 +573,16 @@ export function createConsoleEventBus(options: {
             const lastStep = run.steps[run.steps.length - 1];
             run.lastStepSummary = lastStep ? summarizeStep(lastStep) : "运行中";
           }
+          const statusChanged =
+            recoveredFromDisconnect ||
+            run.status !== prevStatus ||
+            run.conversationId !== prevConversationId ||
+            run.clientId !== prevClientId ||
+            run.startedAt !== prevStartedAt;
           emit({
             type: "live_run.updated",
             run: toSummary(run, tsNow),
+            statusChanged,
             ts: tsNow,
           });
           continue;
@@ -608,10 +646,17 @@ export function createConsoleEventBus(options: {
           run.steps.splice(0, run.steps.length - MAX_STEPS_PER_RUN);
         }
         run.lastStepSummary = summarizeStep(step);
+        const statusChanged =
+          !existed ||
+          run.status !== prevStatus ||
+          run.conversationId !== prevConversationId ||
+          run.clientId !== prevClientId ||
+          run.startedAt !== prevStartedAt;
         emit({
           type: "live_run.updated",
           run: toSummary(run, tsNow),
           step,
+          statusChanged,
           ts: tsNow,
         });
       }
@@ -627,7 +672,12 @@ export function createConsoleEventBus(options: {
         run.revision += 1;
         run.updatedAt = ts;
         run.lastStepSummary = "设备连接已断开";
-        emit({ type: "live_run.updated", run: toSummary(run, ts), ts });
+        emit({
+          type: "live_run.updated",
+          run: toSummary(run, ts),
+          statusChanged: true,
+          ts,
+        });
       }
     },
     clearUnwatchedRuns() {
@@ -642,6 +692,22 @@ export function createConsoleEventBus(options: {
       return [...liveRuns.values()]
         .map((run) => toSummary(run, ts))
         .sort((a, b) => b.startedAt - a.startedAt);
+    },
+    listActiveLiveRunStatuses() {
+      pruneLiveRuns();
+      const active: LiveRunStatusSummary[] = [];
+      for (const run of liveRuns.values()) {
+        if (run.status !== "running") continue;
+        active.push({
+          runId: run.runId,
+          revision: run.revision,
+          conversationId: run.conversationId,
+          clientId: run.clientId,
+          status: run.status,
+          startedAt: run.startedAt,
+        });
+      }
+      return active.sort((a, b) => b.startedAt - a.startedAt);
     },
     getLiveRun(runId) {
       pruneLiveRuns();

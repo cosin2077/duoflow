@@ -1290,6 +1290,16 @@ function resolveConversationIdForTrajectory(item, doc = null, renderedId = "") {
   return id.startsWith("conv-") && id.length > 5 ? id.slice(5) : "";
 }
 
+function isLiveRunsConnected(ctx = state.lastCtx) {
+  const wsStatus = ctx?.wsStatus;
+  return !wsStatus || wsStatus === "connected";
+}
+
+function getEffectiveLiveRuns(ctx = state.lastCtx) {
+  if (!isLiveRunsConnected(ctx)) return [];
+  return Array.isArray(ctx?.liveRuns) ? ctx.liveRuns : [];
+}
+
 function findActiveLiveRunForTrajectory(item, liveRuns, doc = null, renderedId = "") {
   if (!Array.isArray(liveRuns) || liveRuns.length === 0) return null;
   const convId = resolveConversationIdForTrajectory(item, doc, renderedId);
@@ -1304,7 +1314,8 @@ function findActiveLiveRunForTrajectory(item, liveRuns, doc = null, renderedId =
   return best;
 }
 
-function getRunningConversationSignature(liveRuns) {
+function getRunningConversationSignature(liveRuns, ctx = null) {
+  if (ctx && !isLiveRunsConnected(ctx)) return "";
   if (!Array.isArray(liveRuns) || liveRuns.length === 0) return "";
   const entries = [];
   for (const run of liveRuns) {
@@ -1316,6 +1327,7 @@ function getRunningConversationSignature(liveRuns) {
 }
 
 function hasAnyRunningLiveRun(ctx = state.lastCtx) {
+  if (!isLiveRunsConnected(ctx)) return false;
   const liveRuns = Array.isArray(ctx?.liveRuns) ? ctx.liveRuns : [];
   return liveRuns.some((r) => r && r.status === "running");
 }
@@ -1366,12 +1378,19 @@ function syncLiveRunClock(ctx = state.lastCtx) {
 export function handleLiveRunEventFromWs(_ev, ctx) {
   if (ctx) state.lastCtx = ctx;
   const activeCtx = state.lastCtx || ctx;
-  const nextSig = getRunningConversationSignature(activeCtx?.liveRuns);
-  if (nextSig === state.lastRunningSig) return;
+  const effectiveRuns = getEffectiveLiveRuns(activeCtx);
+  const nextSig = getRunningConversationSignature(effectiveRuns, activeCtx);
+  if (nextSig === state.lastRunningSig) {
+    if (!isLiveRunsConnected(activeCtx)) syncLiveRunClock(activeCtx);
+    return;
+  }
   state.lastRunningSig = nextSig;
 
   const container = state.lastContainer;
-  if (!container?.isConnected || container.dataset.view !== "trajectories") return;
+  if (!container?.isConnected || container.dataset.view !== "trajectories") {
+    syncLiveRunClock(activeCtx);
+    return;
+  }
   renderListOnly(container, activeCtx);
 
   if (state.rightMode === "inspector" && state.selectedId) {
@@ -1383,7 +1402,7 @@ export function handleLiveRunEventFromWs(_ev, ctx) {
     const selectedDoc = state.detailCache.get(state.selectedId) || null;
     const activeRun = findActiveLiveRunForTrajectory(
       selectedItem,
-      activeCtx?.liveRuns,
+      effectiveRuns,
       selectedDoc,
       state.selectedId,
     );
@@ -1392,11 +1411,12 @@ export function handleLiveRunEventFromWs(_ev, ctx) {
       renderRightPane(container, activeCtx);
     }
   }
+  syncLiveRunClock(activeCtx);
 }
 export function renderTrajectoriesView(container, ctx, opts = {}) {
   state.lastContainer = container;
   state.lastCtx = ctx;
-  state.lastRunningSig = getRunningConversationSignature(ctx?.liveRuns);
+  state.lastRunningSig = getRunningConversationSignature(getEffectiveLiveRuns(ctx), ctx);
   const allItems = ctx.trajectories || [];
 
   // Default to analytics overview when no trajectory is selected and not comparing
@@ -1917,7 +1937,7 @@ function renderListOnly(container, ctx) {
           item.triageStatus && item.triageStatus !== "untriaged" ? item.triageStatus : "";
         const matchedClient = resolveClientForTrajectory(item, knownClients);
         const clientLabel = matchedClient?.clientName || item.clientName || item.clientId || "";
-        const activeLiveRun = findActiveLiveRunForTrajectory(item, ctx.liveRuns);
+        const activeLiveRun = findActiveLiveRunForTrajectory(item, getEffectiveLiveRuns(ctx));
         const liveElapsed = activeLiveRun
           ? Math.max(0, Date.now() - Number(activeLiveRun.startedAt || Date.now()))
           : 0;
@@ -2473,7 +2493,7 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
   const continueTarget = resolveTrajectoryContinueTarget(doc, indexItem, renderedId, knownClients);
   const activeLiveRun = findActiveLiveRunForTrajectory(
     indexItem,
-    state.lastCtx?.liveRuns,
+    getEffectiveLiveRuns(state.lastCtx),
     doc,
     renderedId,
   );
