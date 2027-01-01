@@ -108,7 +108,12 @@ let wsUnsubs = [];
 let liveRunsUnsub = null;
 let liveRunsTopic = "";
 let wsClientsSeq = 0;
-let wsInitialSnapshotSynced = false;
+let wsOverviewSeq = 0;
+let trajWriteSeq = 0;
+let overviewWriteSeq = 0;
+let clientsWriteSeq = 0;
+let initialHttpStarted = false;
+let wsCalibratedForConn = false;
 let wsClientsRefreshTimer = null;
 let wsOverviewRefreshTimer = null;
 const trajectoryWsTracker = createTrajectoryWsTracker();
@@ -497,6 +502,9 @@ function scheduleClientsRefreshFromWs() {
     if (!store.auth?.authenticated) return;
     const gen = authGeneration;
     const reqClientsSeq = wsClientsSeq;
+    const reqOverviewSeq = wsOverviewSeq;
+    const ovGen = ++overviewWriteSeq;
+    const cliGen = ++clientsWriteSeq;
     void Promise.allSettled([
       api.overview(),
       api.listConsoleClients(),
@@ -504,11 +512,14 @@ function scheduleClientsRefreshFromWs() {
     ]).then(([ovRes, cliRes]) => {
       if (gen !== authGeneration || !store.auth?.authenticated) return;
       let changed = false;
-      if (ovRes.status === "fulfilled") {
+      if (ovRes.status === "fulfilled" && ovGen === overviewWriteSeq) {
         store.overview = ovRes.value;
         changed = true;
+        if (wsOverviewSeq > reqOverviewSeq) {
+          scheduleOverviewRefreshFromWs();
+        }
       }
-      if (cliRes.status === "fulfilled") {
+      if (cliRes.status === "fulfilled" && cliGen === clientsWriteSeq) {
         const rawClients = Array.isArray(cliRes.value?.clients)
           ? cliRes.value.clients.filter((c) => c && typeof c === "object")
           : [];
@@ -544,16 +555,22 @@ function scheduleOverviewRefreshFromWs() {
     wsOverviewRefreshTimer = null;
     if (!store.auth?.authenticated) return;
     const gen = authGeneration;
+    const reqOverviewSeq = wsOverviewSeq;
+    const ovGen = ++overviewWriteSeq;
     void api
       .overview()
       .then((ov) => {
         if (gen !== authGeneration || !store.auth?.authenticated) return;
+        if (ovGen !== overviewWriteSeq) return;
         store.overview = ov;
         store.lastSyncedAt = Date.now();
         patchShellBadges();
         patchSyncFreshness();
         if (store.view === "overview") {
           renderCurrentView({ isPoll: true, animate: false });
+        }
+        if (wsOverviewSeq > reqOverviewSeq) {
+          scheduleOverviewRefreshFromWs();
         }
       })
       .catch(() => undefined);
@@ -582,7 +599,12 @@ function stopRealtimeSession() {
   store.wsStatus = "offline";
   store.liveRuns = [];
   wsClientsSeq = 0;
-  wsInitialSnapshotSynced = false;
+  wsOverviewSeq = 0;
+  trajWriteSeq += 1;
+  overviewWriteSeq += 1;
+  clientsWriteSeq += 1;
+  initialHttpStarted = false;
+  wsCalibratedForConn = false;
   trajectoryWsTracker.reset();
 }
 
@@ -591,17 +613,15 @@ function startRealtimeSession() {
   const gen = authGeneration;
 
   wsUnsubs.push(
-    consoleWs.onStatusChange((status, meta) => {
+    consoleWs.onStatusChange((status) => {
       if (gen !== authGeneration || !store.auth?.authenticated) return;
       store.wsStatus = status;
       startPolling();
       if (status !== "connected") {
+        wsCalibratedForConn = false;
         clearLiveRunsState({ notifyView: true });
       }
       if (shellMounted) patchSyncFreshness();
-      if (status === "connected" && (meta?.isReconnect || wsInitialSnapshotSynced)) {
-        void refreshLiveData(false, { force: true });
-      }
     }),
   );
 
@@ -613,9 +633,24 @@ function startRealtimeSession() {
   );
 
   wsUnsubs.push(
+    consoleWs.onSubscribed(({ isReconnect }) => {
+      if (gen !== authGeneration || !store.auth?.authenticated) return;
+      if (wsCalibratedForConn) return;
+      wsCalibratedForConn = true;
+      // Calibrate only AFTER server confirms core topic subscriptions. If the initial HTTP load
+      // already started (possibly reading a pre-WS snapshot) or this is a reconnect, force a fresh
+      // snapshot to close any event gap between HTTP read and WS subscribe.
+      if (isReconnect || initialHttpStarted) {
+        void refreshLiveData(false, { force: true });
+      }
+    }),
+  );
+
+  wsUnsubs.push(
     consoleWs.subscribe("clients", () => {
       if (gen !== authGeneration || !store.auth?.authenticated) return;
       wsClientsSeq += 1;
+      wsOverviewSeq += 1;
       scheduleClientsRefreshFromWs();
     }),
   );
@@ -627,6 +662,7 @@ function startRealtimeSession() {
         ev?.task &&
         (ev.kind === "created" || ev.kind === "updated" || ev.kind === "cancel_requested")
       ) {
+        wsOverviewSeq += 1;
         applyTaskUpdateFromWs(ev.task);
         store.lastSyncedAt = Date.now();
         scheduleOverviewRefreshFromWs();
@@ -641,6 +677,7 @@ function startRealtimeSession() {
     consoleWs.subscribe("trajectories", (ev) => {
       if (gen !== authGeneration || !store.auth?.authenticated) return;
       if (ev?.kind === "upserted" && ev.item) {
+        wsOverviewSeq += 1;
         const item = ev.item;
         trajectoryWsTracker.recordUpsert(item);
         const prevLen = store.trajectories.length;
@@ -675,6 +712,7 @@ function startRealtimeSession() {
           }
         }
       } else if (ev?.kind === "deleted" && ev.id) {
+        wsOverviewSeq += 1;
         trajectoryWsTracker.recordDelete(ev.id);
         const before = store.trajectories.length;
         store.trajectories = store.trajectories.filter((it) => it.id !== ev.id);
@@ -780,8 +818,13 @@ async function refreshLiveData(manual = true, { force = false } = {}) {
   if (!manual && !force && pollInFlight) return;
   const gen = authGeneration;
   const seq = ++refreshSeq;
+  initialHttpStarted = true;
   const reqTrajSeq = trajectoryWsTracker.snapshotSeq();
   const reqClientsSeq = wsClientsSeq;
+  const reqOverviewSeq = wsOverviewSeq;
+  const trajGen = ++trajWriteSeq;
+  const ovGen = ++overviewWriteSeq;
+  const cliGen = ++clientsWriteSeq;
   pollInFlight = true;
   const startedAt = Date.now();
   if (manual) setRefreshingState(true);
@@ -802,7 +845,12 @@ async function refreshLiveData(manual = true, { force = false } = {}) {
     let saw401 = false;
 
     if (ovRes.status === "fulfilled") {
-      store.overview = ovRes.value;
+      if (ovGen === overviewWriteSeq) {
+        store.overview = ovRes.value;
+        if (wsOverviewSeq > reqOverviewSeq) {
+          scheduleOverviewRefreshFromWs();
+        }
+      }
       anyFulfilled = true;
     } else {
       if (ovRes.reason?.status === 401) saw401 = true;
@@ -810,25 +858,33 @@ async function refreshLiveData(manual = true, { force = false } = {}) {
     }
 
     if (cliRes.status === "fulfilled") {
-      const rawClients = Array.isArray(cliRes.value?.clients)
-        ? cliRes.value.clients.filter((c) => c && typeof c === "object")
-        : [];
-      store.allClients = rawClients;
-      store.clients = rawClients.filter((c) => !c.archived);
-      anyFulfilled = true;
-      if (wsClientsSeq > reqClientsSeq) {
-        scheduleClientsRefreshFromWs();
+      if (cliGen === clientsWriteSeq) {
+        const rawClients = Array.isArray(cliRes.value?.clients)
+          ? cliRes.value.clients.filter((c) => c && typeof c === "object")
+          : [];
+        store.allClients = rawClients;
+        store.clients = rawClients.filter((c) => !c.archived);
+        if (wsClientsSeq > reqClientsSeq) {
+          scheduleClientsRefreshFromWs();
+        }
       }
+      anyFulfilled = true;
     } else {
       if (cliRes.reason?.status === 401) saw401 = true;
       else errors.push(captureError(cliRes.reason, "error.loadFailed"));
     }
 
     if (trajRes.status === "fulfilled") {
-      const fetchedTrajectories = Array.isArray(trajRes.value?.items)
-        ? trajRes.value.items.filter((it) => it && typeof it === "object")
-        : [];
-      store.trajectories = trajectoryWsTracker.mergeHttpList(fetchedTrajectories, reqTrajSeq, 500);
+      if (trajGen === trajWriteSeq) {
+        const fetchedTrajectories = Array.isArray(trajRes.value?.items)
+          ? trajRes.value.items.filter((it) => it && typeof it === "object")
+          : [];
+        store.trajectories = trajectoryWsTracker.mergeHttpList(
+          fetchedTrajectories,
+          reqTrajSeq,
+          500,
+        );
+      }
       anyFulfilled = true;
     } else {
       if (trajRes.reason?.status === 401) saw401 = true;
@@ -848,7 +904,6 @@ async function refreshLiveData(manual = true, { force = false } = {}) {
     const nextSig = computeDataSignature(store.overview, store.allClients, store.trajectories);
     const changed = nextSig !== store.lastDataSignature;
     if (anyFulfilled) {
-      wsInitialSnapshotSynced = true;
       store.lastDataSignature = nextSig;
       if (!errors.length) store.lastSyncedAt = Date.now();
     }
@@ -888,17 +943,31 @@ async function refreshLiveData(manual = true, { force = false } = {}) {
 async function reloadTrajectories() {
   const gen = authGeneration;
   const reqTrajSeq = trajectoryWsTracker.snapshotSeq();
+  const reqOverviewSeq = wsOverviewSeq;
+  const trajGen = ++trajWriteSeq;
+  const ovGen = ++overviewWriteSeq;
   try {
     const [overview, trajRes] = await Promise.all([
       api.overview(),
       api.listTrajectories({ limit: 500 }),
     ]);
     if (gen !== authGeneration || !store.auth?.authenticated) return;
-    store.overview = overview;
-    const fetched = Array.isArray(trajRes.items)
-      ? trajRes.items.filter((it) => it && typeof it === "object")
-      : [];
-    store.trajectories = trajectoryWsTracker.mergeHttpList(fetched, reqTrajSeq, 500);
+    let updated = false;
+    if (ovGen === overviewWriteSeq) {
+      store.overview = overview;
+      updated = true;
+      if (wsOverviewSeq > reqOverviewSeq) {
+        scheduleOverviewRefreshFromWs();
+      }
+    }
+    if (trajGen === trajWriteSeq) {
+      const fetched = Array.isArray(trajRes.items)
+        ? trajRes.items.filter((it) => it && typeof it === "object")
+        : [];
+      store.trajectories = trajectoryWsTracker.mergeHttpList(fetched, reqTrajSeq, 500);
+      updated = true;
+    }
+    if (!updated) return;
     store.lastDataSignature = computeDataSignature(
       store.overview,
       store.allClients,
@@ -1081,6 +1150,7 @@ function resetAuthenticatedSessionState({ loginError = "", loginErrorKey = "" } 
   stopPolling();
   stopRealtimeSession();
   closeRemoteStream();
+  closeEvalJobStream();
   closeLiveRunSubscription();
   closeCommandPalette(false);
   closeShortcutsModal(false);
@@ -1882,6 +1952,7 @@ function buildViewCtx() {
     refreshSilently: () => refreshLiveData(false),
     reloadTrajectories,
     removeTrajectoryLocally: (id) => {
+      wsOverviewSeq += 1;
       trajectoryWsTracker.recordDelete(id);
       store.trajectories = store.trajectories.filter((item) => item.id !== id);
       if (store.overview?.trajectories && typeof store.overview.trajectories.total === "number") {

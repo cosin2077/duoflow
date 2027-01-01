@@ -95,7 +95,7 @@ interface ActiveConsoleSocket {
   watchingLive: boolean;
 }
 
-const CONSOLE_WS_CAPABILITIES = ["live-runs:status"] as const;
+const CONSOLE_WS_CAPABILITIES = ["live-runs:status", "subscribed-ack"] as const;
 
 function isLiveTopic(topic: string): boolean {
   return topic === "live-runs" || topic === "live-runs:status" || topic.startsWith("live-run:");
@@ -535,6 +535,10 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
           newlyAdded.push(topic);
         }
         updateLiveWatchState(conn);
+        sendJson(socket, {
+          type: "subscribed",
+          topics: msg.topics.filter((topic) => conn.topics.has(topic)),
+        });
         // Push initial live-run snapshots immediately when subscribing to live topics.
         if (newlyAdded.includes("live-runs")) {
           sendJson(socket, {

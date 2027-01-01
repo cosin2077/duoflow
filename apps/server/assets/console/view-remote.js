@@ -170,8 +170,10 @@ const state = {
   streamEndedAt: 0,
   streamClock: null,
   streamRetryTimer: null,
+  streamRetryCount: 0,
   streamSessionSeq: 0,
   streamTaskId: null,
+  streamBufferTaskId: null,
   eventSource: null,
   wsTaskUnsub: null,
   wsStatusUnsub: null,
@@ -291,6 +293,8 @@ export function resetRemoteState() {
   }
   state.wsTaskSeq = 0;
   state.wsRecentTasks.clear();
+  state.streamRetryCount = 0;
+  state.streamBufferTaskId = null;
   state.activeTaskOnTerminal = null;
   state.activeTaskTerminalHandledId = null;
   state.stopConfirmTaskId = null;
@@ -1730,6 +1734,10 @@ function scheduleStreamPatch() {
   });
 }
 
+const MAX_STREAM_RETRIES = 6;
+const STREAM_RETRY_BASE_MS = 1500;
+const STREAM_RETRY_MAX_MS = 30_000;
+
 async function reconcileTaskAfterStreamClose(taskId, onTerminal, expectedSessionSeq) {
   let unauthorized = false;
   let reconciledTask = null;
@@ -1762,20 +1770,32 @@ async function reconcileTaskAfterStreamClose(taskId, onTerminal, expectedSession
         state.activeTask = { ...state.activeTask, error: msg, errorEntry: captured };
         patchStreamDom();
       }
-      showToast(msg, "error");
+      if (state.streamRetryCount === 0) {
+        showToast(msg, "error");
+      }
     }
   }
   if (unauthorized) return;
   if (expectedSessionSeq !== undefined && state.streamSessionSeq !== expectedSessionSeq) return;
   const latest = state.activeTask?.taskId === taskId ? state.activeTask : reconciledTask;
   if (latest && isTaskActive(latest)) {
-    // Task is still active after SSE/WS stream dropped; schedule a safe re-attach instead of
-    // falsely firing onTerminal while work is still running.
+    // Task is still active after SSE/WS stream dropped; schedule a bounded exponential-backoff
+    // re-attach (preserving buffered text/reasoning/steps) instead of falsely firing onTerminal.
     if (
       state.lastContainer?.isConnected &&
       state.lastContainer.dataset.view === "remote" &&
       !state.streamRetryTimer
     ) {
+      if (state.streamRetryCount >= MAX_STREAM_RETRIES) {
+        state.streamStatus = "closed";
+        patchStreamDom();
+        return;
+      }
+      const delayMs = Math.min(
+        STREAM_RETRY_MAX_MS,
+        STREAM_RETRY_BASE_MS * 2 ** state.streamRetryCount,
+      );
+      state.streamRetryCount += 1;
       state.streamStatus = "reconnecting";
       scheduleStreamPatch();
       state.streamRetryTimer = setTimeout(() => {
@@ -1787,9 +1807,9 @@ async function reconcileTaskAfterStreamClose(taskId, onTerminal, expectedSession
           state.lastContainer?.isConnected &&
           state.lastContainer.dataset.view === "remote"
         ) {
-          attachTaskStream(taskId, onTerminal);
+          attachTaskStream(taskId, onTerminal, { preserveBuffer: true });
         }
-      }, 1500);
+      }, delayMs);
     }
     return;
   }
@@ -1875,27 +1895,32 @@ function scheduleTasksRefreshFromWs() {
   }, 300);
 }
 
-function attachTaskStream(taskId, onTerminal) {
+function attachTaskStream(taskId, onTerminal, { preserveBuffer = false } = {}) {
   if (state.streamStatus !== "closed" && state.streamTaskId === taskId && hasActiveRemoteStream()) {
     if (typeof onTerminal === "function") {
       state.activeTaskOnTerminal = onTerminal;
     }
     return;
   }
+  const isSameTaskReconnect = preserveBuffer && state.streamBufferTaskId === taskId;
   closeRemoteStream();
   const sessionSeq = state.streamSessionSeq;
   state.streamTaskId = taskId;
   state.activeTaskOnTerminal = typeof onTerminal === "function" ? onTerminal : null;
-  state.activeTaskTerminalHandledId = null;
-  state.streamText = "";
-  state.streamTextMessageId = "";
-  state.streamReasoning = "";
-  state.streamReasoningMessageId = "";
-  state.streamSteps = [];
-  state.streamTraceOpen = false;
-  state.streamEvents = [];
+  if (!isSameTaskReconnect) {
+    state.streamBufferTaskId = taskId;
+    state.streamRetryCount = 0;
+    state.activeTaskTerminalHandledId = null;
+    state.streamText = "";
+    state.streamTextMessageId = "";
+    state.streamReasoning = "";
+    state.streamReasoningMessageId = "";
+    state.streamSteps = [];
+    state.streamTraceOpen = false;
+    state.streamEvents = [];
+    state.streamStartedAt = Date.now();
+  }
   state.streamStatus = "live";
-  state.streamStartedAt = Date.now();
   state.streamEndedAt = 0;
 
   // If the task already reached a terminal state before subscription attached, finalize immediately.
@@ -1909,12 +1934,14 @@ function attachTaskStream(taskId, onTerminal) {
 
   const handleTaskFrame = (task) => {
     if (!task) return;
+    state.streamRetryCount = 0;
     upsertTaskInPlace(task);
     applyActiveTaskFrame(task);
   };
 
   const handleDeltaFrame = (d) => {
     if (!d || typeof d !== "object") return;
+    state.streamRetryCount = 0;
     state.streamStatus = "live";
     if (d.kind === "text" && typeof d.text === "string") {
       const merged = appendTurnDelimitedText(

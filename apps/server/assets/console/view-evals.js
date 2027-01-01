@@ -62,6 +62,7 @@ const evalState = {
   runners: [],
   jobs: [],
   activeJobCount: 0,
+  overflowActiveJobCount: 0,
   selectedJobId: "",
   selectedJobDetail: null,
   jobsLoaded: false,
@@ -150,7 +151,21 @@ function detachEvalsWs() {
   }
 }
 
+function isEvalsViewActive(container) {
+  return Boolean(
+    container?.isConnected && (!container.dataset?.view || container.dataset.view === "evals"),
+  );
+}
+
 export function closeEvalJobStream() {
+  activeLoadSeq += 1;
+  detailLoadSeq += 1;
+  compareLoadSeq += 1;
+  matrixLoadSeq += 1;
+  jobsLoadSeq += 1;
+  jobDetailLoadSeq += 1;
+  evalState.loading = false;
+  evalState.jobsLoading = false;
   closeJobEventSourceOnly();
   stopJobsPolling();
   detachEvalsWs();
@@ -205,6 +220,7 @@ export function resetEvalsState() {
   evalState.runners = [];
   evalState.jobs = [];
   evalState.activeJobCount = 0;
+  evalState.overflowActiveJobCount = 0;
   evalState.selectedJobId = "";
   evalState.selectedJobDetail = null;
   evalState.jobsLoaded = false;
@@ -480,54 +496,7 @@ export async function loadEvalsData(container, ctx, { force = false } = {}) {
     evalState.loaded = true;
     evalState.loading = false;
     if (jobsResult) {
-      const fetched = Array.isArray(jobsResult.jobs) ? jobsResult.jobs : [];
-      const prevById = new Map();
-      for (const prev of evalState.jobs) {
-        if (prev?.jobId) prevById.set(prev.jobId, prev);
-      }
-      if (evalState.selectedJobDetail?.jobId) {
-        prevById.set(
-          evalState.selectedJobDetail.jobId,
-          mergeJobRecords(
-            prevById.get(evalState.selectedJobDetail.jobId) || null,
-            evalState.selectedJobDetail,
-          ),
-        );
-      }
-      const mergedById = new Map();
-      for (const job of fetched) {
-        if (!job?.jobId) continue;
-        mergedById.set(job.jobId, mergeJobRecords(prevById.get(job.jobId) || null, job));
-      }
-      for (const [jid, entry] of [...wsRecentJobs.entries()]) {
-        if (entry.seq > reqWsEvalSeq) {
-          mergedById.set(jid, mergeJobRecords(mergedById.get(jid) || null, entry.job));
-        }
-      }
-      evalState.jobs = [...mergedById.values()].sort(
-        (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0),
-      );
-      evalState.runners = Array.isArray(jobsResult.runners) ? jobsResult.runners : [];
-      recomputeActiveJobCount();
-      evalState.jobsLoaded = true;
-      evalState.jobsError = "";
-      if (!evalState.selectedJobId && evalState.jobs.length > 0) {
-        const activeJob = evalState.jobs.find((j) => !isJobTerminal(j.status));
-        evalState.selectedJobId = (activeJob || evalState.jobs[0]).jobId;
-      }
-      if (evalState.selectedJobId) {
-        const match = evalState.jobs.find((j) => j.jobId === evalState.selectedJobId);
-        if (match) {
-          const prev =
-            evalState.selectedJobDetail?.jobId === match.jobId ? evalState.selectedJobDetail : null;
-          const merged = mergeJobRecords(prev, match);
-          evalState.selectedJobDetail = {
-            ...merged,
-            logs: Array.isArray(merged.logs) ? merged.logs : [],
-            liveCases: Array.isArray(merged.liveCases) ? merged.liveCases : [],
-          };
-        }
-      }
+      applyFetchedEvalJobsSnapshot(jobsResult, reqWsEvalSeq);
     }
 
     const suites = res.suites || [];
@@ -584,7 +553,7 @@ export async function loadEvalsData(container, ctx, { force = false } = {}) {
       evalState.matrixError = "";
     }
 
-    if (container) {
+    if (isEvalsViewActive(container)) {
       renderEvalsShell(container, ctx, { preserveDrawer: true });
       syncJobsPolling(container, ctx);
       if (needDetail) {
@@ -2520,7 +2489,8 @@ function getAvailableSuites(extraSuite = "") {
 }
 
 function recomputeActiveJobCount() {
-  evalState.activeJobCount = (evalState.jobs || []).filter((j) => !isJobTerminal(j.status)).length;
+  const localActive = (evalState.jobs || []).filter((j) => !isJobTerminal(j.status)).length;
+  evalState.activeJobCount = localActive + Math.max(0, evalState.overflowActiveJobCount || 0);
 }
 
 const notifiedTerminalJobIds = new Set();
@@ -2540,6 +2510,7 @@ function handleJobTerminalTransition(job, prevStatus, container, ctx) {
   if (!job?.jobId || !isJobTerminal(job.status)) return;
   if (!prevStatus || isJobTerminal(prevStatus)) return;
   if (!recordTerminalJobNotified(job.jobId)) return;
+  if (!isEvalsViewActive(container)) return;
   if (job.status === "completed") {
     showToast(t("evals.jobCompletedToast"), "success");
     void loadEvalsData(container, ctx, { force: true });
@@ -2549,7 +2520,16 @@ function handleJobTerminalTransition(job, prevStatus, container, ctx) {
   }
 }
 
-function isStaleEvalJobUpdate(current, incoming) {
+function getJobCompletedProgress(job) {
+  const progress = job?.progress;
+  if (!progress || typeof progress !== "object") return 0;
+  if (Number.isFinite(Number(progress.completed))) return Number(progress.completed);
+  return (
+    Number(progress.passed || 0) + Number(progress.failed || 0) + Number(progress.blocked || 0)
+  );
+}
+
+export function isStaleEvalJobUpdate(current, incoming) {
   if (!current || !incoming || current.jobId !== incoming.jobId) return false;
   const curTerm = isJobTerminal(current.status);
   const incTerm = isJobTerminal(incoming.status);
@@ -2558,11 +2538,13 @@ function isStaleEvalJobUpdate(current, incoming) {
   const curUpdated = Number(current.updatedAt || current.finishedAt || 0);
   const incUpdated = Number(incoming.updatedAt || incoming.finishedAt || 0);
   if (curUpdated > 0 && incUpdated > 0 && incUpdated < curUpdated) return true;
-  if (
-    curUpdated === incUpdated &&
-    Number(current.completedCases || 0) > Number(incoming.completedCases || 0)
-  ) {
-    return true;
+  if (curUpdated === incUpdated) {
+    const curCompleted = getJobCompletedProgress(current);
+    const incCompleted = getJobCompletedProgress(incoming);
+    if (curCompleted > incCompleted) return true;
+    if (curCompleted === incCompleted && current.cancelRequested && !incoming.cancelRequested) {
+      return true;
+    }
   }
   return false;
 }
@@ -2583,18 +2565,13 @@ function mergeEvalLogs(existingLogs, incomingLogs) {
   return merged.length > 500 ? merged.slice(-500) : merged;
 }
 
-function isLiveCaseTerminal(status) {
-  return (
-    status === "passed" ||
-    status === "retry_passed" ||
-    status === "failed" ||
-    status === "error" ||
-    status === "skipped" ||
-    status === "cancelled"
-  );
-}
-
-function mergeEvalLiveCases(existingCases, incomingCases) {
+/**
+ * Merges EvalJobLiveCase records aligned with `job-store.ts` (`taskId` + `updatedAt`).
+ * All case statuses (`passed`, `retry_passed`, `failed`, `blocked`, `skipped`) are authoritative
+ * by recency so newer retries or transitions (e.g. `failed@1 -> retry_passed@2 -> blocked@3`)
+ * always win while older HTTP snapshots cannot overwrite newer outcomes.
+ */
+export function mergeEvalLiveCases(existingCases, incomingCases) {
   const existing = Array.isArray(existingCases) ? existingCases : [];
   const incoming = Array.isArray(incomingCases) ? incomingCases : [];
   if (incoming.length === 0) return existing;
@@ -2610,15 +2587,72 @@ function mergeEvalLiveCases(existingCases, incomingCases) {
       byId.set(c.taskId, c);
       continue;
     }
-    const prevTerm = isLiveCaseTerminal(prev.status);
-    const incTerm = isLiveCaseTerminal(c.status);
-    if (prevTerm && !incTerm) continue;
-    const prevTs = Number(prev.updatedAt || prev.finishedAt || 0);
-    const incTs = Number(c.updatedAt || c.finishedAt || 0);
-    if (!incTerm && prevTs > 0 && incTs > 0 && incTs < prevTs) continue;
+    const prevTs = Number(prev.updatedAt || 0);
+    const incTs = Number(c.updatedAt || 0);
+    if (prevTs > 0 && incTs > 0 && incTs < prevTs) continue;
+    if (prevTs > 0 && incTs === 0) continue;
     byId.set(c.taskId, c);
   }
   return [...byId.values()];
+}
+
+function applyFetchedEvalJobsSnapshot(jobsResult, reqWsEvalSeq) {
+  const fetched = Array.isArray(jobsResult?.jobs) ? jobsResult.jobs : [];
+  const prevById = new Map();
+  for (const prev of evalState.jobs) {
+    if (prev?.jobId) prevById.set(prev.jobId, prev);
+  }
+  if (evalState.selectedJobDetail?.jobId) {
+    const prev = prevById.get(evalState.selectedJobDetail.jobId);
+    prevById.set(
+      evalState.selectedJobDetail.jobId,
+      mergeJobRecords(prev || null, evalState.selectedJobDetail),
+    );
+  }
+  const mergedById = new Map();
+  for (const job of fetched) {
+    if (!job?.jobId) continue;
+    mergedById.set(job.jobId, mergeJobRecords(prevById.get(job.jobId) || null, job));
+  }
+  // Keep bounded wsRecentJobs intact across concurrent list fetches so an older HTTP response
+  // never loses WS updates that arrived after its reqWsEvalSeq.
+  for (const [jid, entry] of wsRecentJobs.entries()) {
+    if (entry.seq > reqWsEvalSeq) {
+      mergedById.set(jid, mergeJobRecords(mergedById.get(jid) || null, entry.job));
+    }
+  }
+  evalState.jobs = [...mergedById.values()].sort(
+    (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0),
+  );
+  evalState.runners = Array.isArray(jobsResult?.runners) ? jobsResult.runners : [];
+  if (typeof jobsResult?.activeCount === "number" && Number.isFinite(jobsResult.activeCount)) {
+    const fetchedActiveInWindow = fetched.filter((j) => j && !isJobTerminal(j.status)).length;
+    evalState.overflowActiveJobCount = Math.max(
+      0,
+      Math.floor(jobsResult.activeCount) - fetchedActiveInWindow,
+    );
+  }
+  recomputeActiveJobCount();
+  evalState.jobsLoaded = true;
+  evalState.jobsError = "";
+
+  if (!evalState.selectedJobId && evalState.jobs.length > 0) {
+    const activeJob = evalState.jobs.find((j) => !isJobTerminal(j.status));
+    evalState.selectedJobId = (activeJob || evalState.jobs[0]).jobId;
+  }
+  if (evalState.selectedJobId) {
+    const found = evalState.jobs.find((j) => j.jobId === evalState.selectedJobId);
+    if (found) {
+      const prev =
+        evalState.selectedJobDetail?.jobId === found.jobId ? evalState.selectedJobDetail : null;
+      const merged = mergeJobRecords(prev, found);
+      evalState.selectedJobDetail = {
+        ...merged,
+        logs: Array.isArray(merged.logs) ? merged.logs : [],
+        liveCases: Array.isArray(merged.liveCases) ? merged.liveCases : [],
+      };
+    }
+  }
 }
 
 function mergeJobRecords(prev, incoming) {
@@ -2679,7 +2713,7 @@ function upsertJobRecord(job, { updateSelectedDetail = true } = {}) {
 
 function syncJobsPolling(container, ctx) {
   const shouldPoll =
-    Boolean(container?.isConnected) &&
+    isEvalsViewActive(container) &&
     (evalState.activeTab === "jobs" || evalState.activeJobCount > 0);
   if (!shouldPoll) {
     stopJobsPolling();
@@ -2688,7 +2722,7 @@ function syncJobsPolling(container, ctx) {
   }
   if (!evalsTopicUnsub) {
     evalsTopicUnsub = consoleWs.subscribe("evals", (ev) => {
-      if (!container?.isConnected) {
+      if (!isEvalsViewActive(container)) {
         closeEvalJobStream();
         return;
       }
@@ -2709,6 +2743,9 @@ function syncJobsPolling(container, ctx) {
           evalState.selectedJobId === ev.job.jobId && hasActiveJobStream(ev.job.jobId);
         const prevListJob = evalState.jobs.find((j) => j.jobId === ev.job.jobId);
         const prevStatus = prevListJob?.status ?? null;
+        if (!prevListJob && isJobTerminal(ev.job.status) && evalState.overflowActiveJobCount > 0) {
+          evalState.overflowActiveJobCount -= 1;
+        }
         // Let the dedicated `eval:<jobId>` stream own selectedJobDetail & terminal transitions
         // to avoid duplicate inspector renders or swallowing the terminal toast.
         upsertJobRecord(ev.job, { updateSelectedDetail: !isStreamedSelected });
@@ -2725,7 +2762,7 @@ function syncJobsPolling(container, ctx) {
   }
   if (!evalsStatusUnsub) {
     evalsStatusUnsub = consoleWs.onStatusChange((status, meta) => {
-      if (!container?.isConnected) {
+      if (!isEvalsViewActive(container)) {
         closeEvalJobStream();
         return;
       }
@@ -2755,8 +2792,8 @@ function syncJobsPolling(container, ctx) {
   stopJobsPolling();
   jobsPollIntervalMs = desiredIntervalMs;
   jobsPollTimer = setInterval(() => {
-    if (!container?.isConnected || document.visibilityState !== "visible") {
-      if (!container?.isConnected) closeEvalJobStream();
+    if (!isEvalsViewActive(container) || document.visibilityState !== "visible") {
+      if (!isEvalsViewActive(container)) closeEvalJobStream();
       return;
     }
     void loadEvalJobs(container, ctx, { silent: true });
@@ -2773,58 +2810,10 @@ async function loadEvalJobs(container, ctx, { silent = false } = {}) {
   try {
     const res = await api.listEvalJobs({ limit: 50 });
     if (seq !== jobsLoadSeq) return;
-    const fetched = Array.isArray(res.jobs) ? res.jobs : [];
-    const prevById = new Map();
-    for (const prev of evalState.jobs) {
-      if (prev?.jobId) prevById.set(prev.jobId, prev);
-    }
-    if (evalState.selectedJobDetail?.jobId) {
-      const prev = prevById.get(evalState.selectedJobDetail.jobId);
-      prevById.set(
-        evalState.selectedJobDetail.jobId,
-        mergeJobRecords(prev || null, evalState.selectedJobDetail),
-      );
-    }
-    const mergedById = new Map();
-    for (const job of fetched) {
-      if (!job?.jobId) continue;
-      mergedById.set(job.jobId, mergeJobRecords(prevById.get(job.jobId) || null, job));
-    }
-    for (const [jid, entry] of [...wsRecentJobs.entries()]) {
-      if (entry.seq > reqWsEvalSeq) {
-        mergedById.set(jid, mergeJobRecords(mergedById.get(jid) || null, entry.job));
-      } else {
-        wsRecentJobs.delete(jid);
-      }
-    }
-    evalState.jobs = [...mergedById.values()].sort(
-      (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0),
-    );
-    evalState.runners = Array.isArray(res.runners) ? res.runners : [];
-    recomputeActiveJobCount();
-    evalState.jobsLoaded = true;
+    applyFetchedEvalJobsSnapshot(res, reqWsEvalSeq);
     evalState.jobsLoading = false;
-    evalState.jobsError = "";
 
-    if (!evalState.selectedJobId && evalState.jobs.length > 0) {
-      const activeJob = evalState.jobs.find((j) => !isJobTerminal(j.status));
-      evalState.selectedJobId = (activeJob || evalState.jobs[0]).jobId;
-    }
-    if (evalState.selectedJobId) {
-      const found = evalState.jobs.find((j) => j.jobId === evalState.selectedJobId);
-      if (found) {
-        const prev =
-          evalState.selectedJobDetail?.jobId === found.jobId ? evalState.selectedJobDetail : null;
-        const merged = mergeJobRecords(prev, found);
-        evalState.selectedJobDetail = {
-          ...merged,
-          logs: Array.isArray(merged.logs) ? merged.logs : [],
-          liveCases: Array.isArray(merged.liveCases) ? merged.liveCases : [],
-        };
-      }
-    }
-
-    if (container?.isConnected) {
+    if (isEvalsViewActive(container)) {
       patchJobsLiveUi(container, ctx);
       syncJobsPolling(container, ctx);
       if (
@@ -2843,7 +2832,7 @@ async function loadEvalJobs(container, ctx, { silent = false } = {}) {
     evalState.jobsLoading = false;
     if (!silent) {
       evalState.jobsError = err?.message || t("error.loadFailed");
-      if (container?.isConnected && evalState.activeTab === "jobs") {
+      if (isEvalsViewActive(container) && evalState.activeTab === "jobs") {
         patchJobsLiveUi(container, ctx);
       }
     }
@@ -2855,7 +2844,13 @@ async function loadJobDetail(jobId, container, ctx, { reconnectStream = true } =
   const seq = ++jobDetailLoadSeq;
   try {
     const res = await api.getEvalJob(jobId);
-    if (seq !== jobDetailLoadSeq || evalState.selectedJobId !== jobId) return;
+    if (
+      seq !== jobDetailLoadSeq ||
+      evalState.selectedJobId !== jobId ||
+      !isEvalsViewActive(container)
+    ) {
+      return;
+    }
     if (res?.job) {
       const prevStatus =
         evalState.selectedJobDetail?.jobId === jobId
@@ -2874,19 +2869,26 @@ async function loadJobDetail(jobId, container, ctx, { reconnectStream = true } =
         merged &&
         !isJobTerminal(merged.status) &&
         evalState.activeTab === "jobs" &&
+        isEvalsViewActive(container) &&
         (consoleWs.isConnected() || typeof EventSource === "function")
       ) {
         connectJobStream(jobId, container, ctx);
       }
     }
   } catch (err) {
-    if (seq !== jobDetailLoadSeq || evalState.selectedJobId !== jobId) return;
+    if (
+      seq !== jobDetailLoadSeq ||
+      evalState.selectedJobId !== jobId ||
+      !isEvalsViewActive(container)
+    ) {
+      return;
+    }
     showToast(err?.message || t("error.loadFailed"), "error");
   }
 }
 
 function connectJobStream(jobId, container, ctx) {
-  if (!jobId || evalState.activeTab !== "jobs") return;
+  if (!jobId || evalState.activeTab !== "jobs" || !isEvalsViewActive(container)) return;
   if (hasActiveJobStream(jobId)) {
     return;
   }
@@ -3048,7 +3050,7 @@ function connectJobStream(jobId, container, ctx) {
 }
 
 function openJobInspector(jobId, container, ctx, { skipRouteSync = false } = {}) {
-  if (!jobId) return;
+  if (!jobId || !isEvalsViewActive(container)) return;
   const changed = evalState.selectedJobId !== jobId;
   if (changed) {
     closeJobEventSourceOnly();

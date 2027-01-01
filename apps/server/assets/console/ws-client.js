@@ -22,18 +22,23 @@ export class ConsoleWsClient {
     this.reconnectFailures = 0;
     this.lastActivityAt = 0;
     this.welcomeReceived = false;
+    this.currentConnIsReconnect = false;
+    this.subscribedNotifiedForConn = false;
     /** @type {Set<string>} */
     this.serverCapabilities = new Set();
     this.heartbeatTimer = null;
     this.pongTimer = null;
     this.reconnectTimer = null;
     this.stableTimer = null;
+    this.legacySubscribedTimer = null;
     /** @type {Map<string, Set<(event: any) => void>>} */
     this.topicHandlers = new Map();
     /** @type {Set<(status: string, meta: { isReconnect: boolean }) => void>} */
     this.statusHandlers = new Set();
     /** @type {Set<(info: { capabilities: string[], serverVersion: string, heartbeatMs: number }) => void>} */
     this.welcomeHandlers = new Set();
+    /** @type {Set<(info: { topics: string[], isReconnect: boolean, acked: boolean }) => void>} */
+    this.subscribedHandlers = new Set();
     /** @type {(() => void) | null} */
     this.onAuthFailure = null;
     this._bindWindowEvents();
@@ -101,6 +106,14 @@ export class ConsoleWsClient {
     };
   }
 
+  onSubscribed(fn) {
+    if (typeof fn !== "function") return () => {};
+    this.subscribedHandlers.add(fn);
+    return () => {
+      this.subscribedHandlers.delete(fn);
+    };
+  }
+
   connect() {
     if (typeof WebSocket !== "function") return;
     this.shouldConnect = true;
@@ -120,6 +133,8 @@ export class ConsoleWsClient {
     this.reconnectFailures = 0;
     this.lastActivityAt = 0;
     this.welcomeReceived = false;
+    this.currentConnIsReconnect = false;
+    this.subscribedNotifiedForConn = false;
     this.serverCapabilities.clear();
     this._clearTimers();
     const sock = this.ws;
@@ -204,6 +219,25 @@ export class ConsoleWsClient {
       clearTimeout(this.stableTimer);
       this.stableTimer = null;
     }
+    if (this.legacySubscribedTimer) {
+      clearTimeout(this.legacySubscribedTimer);
+      this.legacySubscribedTimer = null;
+    }
+  }
+
+  _notifySubscribed(topics, acked) {
+    const info = {
+      topics: Array.isArray(topics) ? topics : [],
+      isReconnect: Boolean(this.currentConnIsReconnect),
+      acked: Boolean(acked),
+    };
+    for (const fn of [...this.subscribedHandlers]) {
+      try {
+        fn(info);
+      } catch {
+        // isolate handler failure
+      }
+    }
   }
 
   _clearTimers() {
@@ -265,6 +299,8 @@ export class ConsoleWsClient {
       if (this.ws !== ws) return;
       const isReconnect = this.hasConnectedOnce;
       this.hasConnectedOnce = true;
+      this.currentConnIsReconnect = isReconnect;
+      this.subscribedNotifiedForConn = false;
       this.lastActivityAt = Date.now();
       this.welcomeReceived = false;
       this.serverCapabilities.clear();
@@ -318,6 +354,27 @@ export class ConsoleWsClient {
             // isolate handler failure
           }
         }
+        if (
+          !this.hasCapability("subscribed-ack") &&
+          !this.subscribedNotifiedForConn &&
+          !this.legacySubscribedTimer
+        ) {
+          this.legacySubscribedTimer = setTimeout(() => {
+            this.legacySubscribedTimer = null;
+            if (this.ws !== ws || !this.isConnected() || this.subscribedNotifiedForConn) return;
+            this.subscribedNotifiedForConn = true;
+            this._notifySubscribed([...this.topicHandlers.keys()], false);
+          }, 0);
+        }
+        return;
+      }
+      if (msg.type === "subscribed") {
+        if (this.legacySubscribedTimer) {
+          clearTimeout(this.legacySubscribedTimer);
+          this.legacySubscribedTimer = null;
+        }
+        this.subscribedNotifiedForConn = true;
+        this._notifySubscribed(Array.isArray(msg.topics) ? msg.topics : [], true);
         return;
       }
       if (msg.type === "pong") {
@@ -340,6 +397,8 @@ export class ConsoleWsClient {
       if (this.ws !== ws) return;
       this.ws = null;
       this.welcomeReceived = false;
+      this.currentConnIsReconnect = false;
+      this.subscribedNotifiedForConn = false;
       this.serverCapabilities.clear();
       this.lastActivityAt = 0;
       this._clearConnectionTimers();
@@ -469,21 +528,20 @@ export function createTrajectoryWsTracker(maxTracked = 500) {
           byId.set(item.id, item);
         }
       }
-      for (const [id, delSeq] of [...deletes.entries()]) {
+      // Keep bounded delete/upsert maps intact across merge calls so concurrent or
+      // out-of-order HTTP snapshots (e.g. reloadTrajectories vs refreshLiveData)
+      // never lose WS mutations that occurred after their respective reqSeq.
+      for (const [id, delSeq] of deletes.entries()) {
         if (delSeq > reqSeq) {
           byId.delete(id);
-        } else {
-          deletes.delete(id);
         }
       }
-      for (const [id, entry] of [...upserts.entries()]) {
+      for (const [id, entry] of upserts.entries()) {
         if (entry.seq > reqSeq) {
           const existing = byId.get(id);
           if (!existing || Number(entry.item.receivedAt || 0) >= Number(existing.receivedAt || 0)) {
             byId.set(id, entry.item);
           }
-        } else {
-          upserts.delete(id);
         }
       }
       return [...byId.values()]

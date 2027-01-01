@@ -473,8 +473,10 @@ test("Console WS 架构量化对比：live-runs:status 在 200 步高频运行�
 
   const welcome = await statusQ.next((m) => m.type === "console.welcome");
   assert.ok(
-    Array.isArray(welcome.capabilities) && welcome.capabilities.includes("live-runs:status"),
-    "console.welcome must advertise live-runs:status capability",
+    Array.isArray(welcome.capabilities) &&
+      welcome.capabilities.includes("live-runs:status") &&
+      welcome.capabilities.includes("subscribed-ack"),
+    "console.welcome must advertise live-runs:status and subscribed-ack capabilities",
   );
 
   // Connect extension WS BEFORE subscribing to any live topic -> watch should stay off initially
@@ -503,8 +505,10 @@ test("Console WS 架构量化对比：live-runs:status 在 200 步高频运行�
   );
   await extQ.next((m) => m.type === "ack" && m.requestId === "hello-bench");
 
-  // Subscribe lightweight statusWs to live-runs:status -> triggers telemetry.watch enabled=true
+  // Subscribe lightweight statusWs to live-runs:status -> receives subscribed ack AND triggers telemetry.watch enabled=true
   statusWs.send(JSON.stringify({ type: "subscribe", topics: ["live-runs:status"] }));
+  const statusSubscribed = await statusQ.next((m) => m.type === "subscribed");
+  assert.deepEqual(statusSubscribed.topics, ["live-runs:status"]);
   const statusInitial = await statusQ.next(
     (m) =>
       m.type === "event" &&
@@ -1255,10 +1259,18 @@ test("Console view-evals: 运行中任务历史日志无损合并并发 WS 日�
         status: "running",
         createdAt: 1000,
         updatedAt: 1500,
-        completedCases: 1,
-        totalCases: 2,
+        progress: {
+          total: 2,
+          completed: 1,
+          passed: 1,
+          failed: 0,
+          blocked: 0,
+          currentTaskId: "c2",
+          phase: "running",
+        },
       },
     ],
+    activeCount: 1,
     runners: [],
   };
   api.listEvalJobs = async () => listJobsResponse;
@@ -1276,15 +1288,22 @@ test("Console view-evals: 运行中任务历史日志无损合并并发 WS 日�
         status: "running",
         createdAt: 1000,
         updatedAt: 2000,
-        completedCases: 2,
-        totalCases: 2,
+        progress: {
+          total: 2,
+          completed: 2,
+          passed: 2,
+          failed: 0,
+          blocked: 0,
+          currentTaskId: null,
+          phase: "running",
+        },
         logs: [
-          { seq: 1, ts: 1001, stream: "stdout", text: "hist-1" },
-          { seq: 2, ts: 1002, stream: "stdout", text: "hist-2" },
+          { seq: 1, ts: 1001, level: "info", text: "hist-1" },
+          { seq: 2, ts: 1002, level: "info", text: "hist-2" },
         ],
         liveCases: [
           { taskId: "c1", status: "passed", updatedAt: 1100 },
-          { taskId: "c2", status: "running", updatedAt: 1200 },
+          { taskId: "c2", status: "failed", updatedAt: 1200 },
         ],
       },
     };
@@ -1336,13 +1355,13 @@ test("Console view-evals: 运行中任务历史日志无损合并并发 WS 日�
     "Opening running job must fetch full HTTP detail for historical logs",
   );
 
-  // While HTTP detail is still in flight, live WS pushes log seq 3 (via ev.entry) and terminal case c2=passed
+  // While HTTP detail is still in flight, live WS pushes log seq 3 (via ev.entry) and newer retry_passed for c2
   for (const fn of [...(topicListeners.get("eval:job_live_1") ?? [])]) {
-    fn({ kind: "log", entry: { seq: 3, ts: 1300, stream: "stdout", text: "live-3" } });
-    fn({ kind: "case", liveCase: { taskId: "c2", status: "passed", updatedAt: 1300 } });
+    fn({ kind: "log", entry: { seq: 3, ts: 1300, level: "info", text: "live-3" } });
+    fn({ kind: "case", liveCase: { taskId: "c2", status: "retry_passed", updatedAt: 1300 } });
   }
 
-  // Now resolve the earlier HTTP detail with historical logs seq 1..2 and stale case c2=running
+  // Now resolve the earlier HTTP detail with historical logs seq 1..2 and stale failed@1200 for c2
   const finishSlowDetail = resolveSlowDetail;
   assert.ok(finishSlowDetail, "getEvalJob should be in flight");
   finishSlowDetail({
@@ -1352,26 +1371,34 @@ test("Console view-evals: 运行中任务历史日志无损合并并发 WS 日�
       status: "running",
       createdAt: 1000,
       updatedAt: 1500,
-      completedCases: 1,
-      totalCases: 2,
+      progress: {
+        total: 2,
+        completed: 1,
+        passed: 1,
+        failed: 1,
+        blocked: 0,
+        currentTaskId: "c2",
+        phase: "running",
+      },
       logs: [
-        { seq: 1, ts: 1001, stream: "stdout", text: "hist-1" },
-        { seq: 2, ts: 1002, stream: "stdout", text: "hist-2" },
+        { seq: 1, ts: 1001, level: "info", text: "hist-1" },
+        { seq: 2, ts: 1002, level: "info", text: "hist-2" },
       ],
       liveCases: [
         { taskId: "c1", status: "passed", updatedAt: 1100 },
-        { taskId: "c2", status: "running", updatedAt: 1200 },
+        { taskId: "c2", status: "failed", updatedAt: 1200 },
       ],
     },
   });
   await new Promise((r) => setTimeout(r, 20));
 
-  // Verify inspector rendered ALL 3 logs in order (hist-1, hist-2, live-3) and kept c2 passed!
+  // Verify inspector rendered ALL 3 logs in order (hist-1, hist-2, live-3) and kept newer c2 retry_passed!
   const inspectorHtml =
     container.querySelector("#ev-job-inspector")?.innerHTML || container.innerHTML;
   assert.match(inspectorHtml, /hist-1/);
   assert.match(inspectorHtml, /hist-2/);
   assert.match(inspectorHtml, /live-3/);
+  assert.match(inspectorHtml, /c2 · retry_passed/);
 
   // Simulate WS disconnect mid-job -> falls back cleanly to SSE
   wsConnected = false;
@@ -1402,8 +1429,15 @@ test("Console view-evals: 运行中任务历史日志无损合并并发 WS 日�
         createdAt: 1000,
         updatedAt: 5000,
         finishedAt: 5000,
-        completedCases: 2,
-        totalCases: 2,
+        progress: {
+          total: 2,
+          completed: 2,
+          passed: 2,
+          failed: 0,
+          blocked: 0,
+          currentTaskId: null,
+          phase: "completed",
+        },
       },
     });
   }
@@ -1418,10 +1452,18 @@ test("Console view-evals: 运行中任务历史日志无损合并并发 WS 日�
         status: "running",
         createdAt: 1000,
         updatedAt: 1500,
-        completedCases: 1,
-        totalCases: 2,
+        progress: {
+          total: 2,
+          completed: 1,
+          passed: 1,
+          failed: 0,
+          blocked: 0,
+          currentTaskId: "c2",
+          phase: "running",
+        },
       },
     ],
+    activeCount: 1,
     runners: [],
   };
   for (const fn of [...statusListeners]) fn("connected", { isReconnect: true });
@@ -1435,4 +1477,612 @@ test("Console view-evals: 运行中任务历史日志无损合并并发 WS 日�
   // Full cleanup releases every topic listener and timer
   closeEvalJobStream();
   assert.equal(topicListeners.size, 0, "closeEvalJobStream releases all WS subscriptions");
+});
+
+test("Round 2 回归：view-remote 同任务 SSE 重挂保留缓冲、切新任务清空、终态单次触发与持续失败有界退避", async (t) => {
+  setupDomEnv(t);
+  const prevEs = (globalThis as Record<string, unknown>).EventSource;
+  (globalThis as Record<string, unknown>).EventSource = MockEventSource;
+  t.after(() => {
+    if (prevEs === undefined) Reflect.deleteProperty(globalThis, "EventSource");
+    else (globalThis as Record<string, unknown>).EventSource = prevEs;
+  });
+
+  // Accelerate retry backoff timers >= 1500ms so we can deterministically test full retry cap quickly
+  const origSetTimeout = globalThis.setTimeout;
+  const scheduledDelays: number[] = [];
+  (globalThis as Record<string, unknown>).setTimeout = (
+    fn: (...args: unknown[]) => void,
+    ms?: number,
+    ...args: unknown[]
+  ) => {
+    const delay = Number(ms ?? 0);
+    if (delay >= 1500) {
+      scheduledDelays.push(delay);
+      return origSetTimeout(fn, 10, ...args);
+    }
+    return origSetTimeout(fn, ms, ...args);
+  };
+  t.after(() => {
+    (globalThis as Record<string, unknown>).setTimeout = origSetTimeout;
+  });
+
+  const { api } = await loadConsoleAsset("api");
+  const { consoleWs } = await loadConsoleAsset("ws-client");
+  const {
+    closeRemoteStream,
+    getRemoteStreamSnapshot,
+    renderRemoteView,
+    resetRemoteState,
+    selectRemoteClient,
+  } = await loadConsoleAsset("view-remote");
+
+  let wsConnected = true;
+  const topicListeners = new Map<string, Set<(ev: unknown) => void>>();
+  const statusListeners = new Set<(status: string, meta?: { isReconnect?: boolean }) => void>();
+  const origWsIsConnected = consoleWs.isConnected.bind(consoleWs);
+  const origWsSubscribe = consoleWs.subscribe.bind(consoleWs);
+  const origWsOnStatus = consoleWs.onStatusChange.bind(consoleWs);
+
+  consoleWs.isConnected = () => wsConnected;
+  consoleWs.subscribe = (topic: string, fn: (ev: unknown) => void) => {
+    let set = topicListeners.get(topic);
+    if (!set) {
+      set = new Set();
+      topicListeners.set(topic, set);
+    }
+    set.add(fn);
+    return () => {
+      set?.delete(fn);
+      if (set && set.size === 0) topicListeners.delete(topic);
+    };
+  };
+  consoleWs.onStatusChange = (fn: (status: string, meta?: { isReconnect?: boolean }) => void) => {
+    statusListeners.add(fn);
+    return () => statusListeners.delete(fn);
+  };
+
+  const origListTasks = api.listTasks;
+  const origGetTask = api.getTask;
+  const origOpenTaskStream = api.openTaskStream;
+  const origCreateTask = api.createTask;
+  const origListConvs = api.listClientConversations;
+  const origGetConv = api.getClientConversation;
+
+  const openedStreams: MockEventSource[] = [];
+  let createdCount = 0;
+  const getTaskImpl: (taskId: string) => Promise<Record<string, unknown>> = async (taskId) => ({
+    task: {
+      taskId,
+      clientId: "ext:r2",
+      action: "agent.run",
+      status: "running",
+      createdAt: 1000,
+      updatedAt: 1500,
+    },
+  });
+
+  api.listTasks = async () => ({ tasks: [], total: 0, summary: {} });
+  api.getTask = (taskId: string) => getTaskImpl(taskId);
+  api.openTaskStream = (taskId: string) => {
+    const es = new MockEventSource(`/stream/${taskId}`);
+    openedStreams.push(es);
+    return es as unknown as EventSource;
+  };
+  api.createTask = async () => {
+    createdCount += 1;
+    return {
+      task: {
+        taskId: `task_r2_${createdCount}`,
+        clientId: "ext:r2",
+        action: "agent.run",
+        status: "running",
+        createdAt: 1000 * createdCount,
+        updatedAt: 1000 * createdCount,
+      },
+    };
+  };
+  api.listClientConversations = async () => ({ conversations: [] });
+  api.getClientConversation = async () => ({ messages: [], totalMessages: 0 });
+
+  t.after(() => {
+    closeRemoteStream();
+    resetRemoteState();
+    consoleWs.isConnected = origWsIsConnected;
+    consoleWs.subscribe = origWsSubscribe;
+    consoleWs.onStatusChange = origWsOnStatus;
+    api.listTasks = origListTasks;
+    api.getTask = origGetTask;
+    api.openTaskStream = origOpenTaskStream;
+    api.createTask = origCreateTask;
+    api.listClientConversations = origListConvs;
+    api.getClientConversation = origGetConv;
+  });
+
+  resetRemoteState();
+  const client = {
+    clientId: "ext:r2",
+    clientName: "R2 Browser",
+    online: true,
+    capabilities: { directAgentChat: true },
+    tabs: [],
+    recentConversations: [],
+  };
+  const container = createFakeEl("remote-view");
+  container.dataset.view = "remote";
+  selectRemoteClient("ext:r2");
+  renderRemoteView(container, { clients: [client], trajectories: [], wsStatus: "connected" });
+
+  // Dispatch task_r2_1
+  const dispatchPrompt = async (text: string) => {
+    const promptEl = container.querySelector("#rc-prompt");
+    assert.ok(promptEl);
+    promptEl.value = text;
+    promptEl.dispatch("input");
+    const sendBtn = container.querySelector("#rc-dispatch");
+    assert.ok(sendBtn);
+    sendBtn.click();
+    await new Promise((r) => origSetTimeout(r, 25));
+  };
+
+  await dispatchPrompt("first task");
+  assert.equal(topicListeners.has("task:task_r2_1"), true);
+
+  // Receive text, reasoning, and tool step before WS drops
+  for (const fn of [...(topicListeners.get("task:task_r2_1") ?? [])]) {
+    fn({ kind: "delta", delta: { kind: "text", text: "keep-this" } });
+    fn({ kind: "delta", delta: { kind: "reasoning", text: "keep-reason" } });
+    fn({
+      kind: "delta",
+      delta: { kind: "tool_call", text: "browser_click", detail: { toolName: "browser_click" } },
+    });
+  }
+  const beforeDrop = getRemoteStreamSnapshot();
+  assert.equal(beforeDrop.text, "keep-this");
+  assert.equal(beforeDrop.reasoning, "keep-reason");
+  assert.equal(beforeDrop.steps.length, 1);
+
+  // WS drops -> falls back to SSE -> SSE CLOSED -> retry re-attaches same task preserving buffer
+  wsConnected = false;
+  for (const fn of [...statusListeners]) fn("reconnecting", { isReconnect: false });
+  assert.equal(openedStreams.length, 1);
+
+  scheduledDelays.length = 0;
+  openedStreams[0]?.fail(MockEventSource.CLOSED);
+  await new Promise((r) => origSetTimeout(r, 60));
+  assert.equal(openedStreams.length, 2, "Should re-attach SSE for same active task");
+  const afterReconnect = getRemoteStreamSnapshot();
+  assert.equal(afterReconnect.text, "keep-this", "Text must survive same-task SSE reconnect");
+  assert.equal(
+    afterReconnect.reasoning,
+    "keep-reason",
+    "Reasoning must survive same-task SSE reconnect",
+  );
+  assert.equal(afterReconnect.steps.length, 1, "Steps must survive same-task SSE reconnect");
+  assert.equal(scheduledDelays[0], 1500, "First retry delay must be 1500ms");
+
+  // Persistent failures must use exponential backoff and stop at bounded retry cap (MAX_STREAM_RETRIES = 6)
+  for (let i = 1; i <= 10; i += 1) {
+    const curStream = openedStreams[openedStreams.length - 1];
+    if (!curStream || curStream.closed) break;
+    curStream.fail(MockEventSource.CLOSED);
+    await new Promise((r) => origSetTimeout(r, 40));
+  }
+  const retryDelays = scheduledDelays.filter((d) => d !== 3200);
+  assert.equal(retryDelays.length, 6, "Persistent failures must stop after 6 bounded retries");
+  assert.deepEqual(
+    retryDelays,
+    [1500, 3000, 6000, 12000, 24000, 30000],
+    "Retry delays must follow capped exponential backoff",
+  );
+  assert.equal(
+    getRemoteStreamSnapshot().status,
+    "closed",
+    "After exhausting retry cap, stream settles to closed without unbounded requests",
+  );
+
+  // Terminal convergence fires once; switching to a NEW task clears old buffer
+  wsConnected = true;
+  await dispatchPrompt("second task");
+  assert.equal(topicListeners.has("task:task_r2_2"), true);
+  const afterSwitch = getRemoteStreamSnapshot();
+  assert.equal(afterSwitch.taskId, "task_r2_2");
+  assert.equal(afterSwitch.text, "", "Switching to new task must clear previous text");
+  assert.equal(afterSwitch.reasoning, "", "Switching to new task must clear previous reasoning");
+  assert.equal(afterSwitch.steps.length, 0, "Switching to new task must clear previous steps");
+
+  // Deliver duplicate terminal frames for task_r2_2 -> converges cleanly once
+  const terminalTask = {
+    taskId: "task_r2_2",
+    clientId: "ext:r2",
+    action: "agent.run",
+    status: "completed",
+    createdAt: 2000,
+    updatedAt: 2500,
+    finishedAt: 2500,
+  };
+  const listenersBefore = [...(topicListeners.get("task:task_r2_2") ?? [])];
+  for (const fn of listenersBefore) fn({ kind: "task", task: terminalTask });
+  assert.equal(topicListeners.has("task:task_r2_2"), false);
+  assert.equal(getRemoteStreamSnapshot().status, "closed");
+});
+
+test("Round 2 回归：轨迹并发合并保留变更记录 & WS onSubscribed 在订阅确认后触发校准（含旧服务端兼容）", async (t) => {
+  setupDomEnv(t);
+
+  const createdSockets: Array<{
+    sent: Array<Record<string, unknown>>;
+    emitOpen: () => void;
+    emitMessage: (payload: Record<string, unknown>) => void;
+    emitClose: (code?: number) => void;
+  }> = [];
+
+  class FakeWebSocket {
+    static OPEN = 1;
+    static CLOSED = 3;
+    readyState = 0;
+    sent: Array<Record<string, unknown>> = [];
+    private listeners = new Map<string, Array<(ev: unknown) => void>>();
+
+    constructor() {
+      createdSockets.push({
+        sent: this.sent,
+        emitOpen: () => {
+          this.readyState = FakeWebSocket.OPEN;
+          for (const fn of [...(this.listeners.get("open") ?? [])]) fn({});
+        },
+        emitMessage: (payload) => {
+          for (const fn of [...(this.listeners.get("message") ?? [])]) {
+            fn({ data: JSON.stringify(payload) });
+          }
+        },
+        emitClose: (code = 1006) => {
+          this.readyState = FakeWebSocket.CLOSED;
+          for (const fn of [...(this.listeners.get("close") ?? [])]) fn({ code });
+        },
+      });
+    }
+
+    addEventListener(type: string, fn: (ev: unknown) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+
+    send(raw: string) {
+      this.sent.push(JSON.parse(raw) as Record<string, unknown>);
+    }
+
+    close(code = 1000) {
+      if (this.readyState === FakeWebSocket.CLOSED) return;
+      this.readyState = FakeWebSocket.CLOSED;
+      for (const fn of [...(this.listeners.get("close") ?? [])]) fn({ code });
+    }
+  }
+
+  const prevWs = (globalThis as Record<string, unknown>).WebSocket;
+  (globalThis as Record<string, unknown>).WebSocket = FakeWebSocket;
+  t.after(() => {
+    if (prevWs === undefined) Reflect.deleteProperty(globalThis, "WebSocket");
+    else (globalThis as Record<string, unknown>).WebSocket = prevWs;
+  });
+
+  const { ConsoleWsClient, createTrajectoryWsTracker } = await loadConsoleAsset("ws-client");
+
+  // 1. Exact concurrent reloadTrajectories + refreshLiveData tracker regression
+  const tracker = createTrajectoryWsTracker();
+  const before = tracker.snapshotSeq();
+  tracker.recordDelete("old");
+  tracker.recordUpsert({ id: "new", receivedAt: 100 });
+
+  const laterMerged = tracker.mergeHttpList(
+    [{ id: "new", receivedAt: 100 }],
+    tracker.snapshotSeq(),
+  );
+  const earlierMerged = tracker.mergeHttpList([{ id: "old", receivedAt: 10 }], before);
+  assert.deepEqual(
+    laterMerged.map((x: { id: string }) => x.id),
+    ["new"],
+  );
+  assert.deepEqual(
+    earlierMerged.map((x: { id: string }) => x.id),
+    ["new"],
+    "Earlier in-flight HTTP merge after a later merge must still drop deleted 'old' and retain 'new'",
+  );
+
+  // 2. onSubscribed waits for server 'subscribed' ack on capable server (never fires prematurely on open)
+  const client = new ConsoleWsClient();
+  t.after(() => client.disconnect());
+  const subEvents: Array<{ topics: string[]; isReconnect: boolean; acked: boolean }> = [];
+  client.subscribe("clients", () => {});
+  client.subscribe("trajectories", () => {});
+  client.onSubscribed((info: { topics: string[]; isReconnect: boolean; acked: boolean }) => {
+    subEvents.push(info);
+  });
+
+  client.connect();
+  const s1 = createdSockets[0];
+  assert.ok(s1);
+  s1.emitOpen();
+  assert.equal(subEvents.length, 0, "onSubscribed must not fire on raw open before server ack");
+
+  s1.emitMessage({
+    type: "console.welcome",
+    heartbeatMs: 15_000,
+    capabilities: ["live-runs:status", "subscribed-ack"],
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(
+    subEvents.length,
+    0,
+    "With subscribed-ack capability, must wait for actual 'subscribed' frame",
+  );
+
+  s1.emitMessage({ type: "subscribed", topics: ["clients", "trajectories"] });
+  assert.equal(subEvents.length, 1);
+  assert.deepEqual(subEvents[0], {
+    topics: ["clients", "trajectories"],
+    isReconnect: false,
+    acked: true,
+  });
+
+  // 3. Legacy server without subscribed-ack falls back cleanly after console.welcome
+  const legacyClient = new ConsoleWsClient();
+  t.after(() => legacyClient.disconnect());
+  const legacySubEvents: Array<{ topics: string[]; isReconnect: boolean; acked: boolean }> = [];
+  legacyClient.subscribe("clients", () => {});
+  legacyClient.onSubscribed((info: { topics: string[]; isReconnect: boolean; acked: boolean }) => {
+    legacySubEvents.push(info);
+  });
+  legacyClient.connect();
+  const s2 = createdSockets[1];
+  assert.ok(s2);
+  s2.emitOpen();
+  s2.emitMessage({ type: "console.welcome", heartbeatMs: 15_000 });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(legacySubEvents.length, 1);
+  assert.equal(legacySubEvents[0]?.acked, false);
+});
+
+test("Round 2 回归：view-evals 离页失效在途详情不复活订阅、返回恢复订阅、liveCases 与 progress.completed 合并、全局 activeCount 保留", async (t) => {
+  setupDomEnv(t);
+  const prevEs = (globalThis as Record<string, unknown>).EventSource;
+  (globalThis as Record<string, unknown>).EventSource = MockEventSource;
+  t.after(() => {
+    if (prevEs === undefined) Reflect.deleteProperty(globalThis, "EventSource");
+    else (globalThis as Record<string, unknown>).EventSource = prevEs;
+  });
+
+  const { api } = await loadConsoleAsset("api");
+  const { consoleWs } = await loadConsoleAsset("ws-client");
+  const {
+    closeEvalJobStream,
+    isStaleEvalJobUpdate,
+    mergeEvalLiveCases,
+    renderEvalsView,
+    resetEvalsState,
+    setEvalRouteState,
+  } = await loadConsoleAsset("view-evals");
+
+  // 1. Direct unit checks aligned with job-store.ts:8 & :753
+  const mergedCases1 = mergeEvalLiveCases(
+    [{ taskId: "t1", status: "retry_passed", updatedAt: 2 }],
+    [{ taskId: "t1", status: "failed", updatedAt: 1 }],
+  );
+  assert.equal(
+    mergedCases1[0]?.status,
+    "retry_passed",
+    "Stale failed@1 must never overwrite newer retry_passed@2",
+  );
+
+  const mergedCases2 = mergeEvalLiveCases(
+    [{ taskId: "t1", status: "failed", updatedAt: 1 }],
+    [{ taskId: "t1", status: "blocked", updatedAt: 3 }],
+  );
+  assert.equal(mergedCases2[0]?.status, "blocked", "Newer blocked@3 must replace older failed@1");
+
+  assert.equal(
+    isStaleEvalJobUpdate(
+      {
+        jobId: "j1",
+        status: "running",
+        updatedAt: 2000,
+        progress: { total: 10, completed: 5, passed: 4, failed: 1, blocked: 0 },
+      },
+      {
+        jobId: "j1",
+        status: "running",
+        updatedAt: 2000,
+        progress: { total: 10, completed: 3, passed: 3, failed: 0, blocked: 0 },
+      },
+    ),
+    true,
+    "Same-ms update with lower progress.completed must be rejected as stale",
+  );
+  assert.equal(
+    isStaleEvalJobUpdate(
+      {
+        jobId: "j1",
+        status: "running",
+        updatedAt: 2000,
+        progress: { total: 10, completed: 5, passed: 4, failed: 1, blocked: 0 },
+      },
+      {
+        jobId: "j1",
+        status: "running",
+        updatedAt: 2000,
+        progress: { total: 10, completed: 6, passed: 5, failed: 1, blocked: 0 },
+      },
+    ),
+    false,
+    "Same-ms update with higher progress.completed must be accepted",
+  );
+
+  // 2. Leave evals while detail & list HTTP are in flight -> zero subscription resurrection -> return re-subscribes
+  const wsConnected = true;
+  const topicListeners = new Map<string, Set<(ev: unknown) => void>>();
+  const origWsIsConnected = consoleWs.isConnected.bind(consoleWs);
+  const origWsSubscribe = consoleWs.subscribe.bind(consoleWs);
+  const origWsOnStatus = consoleWs.onStatusChange.bind(consoleWs);
+
+  consoleWs.isConnected = () => wsConnected;
+  consoleWs.subscribe = (topic: string, fn: (ev: unknown) => void) => {
+    let set = topicListeners.get(topic);
+    if (!set) {
+      set = new Set();
+      topicListeners.set(topic, set);
+    }
+    set.add(fn);
+    return () => {
+      set?.delete(fn);
+      if (set && set.size === 0) topicListeners.delete(topic);
+    };
+  };
+  consoleWs.onStatusChange = () => () => {};
+
+  const origListRuns = api.listEvalRuns;
+  const origListJobs = api.listEvalJobs;
+  const origGetJob = api.getEvalJob;
+  const origOpenJobStream = api.openEvalJobStream;
+
+  let resolveInFlightDetail: ((val: Record<string, unknown>) => void) | undefined;
+  let detailCalls = 0;
+
+  api.listEvalRuns = async () => ({
+    suites: [{ suite: "agent-core-micro", runCount: 0 }],
+    runs: [],
+    leaderboard: [],
+  });
+  let listJobsImpl = async (): Promise<Record<string, unknown>> => ({
+    jobs: [
+      {
+        jobId: "job_A",
+        suite: "agent-core-micro",
+        status: "running",
+        createdAt: 1000,
+        updatedAt: 1500,
+        progress: { total: 4, completed: 1, passed: 1, failed: 0, blocked: 0 },
+      },
+    ],
+    activeCount: 1,
+    runners: [],
+  });
+  api.listEvalJobs = () => listJobsImpl();
+  api.getEvalJob = async () => {
+    detailCalls += 1;
+    if (detailCalls === 1) {
+      return new Promise((resolve) => {
+        resolveInFlightDetail = resolve;
+      });
+    }
+    return {
+      job: {
+        jobId: "job_A",
+        suite: "agent-core-micro",
+        status: "running",
+        createdAt: 1000,
+        updatedAt: 2000,
+        progress: { total: 4, completed: 2, passed: 2, failed: 0, blocked: 0 },
+        logs: [{ seq: 1, ts: 1001, level: "info", text: "returned-log" }],
+        liveCases: [],
+      },
+    };
+  };
+  api.openEvalJobStream = (jobId: string) =>
+    new MockEventSource(`/evals/jobs/${jobId}/stream`) as unknown as EventSource;
+
+  t.after(() => {
+    closeEvalJobStream();
+    resetEvalsState();
+    consoleWs.isConnected = origWsIsConnected;
+    consoleWs.subscribe = origWsSubscribe;
+    consoleWs.onStatusChange = origWsOnStatus;
+    api.listEvalRuns = origListRuns;
+    api.listEvalJobs = origListJobs;
+    api.getEvalJob = origGetJob;
+    api.openEvalJobStream = origOpenJobStream;
+  });
+
+  resetEvalsState();
+  setEvalRouteState({ tab: "jobs", jobId: "job_A" });
+  const container = createFakeEl("evals-view");
+  container.dataset.view = "evals";
+  const ctx = { onEvalRouteChange() {} };
+  renderEvalsView(container, ctx);
+  await new Promise((r) => setTimeout(r, 30));
+
+  assert.equal(topicListeners.has("eval:job_A"), true, "Initially subscribed to eval:job_A");
+  const finishDetail = resolveInFlightDetail;
+  assert.ok(finishDetail, "Initial getEvalJob(job_A) should be in flight");
+
+  // Simulate navigate away from evals (activeTab remains "jobs"!)
+  closeEvalJobStream();
+  container.dataset.view = "overview";
+  assert.deepEqual([...topicListeners.keys()], [], "Leaving evals clears all subscriptions");
+
+  // Late HTTP detail resolves AFTER leaving evals -> must NOT re-open eval:job_A!
+  finishDetail({
+    job: {
+      jobId: "job_A",
+      suite: "agent-core-micro",
+      status: "running",
+      createdAt: 1000,
+      updatedAt: 1600,
+      progress: { total: 4, completed: 1, passed: 1, failed: 0, blocked: 0 },
+      logs: [],
+      liveCases: [],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(
+    [...topicListeners.keys()],
+    [],
+    "Late in-flight getEvalJob after leaving evals must NOT re-subscribe eval:job_A",
+  );
+
+  // Return to evals -> evals & eval:job_A re-subscribe cleanly (eval:A -> [] -> eval:A)
+  container.dataset.view = "evals";
+  renderEvalsView(container, ctx);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(topicListeners.has("evals"), true, "Returning to evals re-subscribes evals");
+  assert.equal(
+    topicListeners.has("eval:job_A"),
+    true,
+    "Returning to evals re-subscribes eval:job_A",
+  );
+
+  // 3. Global activeCount > top-50 window: 50 completed jobs in page 1 + 1 active job at #51
+  closeEvalJobStream();
+  resetEvalsState();
+  const fiftyCompleted = Array.from({ length: 50 }, (_, idx) => ({
+    jobId: `job_done_${idx}`,
+    suite: "agent-core-micro",
+    status: "completed",
+    createdAt: 5000 - idx,
+    updatedAt: 5000 - idx,
+    finishedAt: 5000 - idx,
+    progress: { total: 1, completed: 1, passed: 1, failed: 0, blocked: 0 },
+  }));
+  listJobsImpl = async () => ({
+    jobs: fiftyCompleted,
+    activeCount: 1, // Active job #51 outside the 50-item window!
+    runners: [],
+  });
+
+  setEvalRouteState({ tab: "scoreboard" });
+  container.dataset.view = "evals";
+  renderEvalsView(container, ctx);
+  await new Promise((r) => setTimeout(r, 30));
+
+  assert.equal(
+    topicListeners.has("evals"),
+    true,
+    "Global activeCount=1 (job #51 outside top 50) must keep evals subscription active even on scoreboard tab",
+  );
+  const badgeText =
+    container.querySelector("#ev-tab-jobs-badge")?.textContent?.trim() || container.innerHTML;
+  assert.match(badgeText, /1/, "Topbar active jobs badge must reflect global activeCount=1");
+
+  closeEvalJobStream();
+  assert.equal(topicListeners.size, 0);
 });
