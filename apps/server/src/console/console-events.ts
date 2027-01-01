@@ -28,6 +28,8 @@ export interface LiveRunStep {
   readonly resultPreview?: string;
   readonly error?: string;
   readonly tokens?: number;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
 }
 
 export interface LiveRunSummary {
@@ -577,6 +579,8 @@ export function createConsoleEventBus(options: {
           ...(resultPreview !== undefined ? { resultPreview } : {}),
           ...(stepError !== undefined ? { error: stepError } : {}),
           ...(stepTokens !== undefined ? { tokens: stepTokens } : {}),
+          ...(inputTokens !== undefined ? { inputTokens } : {}),
+          ...(outputTokens !== undefined ? { outputTokens } : {}),
         };
         run.steps.push(step);
         if (run.steps.length > MAX_STEPS_PER_RUN) {

@@ -7,6 +7,7 @@ import {
   getLocale,
   t,
 } from "./i18n.js";
+import { renderSafeMarkdown } from "./markdown.js";
 import {
   renderAnalyticsDashboard,
   renderCompareView,
@@ -2009,10 +2010,14 @@ function renderLiveRunsSectionHtml(ctx) {
                   ${run.clientName ? `<span class="df-client-badge-inline"><span class="df-live-dot ${isRunning ? "" : "is-off"}"></span><span class="truncate">${esc(run.clientName)}</span></span>` : ""}
                   ${run.model ? `<span class="mono truncate" style="max-width:120px">${esc(run.model)}</span>` : ""}
                   <span class="mono"${isRunning && Number(run.startedAt || 0) > 0 ? ` data-live-elapsed-start="${Number(run.startedAt)}"` : ""}>${esc(formatDuration(elapsed))}</span>
-                  <span>M:${Number(run.modelCalls || 0)} · T:${Number(run.toolCalls || 0)}</span>
+                  <span>${esc(t("traj.liveRowModelsTools", { m: Number(run.modelCalls || 0), t: Number(run.toolCalls || 0) }))}</span>
                   <span>${esc(formatRelativeTime(run.updatedAt || run.startedAt, locale))}</span>
                 </div>
-                ${run.lastStepSummary ? `<div class="df-live-run-step-preview mono" title="${esc(run.lastStepSummary)}">${esc(run.lastStepSummary)}</div>` : ""}
+                ${
+                  run.lastStepSummary
+                    ? `<div class="df-live-run-step-preview" title="${esc(run.lastStepSummary)}">${isRunning ? `<span class="df-live-mini-pulse" aria-hidden="true"></span>` : ""}<span class="truncate">${esc(run.lastStepSummary)}</span></div>`
+                    : ""
+                }
               </div>
             </div>
           `;
@@ -2022,45 +2027,467 @@ function renderLiveRunsSectionHtml(ctx) {
   `;
 }
 
-function renderLiveStepCard(step) {
-  const isError =
-    step.eventType === "model.failure" ||
-    step.eventType === "tool.failure" ||
-    step.status === "failed";
-  const badgeClass = isError
-    ? "df-pill-red"
-    : step.eventType === "run.start" || step.eventType === "run.end"
-      ? "df-pill-green"
-      : step.eventType.startsWith("model.")
-        ? "df-pill-blue"
-        : "df-pill-accent";
-  const bodyParts = [];
-  if (step.prompt) {
-    bodyParts.push(`<pre class="df-live-step-pre">${esc(step.prompt)}</pre>`);
+function formatLiveSourceLabel(source) {
+  if (!source) return "";
+  const zh = getLocale() === "zh-CN";
+  const map = {
+    "server-remote": zh ? "远控" : "Remote",
+    user: zh ? "手动" : "Manual",
+    a2a: "A2A",
+    runtime: zh ? "运行时" : "Runtime",
+    system: zh ? "系统" : "System",
+  };
+  return map[source] || String(source);
+}
+
+function formatLiveEventLabel(eventType) {
+  switch (eventType) {
+    case "run.start":
+      return t("traj.liveEventStart");
+    case "model.request":
+      return t("traj.liveEventModelReq");
+    case "model.response":
+      return t("traj.liveEventModelRes");
+    case "model.failure":
+      return t("traj.liveEventModelErr");
+    case "tool.call":
+      return t("traj.liveEventToolCall");
+    case "tool.result":
+      return t("traj.liveEventToolRes");
+    case "tool.failure":
+      return t("traj.liveEventToolErr");
+    case "run.end":
+      return t("traj.liveEventEnd");
+    default:
+      return String(eventType || "");
   }
-  if (step.argsPreview) {
-    bodyParts.push(`<pre class="df-live-step-pre">${esc(step.argsPreview)}</pre>`);
+}
+
+function formatLiveStepStatus(status, isPending = false) {
+  if (isPending) return t("traj.liveStepRunning");
+  const s = String(status || "").toLowerCase();
+  if (!s) return "";
+  if (s === "completed" || s === "complete" || s === "ok" || s === "stop" || s === "end_turn") {
+    return t("traj.liveStepCompleted");
   }
-  if (step.resultPreview) {
-    bodyParts.push(`<pre class="df-live-step-pre">${esc(step.resultPreview)}</pre>`);
+  if (s === "failed" || s === "error") return t("traj.liveStepFailed");
+  if (s === "aborted" || s === "cancelled" || s === "canceled") return t("traj.liveStepAborted");
+  if (s === "planned") return t("traj.liveStepPlanned");
+  if (s === "tool_calls" || s === "tool_use") return t("traj.livePlanTools");
+  return String(status);
+}
+
+function liveStepStatusPillClass(status, isPending = false, isError = false) {
+  if (isError) return "df-pill-red";
+  if (isPending) return "df-pill-blue";
+  const s = String(status || "").toLowerCase();
+  if (s === "completed" || s === "complete" || s === "ok" || s === "stop" || s === "end_turn") {
+    return "df-pill-green";
   }
-  if (step.error) {
-    bodyParts.push(
-      `<pre class="df-live-step-pre" style="color:var(--red)">${esc(step.error)}</pre>`,
-    );
+  if (s === "failed" || s === "error") return "df-pill-red";
+  if (s === "aborted" || s === "cancelled" || s === "canceled") return "df-pill-amber";
+  return "";
+}
+
+function renderLiveKvChips(rawStr, kind = "args") {
+  const str = String(rawStr || "").trim();
+  if (!str) return "";
+  if (str.startsWith("{") && str.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(str);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const chips = [];
+        let omittedCount = 0;
+        for (const [k, v] of Object.entries(parsed)) {
+          if (k === "_omittedFields" && typeof v === "number" && v > 0) {
+            omittedCount = v;
+            continue;
+          }
+          if (v === "[REDACTED]" || v === "[REDACTED_URL]") {
+            chips.push(
+              `<span class="df-live-kv-chip is-muted"><span class="df-live-kv-k mono">${esc(k)}</span><span class="df-live-kv-v">${esc(t("traj.liveRedacted"))}</span></span>`,
+            );
+            continue;
+          }
+          const valStr = typeof v === "string" ? v : JSON.stringify(v);
+          chips.push(
+            `<span class="df-live-kv-chip" title="${esc(`${k}: ${valStr}`)}"><span class="df-live-kv-k mono">${esc(k)}</span><span class="df-live-kv-v mono">${esc(valStr)}</span></span>`,
+          );
+        }
+        if (omittedCount > 0) {
+          chips.push(
+            `<span class="df-live-kv-chip is-muted"><span class="df-live-kv-v">+${formatNumber(omittedCount)} ${esc(t("traj.liveOmittedFields"))}</span></span>`,
+          );
+        }
+        if (chips.length > 0) {
+          return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(kind === "result" ? t("traj.liveResultLabel") : t("traj.liveArgsLabel"))}</span><div class="df-live-kv-list">${chips.join("")}</div></div>`;
+        }
+      }
+    } catch {
+      // fall through to pre
+    }
   }
-  return `
-    <div class="df-live-step-card ${isError ? "is-error" : ""}">
-      <div class="df-live-step-head">
-        <span class="df-pill ${badgeClass} mono">${esc(step.eventType)}</span>
-        ${step.name ? `<strong class="mono">${esc(step.name)}</strong>` : ""}
-        ${step.model ? `<span class="df-pill mono">${esc(step.model)}</span>` : ""}
-        ${step.status ? `<span class="df-pill">${esc(step.status)}</span>` : ""}
-        ${typeof step.durationMs === "number" ? `<span class="muted mono">${esc(formatDuration(step.durationMs))}</span>` : ""}
-        ${typeof step.tokens === "number" && step.tokens > 0 ? `<span class="muted mono">${formatNumber(step.tokens)} tok</span>` : ""}
-        <span class="muted mono" style="margin-left:auto">${esc(formatTime(step.ts))}</span>
+  return `<div class="df-live-kv-row is-block"><span class="df-live-field-label">${esc(kind === "result" ? t("traj.liveResultLabel") : t("traj.liveArgsLabel"))}</span><pre class="df-live-step-pre">${esc(str)}</pre></div>`;
+}
+
+function renderLiveToolObservation(rawStr) {
+  const str = String(rawStr || "").trim();
+  if (!str) return "";
+  const obsChars = str.match(/^\[observation:\s*(\d+)\s*chars\]$/i);
+  if (obsChars) {
+    return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(t("traj.liveResultLabel"))}</span><span class="df-live-obs-pill">${esc(t("traj.liveObsChars", { n: formatNumber(Number(obsChars[1])) }))}</span></div>`;
+  }
+  const obsFields = str.match(/^\[observation:\s*(\d+)\s*fields\]$/i);
+  if (obsFields) {
+    return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(t("traj.liveResultLabel"))}</span><span class="df-live-obs-pill">${esc(t("traj.liveObsFields", { n: formatNumber(Number(obsFields[1])) }))}</span></div>`;
+  }
+  const obsItems = str.match(/^\[items:\s*(\d+)\]$/i);
+  if (obsItems) {
+    return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(t("traj.liveResultLabel"))}</span><span class="df-live-obs-pill">${esc(t("traj.liveObsItems", { n: formatNumber(Number(obsItems[1])) }))}</span></div>`;
+  }
+  if (/^\[redacted(?:\s+tool\s+observation)?\]$/i.test(str)) {
+    return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(t("traj.liveResultLabel"))}</span><span class="df-live-obs-pill is-muted">${esc(t("traj.liveObsRedacted"))}</span></div>`;
+  }
+  return renderLiveKvChips(str, "result");
+}
+
+function renderLiveModelOutput(resultPreview) {
+  const str = String(resultPreview || "").trim();
+  if (!str) return "";
+  if (str.startsWith("→ ")) {
+    const tools = str
+      .slice(2)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (tools.length > 0) {
+      return `
+        <div class="df-live-kv-row">
+          <span class="df-live-field-label">${esc(t("traj.livePlanTools"))}</span>
+          <div class="df-live-kv-list">${tools.map((name) => `<span class="df-pill df-pill-accent mono">${esc(name)}</span>`).join("")}</div>
+        </div>
+      `;
+    }
+  }
+  return `<div class="df-live-step-md df-chat-bubble-md">${renderSafeMarkdown(str)}</div>`;
+}
+
+function buildLiveTimelineItems(steps, isRunning) {
+  const items = [];
+  const pendingToolsByCallId = new Map();
+  const pendingToolsByName = new Map();
+  let openModelItem = null;
+
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+    if (!step || typeof step !== "object") continue;
+
+    if (step.eventType === "model.request") {
+      openModelItem = {
+        kind: "model",
+        eventTypes: ["model.request"],
+        requestStep: step,
+        responseStep: null,
+        ts: step.ts,
+        model: step.model || "",
+        pending: true,
+        isError: false,
+      };
+      items.push(openModelItem);
+      continue;
+    }
+
+    if (step.eventType === "model.response" || step.eventType === "model.failure") {
+      const isErr = step.eventType === "model.failure" || step.status === "failed";
+      if (openModelItem && !openModelItem.responseStep) {
+        openModelItem.eventTypes.push(step.eventType);
+        openModelItem.responseStep = step;
+        openModelItem.ts = step.ts;
+        openModelItem.model = step.model || openModelItem.model;
+        openModelItem.pending = false;
+        openModelItem.isError = isErr;
+        openModelItem = null;
+      } else {
+        items.push({
+          kind: "model",
+          eventTypes: [step.eventType],
+          requestStep: null,
+          responseStep: step,
+          ts: step.ts,
+          model: step.model || "",
+          pending: false,
+          isError: isErr,
+        });
+      }
+      continue;
+    }
+
+    // Any non-model step closes an unmatched model.request so it won't falsely pair later
+    openModelItem = null;
+
+    if (step.eventType === "tool.call") {
+      const item = {
+        kind: "tool",
+        eventTypes: ["tool.call"],
+        callStep: step,
+        resultStep: null,
+        ts: step.ts,
+        name: step.name || "",
+        callId: step.callId || "",
+        model: step.model || "",
+        pending: true,
+        isError: step.status === "failed",
+      };
+      items.push(item);
+      if (item.callId) {
+        pendingToolsByCallId.set(item.callId, item);
+      }
+      if (item.name) {
+        const list = pendingToolsByName.get(item.name) || [];
+        list.push(item);
+        pendingToolsByName.set(item.name, list);
+      }
+      continue;
+    }
+
+    if (step.eventType === "tool.result" || step.eventType === "tool.failure") {
+      const isErr = step.eventType === "tool.failure" || step.status === "failed";
+      let matched = null;
+      if (step.callId && pendingToolsByCallId.has(step.callId)) {
+        matched = pendingToolsByCallId.get(step.callId);
+        pendingToolsByCallId.delete(step.callId);
+        if (matched?.name && pendingToolsByName.has(matched.name)) {
+          const arr = pendingToolsByName.get(matched.name).filter((x) => x !== matched);
+          if (arr.length > 0) pendingToolsByName.set(matched.name, arr);
+          else pendingToolsByName.delete(matched.name);
+        }
+      } else if (step.name && pendingToolsByName.has(step.name)) {
+        const arr = pendingToolsByName.get(step.name);
+        matched = arr.shift() || null;
+        if (arr.length === 0) pendingToolsByName.delete(step.name);
+        if (matched?.callId) pendingToolsByCallId.delete(matched.callId);
+      }
+      if (matched) {
+        matched.eventTypes.push(step.eventType);
+        matched.resultStep = step;
+        matched.ts = step.ts;
+        matched.pending = false;
+        matched.isError = isErr;
+      } else {
+        items.push({
+          kind: "tool",
+          eventTypes: [step.eventType],
+          callStep: null,
+          resultStep: step,
+          ts: step.ts,
+          name: step.name || "",
+          callId: step.callId || "",
+          model: step.model || "",
+          pending: false,
+          isError: isErr,
+        });
+      }
+      continue;
+    }
+
+    items.push({
+      kind: step.eventType === "run.start" ? "start" : step.eventType === "run.end" ? "end" : "raw",
+      eventTypes: [step.eventType],
+      step,
+      ts: step.ts,
+      pending: false,
+      isError: step.status === "failed",
+    });
+  }
+
+  // Only the very last pending item is actively running when the run itself is still live
+  for (let i = 0; i < items.length; i += 1) {
+    items[i].isActive = Boolean(isRunning && items[i].pending && i === items.length - 1);
+  }
+  return items;
+}
+
+function renderLiveTimelineItem(item, index, detailTitle) {
+  const eventTypesAttr = item.eventTypes.join(" ");
+
+  if (item.kind === "start") {
+    const step = item.step;
+    const promptText = String(step.prompt || "").trim();
+    const sameAsTitle =
+      promptText &&
+      detailTitle &&
+      (promptText === detailTitle.trim() || detailTitle.trim().startsWith(promptText.slice(0, 60)));
+    return `
+      <div class="df-live-timeline-item is-start" data-event-type="${esc(eventTypesAttr)}">
+        <div class="df-live-rail-col"><span class="df-live-rail-dot is-green" aria-hidden="true"></span></div>
+        <div class="df-live-step-card">
+          <div class="df-live-step-head">
+            <span class="df-live-step-idx mono">#${index + 1}</span>
+            <span class="df-pill df-pill-green">${esc(formatLiveEventLabel("run.start"))}</span>
+            ${step.model ? `<span class="df-pill mono">${esc(step.model)}</span>` : ""}
+            <span class="muted mono" style="margin-left:auto">${esc(formatTime(step.ts))}</span>
+          </div>
+          ${
+            promptText && !sameAsTitle
+              ? `<div class="df-live-step-body"><div class="df-live-step-prompt">${esc(promptText)}</div></div>`
+              : promptText
+                ? `<div class="df-live-step-body is-compact"><div class="df-live-step-prompt is-muted">${esc(promptText)}</div></div>`
+                : ""
+          }
+        </div>
       </div>
-      ${bodyParts.length > 0 ? `<div class="df-live-step-body">${bodyParts.join("")}</div>` : ""}
+    `;
+  }
+
+  if (item.kind === "end") {
+    const step = item.step;
+    const isErr = step.status === "failed";
+    const isAborted = step.status === "aborted" || step.status === "cancelled";
+    const dotCls = isErr ? "is-red" : isAborted ? "is-amber" : "is-green";
+    const pillCls = isErr ? "df-pill-red" : isAborted ? "df-pill-amber" : "df-pill-green";
+    return `
+      <div class="df-live-timeline-item is-end" data-event-type="${esc(eventTypesAttr)}">
+        <div class="df-live-rail-col"><span class="df-live-rail-dot ${dotCls}" aria-hidden="true"></span></div>
+        <div class="df-live-step-card ${isErr ? "is-error" : ""}">
+          <div class="df-live-step-head">
+            <span class="df-live-step-idx mono">#${index + 1}</span>
+            <span class="df-pill ${pillCls}">${esc(formatLiveEventLabel("run.end"))}</span>
+            ${step.status ? `<span class="df-pill ${pillCls}">${esc(formatLiveStepStatus(step.status))}</span>` : ""}
+            ${typeof step.durationMs === "number" ? `<span class="muted mono">${esc(formatDuration(step.durationMs))}</span>` : ""}
+            <span class="muted mono" style="margin-left:auto">${esc(formatTime(step.ts))}</span>
+          </div>
+          ${step.error ? `<div class="df-live-step-body"><div class="df-live-step-error">${esc(step.error)}</div></div>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  if (item.kind === "model") {
+    const res = item.responseStep;
+    const req = item.requestStep;
+    const primaryType = res ? res.eventType : "model.request";
+    const isErr = item.isError;
+    const isPending = item.pending;
+    const dotCls = isErr ? "is-red" : isPending ? "is-blue is-pulse" : "is-blue";
+    const badgeCls = isErr ? "df-pill-red" : "df-pill-blue";
+    const statusLabel = isPending
+      ? item.isActive
+        ? t("traj.liveStepWaitingModel")
+        : t("traj.liveStepAborted")
+      : formatLiveStepStatus(res?.status);
+    const statusCls = liveStepStatusPillClass(res?.status, isPending && item.isActive, isErr);
+    const tokTotal = typeof res?.tokens === "number" && res.tokens > 0 ? res.tokens : 0;
+    const tokIn = typeof res?.inputTokens === "number" && res.inputTokens > 0 ? res.inputTokens : 0;
+    const tokOut =
+      typeof res?.outputTokens === "number" && res.outputTokens > 0 ? res.outputTokens : 0;
+    const tokBreakdown =
+      tokIn > 0 || tokOut > 0
+        ? ` (${t("traj.liveTokIn")} ${formatCompactNumber(tokIn)} · ${t("traj.liveTokOut")} ${formatCompactNumber(tokOut)})`
+        : "";
+    const durationMs =
+      typeof res?.durationMs === "number"
+        ? res.durationMs
+        : req && res && res.ts >= req.ts
+          ? res.ts - req.ts
+          : null;
+    const bodyParts = [];
+    if (isPending && item.isActive) {
+      bodyParts.push(
+        `<div class="df-live-waiting-hint"><span class="df-live-mini-pulse is-blue" aria-hidden="true"></span><span>${esc(t("traj.liveWaitingModelHint"))}</span></div>`,
+      );
+    }
+    if (res?.resultPreview) {
+      bodyParts.push(renderLiveModelOutput(res.resultPreview));
+    }
+    if (res?.error) {
+      bodyParts.push(`<div class="df-live-step-error">${esc(res.error)}</div>`);
+    }
+    return `
+      <div class="df-live-timeline-item is-model ${item.isActive ? "is-active" : ""}" data-event-type="${esc(eventTypesAttr)}">
+        <div class="df-live-rail-col"><span class="df-live-rail-dot ${dotCls}" aria-hidden="true"></span></div>
+        <div class="df-live-step-card ${isErr ? "is-error" : ""} ${item.isActive ? "is-active" : ""}">
+          <div class="df-live-step-head">
+            <span class="df-live-step-idx mono">#${index + 1}</span>
+            <span class="df-pill ${badgeCls}">${esc(formatLiveEventLabel(primaryType))}</span>
+            ${item.model ? `<span class="df-pill mono">${esc(item.model)}</span>` : ""}
+            ${statusLabel ? `<span class="df-pill ${statusCls}">${esc(statusLabel)}</span>` : ""}
+            ${durationMs !== null && durationMs >= 0 ? `<span class="muted mono">${esc(formatDuration(durationMs))}</span>` : ""}
+            ${tokTotal > 0 ? `<span class="muted mono" title="${esc(`${formatNumber(tokTotal)} tokens${tokBreakdown}`)}">${formatCompactNumber(tokTotal)} tok${tokBreakdown ? `<span class="df-desktop-hint">${esc(tokBreakdown)}</span>` : ""}</span>` : ""}
+            <span class="muted mono" style="margin-left:auto">${esc(formatTime(item.ts))}</span>
+          </div>
+          ${bodyParts.length > 0 ? `<div class="df-live-step-body">${bodyParts.join("")}</div>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  if (item.kind === "tool") {
+    const call = item.callStep;
+    const res = item.resultStep;
+    const isErr = item.isError;
+    const isPending = item.pending;
+    const dotCls = isErr ? "is-red" : isPending ? "is-accent is-pulse" : "is-accent";
+    const statusLabel = isPending
+      ? item.isActive
+        ? t("traj.liveStepRunning")
+        : formatLiveStepStatus(call?.status || "planned")
+      : formatLiveStepStatus(res?.status || (isErr ? "failed" : "completed"));
+    const statusCls = liveStepStatusPillClass(
+      res?.status || call?.status,
+      isPending && item.isActive,
+      isErr,
+    );
+    const durationMs =
+      typeof res?.durationMs === "number"
+        ? res.durationMs
+        : call && res && res.ts >= call.ts
+          ? res.ts - call.ts
+          : null;
+    const bodyParts = [];
+    if (call?.argsPreview) {
+      bodyParts.push(renderLiveKvChips(call.argsPreview, "args"));
+    }
+    if (isPending && item.isActive) {
+      bodyParts.push(
+        `<div class="df-live-waiting-hint"><span class="df-live-mini-pulse" aria-hidden="true"></span><span>${esc(t("traj.liveRunningToolHint"))}</span></div>`,
+      );
+    }
+    if (res?.resultPreview) {
+      bodyParts.push(renderLiveToolObservation(res.resultPreview));
+    }
+    if (res?.error || call?.error) {
+      bodyParts.push(`<div class="df-live-step-error">${esc(res?.error || call?.error)}</div>`);
+    }
+    return `
+      <div class="df-live-timeline-item is-tool ${item.isActive ? "is-active" : ""}" data-event-type="${esc(eventTypesAttr)}">
+        <div class="df-live-rail-col"><span class="df-live-rail-dot ${dotCls}" aria-hidden="true"></span></div>
+        <div class="df-live-step-card ${isErr ? "is-error" : ""} ${item.isActive ? "is-active" : ""}">
+          <div class="df-live-step-head">
+            <span class="df-live-step-idx mono">#${index + 1}</span>
+            <span class="df-pill ${isErr ? "df-pill-red" : "df-pill-accent"}">${esc(formatLiveEventLabel(call ? "tool.call" : res?.eventType || "tool.result"))}</span>
+            ${item.name ? `<strong class="mono df-live-tool-name">${esc(item.name)}</strong>` : ""}
+            ${statusLabel ? `<span class="df-pill ${statusCls}">${esc(statusLabel)}</span>` : ""}
+            ${durationMs !== null && durationMs >= 0 ? `<span class="muted mono">${esc(formatDuration(durationMs))}</span>` : ""}
+            <span class="muted mono" style="margin-left:auto">${esc(formatTime(item.ts))}</span>
+          </div>
+          ${bodyParts.length > 0 ? `<div class="df-live-step-body">${bodyParts.join("")}</div>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  // Fallback for unknown step types
+  const step = item.step;
+  return `
+    <div class="df-live-timeline-item" data-event-type="${esc(eventTypesAttr)}">
+      <div class="df-live-rail-col"><span class="df-live-rail-dot" aria-hidden="true"></span></div>
+      <div class="df-live-step-card ${item.isError ? "is-error" : ""}">
+        <div class="df-live-step-head">
+          <span class="df-live-step-idx mono">#${index + 1}</span>
+          <span class="df-pill mono">${esc(step.eventType)}</span>
+          <span class="muted mono" style="margin-left:auto">${esc(formatTime(step.ts))}</span>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -2862,6 +3289,15 @@ function renderRightPane(container, ctx, previous) {
     const savedScrollTop = prevStepsScroll ? prevStepsScroll.scrollTop : 0;
     const lostBannerText =
       detail._lostReason === "evicted" ? t("traj.liveLostEvictedBanner") : t("traj.liveLostBanner");
+    const parentConvTrajId = detail.conversationId
+      ? (allItems.find(
+          (it) =>
+            it?.id === `conv-${detail.conversationId}` ||
+            it?.conversationId === detail.conversationId,
+        )?.id ?? null)
+      : null;
+    const timelineItems = buildLiveTimelineItems(steps, isRunning);
+    const sourceLabel = formatLiveSourceLabel(detail.source);
 
     pane.innerHTML = `
       ${renderMobileBackBar(detail.title || detail.runId)}
@@ -2871,14 +3307,22 @@ function renderRightPane(container, ctx, previous) {
             ${isRunning ? `<span class="df-ws-dot" aria-hidden="true"></span>` : ""}
             <span class="df-pill ${liveStatusPillClass(detail.status)}">${esc(formatLiveStatusLabel(detail.status))}</span>
             <h2 class="df-live-inspector-title">${esc(detail.title || detail.runId)}</h2>
+            <div class="df-live-head-actions">
+              ${
+                parentConvTrajId
+                  ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-live-open-conv">${icon("trajectories")}<span>${esc(t("traj.liveOpenParentConv"))}</span></button>`
+                  : ""
+              }
+              <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-live-copy-id" title="${esc(`${t("traj.liveCopyRunId")}: ${detail.runId}`)}" aria-label="${esc(t("traj.liveCopyRunId"))}">${icon("copy")}<span class="mono">${esc(detail.runId.length > 18 ? `${detail.runId.slice(0, 14)}…` : detail.runId)}</span></button>
+            </div>
           </div>
           <div class="df-row-meta" style="font-size:12px">
             ${detail.clientName ? `<span class="df-client-badge-inline"><span class="df-live-dot ${isRunning ? "" : "is-off"}"></span><span>${esc(detail.clientName)}</span></span>` : ""}
             ${detail.model ? `<span class="df-pill mono">${esc(detail.model)}</span>` : ""}
+            ${sourceLabel ? `<span class="df-pill df-pill-accent">${esc(sourceLabel)}</span>` : ""}
             ${detail.mode ? `<span class="df-pill">${esc(formatExecutionMode(detail.mode))}</span>` : ""}
             ${detail.origin ? `<span class="mono truncate" title="${esc(detail.siteUrl || detail.origin)}">${esc(detail.origin)}</span>` : ""}
             ${detail.extensionVersion ? `<span class="mono muted">v${esc(detail.extensionVersion)}</span>` : ""}
-            <span class="mono muted" style="margin-left:auto">${esc(detail.runId)}</span>
           </div>
           <div class="df-inspector-stats df-live-inspector-stats">
             <div class="df-mini-stat"><div class="df-mini-stat-label">${esc(t("traj.liveDuration"))}</div><div class="df-mini-stat-val mono" id="tr-live-duration-val"${isRunning && Number(detail.startedAt || 0) > 0 ? ` data-live-elapsed-start="${Number(detail.startedAt)}"` : ""}>${esc(formatDuration(elapsed))}</div></div>
@@ -2900,18 +3344,39 @@ function renderRightPane(container, ctx, previous) {
                   <span>${esc(lostBannerText)}</span>
                   <button type="button" class="df-btn df-btn-sm" id="tr-live-retry">${esc(t("traj.liveReconnectBtn"))}</button>
                 </div>`
-              : ""
+              : isRunning
+                ? `<div class="df-live-activity-bar" role="status">
+                    <span class="df-live-mini-pulse" aria-hidden="true"></span>
+                    <span class="df-live-activity-label">${esc(t("traj.livePhaseLabel"))}：</span>
+                    <span class="df-live-activity-text truncate">${esc(detail.lastStepSummary || t("traj.liveWaitingSteps"))}</span>
+                    <span class="df-pill df-pill-green df-live-activity-badge">${esc(t("traj.liveFollowing"))}</span>
+                  </div>`
+                : ""
         }
         <div class="df-live-steps-scroll" id="tr-live-steps-scroll">
           ${
-            steps.length === 0
+            timelineItems.length === 0
               ? `<div class="muted" style="font-size:12.5px;padding:12px 0">${esc(t("traj.liveWaitingSteps"))}</div>`
-              : steps.map(renderLiveStepCard).join("")
+              : `<div class="df-live-timeline">${timelineItems.map((it, idx) => renderLiveTimelineItem(it, idx, detail.title || "")).join("")}</div>`
           }
         </div>
       </div>
     `;
     bindBackBtn();
+    pane.querySelector("#tr-live-copy-id")?.addEventListener("click", (e) => {
+      void safeCopy(detail.runId || "", e.currentTarget);
+    });
+    pane.querySelector("#tr-live-open-conv")?.addEventListener("click", () => {
+      if (!parentConvTrajId) return;
+      closeLiveRunSubscription();
+      state.selectedLiveRunId = null;
+      state.selectedId = parentConvTrajId;
+      state.rightMode = "inspector";
+      const activeCtx = state.lastCtx || ctx;
+      activeCtx.onSelectTrajectory?.(parentConvTrajId);
+      renderListOnly(container, activeCtx);
+      selectAndLoadDetail(parentConvTrajId, container, activeCtx);
+    });
     pane.querySelector("#tr-open-finalized")?.addEventListener("click", () => {
       if (!finalizedId) return;
       closeLiveRunSubscription();

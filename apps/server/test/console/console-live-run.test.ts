@@ -953,3 +953,205 @@ test("Console view-trajectories: 区分调度次数(runCount)与对话轮次(tur
   assert.match(listHtml, />远控 · 1 次</);
   assert.doesNotMatch(listHtml, /远控 · 1 次 · 1 轮/);
 });
+
+test("Console view-trajectories: 实时轨迹配对合并工具与模型步骤、渲染 Markdown 与脱敏参数芯片，并支持跳转所属会话", async (t) => {
+  const prevDoc = (globalThis as Record<string, unknown>).document;
+  const prevWin = (globalThis as Record<string, unknown>).window;
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevHtmlEl = (globalThis as Record<string, unknown>).HTMLElement;
+  const storage = new Map<string, string>();
+  storage.set("duoflow_console_locale", "zh-CN");
+
+  Object.assign(globalThis, {
+    document: {
+      querySelector: () => null,
+      getElementById: () => null,
+      activeElement: null,
+      documentElement: { lang: "zh-CN" },
+    },
+    window: {
+      location: { pathname: "/duoflow/console", protocol: "http:", host: "127.0.0.1:8787" },
+      innerWidth: 1280,
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => void storage.set(k, String(v)),
+        removeItem: (k: string) => void storage.delete(k),
+      },
+    },
+    CSS: { escape: (s: string) => s },
+    HTMLElement: class {},
+  });
+  t.after(() => {
+    if (prevDoc === undefined) Reflect.deleteProperty(globalThis, "document");
+    else (globalThis as Record<string, unknown>).document = prevDoc;
+    if (prevWin === undefined) Reflect.deleteProperty(globalThis, "window");
+    else (globalThis as Record<string, unknown>).window = prevWin;
+    if (prevCss === undefined) Reflect.deleteProperty(globalThis, "CSS");
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+    if (prevHtmlEl === undefined) Reflect.deleteProperty(globalThis, "HTMLElement");
+    else (globalThis as Record<string, unknown>).HTMLElement = prevHtmlEl;
+  });
+
+  const asset = (name: string) =>
+    import(new URL(`../../assets/console/${name}.js`, import.meta.url).href);
+  const view = await asset("view-trajectories");
+  const { api } = await asset("api");
+  const { consoleWs } = await asset("ws-client");
+  const { setLocale } = await asset("i18n");
+  setLocale("zh-CN");
+
+  const origSubscribe = consoleWs.subscribe.bind(consoleWs);
+  const origGetLiveRun = api.getLiveRun;
+  consoleWs.subscribe = () => () => {};
+
+  const now = Date.now();
+  const bus = createConsoleEventBus({
+    remote: { subscribe: () => () => {} } as unknown as RemoteTaskStore,
+    evalJobs: { subscribe: () => () => {} } as unknown as EvalJobStore,
+    now: () => now,
+  });
+  t.after(() => {
+    view.resetTrajectoriesState();
+    consoleWs.subscribe = origSubscribe;
+    api.getLiveRun = origGetLiveRun;
+    bus.shutdown();
+  });
+
+  const runId = "run_pair_ux_1";
+  const convId = "conv_parent_1000";
+  bus.ingestLiveTelemetry("ext:1", "DuoFlow Browser window", [
+    {
+      runId,
+      seq: 1,
+      conversationId: convId,
+      title: "追加对比笔记",
+      model: "aigate::dsv4",
+      mode: "autonomous",
+      source: "server-remote",
+      eventType: "run.start",
+      ts: now - 120_000,
+      data: { prompt: "追加对比笔记" },
+    },
+    {
+      runId,
+      seq: 2,
+      eventType: "model.request",
+      ts: now - 119_000,
+      model: "aigate::dsv4",
+    },
+    {
+      runId,
+      seq: 3,
+      eventType: "model.response",
+      ts: now - 10_000,
+      model: "aigate::dsv4",
+      data: {
+        status: "completed",
+        durationMs: 109_000,
+        inputTokens: 87_200,
+        outputTokens: 949,
+        totalTokens: 88_149,
+        resultPreview: "预检通过：stat = **3,913 B**，使用 `file_system` 追加。",
+      },
+    },
+    {
+      runId,
+      seq: 4,
+      eventType: "tool.call",
+      ts: now - 9_500,
+      data: {
+        callId: "call_fs_1",
+        name: "file_system",
+        status: "planned",
+        argsPreview: '{"action":"append","content":"[REDACTED]","_omittedFields":2}',
+      },
+    },
+    {
+      runId,
+      seq: 5,
+      eventType: "tool.result",
+      ts: now - 9_468,
+      data: {
+        callId: "call_fs_1",
+        name: "file_system",
+        ok: true,
+        status: "completed",
+        durationMs: 32,
+        resultPreview: "[observation: 387 chars]",
+      },
+    },
+    {
+      runId,
+      seq: 6,
+      eventType: "model.request",
+      ts: now - 9_000,
+      model: "aigate::dsv4",
+    },
+  ]);
+
+  const detail = bus.getLiveRun(runId);
+  assert.ok(detail);
+  assert.equal(detail.steps[2]?.inputTokens, 87_200);
+  assert.equal(detail.steps[2]?.outputTokens, 949);
+
+  api.getLiveRun = async () => ({ ok: true, run: detail });
+
+  const container = createFakeElement("df-view");
+  container.dataset.view = "trajectories";
+  const splitRoot = createFakeElement("tr-split-root");
+  const listEl = createFakeElement("tr-list-scroll");
+  const paneEl = createFakeElement("tr-inspector-pane");
+  const countEl = createFakeElement("tr-list-count");
+  container.registerChild("#tr-split-root", splitRoot);
+  container.registerChild("#tr-list-scroll", listEl);
+  container.registerChild("#tr-inspector-pane", paneEl);
+  container.registerChild("#tr-list-count", countEl);
+
+  const ctx = {
+    trajectories: [
+      {
+        id: `conv-${convId}`,
+        conversationId: convId,
+        title: "1000 轮极限压测",
+        outcome: "completed",
+        updatedAt: now - 60_000,
+      },
+    ],
+    liveRuns: bus.listLiveRuns(),
+    clients: [],
+    allClients: [],
+  };
+
+  view.renderTrajectoriesView(container, ctx, { isPoll: true });
+  const row = listEl.querySelector(`[data-live-run-id="${runId}"]`);
+  assert.ok(row);
+  row.click();
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  const html = paneEl.innerHTML;
+  // 6 条原始事件应被智能归并为 4 张时间线卡片：run.start + model(req+res) + tool(call+res) + pending model.request
+  const cardMatches = html.match(/class="df-live-timeline-item/g) ?? [];
+  assert.equal(
+    cardMatches.length,
+    4,
+    "应合并 model.request+response 与 tool.call+result 为 4 张时间线卡片",
+  );
+  assert.match(html, /<strong>3,913 B<\/strong>/, "model.response 应渲染安全 Markdown 粗体");
+  assert.match(
+    html,
+    /<code class="df-md-code">file_system<\/code>/,
+    "model.response 应渲染行内代码",
+  );
+  assert.match(html, /入 87\.2K · 出 949/, "应展示输入/输出 Token 明细");
+  assert.match(html, /已脱敏/, "REDACTED 参数应渲染为友好脱敏芯片");
+  assert.match(html, /\+2 项已省略/, "_omittedFields 应渲染为友好省略芯片");
+  assert.match(html, /已返回观测 · 387 字符/, "[observation: 387 chars] 应渲染为友好观测徽标");
+  assert.doesNotMatch(html, />planned</, "已完成工具不得残留 planned 状态");
+  assert.match(html, /正在等待模型生成响应/, "末尾 pending model.request 应显示活跃等待提示");
+  assert.match(html, /df-live-activity-bar/, "运行中应展示顶部当前阶段活动条");
+  assert.match(listEl.innerHTML, /1 模型 · 1 工具/, "左侧列表应展示本地化模型与工具计数");
+  assert.doesNotMatch(listEl.innerHTML, /\{[mt]\}/, "左侧列表计数不得残留未替换占位符");
+  assert.match(html, /id="tr-live-open-conv"/, "关联到已归档会话时应显示查看所属会话入口");
+  assert.match(html, />远控</, "头部应展示来源标签「远控」");
+});
