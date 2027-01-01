@@ -165,12 +165,14 @@ const state = {
   streamSteps: [], // [{ id, kind, name, detail, argsPreview, resultPreview, status, startedAt, finishedAt }]
   streamTraceOpen: false,
   streamEvents: [],
-  streamStatus: "closed", // live | reconnecting | closed
+  streamStatus: "closed", // live | reconnecting | disconnected | closed
   streamStartedAt: 0,
   streamEndedAt: 0,
   streamClock: null,
   streamRetryTimer: null,
   streamRetryCount: 0,
+  streamRetryExhausted: false,
+  streamReconcilingTaskId: null,
   streamSessionSeq: 0,
   streamTaskId: null,
   streamBufferTaskId: null,
@@ -287,16 +289,14 @@ function clearPerClientState() {
 
 export function resetRemoteState() {
   closeRemoteStream();
+  clearRemoteStreamBuffer();
+  state.activeTask = null;
   if (state.wsTasksRefreshTimer) {
     clearTimeout(state.wsTasksRefreshTimer);
     state.wsTasksRefreshTimer = null;
   }
   state.wsTaskSeq = 0;
   state.wsRecentTasks.clear();
-  state.streamRetryCount = 0;
-  state.streamBufferTaskId = null;
-  state.activeTaskOnTerminal = null;
-  state.activeTaskTerminalHandledId = null;
   state.stopConfirmTaskId = null;
   state.cancellingTaskId = null;
   clearPerClientState();
@@ -460,6 +460,7 @@ export function selectRemoteConversation(convId, title = "", opts = {}) {
   state.stopConfirmTaskId = null;
   if (state.activeTask && state.activeTask.resolvedConvId !== cleanId) {
     closeRemoteStream();
+    clearRemoteStreamBuffer();
     state.activeTask = null;
   }
   state.prompt = loadSessionDraft(state.selectedClientId, cleanId);
@@ -925,8 +926,38 @@ function hasActiveRemoteStream() {
   return Boolean(state.eventSource || state.wsTaskUnsub);
 }
 
+function hasPendingOrActiveRemoteStream(taskId) {
+  if (hasActiveRemoteStream()) return true;
+  if (!taskId) return false;
+  return Boolean(
+    state.streamRetryTimer ||
+      state.streamReconcilingTaskId === taskId ||
+      (state.streamRetryExhausted && state.streamBufferTaskId === taskId),
+  );
+}
+
+function clearRemoteStreamBuffer() {
+  state.streamBufferTaskId = null;
+  state.streamRetryCount = 0;
+  state.streamRetryExhausted = false;
+  state.streamReconcilingTaskId = null;
+  state.activeTaskOnTerminal = null;
+  state.activeTaskTerminalHandledId = null;
+  state.streamText = "";
+  state.streamTextMessageId = "";
+  state.streamReasoning = "";
+  state.streamReasoningMessageId = "";
+  state.streamSteps = [];
+  state.streamTraceOpen = false;
+  state.streamEvents = [];
+  state.streamStartedAt = 0;
+  state.streamEndedAt = 0;
+}
+
 export function closeRemoteStream() {
   state.streamSessionSeq += 1;
+  state.streamReconcilingTaskId = null;
+  state.streamRetryExhausted = false;
   if (state.streamRaf) {
     cancelAnimationFrame(state.streamRaf);
     state.streamRaf = null;
@@ -1139,6 +1170,9 @@ export function getStreamDisplayOutput(activeTask) {
   }
   if (isTaskScheduled(activeTask)) {
     return { text: t("remote.waitingScheduled"), muted: true };
+  }
+  if (activeRunning && state.streamStatus === "disconnected") {
+    return { text: t("remote.streamDisconnected"), muted: true };
   }
   if (activeRunning && state.streamStatus !== "closed") {
     return { text: t("remote.waitingStreamOutput"), muted: true };
@@ -1454,10 +1488,18 @@ function patchStreamDom() {
   }
   const connEl = container.querySelector("#rc-stream-conn");
   if (connEl) {
-    const showConn = state.streamStatus === "reconnecting";
-    connEl.style.display = showConn ? "" : "none";
-    const label = t("remote.streamReconnecting");
+    const isReconnecting = state.streamStatus === "reconnecting";
+    const isDisconnected = state.streamStatus === "disconnected";
+    connEl.style.display = isReconnecting || isDisconnected ? "" : "none";
+    const nextConnCls = `df-pill ${isDisconnected ? "df-pill-red" : "df-pill-amber"}`;
+    const label = isDisconnected ? t("remote.streamDisconnected") : t("remote.streamReconnecting");
+    if (connEl.className !== nextConnCls) connEl.className = nextConnCls;
     if (connEl.textContent !== label) connEl.textContent = label;
+  }
+  const reconnectBtn = container.querySelector("#rc-stream-reconnect");
+  if (reconnectBtn) {
+    const showReconnect = state.streamStatus === "disconnected" && isTaskActive(state.activeTask);
+    reconnectBtn.style.display = showReconnect ? "" : "none";
   }
   const viewTrajBtn = container.querySelector("#rc-view-stream-traj");
   if (viewTrajBtn) {
@@ -1741,6 +1783,7 @@ const STREAM_RETRY_MAX_MS = 30_000;
 async function reconcileTaskAfterStreamClose(taskId, onTerminal, expectedSessionSeq) {
   let unauthorized = false;
   let reconciledTask = null;
+  state.streamReconcilingTaskId = taskId;
   try {
     const res = await api.getTask(taskId);
     if (expectedSessionSeq !== undefined && state.streamSessionSeq !== expectedSessionSeq) return;
@@ -1774,6 +1817,10 @@ async function reconcileTaskAfterStreamClose(taskId, onTerminal, expectedSession
         showToast(msg, "error");
       }
     }
+  } finally {
+    if (state.streamReconcilingTaskId === taskId) {
+      state.streamReconcilingTaskId = null;
+    }
   }
   if (unauthorized) return;
   if (expectedSessionSeq !== undefined && state.streamSessionSeq !== expectedSessionSeq) return;
@@ -1787,7 +1834,8 @@ async function reconcileTaskAfterStreamClose(taskId, onTerminal, expectedSession
       !state.streamRetryTimer
     ) {
       if (state.streamRetryCount >= MAX_STREAM_RETRIES) {
-        state.streamStatus = "closed";
+        state.streamRetryExhausted = true;
+        state.streamStatus = "disconnected";
         patchStreamDom();
         return;
       }
@@ -1807,7 +1855,7 @@ async function reconcileTaskAfterStreamClose(taskId, onTerminal, expectedSession
           state.lastContainer?.isConnected &&
           state.lastContainer.dataset.view === "remote"
         ) {
-          attachTaskStream(taskId, onTerminal, { preserveBuffer: true });
+          attachTaskStream(taskId, onTerminal, { resetBuffer: false, resetRetryCount: false });
         }
       }, delayMs);
     }
@@ -1878,7 +1926,9 @@ function applyActiveTaskFrame(task) {
   state.activeTask = task;
   syncActiveTaskToChat(task);
   if (finalizeActiveTaskIfTerminal(task)) return;
-  state.streamStatus = "live";
+  if (hasActiveRemoteStream()) {
+    state.streamStatus = "live";
+  }
   scheduleStreamPatch();
 }
 
@@ -1895,30 +1945,30 @@ function scheduleTasksRefreshFromWs() {
   }, 300);
 }
 
-function attachTaskStream(taskId, onTerminal, { preserveBuffer = false } = {}) {
+function attachTaskStream(
+  taskId,
+  onTerminal,
+  { resetBuffer = false, resetRetryCount = false } = {},
+) {
   if (state.streamStatus !== "closed" && state.streamTaskId === taskId && hasActiveRemoteStream()) {
     if (typeof onTerminal === "function") {
       state.activeTaskOnTerminal = onTerminal;
     }
     return;
   }
-  const isSameTaskReconnect = preserveBuffer && state.streamBufferTaskId === taskId;
+  const isSameTaskReconnect = !resetBuffer && state.streamBufferTaskId === taskId;
   closeRemoteStream();
   const sessionSeq = state.streamSessionSeq;
   state.streamTaskId = taskId;
   state.activeTaskOnTerminal = typeof onTerminal === "function" ? onTerminal : null;
   if (!isSameTaskReconnect) {
+    clearRemoteStreamBuffer();
     state.streamBufferTaskId = taskId;
-    state.streamRetryCount = 0;
-    state.activeTaskTerminalHandledId = null;
-    state.streamText = "";
-    state.streamTextMessageId = "";
-    state.streamReasoning = "";
-    state.streamReasoningMessageId = "";
-    state.streamSteps = [];
-    state.streamTraceOpen = false;
-    state.streamEvents = [];
+    state.activeTaskOnTerminal = typeof onTerminal === "function" ? onTerminal : null;
     state.streamStartedAt = Date.now();
+  } else if (resetRetryCount) {
+    state.streamRetryCount = 0;
+    state.streamRetryExhausted = false;
   }
   state.streamStatus = "live";
   state.streamEndedAt = 0;
@@ -3185,6 +3235,7 @@ export function renderRemoteView(container, ctx, opts = {}) {
   } else if (clients.length === 0 && state.selectedClientId !== null) {
     selectRemoteClient(null);
     closeRemoteStream();
+    clearRemoteStreamBuffer();
     state.activeTask = null;
     clientFellBack = true;
   }
@@ -3438,7 +3489,11 @@ export function renderRemoteView(container, ctx, opts = {}) {
         container.querySelector("#rc-prompt")?.focus();
       });
     }
-    if (state.activeTask && isTaskActive(state.activeTask) && !hasActiveRemoteStream()) {
+    if (
+      state.activeTask &&
+      isTaskActive(state.activeTask) &&
+      !hasPendingOrActiveRemoteStream(state.activeTask.taskId)
+    ) {
       const cid = selectedClient.clientId;
       attachTaskStream(state.activeTask.taskId, (doneTask) =>
         handleActiveTaskTerminal(doneTask, cid, ctx),
@@ -4523,6 +4578,7 @@ function patchAgentConvChrome(container, client, ctx) {
         state.prompt = loadSessionDraft(client.clientId, id);
         if (state.activeTask && state.activeTask.resolvedConvId !== id) {
           closeRemoteStream();
+          clearRemoteStreamBuffer();
           state.activeTask = null;
         }
         if (!state.tabModeExplicit) {
@@ -5125,10 +5181,11 @@ function renderAgentSubTab(client, locale, ctx) {
                 <div class="df-stream-footer">
                   <span class="df-pill ${statusPillClass(activeTask.status)}" id="rc-stream-status" style="${activeTask.status === "completed" ? "display:none" : ""}">${esc(formatTaskStatus(activeTask.status))}</span>
                   ${isA2aTask(activeTask) ? `<span class="df-pill df-pill-accent">${esc(t("remote.a2aBadge"))}</span>` : ""}
-                  <span class="df-pill df-pill-amber" id="rc-stream-conn" role="status" aria-live="polite" style="${state.streamStatus === "reconnecting" ? "" : "display:none"}">${esc(t("remote.streamReconnecting"))}</span>
+                  <span class="df-pill ${state.streamStatus === "disconnected" ? "df-pill-red" : "df-pill-amber"}" id="rc-stream-conn" role="status" aria-live="polite" style="${state.streamStatus === "reconnecting" || state.streamStatus === "disconnected" ? "" : "display:none"}">${esc(state.streamStatus === "disconnected" ? t("remote.streamDisconnected") : t("remote.streamReconnecting"))}</span>
                   <span class="muted mono" id="rc-stream-elapsed" style="font-size:11px">${elapsedMs !== null ? esc(formatDuration(elapsedMs)) : ""}</span>
                   <button type="button" class="df-stream-task-copy mono muted" id="rc-copy-stream-tid" title="${esc(activeTask.taskId)}">${esc(activeTask.taskId.slice(0, 14))}</button>
                   <div class="df-stream-footer-actions">
+                    <button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" id="rc-stream-reconnect" style="${state.streamStatus === "disconnected" && activeRunning ? "" : "display:none"}">${icon("refresh")}<span>${esc(t("remote.reconnectStream"))}</span></button>
                     <button type="button" class="df-btn df-btn-accent-subtle df-btn-sm" id="rc-view-stream-traj" style="${activeTask.status === "completed" ? "" : "display:none"}">${icon("trajectories")}<span>${esc(t("remote.viewResultTraj"))}</span></button>
                     <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-copy-stream">${icon("copy")}<span>${esc(t("common.copy"))}</span></button>
                   </div>
@@ -5559,7 +5616,8 @@ function renderRecentTasksCard(locale, opts = {}) {
                     state.lastContainer?.dataset.view === "remote" &&
                     Boolean(state.selectedClientId) &&
                     (state.activeTask?.taskId !== task.taskId ||
-                      !hasActiveRemoteStream() ||
+                      !hasPendingOrActiveRemoteStream(task.taskId) ||
+                      state.streamStatus === "disconnected" ||
                       state.streamStatus === "closed");
                   return `
                     <div class="df-task-group ${isOpen ? "is-open" : ""}">
@@ -5783,7 +5841,9 @@ function bindRecentTasksCard(container, ctx) {
       syncTasksDrawerTrigger(container, ctx);
       syncTasksDrawer(container, ctx, getLocale(), { restoreFocus: false });
       const cid = state.selectedClientId;
-      attachTaskStream(task.taskId, (doneTask) => handleActiveTaskTerminal(doneTask, cid, ctx));
+      attachTaskStream(task.taskId, (doneTask) => handleActiveTaskTerminal(doneTask, cid, ctx), {
+        resetRetryCount: true,
+      });
       rerenderIfActive(cid, "agent");
       state.streamJustCreated = false;
     });
@@ -5939,6 +5999,7 @@ function applyConvPickerOption(container, client, ctx, opt) {
   if (opt.kind === "new") {
     flushActiveDraft();
     closeRemoteStream();
+    clearRemoteStreamBuffer();
     state.activeTask = null;
     state.chatConvId = "";
     resetChatHistoryPagination();
@@ -6007,6 +6068,7 @@ function applyConvPickerOption(container, client, ctx, opt) {
     state.prompt = loadSessionDraft(clientId, cleanId);
     if (state.activeTask && state.activeTask.resolvedConvId !== cleanId) {
       closeRemoteStream();
+      clearRemoteStreamBuffer();
       state.activeTask = null;
     }
     if (!state.tabModeExplicit) {
@@ -6595,6 +6657,15 @@ function bindAgentSubTab(container, client, ctx) {
         void dispatchRemoteInstruction(clientId, text, { mode: "run", ctx });
       }
     }
+  });
+
+  container.querySelector("#rc-stream-reconnect")?.addEventListener("click", () => {
+    const task = state.activeTask;
+    if (!task || !isTaskActive(task)) return;
+    attachTaskStream(task.taskId, (doneTask) => handleActiveTaskTerminal(doneTask, clientId, ctx), {
+      resetRetryCount: true,
+    });
+    patchStreamDom();
   });
 
   container.querySelector("#rc-view-stream-traj")?.addEventListener("click", (e) => {

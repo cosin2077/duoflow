@@ -99,7 +99,9 @@ interface InternalEvalJob {
   lastHeartbeatAt: number | null;
 }
 
-export type PublicEvalJob = Omit<InternalEvalJob, "claimToken" | "nextLogSeq">;
+export type PublicEvalJob = Omit<InternalEvalJob, "claimToken" | "nextLogSeq"> & {
+  summaryOnly?: boolean | undefined;
+};
 
 export interface ClaimedEvalJob extends PublicEvalJob {
   claimToken: string;
@@ -180,6 +182,7 @@ export interface EvalJobStore {
     suite?: string | undefined;
     status?: EvalJobStatus | undefined;
     limit?: number | undefined;
+    summaryOnly?: boolean | undefined;
   }): Promise<{ jobs: PublicEvalJob[]; activeCount: number; runners: PublicEvalRunner[] }>;
   getJob(jobId: string): Promise<PublicEvalJob | null>;
   createJob(input: CreateEvalJobInput): Promise<PublicEvalJob>;
@@ -235,6 +238,22 @@ function toPublicJob(job: InternalEvalJob): PublicEvalJob {
     logs: rest.logs.map((l) => ({ ...l })),
     liveCases: rest.liveCases.map((c) => ({ ...c })),
     claimedBy: rest.claimedBy ? { ...rest.claimedBy } : null,
+  };
+}
+
+function toPublicJobSummary(job: InternalEvalJob): PublicEvalJob {
+  const { claimToken: _ct, nextLogSeq: _seq, logs: _logs, liveCases: _cases, ...rest } = job;
+  return {
+    ...rest,
+    options: {
+      ...rest.options,
+      ...(rest.options.taskIds ? { taskIds: [...rest.options.taskIds] } : {}),
+    },
+    progress: { ...rest.progress },
+    logs: [],
+    liveCases: [],
+    claimedBy: rest.claimedBy ? { ...rest.claimedBy } : null,
+    summaryOnly: true,
   };
 }
 
@@ -525,6 +544,7 @@ export function createEvalJobStore(options: EvalJobStoreOptions): EvalJobStore {
       const now = Date.now();
       const all = [...jobs.values()].sort((a, b) => b.createdAt - a.createdAt);
       const activeCount = all.filter((j) => j.status === "queued" || j.status === "running").length;
+      const mapper = filter.summaryOnly ? toPublicJobSummary : toPublicJob;
       const filtered = all
         .filter((j) => {
           if (filter.suite && j.suite !== filter.suite) return false;
@@ -532,7 +552,7 @@ export function createEvalJobStore(options: EvalJobStoreOptions): EvalJobStore {
           return true;
         })
         .slice(0, Math.min(MAX_JOBS, Math.max(1, filter.limit ?? 50)))
-        .map(toPublicJob);
+        .map(mapper);
       const runnerList = [...runners.values()]
         .map((r) => toPublicRunner(r, now, runnerOnlineTtlMs))
         .sort((a, b) => Number(b.online) - Number(a.online) || b.lastSeenAt - a.lastSeenAt);

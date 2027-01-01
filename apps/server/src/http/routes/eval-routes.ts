@@ -73,6 +73,10 @@ const ListEvalJobsQuerySchema = z.object({
   suite: z.string().trim().min(1).max(100).optional(),
   status: EvalJobStatusSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
+  summaryOnly: z
+    .union([z.boolean(), z.enum(["true", "false", "1", "0"])])
+    .transform((v) => v === true || v === "true" || v === "1")
+    .optional(),
 });
 
 const EvalJobProgressBodySchema = z
@@ -1517,6 +1521,7 @@ export async function registerEvalRoutes(
         suite: request.query.suite,
         status: request.query.status,
         limit: request.query.limit,
+        summaryOnly: request.query.summaryOnly,
       });
       return { ok: true, ...res };
     },

@@ -1677,8 +1677,8 @@ test("Round 2 回归：view-remote 同任务 SSE 重挂保留缓冲、切新任�
   );
   assert.equal(
     getRemoteStreamSnapshot().status,
-    "closed",
-    "After exhausting retry cap, stream settles to closed without unbounded requests",
+    "disconnected",
+    "After exhausting retry cap, stream settles to disconnected (not completed) without unbounded requests",
   );
 
   // Terminal convergence fires once; switching to a NEW task clears old buffer
@@ -2051,9 +2051,10 @@ test("Round 2 回归：view-evals 离页失效在途详情不复活订阅、返�
     "Returning to evals re-subscribes eval:job_A",
   );
 
-  // 3. Global activeCount > top-50 window: 50 completed jobs in page 1 + 1 active job at #51
+  // 3. 50 completed jobs + 1 active job at #51 loaded via lightweight limit=100 summaryOnly list
   closeEvalJobStream();
   resetEvalsState();
+  const capturedListParams: Array<Record<string, unknown>> = [];
   const fiftyCompleted = Array.from({ length: 50 }, (_, idx) => ({
     jobId: `job_done_${idx}`,
     suite: "agent-core-micro",
@@ -2062,10 +2063,29 @@ test("Round 2 回归：view-evals 离页失效在途详情不复活订阅、返�
     updatedAt: 5000 - idx,
     finishedAt: 5000 - idx,
     progress: { total: 1, completed: 1, passed: 1, failed: 0, blocked: 0 },
+    logs: [],
+    liveCases: [],
+    summaryOnly: true,
   }));
+  const activeJob51 = {
+    jobId: "job_active_51",
+    suite: "agent-core-micro",
+    status: "running",
+    createdAt: 1000,
+    updatedAt: 1500,
+    finishedAt: null,
+    progress: { total: 5, completed: 1, passed: 1, failed: 0, blocked: 0 },
+    logs: [],
+    liveCases: [],
+    summaryOnly: true,
+  };
+  api.listEvalJobs = (params: Record<string, unknown> = {}) => {
+    capturedListParams.push(params);
+    return listJobsImpl();
+  };
   listJobsImpl = async () => ({
-    jobs: fiftyCompleted,
-    activeCount: 1, // Active job #51 outside the 50-item window!
+    jobs: [...fiftyCompleted, activeJob51],
+    activeCount: 1,
     runners: [],
   });
 
@@ -2074,15 +2094,561 @@ test("Round 2 回归：view-evals 离页失效在途详情不复活订阅、返�
   renderEvalsView(container, ctx);
   await new Promise((r) => setTimeout(r, 30));
 
+  assert.deepEqual(
+    capturedListParams[0],
+    { limit: 100, summaryOnly: true },
+    "Console must request lightweight summaryOnly list with limit=100",
+  );
   assert.equal(
     topicListeners.has("evals"),
     true,
-    "Global activeCount=1 (job #51 outside top 50) must keep evals subscription active even on scoreboard tab",
+    "Active job #51 in 100-item lightweight list must keep evals subscription active on scoreboard tab",
   );
-  const badgeText =
-    container.querySelector("#ev-tab-jobs-badge")?.textContent?.trim() || container.innerHTML;
-  assert.match(badgeText, /1/, "Topbar active jobs badge must reflect global activeCount=1");
+  const badgeEl = container.querySelector("#ev-jobs-tab-badge");
+  assert.ok(badgeEl, "#ev-jobs-tab-badge must exist");
+  assert.equal(
+    container.querySelector("#ev-open-active-job") !== null,
+    true,
+    "Topbar active job banner must render for active job #51",
+  );
+
+  // Push WS running progress for job #51 -> activeJobCount MUST remain 1 (no double-counting to 2!)
+  for (const fn of [...(topicListeners.get("evals") ?? [])]) {
+    fn({
+      kind: "job",
+      job: {
+        ...activeJob51,
+        updatedAt: 2000,
+        progress: { total: 5, completed: 3, passed: 3, failed: 0, blocked: 0 },
+      },
+    });
+  }
+  assert.equal(
+    badgeEl.textContent,
+    "1",
+    "WS running progress for job #51 must NOT double-count activeJobCount to 2",
+  );
+  assert.equal(badgeEl.hidden, false);
+
+  // Push WS completed for job #51 -> activeJobCount MUST drop to 0 (not stuck at 1!)
+  for (const fn of [...(topicListeners.get("evals") ?? [])]) {
+    fn({
+      kind: "job",
+      job: {
+        ...activeJob51,
+        status: "completed",
+        updatedAt: 3000,
+        finishedAt: 3000,
+        progress: { total: 5, completed: 5, passed: 5, failed: 0, blocked: 0 },
+      },
+    });
+  }
+  assert.equal(
+    badgeEl.textContent,
+    "0",
+    "Completed job #51 must drop activeJobCount badge cleanly to 0",
+  );
+  assert.equal(badgeEl.hidden, true, "Active jobs badge must be hidden when activeJobCount is 0");
 
   closeEvalJobStream();
   assert.equal(topicListeners.size, 0);
+});
+
+test("Round 3 回归：view-remote 重绘不抢重试退避/不绕过次数上限，重试耗尽保留显式重连恢复且保留缓冲", async (t) => {
+  setupDomEnv(t);
+  const prevEs = (globalThis as Record<string, unknown>).EventSource;
+  (globalThis as Record<string, unknown>).EventSource = MockEventSource;
+  t.after(() => {
+    if (prevEs === undefined) Reflect.deleteProperty(globalThis, "EventSource");
+    else (globalThis as Record<string, unknown>).EventSource = prevEs;
+  });
+
+  const origSetTimeout = globalThis.setTimeout;
+  const retryCallbacks: Array<{ delay: number; run: () => void }> = [];
+  (globalThis as Record<string, unknown>).setTimeout = (
+    fn: (...args: unknown[]) => void,
+    ms?: number,
+    ...args: unknown[]
+  ) => {
+    const delay = Number(ms ?? 0);
+    // Capture backoff timers (1500, 3000, 6000, 12000, 24000, 30000); ignore toast timer (3200)
+    if (delay >= 1500 && delay !== 3200) {
+      let cleared = false;
+      const handle = { __fakeRetry: true, cancel: () => (cleared = true) };
+      retryCallbacks.push({
+        delay,
+        run: () => {
+          if (!cleared) fn(...args);
+        },
+      });
+      return handle as unknown as ReturnType<typeof setTimeout>;
+    }
+    return origSetTimeout(fn, ms, ...args);
+  };
+  const origClearTimeout = globalThis.clearTimeout;
+  (globalThis as Record<string, unknown>).clearTimeout = (handle: unknown) => {
+    if (
+      handle &&
+      typeof handle === "object" &&
+      "__fakeRetry" in handle &&
+      "cancel" in handle &&
+      typeof (handle as { cancel?: unknown }).cancel === "function"
+    ) {
+      (handle as { cancel: () => void }).cancel();
+      return;
+    }
+    origClearTimeout(handle as ReturnType<typeof setTimeout>);
+  };
+  t.after(() => {
+    (globalThis as Record<string, unknown>).setTimeout = origSetTimeout;
+    (globalThis as Record<string, unknown>).clearTimeout = origClearTimeout;
+  });
+
+  const { api } = await loadConsoleAsset("api");
+  const { consoleWs } = await loadConsoleAsset("ws-client");
+  const {
+    closeRemoteStream,
+    getRemoteStreamSnapshot,
+    renderRemoteView,
+    resetRemoteState,
+    selectRemoteClient,
+  } = await loadConsoleAsset("view-remote");
+
+  let wsConnected = true;
+  const topicListeners = new Map<string, Set<(ev: unknown) => void>>();
+  const statusListeners = new Set<(status: string, meta?: { isReconnect?: boolean }) => void>();
+  const origWsIsConnected = consoleWs.isConnected.bind(consoleWs);
+  const origWsSubscribe = consoleWs.subscribe.bind(consoleWs);
+  const origWsOnStatus = consoleWs.onStatusChange.bind(consoleWs);
+
+  consoleWs.isConnected = () => wsConnected;
+  consoleWs.subscribe = (topic: string, fn: (ev: unknown) => void) => {
+    let set = topicListeners.get(topic);
+    if (!set) {
+      set = new Set();
+      topicListeners.set(topic, set);
+    }
+    set.add(fn);
+    return () => {
+      set?.delete(fn);
+      if (set && set.size === 0) topicListeners.delete(topic);
+    };
+  };
+  consoleWs.onStatusChange = (fn: (status: string, meta?: { isReconnect?: boolean }) => void) => {
+    statusListeners.add(fn);
+    return () => statusListeners.delete(fn);
+  };
+
+  const origListTasks = api.listTasks;
+  const origGetTask = api.getTask;
+  const origOpenTaskStream = api.openTaskStream;
+  const origCreateTask = api.createTask;
+  const origListConvs = api.listClientConversations;
+  const origGetConv = api.getClientConversation;
+
+  const openedStreams: MockEventSource[] = [];
+  let resolveGetTask: ((val: Record<string, unknown>) => void) | undefined;
+  let holdGetTask = false;
+  let createdCount = 0;
+
+  api.listTasks = async () => ({ tasks: [], total: 0, summary: {} });
+  api.getTask = (taskId: string) => {
+    const runningRes = {
+      task: {
+        taskId,
+        clientId: "ext:r3",
+        resolvedClientId: "ext:r3",
+        target: { clientId: "ext:r3" },
+        action: "agent.run",
+        status: "running",
+        createdAt: 1000,
+        updatedAt: 1500,
+      },
+    };
+    if (holdGetTask) {
+      holdGetTask = false;
+      return new Promise((resolve) => {
+        resolveGetTask = () => resolve(runningRes);
+      });
+    }
+    return Promise.resolve(runningRes);
+  };
+  api.openTaskStream = (taskId: string) => {
+    const es = new MockEventSource(`/stream/${taskId}`);
+    openedStreams.push(es);
+    return es as unknown as EventSource;
+  };
+  api.createTask = async () => {
+    createdCount += 1;
+    return {
+      task: {
+        taskId: `task_r3_${createdCount}`,
+        clientId: "ext:r3",
+        resolvedClientId: "ext:r3",
+        target: { clientId: "ext:r3" },
+        action: "agent.run",
+        status: "running",
+        createdAt: 1000 * createdCount,
+        updatedAt: 1000 * createdCount,
+      },
+    };
+  };
+  api.listClientConversations = async () => ({ conversations: [] });
+  api.getClientConversation = async () => ({ messages: [], totalMessages: 0 });
+
+  t.after(() => {
+    closeRemoteStream();
+    resetRemoteState();
+    consoleWs.isConnected = origWsIsConnected;
+    consoleWs.subscribe = origWsSubscribe;
+    consoleWs.onStatusChange = origWsOnStatus;
+    api.listTasks = origListTasks;
+    api.getTask = origGetTask;
+    api.openTaskStream = origOpenTaskStream;
+    api.createTask = origCreateTask;
+    api.listClientConversations = origListConvs;
+    api.getClientConversation = origGetConv;
+  });
+
+  resetRemoteState();
+  const client = {
+    clientId: "ext:r3",
+    clientName: "R3 Browser",
+    online: true,
+    capabilities: { directAgentChat: true },
+    tabs: [],
+    recentConversations: [],
+  };
+  const container = createFakeEl("remote-view");
+  container.dataset.view = "remote";
+  selectRemoteClient("ext:r3");
+  renderRemoteView(container, { clients: [client], trajectories: [], wsStatus: "connected" });
+
+  // Dispatch task_r3_1 and stream text/reasoning/steps
+  const promptEl = container.querySelector("#rc-prompt");
+  assert.ok(promptEl);
+  promptEl.value = "r3 task";
+  promptEl.dispatch("input");
+  container.querySelector("#rc-dispatch")?.click();
+  await new Promise((r) => origSetTimeout(r, 25));
+
+  for (const fn of [...(topicListeners.get("task:task_r3_1") ?? [])]) {
+    fn({ kind: "delta", delta: { kind: "text", text: "keep-this" } });
+    fn({ kind: "delta", delta: { kind: "reasoning", text: "keep-reason" } });
+    fn({
+      kind: "delta",
+      delta: {
+        kind: "tool_call",
+        text: "browser_snapshot",
+        detail: { toolName: "browser_snapshot" },
+      },
+    });
+  }
+
+  // Drop WS -> SSE fallback opens stream #1
+  wsConnected = false;
+  for (const fn of [...statusListeners]) fn("reconnecting", { isReconnect: false });
+  assert.equal(openedStreams.length, 1);
+
+  // 1. SSE CLOSED while getTask is STILL in flight -> manual redraw must NOT hijack reconcile
+  holdGetTask = true;
+  openedStreams[0]?.fail(MockEventSource.CLOSED);
+  await new Promise((r) => origSetTimeout(r, 10));
+  renderRemoteView(
+    container,
+    { clients: [client], trajectories: [], wsStatus: "reconnecting" },
+    { isPoll: false },
+  );
+  assert.equal(
+    openedStreams.length,
+    1,
+    "Redraw during in-flight reconcile must not open extra stream",
+  );
+  assert.equal(getRemoteStreamSnapshot().text, "keep-this");
+
+  // Resolve getTask -> enters backoff timer (1500ms)
+  const finishGetTask = resolveGetTask;
+  assert.ok(finishGetTask);
+  finishGetTask({});
+  await new Promise((r) => origSetTimeout(r, 15));
+  assert.equal(getRemoteStreamSnapshot().status, "reconnecting");
+  assert.equal(retryCallbacks.length, 1);
+
+  // 2. Manual redraw during backoff wait -> must NOT open stream or wipe buffer or reset backoff
+  renderRemoteView(
+    container,
+    { clients: [client], trajectories: [], wsStatus: "reconnecting" },
+    { isPoll: false },
+  );
+  assert.equal(openedStreams.length, 1, "Redraw during retry backoff must NOT open stream #2");
+  assert.equal(getRemoteStreamSnapshot().text, "keep-this", "Buffer must stay intact on redraw");
+  assert.equal(getRemoteStreamSnapshot().reasoning, "keep-reason");
+  assert.equal(getRemoteStreamSnapshot().steps.length, 1);
+
+  // Fire backoff timer -> stream #2 opens with buffer intact
+  retryCallbacks.shift()?.run();
+  assert.equal(openedStreams.length, 2, "Backoff timer opens stream #2");
+  assert.equal(getRemoteStreamSnapshot().status, "live");
+  assert.equal(getRemoteStreamSnapshot().text, "keep-this");
+
+  // 3. Exhaust remaining 5 retries (total 6)
+  for (let i = 0; i < 6; i += 1) {
+    openedStreams[openedStreams.length - 1]?.fail(MockEventSource.CLOSED);
+    await new Promise((r) => origSetTimeout(r, 15));
+    const nextTimer = retryCallbacks.shift();
+    if (nextTimer) nextTimer.run();
+  }
+  const streamsAtExhaustion = openedStreams.length;
+  assert.equal(streamsAtExhaustion, 7, "Initial stream + 6 bounded retries = 7 total attempts");
+  assert.equal(
+    getRemoteStreamSnapshot().status,
+    "disconnected",
+    "Exhausted stream must report disconnected (never masquerade as completed)",
+  );
+  assert.equal(getRemoteStreamSnapshot().text, "keep-this");
+
+  // Manual redraw after exhaustion must NOT bypass retry cap, and must render explicit reconnect button
+  renderRemoteView(
+    container,
+    { clients: [client], trajectories: [], wsStatus: "reconnecting" },
+    { isPoll: false },
+  );
+  assert.equal(
+    openedStreams.length,
+    streamsAtExhaustion,
+    "Redraw after retry exhaustion must NOT bypass MAX_STREAM_RETRIES",
+  );
+  const reconnectBtn = container.querySelector("#rc-stream-reconnect");
+  assert.ok(reconnectBtn, "Explicit reconnect button must be rendered when stream is disconnected");
+  assert.notEqual(
+    reconnectBtn.style.display,
+    "none",
+    "Reconnect button must be visible when stream is disconnected",
+  );
+  assert.doesNotMatch(
+    container.innerHTML,
+    /id="rc-view-stream-traj" style=""/,
+    "Exhausted running task must not masquerade as completed",
+  );
+
+  // 4. Clicking explicit reconnect button recovers stream, resets retry budget, and preserves buffer
+  reconnectBtn.click();
+  assert.equal(
+    openedStreams.length,
+    streamsAtExhaustion + 1,
+    "Manual reconnect button must open a fresh stream",
+  );
+  assert.equal(getRemoteStreamSnapshot().status, "live");
+  assert.equal(getRemoteStreamSnapshot().text, "keep-this", "Manual reconnect preserves text");
+  assert.equal(getRemoteStreamSnapshot().reasoning, "keep-reason");
+  assert.equal(getRemoteStreamSnapshot().steps.length, 1);
+
+  // Clean up
+  closeRemoteStream();
+  assert.equal(getRemoteStreamSnapshot().status, "closed");
+});
+
+test("Round 3 回归：Eval Jobs HTTP summaryOnly 轻量列表兼容与 Console 选中详情按需补全", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-eval-summary-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const config = loadConfig(
+    [],
+    { WA_ROOT: root, WA_AUTH_TOKEN: "secret-token", WA_ROOT_API_ALIAS: "true" },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  const loginRes = await app.inject({
+    method: "POST",
+    url: `${API}/console/auth/login`,
+    payload: { mode: "token", token: "secret-token" },
+  });
+  assert.equal(loginRes.statusCode, 200);
+  const cookie = extractCookie(loginRes.headers["set-cookie"], "duoflow_console_sid");
+
+  // Enqueue a job, claim it via runner pull, and report heavy logs + liveCases
+  const createRes = await app.inject({
+    method: "POST",
+    url: `${API}/console/evals/jobs`,
+    headers: { authorization: "Bearer secret-token" },
+    payload: { suite: "agent-core-micro" },
+  });
+  assert.equal(createRes.statusCode, 201);
+  const createdJob = (createRes.json() as { job: { jobId: string } }).job;
+
+  const pullRes = await app.inject({
+    method: "POST",
+    url: `${API}/evals/runners/pull`,
+    headers: { authorization: "Bearer secret-token" },
+    payload: {
+      runnerId: "runner-r3",
+      runnerName: "R3 Runner",
+      suites: ["agent-core-micro"],
+      waitMs: 50,
+    },
+  });
+  assert.equal(pullRes.statusCode, 200);
+  const claimed = (pullRes.json() as { job: { jobId: string; claimToken: string } }).job;
+  assert.equal(claimed.jobId, createdJob.jobId);
+
+  const progressRes = await app.inject({
+    method: "POST",
+    url: `${API}/evals/jobs/${createdJob.jobId}/progress`,
+    headers: { authorization: "Bearer secret-token" },
+    payload: {
+      claimToken: claimed.claimToken,
+      phase: "running",
+      total: 3,
+      completed: 1,
+      passed: 1,
+      logs: Array.from({ length: 20 }, (_, i) => ({
+        level: "info",
+        text: `detailed-eval-log-line-${i}-${"x".repeat(80)}`,
+      })),
+      cases: [{ taskId: "case-1", status: "passed", durationSec: 2.5, turns: 3 }],
+    },
+  });
+  assert.equal(progressRes.statusCode, 200);
+
+  // 1. summaryOnly=true returns lightweight summaries (empty logs/liveCases, summaryOnly=true)
+  const summaryRes = await app.inject({
+    method: "GET",
+    url: `${API}/console/evals/jobs?limit=100&summaryOnly=true`,
+    headers: { cookie },
+  });
+  assert.equal(summaryRes.statusCode, 200);
+  const summaryBody = summaryRes.json() as {
+    jobs: Array<{
+      jobId: string;
+      summaryOnly?: boolean;
+      logs: unknown[];
+      liveCases: unknown[];
+      progress: { completed: number };
+    }>;
+    activeCount: number;
+  };
+  assert.equal(summaryBody.activeCount, 1);
+  assert.equal(summaryBody.jobs.length, 1);
+  assert.equal(summaryBody.jobs[0]?.summaryOnly, true);
+  assert.deepEqual(summaryBody.jobs[0]?.logs, []);
+  assert.deepEqual(summaryBody.jobs[0]?.liveCases, []);
+  assert.equal(summaryBody.jobs[0]?.progress.completed, 1);
+
+  // 2. Default API (without summaryOnly) remains backward-compatible with full logs & liveCases
+  const fullListRes = await app.inject({
+    method: "GET",
+    url: `${API}/console/evals/jobs`,
+    headers: { cookie },
+  });
+  assert.equal(fullListRes.statusCode, 200);
+  const fullListBody = fullListRes.json() as {
+    jobs: Array<{
+      jobId: string;
+      summaryOnly?: boolean;
+      logs: unknown[];
+      liveCases: unknown[];
+    }>;
+  };
+  assert.equal(fullListBody.jobs[0]?.summaryOnly, undefined);
+  assert.ok(
+    (fullListBody.jobs[0]?.logs.length ?? 0) >= 20,
+    "Default listEvalJobs must retain full logs for backward compatibility",
+  );
+  assert.equal(fullListBody.jobs[0]?.liveCases.length, 1);
+  assert.ok(
+    summaryRes.body.length < fullListRes.body.length * 0.4,
+    `Expected summaryOnly payload (${summaryRes.body.length}B) to be much smaller than full list (${fullListRes.body.length}B)`,
+  );
+
+  // 3. Console view-evals auto-hydrates full logs/liveCases via getEvalJob when inspecting a summaryOnly job,
+  //    and subsequent summaryOnly list refreshes preserve loaded logs/liveCases.
+  setupDomEnv(t);
+  const { api } = await loadConsoleAsset("api");
+  const { consoleWs } = await loadConsoleAsset("ws-client");
+  const { closeEvalJobStream, renderEvalsView, resetEvalsState, setEvalRouteState } =
+    await loadConsoleAsset("view-evals");
+
+  const origWsIsConnected = consoleWs.isConnected.bind(consoleWs);
+  const origWsSubscribe = consoleWs.subscribe.bind(consoleWs);
+  const origWsOnStatus = consoleWs.onStatusChange.bind(consoleWs);
+  consoleWs.isConnected = () => true;
+  consoleWs.subscribe = () => () => {};
+  consoleWs.onStatusChange = () => () => {};
+
+  const origListRuns = api.listEvalRuns;
+  const origListJobs = api.listEvalJobs;
+  const origGetJob = api.getEvalJob;
+  let getJobCalls = 0;
+
+  api.listEvalRuns = async () => ({
+    suites: [{ suite: "agent-core-micro", runCount: 0 }],
+    runs: [],
+    leaderboard: [],
+  });
+  api.listEvalJobs = async () => ({
+    jobs: summaryBody.jobs,
+    activeCount: summaryBody.activeCount,
+    runners: [],
+  });
+  api.getEvalJob = async (jobId: string) => {
+    getJobCalls += 1;
+    const detailRes = await app.inject({
+      method: "GET",
+      url: `${API}/console/evals/jobs/${encodeURIComponent(jobId)}`,
+      headers: { cookie },
+    });
+    return detailRes.json() as Record<string, unknown>;
+  };
+
+  t.after(() => {
+    closeEvalJobStream();
+    resetEvalsState();
+    consoleWs.isConnected = origWsIsConnected;
+    consoleWs.subscribe = origWsSubscribe;
+    consoleWs.onStatusChange = origWsOnStatus;
+    api.listEvalRuns = origListRuns;
+    api.listEvalJobs = origListJobs;
+    api.getEvalJob = origGetJob;
+  });
+
+  resetEvalsState();
+  // Enter jobs tab WITHOUT pre-selecting a jobId so auto-selection picks the summaryOnly job
+  setEvalRouteState({ tab: "jobs", jobId: "" });
+  const container = createFakeEl("evals-view");
+  container.dataset.view = "evals";
+  renderEvalsView(container, { onEvalRouteChange() {} });
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.ok(
+    getJobCalls >= 1,
+    "Auto-selected summaryOnly job on jobs tab must hydrate via getEvalJob",
+  );
+  const inspectorHtml =
+    container.querySelector("#ev-job-inspector")?.innerHTML || container.innerHTML;
+  assert.match(
+    inspectorHtml,
+    /detailed-eval-log-line-0/,
+    "Hydrated inspector must display full logs",
+  );
+  assert.match(inspectorHtml, /case-1/, "Hydrated inspector must display liveCases");
+
+  // Subsequent summaryOnly list refresh must preserve already-loaded logs & liveCases
+  renderEvalsView(container, { onEvalRouteChange() {} });
+  await new Promise((r) => setTimeout(r, 30));
+  const afterRefreshHtml =
+    container.querySelector("#ev-job-inspector")?.innerHTML || container.innerHTML;
+  assert.match(
+    afterRefreshHtml,
+    /detailed-eval-log-line-0/,
+    "Subsequent summaryOnly list refresh must preserve hydrated logs",
+  );
+  assert.match(
+    afterRefreshHtml,
+    /case-1/,
+    "Subsequent summaryOnly list refresh must preserve hydrated liveCases",
+  );
+
+  closeEvalJobStream();
 });

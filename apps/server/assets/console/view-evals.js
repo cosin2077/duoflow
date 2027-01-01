@@ -62,7 +62,6 @@ const evalState = {
   runners: [],
   jobs: [],
   activeJobCount: 0,
-  overflowActiveJobCount: 0,
   selectedJobId: "",
   selectedJobDetail: null,
   jobsLoaded: false,
@@ -92,6 +91,8 @@ let evalsStatusUnsub = null;
 let jobsPollTimer = null;
 let wsEvalSeq = 0;
 const wsRecentJobs = new Map();
+const loadedJobDetailIds = new Set();
+let inFlightJobDetailId = "";
 
 function closeJobEventSourceOnly() {
   jobStreamSessionSeq += 1;
@@ -164,6 +165,7 @@ export function closeEvalJobStream() {
   matrixLoadSeq += 1;
   jobsLoadSeq += 1;
   jobDetailLoadSeq += 1;
+  inFlightJobDetailId = "";
   evalState.loading = false;
   evalState.jobsLoading = false;
   closeJobEventSourceOnly();
@@ -220,7 +222,6 @@ export function resetEvalsState() {
   evalState.runners = [];
   evalState.jobs = [];
   evalState.activeJobCount = 0;
-  evalState.overflowActiveJobCount = 0;
   evalState.selectedJobId = "";
   evalState.selectedJobDetail = null;
   evalState.jobsLoaded = false;
@@ -229,6 +230,8 @@ export function resetEvalsState() {
   evalState.autoScrollLogs = true;
   notifiedTerminalJobIds.clear();
   wsRecentJobs.clear();
+  loadedJobDetailIds.clear();
+  inFlightJobDetailId = "";
   wsEvalSeq = 0;
 }
 
@@ -489,7 +492,7 @@ export async function loadEvalsData(container, ctx, { force = false } = {}) {
     if (evalState.verdictFilter) params.verdict = evalState.verdictFilter;
     const [res, jobsResult] = await Promise.all([
       api.listEvalRuns(params),
-      api.listEvalJobs({ limit: 50 }).catch(() => null),
+      api.listEvalJobs({ limit: 100, summaryOnly: true }).catch(() => null),
     ]);
     if (seq !== activeLoadSeq) return;
     evalState.data = res;
@@ -2489,8 +2492,7 @@ function getAvailableSuites(extraSuite = "") {
 }
 
 function recomputeActiveJobCount() {
-  const localActive = (evalState.jobs || []).filter((j) => !isJobTerminal(j.status)).length;
-  evalState.activeJobCount = localActive + Math.max(0, evalState.overflowActiveJobCount || 0);
+  evalState.activeJobCount = (evalState.jobs || []).filter((j) => !isJobTerminal(j.status)).length;
 }
 
 const notifiedTerminalJobIds = new Set();
@@ -2625,13 +2627,6 @@ function applyFetchedEvalJobsSnapshot(jobsResult, reqWsEvalSeq) {
     (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0),
   );
   evalState.runners = Array.isArray(jobsResult?.runners) ? jobsResult.runners : [];
-  if (typeof jobsResult?.activeCount === "number" && Number.isFinite(jobsResult.activeCount)) {
-    const fetchedActiveInWindow = fetched.filter((j) => j && !isJobTerminal(j.status)).length;
-    evalState.overflowActiveJobCount = Math.max(
-      0,
-      Math.floor(jobsResult.activeCount) - fetchedActiveInWindow,
-    );
-  }
   recomputeActiveJobCount();
   evalState.jobsLoaded = true;
   evalState.jobsError = "";
@@ -2743,9 +2738,6 @@ function syncJobsPolling(container, ctx) {
           evalState.selectedJobId === ev.job.jobId && hasActiveJobStream(ev.job.jobId);
         const prevListJob = evalState.jobs.find((j) => j.jobId === ev.job.jobId);
         const prevStatus = prevListJob?.status ?? null;
-        if (!prevListJob && isJobTerminal(ev.job.status) && evalState.overflowActiveJobCount > 0) {
-          evalState.overflowActiveJobCount -= 1;
-        }
         // Let the dedicated `eval:<jobId>` stream own selectedJobDetail & terminal transitions
         // to avoid duplicate inspector renders or swallowing the terminal toast.
         upsertJobRecord(ev.job, { updateSelectedDetail: !isStreamedSelected });
@@ -2808,7 +2800,7 @@ async function loadEvalJobs(container, ctx, { silent = false } = {}) {
     evalState.jobsError = "";
   }
   try {
-    const res = await api.listEvalJobs({ limit: 50 });
+    const res = await api.listEvalJobs({ limit: 100, summaryOnly: true });
     if (seq !== jobsLoadSeq) return;
     applyFetchedEvalJobsSnapshot(res, reqWsEvalSeq);
     evalState.jobsLoading = false;
@@ -2816,15 +2808,21 @@ async function loadEvalJobs(container, ctx, { silent = false } = {}) {
     if (isEvalsViewActive(container)) {
       patchJobsLiveUi(container, ctx);
       syncJobsPolling(container, ctx);
-      if (
-        evalState.activeTab === "jobs" &&
-        evalState.selectedJobId &&
-        evalState.selectedJobDetail &&
-        !isJobTerminal(evalState.selectedJobDetail.status) &&
-        !hasActiveJobStream(evalState.selectedJobId) &&
-        (consoleWs.isConnected() || typeof EventSource === "function")
-      ) {
-        connectJobStream(evalState.selectedJobId, container, ctx);
+      if (evalState.activeTab === "jobs" && evalState.selectedJobId) {
+        if (
+          evalState.selectedJobDetail &&
+          !isJobTerminal(evalState.selectedJobDetail.status) &&
+          !hasActiveJobStream(evalState.selectedJobId) &&
+          (consoleWs.isConnected() || typeof EventSource === "function")
+        ) {
+          connectJobStream(evalState.selectedJobId, container, ctx);
+        }
+        if (
+          !loadedJobDetailIds.has(evalState.selectedJobId) &&
+          inFlightJobDetailId !== evalState.selectedJobId
+        ) {
+          void loadJobDetail(evalState.selectedJobId, container, ctx);
+        }
       }
     }
   } catch (err) {
@@ -2842,6 +2840,7 @@ async function loadEvalJobs(container, ctx, { silent = false } = {}) {
 async function loadJobDetail(jobId, container, ctx, { reconnectStream = true } = {}) {
   if (!jobId) return;
   const seq = ++jobDetailLoadSeq;
+  inFlightJobDetailId = jobId;
   try {
     const res = await api.getEvalJob(jobId);
     if (
@@ -2852,6 +2851,9 @@ async function loadJobDetail(jobId, container, ctx, { reconnectStream = true } =
       return;
     }
     if (res?.job) {
+      if (!res.job.summaryOnly) {
+        loadedJobDetailIds.add(jobId);
+      }
       const prevStatus =
         evalState.selectedJobDetail?.jobId === jobId
           ? evalState.selectedJobDetail.status
@@ -2884,6 +2886,10 @@ async function loadJobDetail(jobId, container, ctx, { reconnectStream = true } =
       return;
     }
     showToast(err?.message || t("error.loadFailed"), "error");
+  } finally {
+    if (inFlightJobDetailId === jobId && seq === jobDetailLoadSeq) {
+      inFlightJobDetailId = "";
+    }
   }
 }
 

@@ -346,6 +346,7 @@ export const api = {
     if (params.suite) qs.set("suite", params.suite);
     if (params.status) qs.set("status", params.status);
     if (params.limit) qs.set("limit", String(params.limit));
+    if (params.summaryOnly) qs.set("summaryOnly", "true");
     const suffix = qs.toString() ? `?${qs}` : "";
     return apiRequest(`/console/evals/jobs${suffix}`);
   },
