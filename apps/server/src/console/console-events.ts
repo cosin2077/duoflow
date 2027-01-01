@@ -431,6 +431,27 @@ export function createConsoleEventBus(options: {
         let run = liveRuns.get(ev.runId);
         const existed = Boolean(run);
         if (!run) {
+          // When a new run starts in the same conversation, clear any stale terminal runs for that
+          // conversation so completed runs never pile up alongside the newly active run.
+          if (ev.eventType === "run.start" && ev.conversationId) {
+            for (const [staleId, staleRun] of liveRuns) {
+              if (
+                staleId !== ev.runId &&
+                staleRun.conversationId === ev.conversationId &&
+                staleRun.status !== "running"
+              ) {
+                liveRuns.delete(staleId);
+                emit({
+                  type: "live_run.removed",
+                  runId: staleRun.runId,
+                  conversationId: staleRun.conversationId,
+                  finalizedTrajectoryId: staleRun.finalizedTrajectoryId,
+                  reason: staleRun.finalizedTrajectoryId ? "archived" : "evicted",
+                  ts: tsNow,
+                });
+              }
+            }
+          }
           run = {
             runId: ev.runId,
             revision: 0,

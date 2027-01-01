@@ -6,6 +6,7 @@ import test from "node:test";
 import zlib from "node:zlib";
 import { buildApp } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
+import { MAX_TRAJECTORY_BODY_BYTES } from "../../src/http/routes/trajectory-routes.js";
 
 function sampleTrajectory(overrides: Partial<Record<string, unknown>> = {}) {
   return {
@@ -1622,9 +1623,9 @@ test("POST /trajectories accepts gzip-compressed JSON, rejects corrupt/unsupport
     assert.equal(unsupportedRes.statusCode, 415);
     assert.equal(unsupportedRes.json().code, "UNSUPPORTED_MEDIA_TYPE");
 
-    // 4. Zip bomb (33 MiB of zeros compresses to ~33 KiB) -> 413 PAYLOAD_TOO_LARGE
-    const zipBomb = zlib.gzipSync(Buffer.alloc(33 * 1024 * 1024, 0x20));
-    assert.ok(zipBomb.byteLength < 256 * 1024, "zip bomb compressed payload should stay tiny");
+    // 4. Zip bomb (exceeds MAX_TRAJECTORY_BODY_BYTES while staying tiny compressed) -> 413 PAYLOAD_TOO_LARGE
+    const zipBomb = zlib.gzipSync(Buffer.alloc(MAX_TRAJECTORY_BODY_BYTES + 1024 * 1024, 0x20));
+    assert.ok(zipBomb.byteLength < 512 * 1024, "zip bomb compressed payload should stay tiny");
     const bombRes = await app.inject({
       method: "POST",
       url: "/duoflow/api/trajectories",
@@ -1638,6 +1639,55 @@ test("POST /trajectories accepts gzip-compressed JSON, rejects corrupt/unsupport
     });
     assert.equal(bombRes.statusCode, 413);
     assert.equal(bombRes.json().code, "PAYLOAD_TOO_LARGE");
+
+    // 5. Long multi-run conversation exceeding legacy 256-run limit (e.g. 300 runs) -> 200 OK
+    const manyRuns = Array.from({ length: 300 }, (_, i) => ({
+      runId: `run_long_${i + 1}`,
+      traceId: "trace_conv_long_300",
+      origin: "https://example.com",
+      mode: "autonomous",
+      source: "server-remote",
+      startedAt: 1_764_000_000_000 + i * 1000,
+      endedAt: 1_764_000_000_500 + i * 1000,
+      durationMs: 500,
+      outcome: "completed",
+      taskOutcome: "completed",
+      recordingComplete: true,
+    }));
+    const manyRunsPayload = JSON.stringify({
+      ...sampleTrajectory({
+        meta: {
+          uploadMode: "conversation-overwrite",
+          runId: "run_long_300",
+          traceId: "trace_conv_long_300",
+          conversationId: "conv_long_300",
+          title: "Long 300-run stress conversation",
+          origin: "https://example.com",
+        },
+      }),
+      runs: manyRuns,
+    });
+    const gzMany = zlib.gzipSync(manyRunsPayload);
+    const manyRes = await app.inject({
+      method: "POST",
+      url: "/duoflow/api/trajectories",
+      headers: {
+        ...authHeaders,
+        "content-type": "application/json",
+        "content-encoding": "gzip",
+        "content-length": String(gzMany.byteLength),
+      },
+      payload: gzMany,
+    });
+    assert.equal(manyRes.statusCode, 200);
+    assert.equal(manyRes.json().id, "conv-conv_long_300");
+    const manyDetail = await app.inject({
+      method: "GET",
+      url: "/duoflow/api/trajectories/conv-conv_long_300",
+      headers: authHeaders,
+    });
+    assert.equal(manyDetail.statusCode, 200);
+    assert.equal(manyDetail.json().runs.length, 300);
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

@@ -1686,13 +1686,17 @@ function patchShellBadges() {
   const trajBadge = document.getElementById("df-badge-traj");
   const activeLiveCount = store.liveRuns.filter((r) => r.status === "running").length;
   if (trajBadge) {
-    trajBadge.textContent =
-      activeLiveCount > 0 ? `${activeLiveCount} · ${trajTotal}` : String(trajTotal);
+    trajBadge.textContent = String(trajTotal);
     trajBadge.className = `df-nav-badge ${activeLiveCount > 0 ? "is-live" : ""}`;
   }
   const trajNavBtn = document.querySelector('[data-nav="trajectories"]');
   if (trajNavBtn) {
-    trajNavBtn.setAttribute("title", `${t("nav.trajectories")} (${trajTotal})`);
+    trajNavBtn.setAttribute(
+      "title",
+      activeLiveCount > 0
+        ? `${t("nav.trajectories")} (${trajTotal} · ${activeLiveCount} ${t("traj.runningPill")})`
+        : `${t("nav.trajectories")} (${trajTotal})`,
+    );
   }
   const evalsTotal = store.overview?.evals?.totalRuns ?? 0;
   const evalsBadge = document.getElementById("df-badge-evals");

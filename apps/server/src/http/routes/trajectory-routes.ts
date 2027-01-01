@@ -60,7 +60,8 @@ function isPlausibleJsonObjectBuffer(buf: Buffer): boolean {
   return start < end && buf[start] === 0x7b && buf[end] === 0x7d;
 }
 
-export const MAX_TRAJECTORY_BODY_BYTES = 32 * 1024 * 1024;
+export const MAX_TRAJECTORY_BODY_BYTES = 128 * 1024 * 1024;
+export const MAX_TRAJECTORY_COMPRESSED_BYTES = 32 * 1024 * 1024;
 
 function normalizeContentEncoding(header: string | string[] | undefined): string {
   if (!header) return "";
@@ -84,12 +85,19 @@ function createByteLimitTransform(maxBytes: number, errorMessage: string): Trans
 
 function decompressGzipTrajectoryStream(
   payload: NodeJS.ReadableStream,
-  maxBytes: number,
+  maxDecompressedBytes: number,
+  maxCompressedBytes = MAX_TRAJECTORY_COMPRESSED_BYTES,
 ): PassThrough {
   const output = new PassThrough();
-  const compressedGuard = createByteLimitTransform(maxBytes, "Trajectory 压缩包体积超过上限");
+  const compressedGuard = createByteLimitTransform(
+    maxCompressedBytes,
+    "Trajectory 压缩包体积超过上限",
+  );
   const gunzip = zlib.createGunzip();
-  const decompressedGuard = createByteLimitTransform(maxBytes, "Trajectory 解压后体积超过上限");
+  const decompressedGuard = createByteLimitTransform(
+    maxDecompressedBytes,
+    "Trajectory 解压后体积超过上限",
+  );
   let settled = false;
 
   const fail = (error: unknown): void => {
@@ -99,6 +107,9 @@ function decompressGzipTrajectoryStream(
       error instanceof AppError
         ? error
         : new AppError(400, "INVALID_REQUEST", "无效的 gzip 压缩轨迹负载");
+    if ("unpipe" in payload && typeof payload.unpipe === "function") {
+      payload.unpipe(compressedGuard);
+    }
     compressedGuard.destroy();
     gunzip.destroy();
     decompressedGuard.destroy();
@@ -111,6 +122,9 @@ function decompressGzipTrajectoryStream(
   decompressedGuard.on("error", fail);
   output.on("close", () => {
     settled = true;
+    if ("unpipe" in payload && typeof payload.unpipe === "function") {
+      payload.unpipe(compressedGuard);
+    }
     compressedGuard.destroy();
     gunzip.destroy();
     decompressedGuard.destroy();
@@ -215,7 +229,7 @@ export const TrajectoryUploadBodySchema = z
     format: z.literal("duoflow-trajectory-report"),
     version: z.literal(1),
     taskOutcome: z.string().max(60).default("unknown"),
-    runs: z.array(TrajectoryReportRunSummarySchema).min(1).max(256),
+    runs: z.array(TrajectoryReportRunSummarySchema).min(1).max(4096),
     diagnostics: TrajectoryDiagnosticsSchema.optional(),
     meta: TrajectoryUploadMetaSchema.optional(),
   })
@@ -1780,7 +1794,11 @@ export async function registerTrajectoryRoutes(
         // Remove the compressed content-length before returning the decompressed stream while
         // keeping route bodyLimit and byte-limit guards enforced.
         delete request.headers["content-length"];
-        return decompressGzipTrajectoryStream(payload, MAX_TRAJECTORY_BODY_BYTES);
+        return decompressGzipTrajectoryStream(
+          payload,
+          MAX_TRAJECTORY_BODY_BYTES,
+          MAX_TRAJECTORY_COMPRESSED_BYTES,
+        );
       },
       schema: {
         body: TrajectoryUploadBodySchema,

@@ -7,7 +7,6 @@ import {
   getLocale,
   t,
 } from "./i18n.js";
-import { renderSafeMarkdown } from "./markdown.js";
 import {
   renderAnalyticsDashboard,
   renderCompareView,
@@ -65,7 +64,6 @@ import {
   showToast,
   statusPillClass,
 } from "./utils.js";
-import { consoleWs } from "./ws-client.js";
 
 const MAX_DETAIL_CACHE_ENTRIES = 8;
 const TIMELINE_INITIAL_ITEMS = 36;
@@ -123,16 +121,10 @@ const state = {
   triageStatus: "",
   sortBy: "newest", // newest | duration | tokens | failures | cacheAsc
   filtersExpanded: false,
-  // Right-pane mode: "analytics" | "inspector" | "compare" | "live"
+  // Right-pane mode: "analytics" | "inspector" | "compare"
   rightMode: "analytics",
-  selectedLiveRunId: null,
-  liveRunDetail: null,
-  liveRunLoading: false,
-  liveRunError: "",
-  liveRunFinalizedId: null,
-  liveRunUnsub: null,
   liveRunClock: null,
-  liveRunLoadSeq: 0,
+  lastRunningSig: "",
   analyticsDays: 0,
   analyticsData: null,
   analyticsLoading: false,
@@ -250,15 +242,6 @@ function clearInspectorRegistries() {
 }
 
 export function closeLiveRunSubscription() {
-  state.liveRunLoadSeq += 1;
-  if (state.liveRunUnsub) {
-    try {
-      state.liveRunUnsub();
-    } catch {
-      // ignore
-    }
-    state.liveRunUnsub = null;
-  }
   if (state.liveRunClock) {
     clearInterval(state.liveRunClock);
     state.liveRunClock = null;
@@ -283,12 +266,7 @@ export function resetTrajectoriesState() {
   state.sortBy = "newest";
   state.filtersExpanded = false;
   state.rightMode = "analytics";
-  state.selectedLiveRunId = null;
-  state.liveRunDetail = null;
-  state.liveRunLoading = false;
-  state.liveRunError = "";
-  state.liveRunFinalizedId = null;
-  state.liveRunLoadSeq += 1;
+  state.lastRunningSig = "";
   state.analyticsDays = 0;
   state.analyticsData = null;
   state.analyticsLoading = false;
@@ -329,12 +307,6 @@ export function resetTrajectoriesState() {
 
 export function selectTrajectoryId(id) {
   const next = id || null;
-  if (next) {
-    closeLiveRunSubscription();
-    state.selectedLiveRunId = null;
-    state.liveRunDetail = null;
-    state.liveRunFinalizedId = null;
-  }
   if (state.selectedId !== next) {
     state.selectedId = next;
     state.timelineFilter = "all";
@@ -436,10 +408,7 @@ function syncMobilePaneClass(container) {
   if (!splitRoot) return;
   const showDetail =
     state.mobilePane === "detail" &&
-    (state.rightMode === "analytics" ||
-      state.rightMode === "compare" ||
-      (state.rightMode === "live" && Boolean(state.selectedLiveRunId)) ||
-      Boolean(state.selectedId));
+    (state.rightMode === "analytics" || state.rightMode === "compare" || Boolean(state.selectedId));
   splitRoot.classList.toggle("is-mobile-detail", showDetail);
   updateModeButtons(container);
 }
@@ -1311,16 +1280,42 @@ export function invalidateTrajectoryDetailCache(id, overwritten = false) {
   }
 }
 
-function hasAnyRunningLiveRun(ctx = state.lastCtx) {
-  if (
-    state.rightMode === "live" &&
-    state.selectedLiveRunId &&
-    state.liveRunDetail?.runId === state.selectedLiveRunId &&
-    state.liveRunDetail.status === "running" &&
-    !state.liveRunDetail._removed
-  ) {
-    return true;
+function resolveConversationIdForTrajectory(item, doc = null, renderedId = "") {
+  const fromDoc =
+    typeof doc?.meta?.conversationId === "string" ? doc.meta.conversationId.trim() : "";
+  if (fromDoc) return fromDoc;
+  const fromItem = typeof item?.conversationId === "string" ? item.conversationId.trim() : "";
+  if (fromItem) return fromItem;
+  const id = String(renderedId || item?.id || "").trim();
+  return id.startsWith("conv-") && id.length > 5 ? id.slice(5) : "";
+}
+
+function findActiveLiveRunForTrajectory(item, liveRuns, doc = null, renderedId = "") {
+  if (!Array.isArray(liveRuns) || liveRuns.length === 0) return null;
+  const convId = resolveConversationIdForTrajectory(item, doc, renderedId);
+  if (!convId) return null;
+  let best = null;
+  for (const run of liveRuns) {
+    if (!run || run.status !== "running" || run.conversationId !== convId) continue;
+    if (!best || Number(run.startedAt || 0) >= Number(best.startedAt || 0)) {
+      best = run;
+    }
   }
+  return best;
+}
+
+function getRunningConversationSignature(liveRuns) {
+  if (!Array.isArray(liveRuns) || liveRuns.length === 0) return "";
+  const entries = [];
+  for (const run of liveRuns) {
+    if (!run || run.status !== "running" || !run.conversationId) continue;
+    entries.push(`${run.conversationId}:${run.runId}:${Number(run.startedAt || 0)}`);
+  }
+  entries.sort();
+  return entries.join("|");
+}
+
+function hasAnyRunningLiveRun(ctx = state.lastCtx) {
   const liveRuns = Array.isArray(ctx?.liveRuns) ? ctx.liveRuns : [];
   return liveRuns.some((r) => r && r.status === "running");
 }
@@ -1330,7 +1325,8 @@ function syncLiveRunClock(ctx = state.lastCtx) {
   const shouldRun =
     Boolean(container?.isConnected) &&
     container.dataset.view === "trajectories" &&
-    hasAnyRunningLiveRun(ctx);
+    hasAnyRunningLiveRun(ctx) &&
+    container.querySelectorAll("[data-live-elapsed-start]").length > 0;
   if (!shouldRun) {
     if (state.liveRunClock) {
       clearInterval(state.liveRunClock);
@@ -1353,7 +1349,13 @@ function syncLiveRunClock(ctx = state.lastCtx) {
       return;
     }
     const nowMs = Date.now();
-    for (const el of activeContainer.querySelectorAll("[data-live-elapsed-start]")) {
+    const nodes = activeContainer.querySelectorAll("[data-live-elapsed-start]");
+    if (nodes.length === 0) {
+      clearInterval(state.liveRunClock);
+      state.liveRunClock = null;
+      return;
+    }
+    for (const el of nodes) {
       const startedAt = Number(el.getAttribute("data-live-elapsed-start"));
       if (!Number.isFinite(startedAt) || startedAt <= 0) continue;
       el.textContent = formatDuration(Math.max(0, nowMs - startedAt));
@@ -1361,1140 +1363,40 @@ function syncLiveRunClock(ctx = state.lastCtx) {
   }, 1000);
 }
 
-function resolveArchivedLiveStatus(finalizedTrajectoryId, prevStatus) {
-  const archived = finalizedTrajectoryId
-    ? (state.lastCtx?.trajectories || []).find((it) => it?.id === finalizedTrajectoryId)
-    : null;
-  const outcome = String(archived?.outcome || "").toLowerCase();
-  if (outcome === "failed" || outcome === "aborted" || outcome === "completed") {
-    return outcome;
-  }
-  if (prevStatus === "running" || prevStatus === "disconnected") return "completed";
-  return prevStatus || "completed";
-}
-
-function markSelectedLiveRunRemoved(finalizedTrajectoryId, reason = null) {
-  // Invalidate any in-flight HTTP getLiveRun fetch so a late response cannot overwrite terminal/lost state.
-  state.liveRunLoadSeq += 1;
-  state.liveRunLoading = false;
-  const prevFinalizedId = state.liveRunFinalizedId;
-  if (finalizedTrajectoryId) {
-    state.liveRunFinalizedId = finalizedTrajectoryId;
-  }
-  const effectiveFinalizedId = finalizedTrajectoryId || state.liveRunFinalizedId || null;
-  const detail = state.liveRunDetail;
-  if (!detail) {
-    syncLiveRunClock();
-    return Boolean(finalizedTrajectoryId && finalizedTrajectoryId !== prevFinalizedId);
-  }
-  if (effectiveFinalizedId) {
-    const nextStatus = resolveArchivedLiveStatus(effectiveFinalizedId, detail.status);
-    if (
-      detail._removed &&
-      detail.finalizedTrajectoryId === effectiveFinalizedId &&
-      !detail._lostReason &&
-      detail.status === nextStatus
-    ) {
-      syncLiveRunClock();
-      return false;
-    }
-    const endedAt = detail.endedAt || Date.now();
-    const durationMs =
-      detail.status === "running"
-        ? Math.max(0, endedAt - Number(detail.startedAt || endedAt))
-        : Number(detail.durationMs || Math.max(0, endedAt - Number(detail.startedAt || endedAt)));
-    state.liveRunDetail = {
-      ...detail,
-      _removed: true,
-      _lostReason: null,
-      _awaitingAuthoritativeSteps: false,
-      revision: Number(detail.revision ?? 0) + 1,
-      status: nextStatus,
-      endedAt,
-      durationMs,
-      finalizedTrajectoryId: effectiveFinalizedId,
-    };
-    syncLiveRunClock();
-    return true;
-  }
-  const lostReason = reason || "expired";
-  const nextStatus = detail.status === "running" ? "disconnected" : detail.status;
-  if (
-    detail._removed &&
-    !detail.finalizedTrajectoryId &&
-    detail._lostReason === lostReason &&
-    detail.status === nextStatus
-  ) {
-    syncLiveRunClock();
-    return false;
-  }
-  const endedAt = detail.endedAt || Date.now();
-  const durationMs =
-    detail.status === "running"
-      ? Math.max(0, endedAt - Number(detail.startedAt || endedAt))
-      : Number(detail.durationMs || Math.max(0, endedAt - Number(detail.startedAt || endedAt)));
-  state.liveRunDetail = {
-    ...detail,
-    _removed: true,
-    _lostReason: lostReason,
-    _awaitingAuthoritativeSteps: false,
-    revision: Number(detail.revision ?? 0) + 1,
-    status: nextStatus,
-    endedAt,
-    durationMs,
-  };
-  syncLiveRunClock();
-  return true;
-}
-
-function reconcileSelectedLiveRun(ctx) {
-  if (state.rightMode !== "live" || !state.selectedLiveRunId) return "none";
-  const runId = state.selectedLiveRunId;
-  const activeSummary = (ctx?.liveRuns || []).find((r) => r.runId === runId) || null;
-  if (activeSummary) {
-    const existing = state.liveRunDetail;
-    const isLost = Boolean(existing?._removed && !state.liveRunFinalizedId);
-    const epochReset = Boolean(
-      existing &&
-        !state.liveRunFinalizedId &&
-        ((Number(existing.startedAt || 0) > 0 &&
-          Number(activeSummary.startedAt || 0) > 0 &&
-          Number(activeSummary.startedAt) !== Number(existing.startedAt)) ||
-          (Number(activeSummary.revision ?? 0) > 0 &&
-            Number(existing.revision ?? 0) > 0 &&
-            Number(activeSummary.revision) < Number(existing.revision))),
-    );
-    if (isLost || epochReset) {
-      const recovered = applyLiveRunUpdateToState(activeSummary, null);
-      if (recovered) return "recovered";
-    }
-    return "active";
-  }
-  const archived = (ctx?.trajectories || []).find((it) => it?.runId === runId);
-  if (archived?.id) {
-    return markSelectedLiveRunRemoved(archived.id, "archived") ? "archived" : "none";
-  }
-  if (state.liveRunFinalizedId) {
-    return markSelectedLiveRunRemoved(state.liveRunFinalizedId, "archived") ? "archived" : "none";
-  }
-  if (state.liveRunDetail) {
-    return markSelectedLiveRunRemoved(null, "expired") ? "lost" : "none";
-  }
-  closeLiveRunSubscription();
-  state.selectedLiveRunId = null;
-  state.liveRunDetail = null;
-  state.liveRunFinalizedId = null;
-  state.rightMode = state.selectedId ? "inspector" : "analytics";
-  return "cleared";
-}
-
-export function handleLiveRunEventFromWs(ev, ctx) {
+export function handleLiveRunEventFromWs(_ev, ctx) {
   if (ctx) state.lastCtx = ctx;
   const activeCtx = state.lastCtx || ctx;
+  const nextSig = getRunningConversationSignature(activeCtx?.liveRuns);
+  if (nextSig === state.lastRunningSig) return;
+  state.lastRunningSig = nextSig;
+
   const container = state.lastContainer;
-  if (ev?.kind === "snapshot") {
-    const outcome = reconcileSelectedLiveRun(activeCtx);
-    if (outcome === "recovered" && state.selectedLiveRunId && container) {
-      if (!state.liveRunUnsub) {
-        attachLiveRunSubscription(state.selectedLiveRunId, container, activeCtx);
-      } else if (state.liveRunDetail?._awaitingAuthoritativeSteps) {
-        fetchLiveRunAuthoritativeSnapshot(state.selectedLiveRunId, container, activeCtx);
-      }
-    }
-    if (container?.isConnected && container.dataset.view === "trajectories") {
-      renderListOnly(container, activeCtx);
-      if (outcome !== "none" && outcome !== "active") {
-        syncMobilePaneClass(container);
-        renderRightPane(container, activeCtx);
-      }
-    }
-    return;
-  }
-  if (
-    ev?.kind === "removed" &&
-    state.rightMode === "live" &&
-    state.selectedLiveRunId === ev.runId
-  ) {
-    const changed = markSelectedLiveRunRemoved(ev.finalizedTrajectoryId || null, ev.reason || null);
-    if (container?.isConnected && container.dataset.view === "trajectories") {
-      renderListOnly(container, activeCtx);
-      if (changed) {
-        renderRightPane(container, activeCtx);
-      }
-    }
-    return;
-  }
-  if (
-    ev?.kind === "updated" &&
-    state.rightMode === "live" &&
-    state.selectedLiveRunId === ev.run?.runId
-  ) {
-    // When live-run:<runId> detail subscription is active, summary events on "live-runs"
-    // only refresh the left list; the detail pane updates once from the canonical detail
-    // frame (which carries `step`) to avoid duplicate summary+detail redraws per step.
-    const shouldUpdateDetailFromSummary = !state.liveRunUnsub || Boolean(ev.step);
-    const detailChanged = shouldUpdateDetailFromSummary
-      ? applyLiveRunUpdateToState(ev.run, ev.step)
-      : false;
-    if (detailChanged && state.liveRunDetail?._awaitingAuthoritativeSteps && container) {
-      fetchLiveRunAuthoritativeSnapshot(ev.run.runId, container, activeCtx);
-    }
-    if (container?.isConnected && container.dataset.view === "trajectories") {
-      renderListOnly(container, activeCtx);
-      if (detailChanged) {
-        renderRightPane(container, activeCtx);
-      }
-    }
-    return;
-  }
-  if (container?.isConnected && container.dataset.view === "trajectories") {
-    const splitRoot = container.querySelector("#tr-split-root");
-    if (splitRoot) {
-      const hasAny =
-        (activeCtx?.trajectories?.length || 0) > 0 || (activeCtx?.liveRuns?.length || 0) > 0;
-      splitRoot.classList.toggle("is-empty-dataset", !hasAny);
-    }
-    renderListOnly(container, activeCtx);
-  }
-}
+  if (!container?.isConnected || container.dataset.view !== "trajectories") return;
+  renderListOnly(container, activeCtx);
 
-function stepSeqFromId(id) {
-  if (typeof id !== "string") return Number.POSITIVE_INFINITY;
-  const idx = id.lastIndexOf(":");
-  if (idx < 0) return Number.POSITIVE_INFINITY;
-  const n = Number(id.slice(idx + 1));
-  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
-}
-
-function stepSignature(step) {
-  if (!step || typeof step !== "object") return "";
-  return JSON.stringify([
-    step.id ?? "",
-    step.eventType ?? "",
-    Number(step.ts || 0),
-    step.callId ?? "",
-    step.name ?? "",
-    step.model ?? "",
-    step.status ?? "",
-    step.durationMs ?? null,
-    step.prompt ?? "",
-    step.argsPreview ?? "",
-    step.resultPreview ?? "",
-    step.error ?? "",
-    step.tokens ?? null,
-  ]);
-}
-
-function mergeLiveRunSnapshotToState(incomingRun) {
-  if (!incomingRun?.runId) return false;
-  const existing = state.liveRunDetail;
-  if (existing && existing.runId === incomingRun.runId) {
-    if (existing._removed && (existing.finalizedTrajectoryId || state.liveRunFinalizedId)) {
-      return false;
-    }
-    const recoveringFromLost = Boolean(
-      (existing._removed || existing._awaitingAuthoritativeSteps) &&
-        !existing.finalizedTrajectoryId &&
-        !state.liveRunFinalizedId,
+  if (state.rightMode === "inspector" && state.selectedId) {
+    const pane = container.querySelector("#tr-inspector-pane");
+    const renderedBannerRunId =
+      pane?.querySelector("[data-live-run-banner-id]")?.getAttribute("data-live-run-banner-id") ||
+      "";
+    const selectedItem = (activeCtx?.trajectories || []).find((it) => it?.id === state.selectedId);
+    const selectedDoc = state.detailCache.get(state.selectedId) || null;
+    const activeRun = findActiveLiveRunForTrajectory(
+      selectedItem,
+      activeCtx?.liveRuns,
+      selectedDoc,
+      state.selectedId,
     );
-    const existingSteps = Array.isArray(existing.steps) ? existing.steps : [];
-    const incomingSteps = Array.isArray(incomingRun.steps) ? incomingRun.steps : [];
-    const existingById = new Map();
-    for (const s of existingSteps) {
-      if (s?.id) existingById.set(s.id, s);
-    }
-    const hasStepCollision = incomingSteps.some((s) => {
-      if (!s?.id) return false;
-      const prev = existingById.get(s.id);
-      return Boolean(prev && stepSignature(prev) !== stepSignature(s));
-    });
-    const startedAtChanged =
-      Number(existing.startedAt || 0) > 0 &&
-      Number(incomingRun.startedAt || 0) > 0 &&
-      Number(incomingRun.startedAt) !== Number(existing.startedAt);
-    const existingRev = Number(existing.revision ?? 0);
-    const incomingRev = Number(incomingRun.revision ?? 0);
-    if (
-      !recoveringFromLost &&
-      !hasStepCollision &&
-      !startedAtChanged &&
-      incomingRev > 0 &&
-      existingRev > 0 &&
-      incomingRev < existingRev
-    ) {
-      return false;
-    }
-    const isAuthoritativeReplace =
-      recoveringFromLost ||
-      hasStepCollision ||
-      startedAtChanged ||
-      (incomingRev > 0 && existingRev > 0 && incomingRev < existingRev);
-    let mergedSteps;
-    if (isAuthoritativeReplace) {
-      mergedSteps = incomingSteps.length > 120 ? incomingSteps.slice(-120) : [...incomingSteps];
-    } else {
-      const mergedById = new Map();
-      for (const s of incomingSteps) {
-        if (s?.id) mergedById.set(s.id, s);
-      }
-      for (const s of existingSteps) {
-        if (s?.id && !mergedById.has(s.id)) mergedById.set(s.id, s);
-      }
-      mergedSteps = [...mergedById.values()].sort((a, b) => {
-        const seqDiff = stepSeqFromId(a.id) - stepSeqFromId(b.id);
-        if (seqDiff !== 0 && Number.isFinite(seqDiff)) return seqDiff;
-        return Number(a.ts || 0) - Number(b.ts || 0);
-      });
-      if (mergedSteps.length > 120) {
-        mergedSteps.splice(0, mergedSteps.length - 120);
-      }
-    }
-    const stepsChanged =
-      mergedSteps.length !== existingSteps.length ||
-      mergedSteps.some((s, i) => stepSignature(s) !== stepSignature(existingSteps[i]));
-    const summaryChanged =
-      Boolean(existing._removed) ||
-      startedAtChanged ||
-      incomingRev !== existingRev ||
-      incomingRun.status !== existing.status ||
-      (incomingRun.finalizedTrajectoryId || null) !== (existing.finalizedTrajectoryId || null) ||
-      Number(incomingRun.stepCount ?? 0) !== Number(existing.stepCount ?? 0) ||
-      (incomingRun.lastStepSummary || "") !== (existing.lastStepSummary || "") ||
-      Number(incomingRun.modelCalls ?? 0) !== Number(existing.modelCalls ?? 0) ||
-      Number(incomingRun.toolCalls ?? 0) !== Number(existing.toolCalls ?? 0) ||
-      Number(incomingRun.totalTokens ?? 0) !== Number(existing.totalTokens ?? 0);
-    if (!stepsChanged && !summaryChanged) {
-      if (existing._awaitingAuthoritativeSteps) {
-        state.liveRunDetail = { ...existing, _awaitingAuthoritativeSteps: false };
-      }
-      syncLiveRunClock();
-      return false;
-    }
-    state.liveRunDetail = {
-      ...existing,
-      ...incomingRun,
-      _removed: false,
-      _lostReason: null,
-      _awaitingAuthoritativeSteps: false,
-      steps: mergedSteps,
-    };
-  } else {
-    state.liveRunDetail = {
-      ...incomingRun,
-      _removed: false,
-      _lostReason: null,
-      _awaitingAuthoritativeSteps: false,
-      steps: Array.isArray(incomingRun.steps) ? [...incomingRun.steps] : [],
-    };
-  }
-  if (incomingRun.finalizedTrajectoryId) {
-    state.liveRunFinalizedId = incomingRun.finalizedTrajectoryId;
-  }
-  syncLiveRunClock();
-  return true;
-}
-
-function applyLiveRunUpdateToState(runSummary, step) {
-  if (!runSummary) return false;
-  const existing = state.liveRunDetail;
-  let recoveringFromLost = false;
-  let awaitingAuthoritative = false;
-  let startedAtChanged = false;
-  if (existing && existing.runId === runSummary.runId) {
-    if (existing._removed && (existing.finalizedTrajectoryId || state.liveRunFinalizedId)) {
-      return false;
-    }
-    recoveringFromLost = Boolean(
-      existing._removed && !existing.finalizedTrajectoryId && !state.liveRunFinalizedId,
-    );
-    awaitingAuthoritative = Boolean(existing._awaitingAuthoritativeSteps);
-    startedAtChanged =
-      Number(existing.startedAt || 0) > 0 &&
-      Number(runSummary.startedAt || 0) > 0 &&
-      Number(runSummary.startedAt) !== Number(existing.startedAt);
-    const existingRev = Number(existing.revision ?? 0);
-    const incomingRev = Number(runSummary.revision ?? 0);
-    const prevStepsForCheck = Array.isArray(existing.steps) ? existing.steps : [];
-    const stepCollidesWithDifferent = Boolean(
-      step?.id &&
-        prevStepsForCheck.some(
-          (s) => s?.id === step.id && stepSignature(s) !== stepSignature(step),
-        ),
-    );
-    if (
-      !recoveringFromLost &&
-      !awaitingAuthoritative &&
-      !startedAtChanged &&
-      !stepCollidesWithDifferent &&
-      incomingRev > 0 &&
-      existingRev > 0 &&
-      incomingRev < existingRev
-    ) {
-      return false;
-    }
-  }
-  const prevSteps =
-    existing && existing.runId === runSummary.runId && Array.isArray(existing.steps)
-      ? existing.steps
-      : [];
-  let nextSteps = prevSteps;
-  let stepsChanged = false;
-  let nextAwaitingAuthoritative = awaitingAuthoritative;
-  if (step && step.id) {
-    const existingIdx = prevSteps.findIndex((s) => s?.id === step.id);
-    const maxPrevSeq = prevSteps.reduce((max, s) => {
-      const seq = stepSeqFromId(s?.id);
-      return Number.isFinite(seq) && seq > max ? seq : max;
-    }, 0);
-    const incomingSeq = stepSeqFromId(step.id);
-    if (existingIdx >= 0) {
-      if (stepSignature(prevSteps[existingIdx]) !== stepSignature(step)) {
-        // Same step.id with different payload indicates a fresh server cache epoch.
-        nextSteps = [step];
-        stepsChanged = true;
-        nextAwaitingAuthoritative = Number(runSummary.stepCount ?? 1) > 1;
-      }
-    } else if (
-      startedAtChanged ||
-      ((recoveringFromLost || awaitingAuthoritative) &&
-        Number(runSummary.stepCount ?? 0) === 1 &&
-        Number.isFinite(incomingSeq) &&
-        incomingSeq <= maxPrevSeq)
-    ) {
-      nextSteps = [step];
-      stepsChanged = true;
-      nextAwaitingAuthoritative = false;
-    } else {
-      nextSteps = [...prevSteps, step];
-      if (nextSteps.length > 120) {
-        nextSteps = nextSteps.slice(nextSteps.length - 120);
-      }
-      stepsChanged = true;
-      if (recoveringFromLost || awaitingAuthoritative) {
-        nextAwaitingAuthoritative = Number(runSummary.stepCount ?? 0) > nextSteps.length;
-      }
-    }
-  } else if (recoveringFromLost || startedAtChanged) {
-    // Summary arrived without authoritative steps: mark awaiting authoritative steps so a
-    // subsequent detail snapshot/GET replaces any pre-disconnect steps cleanly.
-    nextAwaitingAuthoritative = true;
-    if (startedAtChanged && prevSteps.length > 0) {
-      nextSteps = [];
-      stepsChanged = true;
-    }
-  }
-  const summaryChanged =
-    !existing ||
-    existing.runId !== runSummary.runId ||
-    recoveringFromLost ||
-    startedAtChanged ||
-    Number(existing.revision ?? 0) !== Number(runSummary.revision ?? 0) ||
-    existing.status !== runSummary.status ||
-    (existing.finalizedTrajectoryId || null) !== (runSummary.finalizedTrajectoryId || null) ||
-    Number(existing.stepCount ?? 0) !== Number(runSummary.stepCount ?? 0) ||
-    (existing.lastStepSummary || "") !== (runSummary.lastStepSummary || "") ||
-    Number(existing.modelCalls ?? 0) !== Number(runSummary.modelCalls ?? 0) ||
-    Number(existing.toolCalls ?? 0) !== Number(runSummary.toolCalls ?? 0) ||
-    Number(existing.totalTokens ?? 0) !== Number(runSummary.totalTokens ?? 0);
-  if (!stepsChanged && !summaryChanged) {
-    syncLiveRunClock();
-    return false;
-  }
-  state.liveRunDetail = {
-    ...runSummary,
-    _removed: false,
-    _lostReason: null,
-    _awaitingAuthoritativeSteps: nextAwaitingAuthoritative,
-    steps: nextSteps,
-  };
-  if (runSummary.finalizedTrajectoryId) {
-    state.liveRunFinalizedId = runSummary.finalizedTrajectoryId;
-  }
-  syncLiveRunClock();
-  return true;
-}
-
-function formatLiveStatusLabel(status) {
-  if (status === "running") return t("traj.liveStatusRunning");
-  if (status === "completed") return t("traj.liveStatusCompleted");
-  if (status === "failed") return t("traj.liveStatusFailed");
-  if (status === "aborted") return t("traj.liveStatusAborted");
-  if (status === "disconnected") return t("traj.liveStatusDisconnected");
-  return String(status || "");
-}
-
-function liveStatusPillClass(status) {
-  if (status === "running") return "df-pill-green";
-  if (status === "completed") return "df-pill-blue";
-  if (status === "failed") return "df-pill-red";
-  if (status === "aborted" || status === "disconnected") return "df-pill-amber";
-  return "";
-}
-
-function fetchLiveRunAuthoritativeSnapshot(runId, container, ctx) {
-  if (!runId) return;
-  const seq = ++state.liveRunLoadSeq;
-  void api
-    .getLiveRun(runId)
-    .then((res) => {
-      if (seq !== state.liveRunLoadSeq || state.selectedLiveRunId !== runId) return;
-      const wasLoading = state.liveRunLoading;
-      state.liveRunLoading = false;
-      const changed = res?.run ? mergeLiveRunSnapshotToState(res.run) : false;
-      if (
-        (changed || wasLoading) &&
-        state.lastContainer?.isConnected &&
-        state.rightMode === "live"
-      ) {
-        renderRightPane(state.lastContainer, state.lastCtx || ctx);
-      }
-    })
-    .catch((err) => {
-      if (seq !== state.liveRunLoadSeq || state.selectedLiveRunId !== runId) return;
-      state.liveRunLoading = false;
-      if (!state.liveRunDetail) {
-        state.liveRunError =
-          err?.status === 404 ? t("traj.liveNotFound") : err?.message || t("error.loadFailed");
-      }
-      if (state.lastContainer?.isConnected && state.rightMode === "live") {
-        renderRightPane(state.lastContainer, state.lastCtx || ctx);
-      }
-    });
-}
-
-function attachLiveRunSubscription(runId, container, ctx) {
-  if (!runId) return;
-  closeLiveRunSubscription();
-  state.liveRunUnsub = consoleWs.subscribe(`live-run:${runId}`, (ev) => {
-    if (state.rightMode !== "live" || state.selectedLiveRunId !== runId) return;
-    if (ev?.kind === "snapshot" && ev.run) {
-      const wasLoading = state.liveRunLoading;
-      const changed = mergeLiveRunSnapshotToState(ev.run);
-      state.liveRunLoading = false;
-      state.liveRunError = "";
-      if (
-        (changed || wasLoading) &&
-        state.lastContainer?.isConnected &&
-        state.rightMode === "live"
-      ) {
-        renderRightPane(state.lastContainer, state.lastCtx || ctx);
-      }
-    } else if (ev?.kind === "updated" && ev.run) {
-      const wasLoading = state.liveRunLoading;
-      const changed = applyLiveRunUpdateToState(ev.run, ev.step);
-      state.liveRunLoading = false;
-      if (changed && state.liveRunDetail?._awaitingAuthoritativeSteps) {
-        fetchLiveRunAuthoritativeSnapshot(
-          runId,
-          state.lastContainer || container,
-          state.lastCtx || ctx,
-        );
-      }
-      if (
-        (changed || wasLoading) &&
-        state.lastContainer?.isConnected &&
-        state.rightMode === "live"
-      ) {
-        renderRightPane(state.lastContainer, state.lastCtx || ctx);
-      }
-    } else if (ev?.kind === "removed") {
-      const changed = markSelectedLiveRunRemoved(
-        ev.finalizedTrajectoryId || null,
-        ev.reason || null,
-      );
-      if (changed && state.lastContainer?.isConnected && state.rightMode === "live") {
-        renderRightPane(state.lastContainer, state.lastCtx || ctx);
-      }
-    }
-  });
-
-  syncLiveRunClock(ctx);
-  fetchLiveRunAuthoritativeSnapshot(runId, container, ctx);
-}
-
-async function recheckLostLiveRun(runId, container, ctx) {
-  if (!runId || state.rightMode !== "live" || state.selectedLiveRunId !== runId) return;
-  const activeCtx = state.lastCtx || ctx;
-  const archivedLocal = (activeCtx?.trajectories || []).find((it) => it?.runId === runId);
-  if (archivedLocal?.id) {
-    if (markSelectedLiveRunRemoved(archivedLocal.id, "archived") && container?.isConnected) {
+    const nextBannerRunId = activeRun?.runId || "";
+    if (renderedBannerRunId !== nextBannerRunId) {
       renderRightPane(container, activeCtx);
     }
-    return;
-  }
-  try {
-    const res = await api.getLiveRun(runId);
-    if (state.rightMode !== "live" || state.selectedLiveRunId !== runId) return;
-    if (res?.run) {
-      mergeLiveRunSnapshotToState(res.run);
-      if (!state.liveRunUnsub) {
-        attachLiveRunSubscription(runId, container, activeCtx);
-      }
-      if (container?.isConnected) {
-        renderRightPane(container, state.lastCtx || activeCtx);
-      }
-      showToast(t("traj.liveRecoveredToast"), "success");
-      return;
-    }
-  } catch (err) {
-    if (err?.status && err.status !== 404) {
-      showToast(err?.message || t("error.loadFailed"), "error");
-      return;
-    }
-  }
-  try {
-    const listRes = await api.listTrajectories({ limit: 50 });
-    if (state.rightMode !== "live" || state.selectedLiveRunId !== runId) return;
-    const archived = (listRes?.items || []).find((it) => it?.runId === runId);
-    if (archived?.id) {
-      markSelectedLiveRunRemoved(archived.id, "archived");
-      if (container?.isConnected) {
-        renderRightPane(container, state.lastCtx || activeCtx);
-      }
-      return;
-    }
-  } catch {
-    // ignore fallback list error
-  }
-  if (!state.liveRunUnsub) {
-    attachLiveRunSubscription(runId, container, activeCtx);
-  }
-  showToast(t("traj.liveStillLostToast"), "info");
-}
-
-function openLiveRun(runId, container, ctx) {
-  if (!runId) return;
-  state.selectedLiveRunId = runId;
-  state.selectedId = null;
-  state.rightMode = "live";
-  state.liveRunError = "";
-  const listSummary = (ctx?.liveRuns || []).find((r) => r.runId === runId) || null;
-  state.liveRunDetail = listSummary ? { ...listSummary, steps: [] } : null;
-  state.liveRunFinalizedId = listSummary?.finalizedTrajectoryId || null;
-  state.liveRunLoading = true;
-  state.mobilePane = "detail";
-  syncMobilePaneClass(container);
-  updateModeButtons(container);
-  renderListOnly(container, ctx);
-  renderRightPane(container, ctx);
-  attachLiveRunSubscription(runId, container, ctx);
-}
-
-function renderLiveRunsSectionHtml(ctx) {
-  const liveRuns = Array.isArray(ctx?.liveRuns) ? ctx.liveRuns : [];
-  if (liveRuns.length === 0) return "";
-  const locale = getLocale();
-  const runningCount = liveRuns.filter((r) => r.status === "running").length;
-  return `
-    <div class="df-live-runs-section" id="tr-live-runs-section">
-      <div class="df-live-runs-head">
-        <span class="df-ws-dot" aria-hidden="true"></span>
-        <span>${esc(t("traj.liveSectionTitle"))}</span>
-        <span class="df-nav-badge is-live" style="margin-left:auto">${runningCount || liveRuns.length}</span>
-      </div>
-      ${liveRuns
-        .map((run) => {
-          const isSelected = state.rightMode === "live" && state.selectedLiveRunId === run.runId;
-          const isRunning = run.status === "running";
-          const elapsed = isRunning
-            ? Math.max(0, Date.now() - Number(run.startedAt || Date.now()))
-            : Number(run.durationMs || 0);
-          return `
-            <div class="df-row is-clickable df-live-run-row ${isRunning ? "" : "is-terminal"} ${isSelected ? "is-selected" : ""}" role="option" aria-selected="${isSelected}" tabindex="0" data-live-run-id="${esc(run.runId)}">
-              <div class="df-row-main">
-                <div class="df-row-title">
-                  <span class="df-pill ${liveStatusPillClass(run.status)}">${esc(formatLiveStatusLabel(run.status))}</span>
-                  <span class="truncate" title="${esc(run.title || run.runId)}">${esc(run.title || run.runId)}</span>
-                </div>
-                <div class="df-row-meta">
-                  ${run.clientName ? `<span class="df-client-badge-inline"><span class="df-live-dot ${isRunning ? "" : "is-off"}"></span><span class="truncate">${esc(run.clientName)}</span></span>` : ""}
-                  ${run.model ? `<span class="mono truncate" style="max-width:120px">${esc(run.model)}</span>` : ""}
-                  <span class="mono"${isRunning && Number(run.startedAt || 0) > 0 ? ` data-live-elapsed-start="${Number(run.startedAt)}"` : ""}>${esc(formatDuration(elapsed))}</span>
-                  <span>${esc(t("traj.liveRowModelsTools", { m: Number(run.modelCalls || 0), t: Number(run.toolCalls || 0) }))}</span>
-                  <span>${esc(formatRelativeTime(run.updatedAt || run.startedAt, locale))}</span>
-                </div>
-                ${
-                  run.lastStepSummary
-                    ? `<div class="df-live-run-step-preview" title="${esc(run.lastStepSummary)}">${isRunning ? `<span class="df-live-mini-pulse" aria-hidden="true"></span>` : ""}<span class="truncate">${esc(run.lastStepSummary)}</span></div>`
-                    : ""
-                }
-              </div>
-            </div>
-          `;
-        })
-        .join("")}
-    </div>
-  `;
-}
-
-function formatLiveSourceLabel(source) {
-  if (!source) return "";
-  const zh = getLocale() === "zh-CN";
-  const map = {
-    "server-remote": zh ? "远控" : "Remote",
-    user: zh ? "手动" : "Manual",
-    a2a: "A2A",
-    runtime: zh ? "运行时" : "Runtime",
-    system: zh ? "系统" : "System",
-  };
-  return map[source] || String(source);
-}
-
-function formatLiveEventLabel(eventType) {
-  switch (eventType) {
-    case "run.start":
-      return t("traj.liveEventStart");
-    case "model.request":
-      return t("traj.liveEventModelReq");
-    case "model.response":
-      return t("traj.liveEventModelRes");
-    case "model.failure":
-      return t("traj.liveEventModelErr");
-    case "tool.call":
-      return t("traj.liveEventToolCall");
-    case "tool.result":
-      return t("traj.liveEventToolRes");
-    case "tool.failure":
-      return t("traj.liveEventToolErr");
-    case "run.end":
-      return t("traj.liveEventEnd");
-    default:
-      return String(eventType || "");
   }
 }
-
-function formatLiveStepStatus(status, isPending = false) {
-  if (isPending) return t("traj.liveStepRunning");
-  const s = String(status || "").toLowerCase();
-  if (!s) return "";
-  if (s === "completed" || s === "complete" || s === "ok" || s === "stop" || s === "end_turn") {
-    return t("traj.liveStepCompleted");
-  }
-  if (s === "failed" || s === "error") return t("traj.liveStepFailed");
-  if (s === "aborted" || s === "cancelled" || s === "canceled") return t("traj.liveStepAborted");
-  if (s === "planned") return t("traj.liveStepPlanned");
-  if (s === "tool_calls" || s === "tool_use") return t("traj.livePlanTools");
-  return String(status);
-}
-
-function liveStepStatusPillClass(status, isPending = false, isError = false) {
-  if (isError) return "df-pill-red";
-  if (isPending) return "df-pill-blue";
-  const s = String(status || "").toLowerCase();
-  if (s === "completed" || s === "complete" || s === "ok" || s === "stop" || s === "end_turn") {
-    return "df-pill-green";
-  }
-  if (s === "failed" || s === "error") return "df-pill-red";
-  if (s === "aborted" || s === "cancelled" || s === "canceled") return "df-pill-amber";
-  return "";
-}
-
-function renderLiveKvChips(rawStr, kind = "args") {
-  const str = String(rawStr || "").trim();
-  if (!str) return "";
-  if (str.startsWith("{") && str.endsWith("}")) {
-    try {
-      const parsed = JSON.parse(str);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const chips = [];
-        let omittedCount = 0;
-        for (const [k, v] of Object.entries(parsed)) {
-          if (k === "_omittedFields" && typeof v === "number" && v > 0) {
-            omittedCount = v;
-            continue;
-          }
-          if (v === "[REDACTED]" || v === "[REDACTED_URL]") {
-            chips.push(
-              `<span class="df-live-kv-chip is-muted"><span class="df-live-kv-k mono">${esc(k)}</span><span class="df-live-kv-v">${esc(t("traj.liveRedacted"))}</span></span>`,
-            );
-            continue;
-          }
-          const valStr = typeof v === "string" ? v : JSON.stringify(v);
-          chips.push(
-            `<span class="df-live-kv-chip" title="${esc(`${k}: ${valStr}`)}"><span class="df-live-kv-k mono">${esc(k)}</span><span class="df-live-kv-v mono">${esc(valStr)}</span></span>`,
-          );
-        }
-        if (omittedCount > 0) {
-          chips.push(
-            `<span class="df-live-kv-chip is-muted"><span class="df-live-kv-v">+${formatNumber(omittedCount)} ${esc(t("traj.liveOmittedFields"))}</span></span>`,
-          );
-        }
-        if (chips.length > 0) {
-          return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(kind === "result" ? t("traj.liveResultLabel") : t("traj.liveArgsLabel"))}</span><div class="df-live-kv-list">${chips.join("")}</div></div>`;
-        }
-      }
-    } catch {
-      // fall through to pre
-    }
-  }
-  return `<div class="df-live-kv-row is-block"><span class="df-live-field-label">${esc(kind === "result" ? t("traj.liveResultLabel") : t("traj.liveArgsLabel"))}</span><pre class="df-live-step-pre">${esc(str)}</pre></div>`;
-}
-
-function renderLiveToolObservation(rawStr) {
-  const str = String(rawStr || "").trim();
-  if (!str) return "";
-  const obsChars = str.match(/^\[observation:\s*(\d+)\s*chars\]$/i);
-  if (obsChars) {
-    return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(t("traj.liveResultLabel"))}</span><span class="df-live-obs-pill">${esc(t("traj.liveObsChars", { n: formatNumber(Number(obsChars[1])) }))}</span></div>`;
-  }
-  const obsFields = str.match(/^\[observation:\s*(\d+)\s*fields\]$/i);
-  if (obsFields) {
-    return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(t("traj.liveResultLabel"))}</span><span class="df-live-obs-pill">${esc(t("traj.liveObsFields", { n: formatNumber(Number(obsFields[1])) }))}</span></div>`;
-  }
-  const obsItems = str.match(/^\[items:\s*(\d+)\]$/i);
-  if (obsItems) {
-    return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(t("traj.liveResultLabel"))}</span><span class="df-live-obs-pill">${esc(t("traj.liveObsItems", { n: formatNumber(Number(obsItems[1])) }))}</span></div>`;
-  }
-  if (/^\[redacted(?:\s+tool\s+observation)?\]$/i.test(str)) {
-    return `<div class="df-live-kv-row"><span class="df-live-field-label">${esc(t("traj.liveResultLabel"))}</span><span class="df-live-obs-pill is-muted">${esc(t("traj.liveObsRedacted"))}</span></div>`;
-  }
-  return renderLiveKvChips(str, "result");
-}
-
-function renderLiveModelOutput(resultPreview) {
-  const str = String(resultPreview || "").trim();
-  if (!str) return "";
-  if (str.startsWith("→ ")) {
-    const tools = str
-      .slice(2)
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (tools.length > 0) {
-      return `
-        <div class="df-live-kv-row">
-          <span class="df-live-field-label">${esc(t("traj.livePlanTools"))}</span>
-          <div class="df-live-kv-list">${tools.map((name) => `<span class="df-pill df-pill-accent mono">${esc(name)}</span>`).join("")}</div>
-        </div>
-      `;
-    }
-  }
-  return `<div class="df-live-step-md df-chat-bubble-md">${renderSafeMarkdown(str)}</div>`;
-}
-
-function buildLiveTimelineItems(steps, isRunning) {
-  const items = [];
-  const pendingToolsByCallId = new Map();
-  const pendingToolsByName = new Map();
-  let openModelItem = null;
-
-  for (let i = 0; i < steps.length; i += 1) {
-    const step = steps[i];
-    if (!step || typeof step !== "object") continue;
-
-    if (step.eventType === "model.request") {
-      openModelItem = {
-        kind: "model",
-        eventTypes: ["model.request"],
-        requestStep: step,
-        responseStep: null,
-        ts: step.ts,
-        model: step.model || "",
-        pending: true,
-        isError: false,
-      };
-      items.push(openModelItem);
-      continue;
-    }
-
-    if (step.eventType === "model.response" || step.eventType === "model.failure") {
-      const isErr = step.eventType === "model.failure" || step.status === "failed";
-      if (openModelItem && !openModelItem.responseStep) {
-        openModelItem.eventTypes.push(step.eventType);
-        openModelItem.responseStep = step;
-        openModelItem.ts = step.ts;
-        openModelItem.model = step.model || openModelItem.model;
-        openModelItem.pending = false;
-        openModelItem.isError = isErr;
-        openModelItem = null;
-      } else {
-        items.push({
-          kind: "model",
-          eventTypes: [step.eventType],
-          requestStep: null,
-          responseStep: step,
-          ts: step.ts,
-          model: step.model || "",
-          pending: false,
-          isError: isErr,
-        });
-      }
-      continue;
-    }
-
-    // Any non-model step closes an unmatched model.request so it won't falsely pair later
-    openModelItem = null;
-
-    if (step.eventType === "tool.call") {
-      const item = {
-        kind: "tool",
-        eventTypes: ["tool.call"],
-        callStep: step,
-        resultStep: null,
-        ts: step.ts,
-        name: step.name || "",
-        callId: step.callId || "",
-        model: step.model || "",
-        pending: true,
-        isError: step.status === "failed",
-      };
-      items.push(item);
-      if (item.callId) {
-        pendingToolsByCallId.set(item.callId, item);
-      }
-      if (item.name) {
-        const list = pendingToolsByName.get(item.name) || [];
-        list.push(item);
-        pendingToolsByName.set(item.name, list);
-      }
-      continue;
-    }
-
-    if (step.eventType === "tool.result" || step.eventType === "tool.failure") {
-      const isErr = step.eventType === "tool.failure" || step.status === "failed";
-      let matched = null;
-      if (step.callId && pendingToolsByCallId.has(step.callId)) {
-        matched = pendingToolsByCallId.get(step.callId);
-        pendingToolsByCallId.delete(step.callId);
-        if (matched?.name && pendingToolsByName.has(matched.name)) {
-          const arr = pendingToolsByName.get(matched.name).filter((x) => x !== matched);
-          if (arr.length > 0) pendingToolsByName.set(matched.name, arr);
-          else pendingToolsByName.delete(matched.name);
-        }
-      } else if (step.name && pendingToolsByName.has(step.name)) {
-        const arr = pendingToolsByName.get(step.name);
-        matched = arr.shift() || null;
-        if (arr.length === 0) pendingToolsByName.delete(step.name);
-        if (matched?.callId) pendingToolsByCallId.delete(matched.callId);
-      }
-      if (matched) {
-        matched.eventTypes.push(step.eventType);
-        matched.resultStep = step;
-        matched.ts = step.ts;
-        matched.pending = false;
-        matched.isError = isErr;
-      } else {
-        items.push({
-          kind: "tool",
-          eventTypes: [step.eventType],
-          callStep: null,
-          resultStep: step,
-          ts: step.ts,
-          name: step.name || "",
-          callId: step.callId || "",
-          model: step.model || "",
-          pending: false,
-          isError: isErr,
-        });
-      }
-      continue;
-    }
-
-    items.push({
-      kind: step.eventType === "run.start" ? "start" : step.eventType === "run.end" ? "end" : "raw",
-      eventTypes: [step.eventType],
-      step,
-      ts: step.ts,
-      pending: false,
-      isError: step.status === "failed",
-    });
-  }
-
-  // Only the very last pending item is actively running when the run itself is still live
-  for (let i = 0; i < items.length; i += 1) {
-    items[i].isActive = Boolean(isRunning && items[i].pending && i === items.length - 1);
-  }
-  return items;
-}
-
-function renderLiveTimelineItem(item, index, detailTitle) {
-  const eventTypesAttr = item.eventTypes.join(" ");
-
-  if (item.kind === "start") {
-    const step = item.step;
-    const promptText = String(step.prompt || "").trim();
-    const sameAsTitle =
-      promptText &&
-      detailTitle &&
-      (promptText === detailTitle.trim() || detailTitle.trim().startsWith(promptText.slice(0, 60)));
-    return `
-      <div class="df-live-timeline-item is-start" data-event-type="${esc(eventTypesAttr)}">
-        <div class="df-live-rail-col"><span class="df-live-rail-dot is-green" aria-hidden="true"></span></div>
-        <div class="df-live-step-card">
-          <div class="df-live-step-head">
-            <span class="df-live-step-idx mono">#${index + 1}</span>
-            <span class="df-pill df-pill-green">${esc(formatLiveEventLabel("run.start"))}</span>
-            ${step.model ? `<span class="df-pill mono">${esc(step.model)}</span>` : ""}
-            <span class="muted mono" style="margin-left:auto">${esc(formatTime(step.ts))}</span>
-          </div>
-          ${
-            promptText && !sameAsTitle
-              ? `<div class="df-live-step-body"><div class="df-live-step-prompt">${esc(promptText)}</div></div>`
-              : promptText
-                ? `<div class="df-live-step-body is-compact"><div class="df-live-step-prompt is-muted">${esc(promptText)}</div></div>`
-                : ""
-          }
-        </div>
-      </div>
-    `;
-  }
-
-  if (item.kind === "end") {
-    const step = item.step;
-    const isErr = step.status === "failed";
-    const isAborted = step.status === "aborted" || step.status === "cancelled";
-    const dotCls = isErr ? "is-red" : isAborted ? "is-amber" : "is-green";
-    const pillCls = isErr ? "df-pill-red" : isAborted ? "df-pill-amber" : "df-pill-green";
-    return `
-      <div class="df-live-timeline-item is-end" data-event-type="${esc(eventTypesAttr)}">
-        <div class="df-live-rail-col"><span class="df-live-rail-dot ${dotCls}" aria-hidden="true"></span></div>
-        <div class="df-live-step-card ${isErr ? "is-error" : ""}">
-          <div class="df-live-step-head">
-            <span class="df-live-step-idx mono">#${index + 1}</span>
-            <span class="df-pill ${pillCls}">${esc(formatLiveEventLabel("run.end"))}</span>
-            ${step.status ? `<span class="df-pill ${pillCls}">${esc(formatLiveStepStatus(step.status))}</span>` : ""}
-            ${typeof step.durationMs === "number" ? `<span class="muted mono">${esc(formatDuration(step.durationMs))}</span>` : ""}
-            <span class="muted mono" style="margin-left:auto">${esc(formatTime(step.ts))}</span>
-          </div>
-          ${step.error ? `<div class="df-live-step-body"><div class="df-live-step-error">${esc(step.error)}</div></div>` : ""}
-        </div>
-      </div>
-    `;
-  }
-
-  if (item.kind === "model") {
-    const res = item.responseStep;
-    const req = item.requestStep;
-    const primaryType = res ? res.eventType : "model.request";
-    const isErr = item.isError;
-    const isPending = item.pending;
-    const dotCls = isErr ? "is-red" : isPending ? "is-blue is-pulse" : "is-blue";
-    const badgeCls = isErr ? "df-pill-red" : "df-pill-blue";
-    const statusLabel = isPending
-      ? item.isActive
-        ? t("traj.liveStepWaitingModel")
-        : t("traj.liveStepAborted")
-      : formatLiveStepStatus(res?.status);
-    const statusCls = liveStepStatusPillClass(res?.status, isPending && item.isActive, isErr);
-    const tokTotal = typeof res?.tokens === "number" && res.tokens > 0 ? res.tokens : 0;
-    const tokIn = typeof res?.inputTokens === "number" && res.inputTokens > 0 ? res.inputTokens : 0;
-    const tokOut =
-      typeof res?.outputTokens === "number" && res.outputTokens > 0 ? res.outputTokens : 0;
-    const tokBreakdown =
-      tokIn > 0 || tokOut > 0
-        ? ` (${t("traj.liveTokIn")} ${formatCompactNumber(tokIn)} · ${t("traj.liveTokOut")} ${formatCompactNumber(tokOut)})`
-        : "";
-    const durationMs =
-      typeof res?.durationMs === "number"
-        ? res.durationMs
-        : req && res && res.ts >= req.ts
-          ? res.ts - req.ts
-          : null;
-    const bodyParts = [];
-    if (isPending && item.isActive) {
-      bodyParts.push(
-        `<div class="df-live-waiting-hint"><span class="df-live-mini-pulse is-blue" aria-hidden="true"></span><span>${esc(t("traj.liveWaitingModelHint"))}</span></div>`,
-      );
-    }
-    if (res?.resultPreview) {
-      bodyParts.push(renderLiveModelOutput(res.resultPreview));
-    }
-    if (res?.error) {
-      bodyParts.push(`<div class="df-live-step-error">${esc(res.error)}</div>`);
-    }
-    return `
-      <div class="df-live-timeline-item is-model ${item.isActive ? "is-active" : ""}" data-event-type="${esc(eventTypesAttr)}">
-        <div class="df-live-rail-col"><span class="df-live-rail-dot ${dotCls}" aria-hidden="true"></span></div>
-        <div class="df-live-step-card ${isErr ? "is-error" : ""} ${item.isActive ? "is-active" : ""}">
-          <div class="df-live-step-head">
-            <span class="df-live-step-idx mono">#${index + 1}</span>
-            <span class="df-pill ${badgeCls}">${esc(formatLiveEventLabel(primaryType))}</span>
-            ${item.model ? `<span class="df-pill mono">${esc(item.model)}</span>` : ""}
-            ${statusLabel ? `<span class="df-pill ${statusCls}">${esc(statusLabel)}</span>` : ""}
-            ${durationMs !== null && durationMs >= 0 ? `<span class="muted mono">${esc(formatDuration(durationMs))}</span>` : ""}
-            ${tokTotal > 0 ? `<span class="muted mono" title="${esc(`${formatNumber(tokTotal)} tokens${tokBreakdown}`)}">${formatCompactNumber(tokTotal)} tok${tokBreakdown ? `<span class="df-desktop-hint">${esc(tokBreakdown)}</span>` : ""}</span>` : ""}
-            <span class="muted mono" style="margin-left:auto">${esc(formatTime(item.ts))}</span>
-          </div>
-          ${bodyParts.length > 0 ? `<div class="df-live-step-body">${bodyParts.join("")}</div>` : ""}
-        </div>
-      </div>
-    `;
-  }
-
-  if (item.kind === "tool") {
-    const call = item.callStep;
-    const res = item.resultStep;
-    const isErr = item.isError;
-    const isPending = item.pending;
-    const dotCls = isErr ? "is-red" : isPending ? "is-accent is-pulse" : "is-accent";
-    const statusLabel = isPending
-      ? item.isActive
-        ? t("traj.liveStepRunning")
-        : formatLiveStepStatus(call?.status || "planned")
-      : formatLiveStepStatus(res?.status || (isErr ? "failed" : "completed"));
-    const statusCls = liveStepStatusPillClass(
-      res?.status || call?.status,
-      isPending && item.isActive,
-      isErr,
-    );
-    const durationMs =
-      typeof res?.durationMs === "number"
-        ? res.durationMs
-        : call && res && res.ts >= call.ts
-          ? res.ts - call.ts
-          : null;
-    const bodyParts = [];
-    if (call?.argsPreview) {
-      bodyParts.push(renderLiveKvChips(call.argsPreview, "args"));
-    }
-    if (isPending && item.isActive) {
-      bodyParts.push(
-        `<div class="df-live-waiting-hint"><span class="df-live-mini-pulse" aria-hidden="true"></span><span>${esc(t("traj.liveRunningToolHint"))}</span></div>`,
-      );
-    }
-    if (res?.resultPreview) {
-      bodyParts.push(renderLiveToolObservation(res.resultPreview));
-    }
-    if (res?.error || call?.error) {
-      bodyParts.push(`<div class="df-live-step-error">${esc(res?.error || call?.error)}</div>`);
-    }
-    return `
-      <div class="df-live-timeline-item is-tool ${item.isActive ? "is-active" : ""}" data-event-type="${esc(eventTypesAttr)}">
-        <div class="df-live-rail-col"><span class="df-live-rail-dot ${dotCls}" aria-hidden="true"></span></div>
-        <div class="df-live-step-card ${isErr ? "is-error" : ""} ${item.isActive ? "is-active" : ""}">
-          <div class="df-live-step-head">
-            <span class="df-live-step-idx mono">#${index + 1}</span>
-            <span class="df-pill ${isErr ? "df-pill-red" : "df-pill-accent"}">${esc(formatLiveEventLabel(call ? "tool.call" : res?.eventType || "tool.result"))}</span>
-            ${item.name ? `<strong class="mono df-live-tool-name">${esc(item.name)}</strong>` : ""}
-            ${statusLabel ? `<span class="df-pill ${statusCls}">${esc(statusLabel)}</span>` : ""}
-            ${durationMs !== null && durationMs >= 0 ? `<span class="muted mono">${esc(formatDuration(durationMs))}</span>` : ""}
-            <span class="muted mono" style="margin-left:auto">${esc(formatTime(item.ts))}</span>
-          </div>
-          ${bodyParts.length > 0 ? `<div class="df-live-step-body">${bodyParts.join("")}</div>` : ""}
-        </div>
-      </div>
-    `;
-  }
-
-  // Fallback for unknown step types
-  const step = item.step;
-  return `
-    <div class="df-live-timeline-item" data-event-type="${esc(eventTypesAttr)}">
-      <div class="df-live-rail-col"><span class="df-live-rail-dot" aria-hidden="true"></span></div>
-      <div class="df-live-step-card ${item.isError ? "is-error" : ""}">
-        <div class="df-live-step-head">
-          <span class="df-live-step-idx mono">#${index + 1}</span>
-          <span class="df-pill mono">${esc(step.eventType)}</span>
-          <span class="muted mono" style="margin-left:auto">${esc(formatTime(step.ts))}</span>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
 export function renderTrajectoriesView(container, ctx, opts = {}) {
   state.lastContainer = container;
   state.lastCtx = ctx;
+  state.lastRunningSig = getRunningConversationSignature(ctx?.liveRuns);
   const allItems = ctx.trajectories || [];
 
   // Default to analytics overview when no trajectory is selected and not comparing
@@ -2502,20 +1404,11 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
     state.rightMode = "analytics";
   }
 
-  // Re-attach or reconcile live run detail subscription when returning to the trajectories view.
-  if (state.rightMode === "live" && state.selectedLiveRunId && !state.liveRunUnsub) {
-    const outcome = reconcileSelectedLiveRun(ctx);
-    if (outcome === "active" || outcome === "recovered") {
-      attachLiveRunSubscription(state.selectedLiveRunId, container, ctx);
-    }
-  }
-
   const splitRoot = container.querySelector("#tr-split-root");
   const hasMounted = Boolean(splitRoot);
-  const liveCount = Array.isArray(ctx.liveRuns) ? ctx.liveRuns.length : 0;
   if (opts.isPoll && hasMounted) {
     const wasEmpty = splitRoot.classList.contains("is-empty-dataset");
-    const isEmpty = allItems.length === 0 && liveCount === 0;
+    const isEmpty = allItems.length === 0;
     splitRoot.classList.toggle("is-empty-dataset", isEmpty);
     syncMobilePaneClass(container);
     syncFacetSelects(container, allItems);
@@ -2531,11 +1424,6 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
     }
     if (state.rightMode === "analytics") {
       void loadAnalytics(true);
-    } else if (state.rightMode === "live") {
-      const outcome = reconcileSelectedLiveRun(ctx);
-      if (outcome !== "none" && outcome !== "active") {
-        renderRightPane(container, ctx);
-      }
     } else if (wasEmpty !== isEmpty || !state.selectedId) {
       renderRightPane(container, ctx);
     }
@@ -2556,13 +1444,10 @@ export function renderTrajectoriesView(container, ctx, opts = {}) {
   const initialCompareActive = initialModeActive && state.rightMode === "compare";
   const initialShowMobileDetail =
     state.mobilePane === "detail" &&
-    (state.rightMode === "analytics" ||
-      state.rightMode === "compare" ||
-      (state.rightMode === "live" && Boolean(state.selectedLiveRunId)) ||
-      Boolean(state.selectedId));
+    (state.rightMode === "analytics" || state.rightMode === "compare" || Boolean(state.selectedId));
 
   container.innerHTML = `
-    <div class="df-split ${allItems.length === 0 && liveCount === 0 ? "is-empty-dataset" : ""} ${initialShowMobileDetail ? "is-mobile-detail" : ""}" id="tr-split-root">
+    <div class="df-split ${allItems.length === 0 ? "is-empty-dataset" : ""} ${initialShowMobileDetail ? "is-mobile-detail" : ""}" id="tr-split-root">
       <div class="df-split-left">
         <div class="df-filter-bar">
           <div class="df-traj-mode-row">
@@ -2716,8 +1601,6 @@ function bindFilterChrome(container, ctx) {
 
   container.querySelector("#tr-open-analytics")?.addEventListener("click", () => {
     const activeCtx = getCtx();
-    closeLiveRunSubscription();
-    state.selectedLiveRunId = null;
     state.rightMode = "analytics";
     state.mobilePane = "detail";
     syncMobilePaneClass(container);
@@ -2729,8 +1612,6 @@ function bindFilterChrome(container, ctx) {
 
   container.querySelector("#tr-toggle-compare")?.addEventListener("click", () => {
     const activeCtx = getCtx();
-    closeLiveRunSubscription();
-    state.selectedLiveRunId = null;
     if (state.rightMode === "compare") {
       state.rightMode = state.selectedId ? "inspector" : "analytics";
       state.compareIds = [];
@@ -2979,42 +1860,19 @@ function renderListOnly(container, ctx) {
   }
 
   const prevScroll = listEl.scrollTop;
-  const liveSectionHtml = renderLiveRunsSectionHtml(ctx);
-  const bindLiveRunRows = () => {
-    listEl.querySelectorAll("[data-live-run-id]").forEach((row) => {
-      const activateLive = () => {
-        const runId = row.getAttribute("data-live-run-id");
-        if (!runId) return;
-        openLiveRun(runId, container, state.lastCtx || ctx);
-      };
-      row.addEventListener("click", activateLive);
-      row.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          activateLive();
-        }
-      });
-    });
-  };
 
   if (allItems.length === 0) {
-    const hasLiveRuns = Array.isArray(ctx?.liveRuns) && ctx.liveRuns.length > 0;
-    listEl.innerHTML = `${liveSectionHtml}<div class="df-list-quiet-empty">${esc(
-      t(hasLiveRuns ? "traj.emptyArchivedShort" : "traj.emptyShort"),
-    )}</div>`;
-    bindLiveRunRows();
+    listEl.innerHTML = `<div class="df-list-quiet-empty">${esc(t("traj.emptyShort"))}</div>`;
     syncLiveRunClock(ctx);
     return;
   }
 
   if (filtered.length === 0) {
-    listEl.innerHTML =
-      liveSectionHtml +
-      renderEmptyState({
-        iconName: "search",
-        title: t("traj.filteredEmptyTitle"),
-        hint: selectedHiddenByFilter ? t("traj.hiddenByFilters") : "",
-        actionHtml: `
+    listEl.innerHTML = renderEmptyState({
+      iconName: "search",
+      title: t("traj.filteredEmptyTitle"),
+      hint: selectedHiddenByFilter ? t("traj.hiddenByFilters") : "",
+      actionHtml: `
         <button type="button" class="df-btn df-btn-sm" id="tr-reset-empty">${esc(t("common.resetFilters"))}</button>
         ${
           selectedHiddenByFilter
@@ -3022,9 +1880,8 @@ function renderListOnly(container, ctx) {
             : ""
         }
       `,
-        compact: true,
-      });
-    bindLiveRunRows();
+      compact: true,
+    });
     syncLiveRunClock(ctx);
     listEl
       .querySelector("#tr-reset-empty")
@@ -3046,7 +1903,6 @@ function renderListOnly(container, ctx) {
   const knownClients = ctx.allClients || ctx.clients || [];
 
   listEl.innerHTML =
-    liveSectionHtml +
     bannerHtml +
     filtered
       .map((item) => {
@@ -3061,12 +1917,20 @@ function renderListOnly(container, ctx) {
           item.triageStatus && item.triageStatus !== "untriaged" ? item.triageStatus : "";
         const matchedClient = resolveClientForTrajectory(item, knownClients);
         const clientLabel = matchedClient?.clientName || item.clientName || item.clientId || "";
+        const activeLiveRun = findActiveLiveRunForTrajectory(item, ctx.liveRuns);
+        const liveElapsed = activeLiveRun
+          ? Math.max(0, Date.now() - Number(activeLiveRun.startedAt || Date.now()))
+          : 0;
         return `
-    <div class="df-row is-clickable ${isSelected ? "is-selected" : ""}" role="option" aria-selected="${isSelected}" tabindex="-1" data-traj-id="${esc(item.id)}">
+    <div class="df-row is-clickable ${activeLiveRun ? "is-live-running" : ""} ${isSelected ? "is-selected" : ""}" role="option" aria-selected="${isSelected}" tabindex="-1" data-traj-id="${esc(item.id)}">
       <div class="df-row-main">
         <div class="df-row-title">
           ${inCompare ? `<span class="df-pill ${cmpIdx === 0 ? "df-pill-blue" : cmpIdx === 1 ? "df-pill-accent" : ""}">${cmpIdx === 0 ? "A" : cmpIdx === 1 ? "B" : "○"}</span>` : ""}
-          <span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>
+          ${
+            activeLiveRun
+              ? `<span class="df-pill df-pill-green df-traj-running-pill"><span class="df-ws-dot" aria-hidden="true"></span><span>${esc(t("traj.runningPill"))}</span></span>`
+              : `<span class="df-pill ${statusPillClass(item.outcome)}">${esc(formatOutcomeLabel(item.outcome))}</span>`
+          }
           ${triage ? `<span class="df-pill df-triage-pill-${esc(triage)}">${esc(formatTriageStatus(triage))}</span>` : ""}
           <span class="truncate" title="${esc(item.title || item.id)}">${esc(item.title || item.id)}</span>
           ${runBadge(item)}
@@ -3074,11 +1938,12 @@ function renderListOnly(container, ctx) {
         <div class="df-row-meta">
           ${
             clientLabel
-              ? `<span class="df-client-badge-inline" title="${esc(clientLabel)}"><span class="df-live-dot ${matchedClient?.online ? "" : "is-off"}"></span><span class="truncate">${esc(clientLabel)}</span></span>`
+              ? `<span class="df-client-badge-inline" title="${esc(clientLabel)}"><span class="df-live-dot ${matchedClient?.online || activeLiveRun ? "" : "is-off"}"></span><span class="truncate">${esc(clientLabel)}</span></span>`
               : ""
           }
           <span class="truncate" style="max-width:150px" title="${esc(item.origin || "")}">${esc(item.origin || "—")}</span>
           ${item.model ? `<span class="mono truncate" style="max-width:130px" title="${esc(item.model)}">${esc(item.model)}</span>` : ""}
+          ${activeLiveRun && Number(activeLiveRun.startedAt || 0) > 0 ? `<span class="mono df-traj-running-elapsed" data-live-elapsed-start="${Number(activeLiveRun.startedAt)}">${esc(formatDuration(liveElapsed))}</span>` : ""}
           ${item.toolCalls > 0 ? `<span class="mono">${formatNumber(item.toolCalls)} ${esc(t("traj.toolsShort"))}</span>` : ""}
           ${item.durationMs ? `<span class="mono">${esc(formatDuration(item.durationMs))}</span>` : ""}
           ${item.totalTokens ? `<span>${formatNumber(item.totalTokens)} ${esc(t("overview.tokUnit"))}</span>` : ""}
@@ -3104,7 +1969,6 @@ function renderListOnly(container, ctx) {
       .join("");
 
   listEl.scrollTop = prevScroll;
-  bindLiveRunRows();
   syncLiveRunClock(ctx);
   listEl
     .querySelector("#tr-clear-hidden-selection")
@@ -3117,8 +1981,6 @@ function renderListOnly(container, ctx) {
       const activeCtx = state.lastCtx || ctx;
       const id = row.getAttribute("data-traj-id");
       if (!id) return;
-      closeLiveRunSubscription();
-      state.selectedLiveRunId = null;
 
       if (state.rightMode === "compare") {
         const idx = state.compareIds.indexOf(id);
@@ -3233,174 +2095,10 @@ function renderRightPane(container, ctx, previous) {
       const listEl = container.querySelector("#tr-list-scroll");
       const targetRow = state.selectedId
         ? listEl?.querySelector(`[data-traj-id="${CSS.escape(state.selectedId)}"]`)
-        : state.selectedLiveRunId
-          ? listEl?.querySelector(`[data-live-run-id="${CSS.escape(state.selectedLiveRunId)}"]`)
-          : null;
+        : null;
       (targetRow || container.querySelector("#tr-search"))?.focus();
     });
   };
-
-  // Mode 0: Live Running Trajectory Inspector (Phase 2)
-  if (state.rightMode === "live") {
-    state.lastRenderedDocId = null;
-    const detail = state.liveRunDetail;
-    const finalizedId = state.liveRunFinalizedId || detail?.finalizedTrajectoryId || null;
-    if (state.liveRunLoading && !detail) {
-      pane.innerHTML =
-        renderMobileBackBar(t("traj.liveInspectorTitle")) + renderInspectorSkeleton();
-      bindBackBtn();
-      return;
-    }
-    if (!detail) {
-      pane.innerHTML =
-        renderMobileBackBar(t("traj.liveInspectorTitle")) +
-        renderEmptyState({
-          iconName: "trajectories",
-          title: state.liveRunError || t("traj.liveNotFound"),
-          actionHtml: finalizedId
-            ? `<button type="button" class="df-btn df-btn-primary df-btn-sm" id="tr-open-finalized">${esc(t("traj.liveOpenArchived"))}</button>`
-            : "",
-        });
-      bindBackBtn();
-      pane.querySelector("#tr-open-finalized")?.addEventListener("click", () => {
-        if (!finalizedId) return;
-        closeLiveRunSubscription();
-        state.selectedLiveRunId = null;
-        state.selectedId = finalizedId;
-        state.rightMode = "inspector";
-        const activeCtx = state.lastCtx || ctx;
-        activeCtx.onSelectTrajectory?.(finalizedId);
-        renderListOnly(container, activeCtx);
-        selectAndLoadDetail(finalizedId, container, activeCtx);
-      });
-      return;
-    }
-
-    const isRunning = detail.status === "running" && !detail._removed;
-    const isLost = !finalizedId && (Boolean(detail._removed) || detail.status === "disconnected");
-    const elapsed = isRunning
-      ? Math.max(0, Date.now() - Number(detail.startedAt || Date.now()))
-      : Number(detail.durationMs || 0);
-    const steps = Array.isArray(detail.steps) ? detail.steps : [];
-    const prevStepsScroll = pane.querySelector("#tr-live-steps-scroll");
-    const stickBottom =
-      !prevStepsScroll ||
-      prevStepsScroll.scrollHeight - prevStepsScroll.scrollTop - prevStepsScroll.clientHeight < 64;
-    const savedScrollTop = prevStepsScroll ? prevStepsScroll.scrollTop : 0;
-    const lostBannerText =
-      detail._lostReason === "evicted" ? t("traj.liveLostEvictedBanner") : t("traj.liveLostBanner");
-    const parentConvTrajId = detail.conversationId
-      ? (allItems.find(
-          (it) =>
-            it?.id === `conv-${detail.conversationId}` ||
-            it?.conversationId === detail.conversationId,
-        )?.id ?? null)
-      : null;
-    const timelineItems = buildLiveTimelineItems(steps, isRunning);
-    const sourceLabel = formatLiveSourceLabel(detail.source);
-
-    pane.innerHTML = `
-      ${renderMobileBackBar(detail.title || detail.runId)}
-      <div class="df-live-inspector">
-        <div class="df-live-inspector-head">
-          <div class="df-live-inspector-title-row">
-            ${isRunning ? `<span class="df-ws-dot" aria-hidden="true"></span>` : ""}
-            <span class="df-pill ${liveStatusPillClass(detail.status)}">${esc(formatLiveStatusLabel(detail.status))}</span>
-            <h2 class="df-live-inspector-title">${esc(detail.title || detail.runId)}</h2>
-            <div class="df-live-head-actions">
-              ${
-                parentConvTrajId
-                  ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-live-open-conv">${icon("trajectories")}<span>${esc(t("traj.liveOpenParentConv"))}</span></button>`
-                  : ""
-              }
-              <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="tr-live-copy-id" title="${esc(`${t("traj.liveCopyRunId")}: ${detail.runId}`)}" aria-label="${esc(t("traj.liveCopyRunId"))}">${icon("copy")}<span class="mono">${esc(detail.runId.length > 18 ? `${detail.runId.slice(0, 14)}…` : detail.runId)}</span></button>
-            </div>
-          </div>
-          <div class="df-row-meta" style="font-size:12px">
-            ${detail.clientName ? `<span class="df-client-badge-inline"><span class="df-live-dot ${isRunning ? "" : "is-off"}"></span><span>${esc(detail.clientName)}</span></span>` : ""}
-            ${detail.model ? `<span class="df-pill mono">${esc(detail.model)}</span>` : ""}
-            ${sourceLabel ? `<span class="df-pill df-pill-accent">${esc(sourceLabel)}</span>` : ""}
-            ${detail.mode ? `<span class="df-pill">${esc(formatExecutionMode(detail.mode))}</span>` : ""}
-            ${detail.origin ? `<span class="mono truncate" title="${esc(detail.siteUrl || detail.origin)}">${esc(detail.origin)}</span>` : ""}
-            ${detail.extensionVersion ? `<span class="mono muted">v${esc(detail.extensionVersion)}</span>` : ""}
-          </div>
-          <div class="df-inspector-stats df-live-inspector-stats">
-            <div class="df-mini-stat"><div class="df-mini-stat-label">${esc(t("traj.liveDuration"))}</div><div class="df-mini-stat-val mono" id="tr-live-duration-val"${isRunning && Number(detail.startedAt || 0) > 0 ? ` data-live-elapsed-start="${Number(detail.startedAt)}"` : ""}>${esc(formatDuration(elapsed))}</div></div>
-            <div class="df-mini-stat"><div class="df-mini-stat-label">${esc(t("traj.liveModelCalls"))}</div><div class="df-mini-stat-val mono">${formatNumber(detail.modelCalls || 0)}</div></div>
-            <div class="df-mini-stat"><div class="df-mini-stat-label">${esc(t("traj.liveToolCalls"))}</div><div class="df-mini-stat-val mono">${formatNumber(detail.toolCalls || 0)}</div></div>
-            <div class="df-mini-stat"><div class="df-mini-stat-label">${esc(t("traj.liveToolFailures"))}</div><div class="df-mini-stat-val mono" style="${detail.toolFailureCount > 0 ? "color:var(--red)" : ""}">${formatNumber(detail.toolFailureCount || 0)}</div></div>
-            <div class="df-mini-stat"><div class="df-mini-stat-label">${esc(t("traj.liveTokens"))}</div><div class="df-mini-stat-val mono">${formatCompactNumber(detail.totalTokens || 0)}</div></div>
-            <div class="df-mini-stat"><div class="df-mini-stat-label">${esc(t("traj.liveSteps"))}</div><div class="df-mini-stat-val mono">${formatNumber(detail.stepCount || steps.length)}</div></div>
-          </div>
-        </div>
-        ${
-          finalizedId
-            ? `<div class="df-live-finalized-banner">
-                <span>${esc(t("traj.liveFinalizedBanner"))}</span>
-                <button type="button" class="df-btn df-btn-primary df-btn-sm" id="tr-open-finalized">${esc(t("traj.liveOpenArchived"))}</button>
-              </div>`
-            : isLost
-              ? `<div class="df-live-lost-banner" role="status">
-                  <span>${esc(lostBannerText)}</span>
-                  <button type="button" class="df-btn df-btn-sm" id="tr-live-retry">${esc(t("traj.liveReconnectBtn"))}</button>
-                </div>`
-              : isRunning
-                ? `<div class="df-live-activity-bar" role="status">
-                    <span class="df-live-mini-pulse" aria-hidden="true"></span>
-                    <span class="df-live-activity-label">${esc(t("traj.livePhaseLabel"))}：</span>
-                    <span class="df-live-activity-text truncate">${esc(detail.lastStepSummary || t("traj.liveWaitingSteps"))}</span>
-                    <span class="df-pill df-pill-green df-live-activity-badge">${esc(t("traj.liveFollowing"))}</span>
-                  </div>`
-                : ""
-        }
-        <div class="df-live-steps-scroll" id="tr-live-steps-scroll">
-          ${
-            timelineItems.length === 0
-              ? `<div class="muted" style="font-size:12.5px;padding:12px 0">${esc(t("traj.liveWaitingSteps"))}</div>`
-              : `<div class="df-live-timeline">${timelineItems.map((it, idx) => renderLiveTimelineItem(it, idx, detail.title || "")).join("")}</div>`
-          }
-        </div>
-      </div>
-    `;
-    bindBackBtn();
-    pane.querySelector("#tr-live-copy-id")?.addEventListener("click", (e) => {
-      void safeCopy(detail.runId || "", e.currentTarget);
-    });
-    pane.querySelector("#tr-live-open-conv")?.addEventListener("click", () => {
-      if (!parentConvTrajId) return;
-      closeLiveRunSubscription();
-      state.selectedLiveRunId = null;
-      state.selectedId = parentConvTrajId;
-      state.rightMode = "inspector";
-      const activeCtx = state.lastCtx || ctx;
-      activeCtx.onSelectTrajectory?.(parentConvTrajId);
-      renderListOnly(container, activeCtx);
-      selectAndLoadDetail(parentConvTrajId, container, activeCtx);
-    });
-    pane.querySelector("#tr-open-finalized")?.addEventListener("click", () => {
-      if (!finalizedId) return;
-      closeLiveRunSubscription();
-      state.selectedLiveRunId = null;
-      state.selectedId = finalizedId;
-      state.rightMode = "inspector";
-      const activeCtx = state.lastCtx || ctx;
-      activeCtx.onSelectTrajectory?.(finalizedId);
-      renderListOnly(container, activeCtx);
-      selectAndLoadDetail(finalizedId, container, activeCtx);
-    });
-    pane.querySelector("#tr-live-retry")?.addEventListener("click", (e) => {
-      const btn = e.currentTarget;
-      setButtonBusy(btn, true, t("common.working"));
-      void recheckLostLiveRun(detail.runId, container, state.lastCtx || ctx).finally(() => {
-        if (btn?.isConnected) setButtonBusy(btn, false);
-      });
-    });
-    const nextScroll = pane.querySelector("#tr-live-steps-scroll");
-    if (nextScroll) {
-      nextScroll.scrollTop = stickBottom ? nextScroll.scrollHeight : savedScrollTop;
-    }
-    return;
-  }
 
   // Mode 1: Compare Mode
   if (state.rightMode === "compare") {
@@ -3613,6 +2311,7 @@ function renderRightPane(container, ctx, previous) {
   positionTabIndicator(tabsBar, false);
   bindBackBtn();
   bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, selectedId);
+  syncLiveRunClock(ctx);
   if (draft) pane.querySelector("#tr-triage-form")?.replaceWith(draft);
   if (focus?.id) {
     const target = pane.querySelector("#" + CSS.escape(focus.id));
@@ -3772,6 +2471,15 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
   const matchedClient = resolveClientForTrajectory({ clientId, clientName }, knownClients);
   const clientFilterKey = matchedClient?.clientId || trajectoryClientKey({ clientId, clientName });
   const continueTarget = resolveTrajectoryContinueTarget(doc, indexItem, renderedId, knownClients);
+  const activeLiveRun = findActiveLiveRunForTrajectory(
+    indexItem,
+    state.lastCtx?.liveRuns,
+    doc,
+    renderedId,
+  );
+  const liveElapsed = activeLiveRun
+    ? Math.max(0, Date.now() - Number(activeLiveRun.startedAt || Date.now()))
+    : 0;
   const insights = buildTrajectoryInsights(doc, indexItem);
 
   return `
@@ -3780,7 +2488,11 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
       <div class="df-inspector-head-main">
         <h2 class="df-inspector-title" title="${esc(titleText)}">${esc(titleText)}</h2>
         <div class="df-row-meta">
-          <span class="df-pill ${statusPillClass(outcome)}">${esc(formatOutcomeLabel(outcome))}</span>
+          ${
+            activeLiveRun
+              ? `<span class="df-pill df-pill-green df-traj-running-pill"><span class="df-ws-dot" aria-hidden="true"></span><span>${esc(t("traj.runningPill"))}</span></span>`
+              : `<span class="df-pill ${statusPillClass(outcome)}">${esc(formatOutcomeLabel(outcome))}</span>`
+          }
           ${showTriageBadge ? `<button type="button" class="df-pill df-pill-action df-triage-pill-${esc(triageStatus)}" id="tr-jump-triage">${esc(formatTriageStatus(triageStatus))}</button>` : ""}
           <span class="mono">${esc(renderedId)}</span>
           ${meta.origin ? `<span>${esc(meta.origin)}</span>` : ""}
@@ -3788,7 +2500,7 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
           ${extVer ? `<span class="mono">v${esc(extVer)}</span>` : ""}
           ${
             clientName || clientId
-              ? `<button type="button" class="df-pill df-pill-action ${state.client === clientFilterKey && clientFilterKey ? "is-active" : ""}" data-filter-client="${esc(clientFilterKey)}" title="${esc(clientId || clientName)}"><span class="df-client-badge-inline"><span class="df-live-dot ${matchedClient?.online ? "" : "is-off"}"></span><span class="truncate">${esc(clientName || clientId)}</span></span></button>`
+              ? `<button type="button" class="df-pill df-pill-action ${state.client === clientFilterKey && clientFilterKey ? "is-active" : ""}" data-filter-client="${esc(clientFilterKey)}" title="${esc(clientId || clientName)}"><span class="df-client-badge-inline"><span class="df-live-dot ${matchedClient?.online || activeLiveRun ? "" : "is-off"}"></span><span class="truncate">${esc(clientName || clientId)}</span></span></button>`
               : ""
           }
           ${indexItem?.receivedAt ? `<span>${esc(formatTime(indexItem.receivedAt))}</span>` : ""}
@@ -3818,6 +2530,23 @@ function renderDetailMarkup(doc, indexItem, renderedId) {
         <button type="button" class="df-btn df-btn-ghost-danger df-btn-sm" id="tr-delete">${icon("trash")}<span>${esc(t("common.delete"))}</span></button>
       </div>
     </div>
+
+    ${
+      activeLiveRun
+        ? `<div class="df-traj-running-banner" role="status" data-live-run-banner-id="${esc(activeLiveRun.runId)}">
+            <div class="df-traj-running-banner-main">
+              <span class="df-ws-dot" aria-hidden="true"></span>
+              <span>${esc(t("traj.runningBannerHint"))}</span>
+              ${Number(activeLiveRun.startedAt || 0) > 0 ? `<span class="mono df-traj-running-elapsed" data-live-elapsed-start="${Number(activeLiveRun.startedAt)}">${esc(formatDuration(liveElapsed))}</span>` : ""}
+            </div>
+            ${
+              continueTarget.canContinue
+                ? `<button type="button" class="df-btn df-btn-sm" id="tr-running-open-remote">${icon("remote")}<span>${esc(t("traj.runningViewInRemote"))}</span></button>`
+                : ""
+            }
+          </div>`
+        : ""
+    }
 
     ${
       insights.length > 0
@@ -4006,7 +2735,7 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
       : t("traj.mobileKpiExpand");
   });
 
-  pane.querySelector("#tr-continue-chat")?.addEventListener("click", () => {
+  const openInRemote = () => {
     const activeCtx = state.lastCtx || ctx;
     const knownClients = activeCtx?.allClients || activeCtx?.clients || [];
     const target = resolveTrajectoryContinueTarget(
@@ -4021,7 +2750,10 @@ function bindInspectorEvents(pane, ctx, selectedDoc, selectedItem, renderedId) {
       convId: target.conversationId,
       convTitle: target.title,
     });
-  });
+  };
+
+  pane.querySelector("#tr-continue-chat")?.addEventListener("click", openInRemote);
+  pane.querySelector("#tr-running-open-remote")?.addEventListener("click", openInRemote);
 
   pane.querySelector("#tr-start-compare")?.addEventListener("click", () => {
     const container = state.lastContainer;

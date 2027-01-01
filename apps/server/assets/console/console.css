@@ -5823,7 +5823,7 @@ textarea {
     color: var(--text-primary);
     font-weight: 600;
   }
-  .df-inspector-stats:not(.is-mobile-open):not(.df-live-inspector-stats) {
+  .df-inspector-stats:not(.is-mobile-open) {
     display: none;
   }
   .df-inspector-head {
@@ -9487,7 +9487,7 @@ h6.df-md-h {
   }
 }
 
-/* ==================== Console WebSocket & Live Running Trajectories ==================== */
+/* ==================== Console WebSocket & Running Trajectory Badge ==================== */
 .df-sync-meta.is-live {
   color: var(--text-2);
 }
@@ -9521,499 +9521,65 @@ h6.df-md-h {
   }
 }
 
-.df-live-runs-section {
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--green) 5%, var(--bg-panel));
-  padding: 6px 0 4px;
-}
-
-.df-live-runs-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--green);
-}
-
-.df-live-run-row {
+.df-row.is-live-running {
   border-left: 2px solid var(--green);
 }
 
-.df-live-run-row.is-terminal {
-  border-left-color: var(--text-3);
+.df-traj-running-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
 }
 
-.df-live-run-step-preview {
-  margin-top: 3px;
-  font-size: 11.5px;
-  color: var(--text-2);
+.df-traj-running-pill .df-ws-dot {
+  margin-right: 0;
+  flex-shrink: 0;
+}
+
+.df-traj-running-banner {
+  margin: 12px 20px 0;
+  padding: 9px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--green) 32%, var(--border));
+  background: color-mix(in srgb, var(--green) 7%, var(--bg-panel));
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.df-live-mini-pulse {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--green);
-  flex-shrink: 0;
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 55%, transparent);
-  animation: df-live-ring 1.6s ease-out infinite;
-}
-
-.df-live-mini-pulse.is-blue {
-  background: var(--blue);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--blue) 55%, transparent);
-}
-
-@keyframes df-live-ring {
-  0% {
-    box-shadow: 0 0 0 0 currentColor;
-    opacity: 1;
-  }
-  70% {
-    box-shadow: 0 0 0 6px transparent;
-    opacity: 0.85;
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-    opacity: 1;
-  }
-}
-
-.df-live-inspector {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-
-.df-live-inspector-head {
-  padding: 16px 20px 12px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
+  justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-1);
 }
 
-.df-live-head-actions {
-  margin-left: auto;
+.df-traj-running-banner-main {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 220px;
   flex-wrap: wrap;
+}
+
+.df-traj-running-banner-main .df-ws-dot {
+  margin-right: 0;
   flex-shrink: 0;
 }
 
-.df-live-inspector-stats {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin: 4px -20px -12px;
-  padding: 10px 20px;
-}
-
-@media (max-width: 960px) {
-  .df-live-inspector-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.df-traj-running-elapsed {
+  font-size: 11.5px;
+  color: var(--green-text, var(--green));
+  font-weight: 600;
 }
 
 @media (max-width: 640px) {
-  .df-live-inspector-head {
-    padding: 12px 14px;
-  }
-  .df-live-inspector-stats {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-    margin: 4px -14px -12px;
-    padding: 8px 14px;
-  }
-  .df-live-inspector-stats .df-mini-stat {
-    padding: 6px 8px;
-  }
-  .df-live-inspector-stats .df-mini-stat-val {
-    font-size: 13px;
-  }
-  .df-live-finalized-banner,
-  .df-live-lost-banner,
-  .df-live-activity-bar {
+  .df-traj-running-banner {
     margin: 10px 14px 0;
   }
-  .df-live-steps-scroll {
-    padding: 12px 14px 20px;
-  }
-  .df-live-head-actions {
-    margin-left: 0;
-    width: 100%;
-  }
-}
-
-.df-live-inspector-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.df-live-inspector-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-1);
-  min-width: 0;
-  flex: 1 1 260px;
-  overflow-wrap: anywhere;
-}
-
-.df-live-finalized-banner {
-  margin: 12px 20px 0;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--green) 35%, var(--border));
-  background: color-mix(in srgb, var(--green) 10%, var(--bg-panel));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-}
-
-.df-live-lost-banner {
-  margin: 12px 20px 0;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--border));
-  background: color-mix(in srgb, var(--amber) 10%, var(--bg-panel));
-  color: var(--text-1);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-}
-
-.df-live-activity-bar {
-  margin: 12px 20px 0;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--green) 28%, var(--border));
-  background: color-mix(in srgb, var(--green) 6%, var(--bg-panel));
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  min-width: 0;
-}
-
-.df-live-activity-label {
-  color: var(--text-3);
-  font-weight: 500;
-  flex-shrink: 0;
-}
-
-.df-live-activity-text {
-  color: var(--text-1);
-  font-weight: 500;
-  min-width: 0;
-  flex: 1;
-}
-
-.df-live-activity-badge {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.df-live-steps-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 14px 20px 24px;
-}
-
-.df-live-timeline {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.df-live-timeline-item {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 10px;
-  align-items: stretch;
-}
-
-.df-live-rail-col {
-  position: relative;
-  display: flex;
-  justify-content: center;
-  padding-top: 13px;
-}
-
-.df-live-rail-col::after {
-  content: "";
-  position: absolute;
-  top: 23px;
-  bottom: -14px;
-  left: 50%;
-  width: 1.5px;
-  transform: translateX(-50%);
-  background: var(--border);
-}
-
-.df-live-timeline-item:last-child .df-live-rail-col::after {
-  display: none;
-}
-
-.df-live-rail-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--text-3);
-  border: 2px solid var(--bg-base);
-  box-shadow: 0 0 0 1px var(--border);
-  position: relative;
-  z-index: 1;
-}
-
-.df-live-rail-dot.is-green {
-  background: var(--green);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent);
-}
-
-.df-live-rail-dot.is-blue {
-  background: var(--blue);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 22%, transparent);
-}
-
-.df-live-rail-dot.is-accent {
-  background: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
-.df-live-rail-dot.is-red {
-  background: var(--red);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 25%, transparent);
-}
-
-.df-live-rail-dot.is-amber {
-  background: var(--amber);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 25%, transparent);
-}
-
-.df-live-rail-dot.is-pulse {
-  animation: df-live-ring 1.6s ease-out infinite;
-}
-
-.df-live-step-card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  overflow: hidden;
-  min-width: 0;
-  transition: border-color var(--dur-fast, 120ms) ease;
-}
-
-.df-live-step-card.is-active {
-  border-color: color-mix(in srgb, var(--blue) 45%, var(--border));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--blue) 12%, transparent);
-}
-
-.df-live-step-card.is-error {
-  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
-}
-
-.df-live-step-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 12px;
-  font-size: 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-surface);
-  flex-wrap: wrap;
-}
-
-.df-live-step-card > .df-live-step-head:last-child {
-  border-bottom: none;
-}
-
-.df-live-step-idx {
-  font-size: 11px;
-  color: var(--text-3);
-  font-weight: 600;
-}
-
-.df-live-tool-name {
-  font-size: 12.5px;
-  color: var(--text-1);
-}
-
-.df-live-step-body {
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.df-live-step-body.is-compact {
-  padding: 8px 12px;
-}
-
-.df-live-step-prompt {
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--text-1);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.df-live-step-prompt.is-muted {
-  color: var(--text-2);
-  font-size: 12px;
-}
-
-.df-live-step-md {
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--text-1);
-  word-break: break-word;
-}
-
-.df-live-step-md > :first-child {
-  margin-top: 0;
-}
-
-.df-live-step-md > :last-child {
-  margin-bottom: 0;
-}
-
-.df-live-kv-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.df-live-kv-row.is-block {
-  flex-direction: column;
-  gap: 4px;
-}
-
-.df-live-field-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-3);
-  padding-top: 3px;
-  flex-shrink: 0;
-}
-
-.df-live-kv-list {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  min-width: 0;
-  flex: 1;
-}
-
-.df-live-kv-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 7px;
-  border-radius: var(--radius-xs, 4px);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  font-size: 11.5px;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.df-live-kv-chip.is-muted {
-  opacity: 0.78;
-  border-style: dashed;
-}
-
-.df-live-kv-k {
-  color: var(--text-3);
-  font-size: 11px;
-  flex-shrink: 0;
-}
-
-.df-live-kv-v {
-  color: var(--text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 280px;
-}
-
-.df-live-obs-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  color: var(--text-2);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-}
-
-.df-live-obs-pill.is-muted {
-  border-style: dashed;
-  color: var(--text-3);
-}
-
-.df-live-waiting-hint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-2);
-}
-
-.df-live-step-error {
-  padding: 8px 10px;
-  border-radius: var(--radius-xs, 4px);
-  border: 1px solid color-mix(in srgb, var(--red) 35%, var(--border));
-  background: color-mix(in srgb, var(--red) 8%, var(--bg-panel));
-  color: var(--red-text, var(--red));
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.df-live-step-pre {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-xs, 4px);
-  background: var(--bg-code, var(--bg-base));
-  border: 1px solid var(--border);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 220px;
-  overflow-y: auto;
-  width: 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .df-ws-dot,
-  .df-live-mini-pulse,
-  .df-live-rail-dot.is-pulse {
+  .df-ws-dot {
     animation: none;
   }
 }
