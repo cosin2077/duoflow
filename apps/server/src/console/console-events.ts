@@ -10,6 +10,64 @@ const COMPLETED_RUN_TTL_MS = 2 * 60 * 1000;
 const IDLE_RUNNING_TTL_MS = 10 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 30 * 1000;
 const CLIENT_CHANGE_COALESCE_MS = 150;
+const DEFAULT_DELTA_COALESCE_MS = 50;
+const MAX_TASK_STREAM_BUFFERS = 64;
+const MAX_TASK_BUFFER_EVENTS = 150;
+const MAX_TASK_BUFFER_BYTES = 64 * 1024;
+const MAX_TASK_SNAPSHOT_TEXT_CHARS = 16 * 1024;
+const MAX_TASK_SNAPSHOT_REASONING_CHARS = 4 * 1024;
+const MAX_TASK_SNAPSHOT_STEPS = 40;
+const TERMINAL_TASK_BUFFER_TTL_MS = 60 * 1000;
+const MAX_COALESCED_TEXT_CHARS = 12 * 1024;
+
+export interface TaskDeltaPayload {
+  readonly kind: "text" | "thinking" | "tool" | "status";
+  readonly text?: string;
+  readonly detail?: Record<string, unknown>;
+}
+
+export interface TaskStreamBufferedEvent {
+  readonly seq: number;
+  readonly ts: number;
+  readonly delta: TaskDeltaPayload;
+}
+
+export interface TaskStreamSnapshotStep {
+  readonly id: string;
+  readonly callId?: string;
+  readonly kind: "tool" | "status";
+  readonly name: string;
+  readonly detail: string;
+  readonly status: "running" | "ok" | "error";
+  readonly startedAt: number;
+  readonly finishedAt?: number;
+}
+
+export interface TaskStreamSnapshot {
+  readonly taskId: string;
+  readonly lastSeq: number;
+  readonly textTail: string;
+  readonly textMessageId: string;
+  readonly reasoningTail: string;
+  readonly lastStatus: string;
+  readonly steps: readonly TaskStreamSnapshotStep[];
+  readonly truncatedLeading: boolean;
+  readonly updatedAt: number;
+}
+
+export type TaskStreamReplayResult =
+  | {
+      readonly mode: "replay";
+      readonly taskId: string;
+      readonly lastSeq: number;
+      readonly events: readonly TaskStreamBufferedEvent[];
+    }
+  | {
+      readonly mode: "snapshot";
+      readonly taskId: string;
+      readonly lastSeq: number;
+      readonly snapshot: TaskStreamSnapshot;
+    };
 
 export type LiveRunStatus = "running" | "completed" | "failed" | "aborted" | "disconnected";
 export type LiveRunRemoveReason = "archived" | "expired" | "evicted";
@@ -90,11 +148,8 @@ export type ConsoleBusEvent =
       readonly kind: "created" | "updated" | "delta";
       readonly taskId: string;
       readonly task: PublicRemoteTask;
-      readonly delta?: {
-        readonly kind: "text" | "thinking" | "tool" | "status";
-        readonly text?: string;
-        readonly detail?: Record<string, unknown>;
-      };
+      readonly seq?: number;
+      readonly delta?: TaskDeltaPayload;
       readonly ts: number;
     }
   | {
@@ -116,6 +171,7 @@ export type ConsoleBusEvent =
   | {
       readonly type: "live_run.removed";
       readonly runId: string;
+      readonly clientId?: string;
       readonly conversationId: string | null;
       readonly finalizedTrajectoryId: string | null;
       readonly reason?: LiveRunRemoveReason;
@@ -142,6 +198,8 @@ export interface ConsoleEventBus {
   listLiveRuns(): LiveRunSummary[];
   listActiveLiveRunStatuses(): LiveRunStatusSummary[];
   getLiveRun(runId: string): LiveRunDetail | null;
+  findActiveLiveRunForConversation(clientId: string, convId: string): LiveRunDetail | null;
+  getTaskStreamReplay(taskId: string, afterSeq?: number): TaskStreamReplayResult | null;
   shutdown(): void;
 }
 
@@ -255,13 +313,329 @@ export function createConsoleEventBus(options: {
   readonly remote: RemoteTaskStore;
   readonly evalJobs: EvalJobStore;
   readonly now?: () => number;
+  readonly deltaCoalesceMs?: number;
 }): ConsoleEventBus {
   const now = options.now ?? (() => Date.now());
+  const deltaCoalesceMs = Math.max(0, options.deltaCoalesceMs ?? DEFAULT_DELTA_COALESCE_MS);
   const listeners = new Set<(event: ConsoleBusEvent) => void>();
   const liveRuns = new Map<string, InternalLiveRun>();
   let clientsChangedTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingClientId: string | undefined;
   let closed = false;
+
+  interface TaskStreamBufferEntry {
+    taskId: string;
+    lastSeq: number;
+    updatedAt: number;
+    terminalAt: number | null;
+    events: Array<TaskStreamBufferedEvent & { bytes: number }>;
+    totalBytes: number;
+    textTail: string;
+    textMessageId: string;
+    reasoningTail: string;
+    lastStatus: string;
+    steps: TaskStreamSnapshotStep[];
+    truncatedLeading: boolean;
+    lastEmitAt: number;
+    pendingKind: "text" | "thinking" | null;
+    pendingText: string;
+    pendingDetail: Record<string, unknown> | undefined;
+    pendingTask: PublicRemoteTask | null;
+    flushTimer: ReturnType<typeof setTimeout> | null;
+  }
+
+  const taskBuffers = new Map<string, TaskStreamBufferEntry>();
+  const MAX_TRACKED_TASK_SEQS = 4_096;
+  const taskLastSeqs = new Map<string, number>();
+
+  const recordTaskLastSeq = (taskId: string, seq: number): void => {
+    taskLastSeqs.delete(taskId);
+    taskLastSeqs.set(taskId, seq);
+    while (taskLastSeqs.size > MAX_TRACKED_TASK_SEQS) {
+      const oldest = taskLastSeqs.keys().next().value;
+      if (oldest === undefined) break;
+      taskLastSeqs.delete(oldest);
+    }
+  };
+
+  const isTerminalTask = (task: PublicRemoteTask): boolean =>
+    task.finishedAt !== null ||
+    task.status === "completed" ||
+    task.status === "failed" ||
+    task.status === "cancelled";
+
+  const getOrCreateTaskBuffer = (taskId: string, ts: number): TaskStreamBufferEntry => {
+    let entry = taskBuffers.get(taskId);
+    if (entry) {
+      taskBuffers.delete(taskId);
+      taskBuffers.set(taskId, entry);
+      return entry;
+    }
+    while (taskBuffers.size >= MAX_TASK_STREAM_BUFFERS) {
+      let evictKey: string | null = null;
+      for (const [k, candidate] of taskBuffers) {
+        if (candidate.terminalAt !== null) {
+          evictKey = k;
+          break;
+        }
+      }
+      if (!evictKey) evictKey = taskBuffers.keys().next().value ?? null;
+      if (!evictKey) break;
+      const victim = taskBuffers.get(evictKey);
+      if (victim?.flushTimer) clearTimeout(victim.flushTimer);
+      if (victim && victim.lastSeq > 0) {
+        recordTaskLastSeq(evictKey, victim.lastSeq);
+      }
+      taskBuffers.delete(evictKey);
+    }
+    const prevSeq = taskLastSeqs.get(taskId) ?? 0;
+    entry = {
+      taskId,
+      lastSeq: prevSeq,
+      updatedAt: ts,
+      terminalAt: null,
+      events: [],
+      totalBytes: 0,
+      textTail: "",
+      textMessageId: "",
+      reasoningTail: "",
+      lastStatus: "",
+      steps: [],
+      truncatedLeading: prevSeq > 0,
+      lastEmitAt: 0,
+      pendingKind: null,
+      pendingText: "",
+      pendingDetail: undefined,
+      pendingTask: null,
+      flushTimer: null,
+    };
+    taskBuffers.set(taskId, entry);
+    return entry;
+  };
+
+  const applyDeltaToSnapshot = (
+    entry: TaskStreamBufferEntry,
+    delta: TaskDeltaPayload,
+    ts: number,
+  ): void => {
+    if (delta.kind === "text" && typeof delta.text === "string" && delta.text.length > 0) {
+      const msgId =
+        delta.detail && typeof delta.detail.messageId === "string"
+          ? delta.detail.messageId.trim()
+          : "";
+      if (
+        msgId &&
+        entry.textMessageId &&
+        msgId !== entry.textMessageId &&
+        entry.textTail.length > 0 &&
+        !entry.textTail.endsWith("\n\n")
+      ) {
+        entry.textTail += entry.textTail.endsWith("\n") ? "\n" : "\n\n";
+      }
+      if (msgId) entry.textMessageId = msgId;
+      entry.textTail += delta.text;
+      if (entry.textTail.length > MAX_TASK_SNAPSHOT_TEXT_CHARS) {
+        entry.textTail = entry.textTail.slice(-MAX_TASK_SNAPSHOT_TEXT_CHARS);
+        entry.truncatedLeading = true;
+      }
+      return;
+    }
+    if (delta.kind === "thinking" && typeof delta.text === "string" && delta.text.length > 0) {
+      entry.reasoningTail += delta.text;
+      if (entry.reasoningTail.length > MAX_TASK_SNAPSHOT_REASONING_CHARS) {
+        entry.reasoningTail = entry.reasoningTail.slice(-MAX_TASK_SNAPSHOT_REASONING_CHARS);
+      }
+      return;
+    }
+    if (delta.kind === "status" && typeof delta.text === "string" && delta.text.trim()) {
+      entry.lastStatus = delta.text.trim().slice(0, 160);
+      return;
+    }
+    if (delta.kind === "tool") {
+      const detail = delta.detail && typeof delta.detail === "object" ? delta.detail : {};
+      const toolName =
+        (typeof detail.toolName === "string" && detail.toolName.trim()) ||
+        (typeof detail.name === "string" && detail.name.trim()) ||
+        (typeof delta.text === "string" ? delta.text.trim() : "");
+      if (!toolName) return;
+      const callId = typeof detail.callId === "string" ? detail.callId.trim() : "";
+      const phase = typeof detail.phase === "string" ? detail.phase : "";
+      const statusRaw = typeof detail.status === "string" ? detail.status : "";
+      const isResult =
+        phase === "result" ||
+        statusRaw === "completed" ||
+        statusRaw === "failed" ||
+        statusRaw === "error" ||
+        detail.ok === true ||
+        detail.ok === false;
+      const outcome: "ok" | "error" =
+        statusRaw === "failed" || statusRaw === "error" || detail.ok === false ? "error" : "ok";
+      const summaryDetail =
+        (typeof detail.summary === "string" && detail.summary.trim()) ||
+        (typeof delta.text === "string" ? delta.text.trim() : "");
+      if (isResult) {
+        let matched: TaskStreamSnapshotStep | undefined;
+        for (let i = entry.steps.length - 1; i >= 0; i -= 1) {
+          const st = entry.steps[i]!;
+          if (st.kind !== "tool" || st.status !== "running") continue;
+          if ((callId && st.callId === callId) || (!callId && st.name === toolName)) {
+            matched = st;
+            break;
+          }
+        }
+        if (matched) {
+          entry.steps[entry.steps.indexOf(matched)] = {
+            ...matched,
+            status: outcome,
+            finishedAt: ts,
+            ...(summaryDetail && !matched.detail ? { detail: summaryDetail.slice(0, 200) } : {}),
+          };
+        } else {
+          entry.steps.push({
+            id: callId || `step_${entry.lastSeq}`,
+            ...(callId ? { callId } : {}),
+            kind: "tool",
+            name: toolName.slice(0, 80),
+            detail: summaryDetail.slice(0, 200),
+            status: outcome,
+            startedAt: ts,
+            finishedAt: ts,
+          });
+        }
+      } else {
+        entry.steps.push({
+          id: callId || `step_${entry.lastSeq}`,
+          ...(callId ? { callId } : {}),
+          kind: "tool",
+          name: toolName.slice(0, 80),
+          detail: summaryDetail.slice(0, 200),
+          status: "running",
+          startedAt: ts,
+        });
+      }
+      if (entry.steps.length > MAX_TASK_SNAPSHOT_STEPS) {
+        entry.steps.splice(0, entry.steps.length - MAX_TASK_SNAPSHOT_STEPS);
+      }
+    }
+  };
+
+  const commitAndEmitDelta = (
+    entry: TaskStreamBufferEntry,
+    task: PublicRemoteTask,
+    delta: TaskDeltaPayload,
+    ts: number,
+  ): void => {
+    entry.lastSeq += 1;
+    recordTaskLastSeq(entry.taskId, entry.lastSeq);
+    entry.updatedAt = ts;
+    entry.lastEmitAt = ts;
+    const seq = entry.lastSeq;
+    const serializedBytes = Buffer.byteLength(JSON.stringify(delta), "utf8");
+    entry.events.push({ seq, ts, delta, bytes: serializedBytes });
+    entry.totalBytes += serializedBytes;
+    while (
+      entry.events.length > MAX_TASK_BUFFER_EVENTS ||
+      (entry.events.length > 1 && entry.totalBytes > MAX_TASK_BUFFER_BYTES)
+    ) {
+      const removed = entry.events.shift();
+      if (removed) entry.totalBytes = Math.max(0, entry.totalBytes - removed.bytes);
+      entry.truncatedLeading = true;
+    }
+    applyDeltaToSnapshot(entry, delta, ts);
+    emit({
+      type: "task.event",
+      kind: "delta",
+      taskId: task.taskId,
+      task,
+      seq,
+      delta,
+      ts,
+    });
+  };
+
+  const flushPendingDelta = (entry: TaskStreamBufferEntry): void => {
+    if (entry.flushTimer) {
+      clearTimeout(entry.flushTimer);
+      entry.flushTimer = null;
+    }
+    if (!entry.pendingKind || !entry.pendingTask) return;
+    const delta: TaskDeltaPayload = {
+      kind: entry.pendingKind,
+      text: entry.pendingText,
+      ...(entry.pendingDetail ? { detail: entry.pendingDetail } : {}),
+    };
+    const task = entry.pendingTask;
+    entry.pendingKind = null;
+    entry.pendingText = "";
+    entry.pendingDetail = undefined;
+    entry.pendingTask = null;
+    commitAndEmitDelta(entry, task, delta, now());
+  };
+
+  const enqueueDelta = (task: PublicRemoteTask, delta: TaskDeltaPayload): void => {
+    const ts = now();
+    const entry = getOrCreateTaskBuffer(task.taskId, ts);
+    const isCoalesceable =
+      deltaCoalesceMs > 0 &&
+      (delta.kind === "text" || delta.kind === "thinking") &&
+      typeof delta.text === "string" &&
+      delta.text.length > 0;
+
+    if (!isCoalesceable) {
+      flushPendingDelta(entry);
+      commitAndEmitDelta(entry, task, delta, ts);
+      return;
+    }
+
+    const incomingMsgId =
+      delta.detail && typeof delta.detail.messageId === "string" ? delta.detail.messageId : "";
+    const pendingMsgId =
+      entry.pendingDetail && typeof entry.pendingDetail.messageId === "string"
+        ? entry.pendingDetail.messageId
+        : "";
+
+    // Leading-edge immediate emit when quiet for >= deltaCoalesceMs so time-to-first-token is 0ms.
+    if (!entry.pendingKind && ts - entry.lastEmitAt >= deltaCoalesceMs) {
+      commitAndEmitDelta(entry, task, delta, ts);
+      return;
+    }
+
+    if (
+      entry.pendingKind &&
+      (entry.pendingKind !== delta.kind ||
+        incomingMsgId !== pendingMsgId ||
+        entry.pendingText.length + delta.text!.length > MAX_COALESCED_TEXT_CHARS)
+    ) {
+      flushPendingDelta(entry);
+    }
+
+    if (!entry.pendingKind) {
+      entry.pendingKind = delta.kind;
+      entry.pendingText = delta.text!;
+      entry.pendingDetail = delta.detail;
+      entry.pendingTask = task;
+    } else {
+      entry.pendingText += delta.text!;
+      entry.pendingTask = task;
+    }
+
+    if (!entry.flushTimer) {
+      entry.flushTimer = setTimeout(() => {
+        entry.flushTimer = null;
+        if (!closed) flushPendingDelta(entry);
+      }, deltaCoalesceMs);
+      entry.flushTimer.unref?.();
+    }
+  };
+
+  const pruneTaskBuffers = (ts: number): void => {
+    for (const [taskId, entry] of taskBuffers) {
+      if (entry.terminalAt !== null && ts - entry.terminalAt > TERMINAL_TASK_BUFFER_TTL_MS) {
+        if (entry.flushTimer) clearTimeout(entry.flushTimer);
+        taskBuffers.delete(taskId);
+      }
+    }
+  };
 
   const emit = (event: ConsoleBusEvent): void => {
     if (closed) return;
@@ -298,6 +672,8 @@ export function createConsoleEventBus(options: {
       return;
     }
     if (event.type === "task.created") {
+      const existing = taskBuffers.get(event.task.taskId);
+      if (existing) flushPendingDelta(existing);
       emit({
         type: "task.event",
         kind: "created",
@@ -308,24 +684,25 @@ export function createConsoleEventBus(options: {
       return;
     }
     if (event.type === "task.updated") {
+      const ts = now();
+      const existing = taskBuffers.get(event.task.taskId);
+      if (existing) {
+        flushPendingDelta(existing);
+        if (isTerminalTask(event.task) && existing.terminalAt === null) {
+          existing.terminalAt = ts;
+        }
+      }
       emit({
         type: "task.event",
         kind: "updated",
         taskId: event.task.taskId,
         task: event.task,
-        ts: now(),
+        ts,
       });
       return;
     }
     if (event.type === "task.delta") {
-      emit({
-        type: "task.event",
-        kind: "delta",
-        taskId: event.task.taskId,
-        task: event.task,
-        delta: event.delta,
-        ts: now(),
-      });
+      enqueueDelta(event.task, event.delta);
     }
   });
 
@@ -335,6 +712,7 @@ export function createConsoleEventBus(options: {
 
   const pruneLiveRuns = (): void => {
     const ts = now();
+    pruneTaskBuffers(ts);
     for (const [runId, run] of liveRuns) {
       const expired =
         run.status === "running"
@@ -345,6 +723,7 @@ export function createConsoleEventBus(options: {
         emit({
           type: "live_run.removed",
           runId,
+          clientId: run.clientId,
           conversationId: run.conversationId,
           finalizedTrajectoryId: run.finalizedTrajectoryId,
           reason: run.finalizedTrajectoryId ? "archived" : "expired",
@@ -370,6 +749,7 @@ export function createConsoleEventBus(options: {
         emit({
           type: "live_run.removed",
           runId: evicted.runId,
+          clientId: evicted.clientId,
           conversationId: evicted.conversationId,
           finalizedTrajectoryId: evicted.finalizedTrajectoryId,
           reason: evicted.finalizedTrajectoryId ? "archived" : "evicted",
@@ -434,6 +814,7 @@ export function createConsoleEventBus(options: {
         emit({
           type: "live_run.removed",
           runId: run.runId,
+          clientId: run.clientId,
           conversationId: run.conversationId,
           finalizedTrajectoryId: id,
           reason: "archived",
@@ -470,6 +851,7 @@ export function createConsoleEventBus(options: {
                 emit({
                   type: "live_run.removed",
                   runId: staleRun.runId,
+                  clientId: staleRun.clientId,
                   conversationId: staleRun.conversationId,
                   finalizedTrajectoryId: staleRun.finalizedTrajectoryId,
                   reason: staleRun.finalizedTrajectoryId ? "archived" : "evicted",
@@ -719,12 +1101,82 @@ export function createConsoleEventBus(options: {
         steps: [...run.steps],
       };
     },
+    findActiveLiveRunForConversation(clientId, convId) {
+      pruneLiveRuns();
+      if (!clientId || !convId) return null;
+      let best: InternalLiveRun | null = null;
+      for (const run of liveRuns.values()) {
+        if (run.clientId !== clientId || run.conversationId !== convId) continue;
+        if (run.status !== "running") continue;
+        if (!best || run.updatedAt > best.updatedAt) {
+          best = run;
+        }
+      }
+      if (!best) return null;
+      const ts = now();
+      return {
+        ...toSummary(best, ts),
+        steps: [...best.steps],
+      };
+    },
+    getTaskStreamReplay(taskId, afterSeq) {
+      const entry = taskBuffers.get(taskId);
+      if (!entry) return null;
+      flushPendingDelta(entry);
+      if (entry.lastSeq === 0) return null;
+      const requestedAfter =
+        typeof afterSeq === "number" && Number.isFinite(afterSeq) && afterSeq > 0
+          ? Math.floor(afterSeq)
+          : 0;
+      if (requestedAfter > 0) {
+        if (requestedAfter >= entry.lastSeq) {
+          return {
+            mode: "replay",
+            taskId,
+            lastSeq: entry.lastSeq,
+            events: [],
+          };
+        }
+        const oldestSeq = entry.events[0]?.seq ?? entry.lastSeq + 1;
+        if (requestedAfter >= oldestSeq - 1) {
+          return {
+            mode: "replay",
+            taskId,
+            lastSeq: entry.lastSeq,
+            events: entry.events
+              .filter((ev) => ev.seq > requestedAfter)
+              .map(({ seq, ts, delta }) => ({ seq, ts, delta })),
+          };
+        }
+      }
+      return {
+        mode: "snapshot",
+        taskId,
+        lastSeq: entry.lastSeq,
+        snapshot: {
+          taskId,
+          lastSeq: entry.lastSeq,
+          textTail: entry.textTail,
+          textMessageId: entry.textMessageId,
+          reasoningTail: entry.reasoningTail,
+          lastStatus: entry.lastStatus,
+          steps: entry.steps.map((st) => ({ ...st })),
+          truncatedLeading: entry.truncatedLeading,
+          updatedAt: entry.updatedAt,
+        },
+      };
+    },
     shutdown() {
       closed = true;
       if (clientsChangedTimer) {
         clearTimeout(clientsChangedTimer);
         clientsChangedTimer = null;
       }
+      for (const entry of taskBuffers.values()) {
+        if (entry.flushTimer) clearTimeout(entry.flushTimer);
+      }
+      taskBuffers.clear();
+      taskLastSeqs.clear();
       clearInterval(sweepTimer);
       unsubscribeRemote();
       unsubscribeEvals();

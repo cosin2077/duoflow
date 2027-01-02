@@ -1,6 +1,7 @@
 import {
   type AgentRun,
   type CanonicalMessage,
+  type ConversationId,
   ConversationIdSchema,
   isRemoteAgentTabId,
   type LiveTelemetryEvent,
@@ -2292,6 +2293,341 @@ export class RemoteControlCoordinator {
         ...(result.cleared ? { cleared: true } : {}),
       };
     }
+    if (method === "conversations.message.get") {
+      const parsedId = ConversationIdSchema.safeParse(params.convId);
+      if (!parsedId.success) {
+        throw new Error("Invalid conversation id");
+      }
+      const messageId =
+        typeof params.messageId === "string" && params.messageId.trim()
+          ? params.messageId.trim()
+          : "";
+      if (!messageId) {
+        throw new Error("Invalid message id");
+      }
+      const repository = this.options.createConversationRepository(this.options.database) as {
+        get(id: ConversationId): Promise<unknown>;
+        getMessageDetail?: (
+          id: ConversationId,
+          msgId: string,
+        ) => Promise<
+          | {
+              conversation: {
+                id: string;
+                title: string;
+                origin?: string;
+                siteOrigin?: string;
+                revision?: number;
+                activeStartSeq?: number;
+                createdAt: number;
+                updatedAt: number;
+              };
+              index: number;
+              message: Record<string, unknown>;
+              toolResults: Array<Record<string, unknown>>;
+            }
+          | undefined
+        >;
+      };
+      let detail:
+        | {
+            conversation: {
+              id: string;
+              title: string;
+              origin?: string;
+              siteOrigin?: string;
+              revision?: number;
+              activeStartSeq?: number;
+              createdAt: number;
+              updatedAt: number;
+            };
+            index: number;
+            message: Record<string, unknown>;
+            toolResults: Array<Record<string, unknown>>;
+          }
+        | undefined;
+      if (typeof repository.getMessageDetail === "function") {
+        detail = await repository.getMessageDetail(parsedId.data, messageId);
+      } else {
+        const aggregate = (await repository.get(parsedId.data)) as
+          | {
+              conversation: {
+                id: string;
+                title: string;
+                origin?: string;
+                siteOrigin?: string;
+                revision?: number;
+                activeStartSeq?: number;
+                createdAt: number;
+                updatedAt: number;
+              };
+              messages?: Array<Record<string, unknown>>;
+            }
+          | undefined;
+        if (aggregate) {
+          const all = aggregate.messages ?? [];
+          const idx = all.findIndex((m) => String(m.id ?? "") === messageId);
+          if (idx >= 0) {
+            const target = all[idx]!;
+            const wantedIds = new Set(
+              Array.isArray(target.toolCalls)
+                ? target.toolCalls
+                    .map((tc) =>
+                      tc &&
+                      typeof tc === "object" &&
+                      typeof (tc as { id?: unknown }).id === "string"
+                        ? (tc as { id: string }).id
+                        : "",
+                    )
+                    .filter(Boolean)
+                : [],
+            );
+            const toolResults =
+              wantedIds.size > 0
+                ? all.slice(idx + 1, idx + 49).filter((cand) => {
+                    const tr = cand.toolResult as { toolCallId?: unknown } | undefined;
+                    return (
+                      cand.role === "tool" &&
+                      typeof tr?.toolCallId === "string" &&
+                      wantedIds.has(tr.toolCallId)
+                    );
+                  })
+                : [];
+            detail = {
+              conversation: aggregate.conversation,
+              index: idx,
+              message: target,
+              toolResults,
+            };
+          }
+        }
+      }
+      if (!detail) {
+        throw new Error("Conversation message not found");
+      }
+      const MAX_SINGLE_MESSAGE_RPC_BYTES = 512 * 1024;
+      const ENVELOPE_MARGIN_BYTES = 2 * 1024;
+      const HARD_DATA_BUDGET_BYTES = MAX_SINGLE_MESSAGE_RPC_BYTES - ENVELOPE_MARGIN_BYTES;
+      const encoder = new TextEncoder();
+      const utf8Bytes = (value: string): number => encoder.encode(value).byteLength;
+      const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value));
+      let truncated = false;
+
+      // Trim a string by binary-searching its UTF-16 length so its JSON-serialized representation
+      // (including quotes and any escaping such as `\"`, `\n`, `\uXXXX`) fits within `maxJsonBytes`.
+      const trimStringToJsonBytes = (str: string, maxJsonBytes: number): string => {
+        if (jsonBytes(str) <= maxJsonBytes) return str;
+        truncated = true;
+        if (maxJsonBytes <= 2) return "";
+        let lo = 0;
+        let hi = str.length;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          // Avoid splitting a UTF-16 surrogate pair.
+          let end = mid;
+          const code = str.charCodeAt(end - 1);
+          if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+          if (jsonBytes(str.slice(0, end)) <= maxJsonBytes) {
+            lo = mid;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        let finalEnd = lo;
+        if (finalEnd > 0) {
+          const code = str.charCodeAt(finalEnd - 1);
+          if (code >= 0xd800 && code <= 0xdbff) finalEnd -= 1;
+        }
+        return str.slice(0, finalEnd);
+      };
+
+      const cloneToolResult = (raw: unknown): Record<string, unknown> | undefined => {
+        if (!raw || typeof raw !== "object") return undefined;
+        return { ...(raw as Record<string, unknown>) };
+      };
+      const cloneToolCalls = (raw: unknown): Array<Record<string, unknown>> | undefined => {
+        if (!Array.isArray(raw)) return undefined;
+        return raw.map((item) =>
+          item && typeof item === "object" ? { ...(item as Record<string, unknown>) } : {},
+        );
+      };
+
+      const formatFullMsg = (raw: Record<string, unknown>, idx?: number) => {
+        const clonedToolCalls = cloneToolCalls(raw.toolCalls);
+        const clonedToolResult = cloneToolResult(raw.toolResult);
+        return {
+          id: String(raw.id ?? ""),
+          ...(idx !== undefined ? { index: idx } : {}),
+          role: String(raw.role ?? "assistant"),
+          content: typeof raw.content === "string" ? raw.content : "",
+          ...(typeof raw.reasoning === "string" && raw.reasoning
+            ? { reasoning: raw.reasoning }
+            : {}),
+          status: typeof raw.status === "string" ? raw.status : "complete",
+          ...(raw.runOutcome !== undefined ? { runOutcome: raw.runOutcome } : {}),
+          ...(clonedToolCalls !== undefined ? { toolCalls: clonedToolCalls } : {}),
+          ...(clonedToolResult !== undefined ? { toolResult: clonedToolResult } : {}),
+          ...(raw.contextSummary !== undefined ? { contextSummary: raw.contextSummary } : {}),
+          ...(raw.usage !== undefined ? { usage: raw.usage } : {}),
+          ...(raw.traceDurationMs !== undefined ? { traceDurationMs: raw.traceDurationMs } : {}),
+          ...(raw.runDurationMs !== undefined ? { runDurationMs: raw.runDurationMs } : {}),
+          ...(raw.traceError !== undefined ? { traceError: raw.traceError } : {}),
+          ...(raw.incompleteReason !== undefined ? { incompleteReason: raw.incompleteReason } : {}),
+          createdAt: typeof raw.createdAt === "number" ? raw.createdAt : 0,
+          updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
+        };
+      };
+
+      const conversationHeader = {
+        id: detail.conversation.id,
+        title: detail.conversation.title,
+        origin: detail.conversation.origin ?? "user",
+        siteOrigin: detail.conversation.siteOrigin ?? "",
+        ...(typeof detail.conversation.revision === "number"
+          ? { revision: detail.conversation.revision }
+          : {}),
+        ...(typeof detail.conversation.activeStartSeq === "number"
+          ? { activeStartSeq: detail.conversation.activeStartSeq }
+          : {}),
+        createdAt: detail.conversation.createdAt,
+        updatedAt: detail.conversation.updatedAt,
+      };
+      const formattedMessage = formatFullMsg(detail.message, detail.index);
+      const formattedToolResults = detail.toolResults.map((tr) => formatFullMsg(tr));
+
+      const buildResponse = () => ({
+        conversation: conversationHeader,
+        index: detail.index,
+        message: formattedMessage,
+        toolResults: formattedToolResults,
+        truncated,
+      });
+
+      const currentSize = () => jsonBytes(buildResponse());
+
+      if (currentSize() > HARD_DATA_BUDGET_BYTES) {
+        // 1. Trim paired toolResults payloads first.
+        for (const tr of formattedToolResults) {
+          if (currentSize() <= HARD_DATA_BUDGET_BYTES) break;
+          if (tr.toolResult && typeof tr.toolResult.result === "string") {
+            tr.toolResult.result = trimStringToJsonBytes(tr.toolResult.result, 4_000);
+          }
+          if (tr.content.length > 0) {
+            tr.content = trimStringToJsonBytes(tr.content, 4_000);
+          }
+        }
+        // 2. If still over budget, drop trailing paired toolResults until within budget.
+        while (formattedToolResults.length > 0 && currentSize() > HARD_DATA_BUDGET_BYTES) {
+          formattedToolResults.pop();
+          truncated = true;
+        }
+        // 3. Trim target message's own toolResult (e.g., when expanding a standalone tool message).
+        if (
+          currentSize() > HARD_DATA_BUDGET_BYTES &&
+          formattedMessage.toolResult &&
+          typeof formattedMessage.toolResult.result === "string"
+        ) {
+          const prevResult = formattedMessage.toolResult.result;
+          formattedMessage.toolResult.result = "";
+          const overhead = currentSize();
+          const remaining = Math.max(0, HARD_DATA_BUDGET_BYTES - overhead);
+          formattedMessage.toolResult.result = trimStringToJsonBytes(prevResult, remaining);
+        }
+        // 4. Trim oversized toolCalls arguments on the target message.
+        if (currentSize() > HARD_DATA_BUDGET_BYTES && Array.isArray(formattedMessage.toolCalls)) {
+          for (const tc of formattedMessage.toolCalls) {
+            if (currentSize() <= HARD_DATA_BUDGET_BYTES) break;
+            if (tc.arguments !== undefined && jsonBytes(tc.arguments) > 2_000) {
+              const rawArgs =
+                typeof tc.arguments === "string" ? tc.arguments : JSON.stringify(tc.arguments);
+              tc.arguments = {
+                _truncated: true,
+                preview: trimStringToJsonBytes(rawArgs, 1_500),
+              };
+              truncated = true;
+            }
+          }
+        }
+        // 5. Trim reasoning if still over budget.
+        if (
+          currentSize() > HARD_DATA_BUDGET_BYTES &&
+          typeof formattedMessage.reasoning === "string"
+        ) {
+          const prevReasoning = formattedMessage.reasoning;
+          formattedMessage.reasoning = "";
+          const overhead = currentSize();
+          const cap = Math.min(64 * 1024, Math.max(0, HARD_DATA_BUDGET_BYTES - overhead));
+          formattedMessage.reasoning = trimStringToJsonBytes(prevReasoning, cap);
+        }
+        // 6. Trim message.content to fit remaining JSON byte budget strictly.
+        if (currentSize() > HARD_DATA_BUDGET_BYTES) {
+          const prevContent = formattedMessage.content;
+          formattedMessage.content = "";
+          const overhead = currentSize();
+          const remaining = Math.max(0, HARD_DATA_BUDGET_BYTES - overhead);
+          formattedMessage.content = trimStringToJsonBytes(prevContent, remaining);
+        }
+        // 7. Final safety valve if toolCalls array itself still exceeds budget.
+        if (currentSize() > HARD_DATA_BUDGET_BYTES && Array.isArray(formattedMessage.toolCalls)) {
+          while (formattedMessage.toolCalls.length > 0 && currentSize() > HARD_DATA_BUDGET_BYTES) {
+            formattedMessage.toolCalls.pop();
+            truncated = true;
+          }
+        }
+        // 8. Hard fallback if oversized metadata fields (e.g. toolCallId/name/title) still exceed budget.
+        if (currentSize() > HARD_DATA_BUDGET_BYTES) {
+          truncated = true;
+          if (formattedMessage.toolResult) {
+            if (typeof formattedMessage.toolResult.toolCallId === "string") {
+              formattedMessage.toolResult.toolCallId = trimStringToJsonBytes(
+                formattedMessage.toolResult.toolCallId,
+                256,
+              );
+            }
+            if (typeof formattedMessage.toolResult.name === "string") {
+              formattedMessage.toolResult.name = trimStringToJsonBytes(
+                formattedMessage.toolResult.name,
+                256,
+              );
+            }
+          }
+          if (typeof formattedMessage.traceError === "string") {
+            formattedMessage.traceError = trimStringToJsonBytes(formattedMessage.traceError, 2_048);
+          }
+          if (currentSize() > HARD_DATA_BUDGET_BYTES) {
+            const safeTitle = trimStringToJsonBytes(String(detail.conversation.title || ""), 256);
+            const minimalShell = {
+              conversation: {
+                id: detail.conversation.id,
+                title: safeTitle,
+                createdAt: detail.conversation.createdAt,
+                updatedAt: detail.conversation.updatedAt,
+              },
+              index: detail.index,
+              message: {
+                id: detail.message.id,
+                index: detail.index,
+                role: detail.message.role,
+                content: "",
+                status: detail.message.status ?? "complete",
+                createdAt: detail.message.createdAt,
+                updatedAt: detail.message.updatedAt,
+              },
+              toolResults: [],
+              truncated: true,
+            };
+            const overhead = jsonBytes(minimalShell);
+            const remaining = Math.max(0, HARD_DATA_BUDGET_BYTES - overhead);
+            minimalShell.message.content = trimStringToJsonBytes(
+              String(detail.message.content || ""),
+              remaining,
+            );
+            return minimalShell;
+          }
+        }
+      }
+      return buildResponse();
+    }
     if (method !== "conversations.get") {
       throw new Error(`Unsupported RPC method: ${String(method)}`);
     }
@@ -2299,120 +2635,499 @@ export class RemoteControlCoordinator {
     if (!parsedId.success) {
       throw new Error("Invalid conversation id");
     }
-    const repository = this.options.createConversationRepository(this.options.database);
-    const aggregate = await repository.get(parsedId.data);
-    if (!aggregate) {
-      throw new Error("Conversation not found");
-    }
-    const typed = aggregate as {
-      conversation: {
-        id: string;
-        title: string;
-        origin?: string;
-        siteOrigin?: string;
-        createdAt: number;
-        updatedAt: number;
-      };
-      messages?: Array<{
-        id: string;
-        role: string;
-        content: string;
-        reasoning?: string;
-        status?: string;
-        toolCalls?: unknown[];
-        toolResult?: unknown;
-        usage?: unknown;
-        traceDurationMs?: number;
-        runDurationMs?: number;
-        traceError?: string;
-        incompleteReason?: string;
-        createdAt: number;
-        updatedAt: number;
-      }>;
-    };
     const limit =
       typeof params.limit === "number" && Number.isFinite(params.limit)
         ? Math.min(500, Math.max(1, Math.floor(params.limit)))
         : 100;
     const includeToolCalls = params.includeToolCalls !== false;
-    const allMessages = (typed.messages ?? []).map((msg) => ({
-      id: msg.id,
-      role: msg.role,
-      content: msg.content,
-      ...(includeToolCalls && typeof msg.reasoning === "string" && msg.reasoning
-        ? { reasoning: msg.reasoning }
-        : {}),
-      status: msg.status ?? "complete",
-      ...(includeToolCalls && msg.toolCalls !== undefined ? { toolCalls: msg.toolCalls } : {}),
-      ...(includeToolCalls && msg.toolResult !== undefined ? { toolResult: msg.toolResult } : {}),
-      ...(includeToolCalls && msg.usage !== undefined ? { usage: msg.usage } : {}),
-      ...(includeToolCalls && msg.traceDurationMs !== undefined
-        ? { traceDurationMs: msg.traceDurationMs }
-        : {}),
-      ...(includeToolCalls && msg.runDurationMs !== undefined
-        ? { runDurationMs: msg.runDurationMs }
-        : {}),
-      ...(includeToolCalls && msg.traceError !== undefined ? { traceError: msg.traceError } : {}),
-      ...(includeToolCalls && msg.incompleteReason !== undefined
-        ? { incompleteReason: msg.incompleteReason }
-        : {}),
-      createdAt: msg.createdAt,
-      updatedAt: msg.updatedAt,
-    }));
-    const totalMessages = allMessages.length;
-    const endIndex =
+    const mode = params.mode === "summary" ? "summary" : "full";
+    const filter =
+      params.filter === "errors" || params.filter === "compactions" ? params.filter : "all";
+    const beforeIndex =
       typeof params.beforeIndex === "number" && Number.isFinite(params.beforeIndex)
-        ? Math.min(totalMessages, Math.max(0, Math.floor(params.beforeIndex)))
-        : totalMessages;
-    const sliceStart = Math.max(0, endIndex - limit);
-    const sliced = allMessages.slice(sliceStart, endIndex);
+        ? Math.max(0, Math.floor(params.beforeIndex))
+        : undefined;
+    const afterIndex =
+      typeof params.afterIndex === "number" && Number.isFinite(params.afterIndex)
+        ? Math.max(0, Math.floor(params.afterIndex))
+        : undefined;
+    const aroundIndex =
+      typeof params.aroundIndex === "number" && Number.isFinite(params.aroundIndex)
+        ? Math.max(0, Math.floor(params.aroundIndex))
+        : undefined;
+
+    type RawConvMessage = {
+      id: string;
+      role: string;
+      content: string;
+      reasoning?: string;
+      status?: string;
+      runOutcome?: string;
+      noticeLevel?: string;
+      toolCalls?: Array<{ id?: string; name?: string; status?: string; [k: string]: unknown }>;
+      toolResult?: {
+        toolCallId?: string;
+        name?: string;
+        result?: string;
+        status?: string;
+        durationMs?: number;
+        [k: string]: unknown;
+      };
+      contextSummary?: Record<string, unknown>;
+      usage?: unknown;
+      traceDurationMs?: number;
+      runDurationMs?: number;
+      traceError?: string;
+      incompleteReason?: string;
+      createdAt: number;
+      updatedAt: number;
+    };
+    type RawConvHeader = {
+      id: string;
+      title: string;
+      origin?: string;
+      siteOrigin?: string;
+      revision?: number;
+      activeStartSeq?: number;
+      createdAt: number;
+      updatedAt: number;
+    };
+
+    const repository = this.options.createConversationRepository(this.options.database) as {
+      get(id: ConversationId): Promise<unknown>;
+      loadMessageSlice?: (
+        id: ConversationId,
+        options: {
+          beforeIndex?: number;
+          afterIndex?: number;
+          aroundIndex?: number;
+          limit?: number;
+          filter?: "all" | "errors" | "compactions";
+          hydrateBlobs?: boolean;
+          hydrateToolBlobs?: boolean;
+        },
+      ) => Promise<
+        | {
+            conversation: RawConvHeader;
+            items: Array<{
+              index: number;
+              message: RawConvMessage;
+              contentBlobBytes?: number;
+              toolResultBlobBytes?: number;
+            }>;
+            totalMessages: number;
+            startIndex: number;
+            endIndex: number;
+            nextBeforeIndex: number | null;
+            nextAfterIndex: number | null;
+            hasMore: boolean;
+            hasNewer: boolean;
+            filter: "all" | "errors" | "compactions";
+          }
+        | undefined
+      >;
+    };
+
+    let convHeader: RawConvHeader;
+    let sliceItems: Array<{
+      index: number;
+      message: RawConvMessage;
+      contentBlobBytes?: number;
+      toolResultBlobBytes?: number;
+    }>;
+    let totalMessages: number;
+    let sliceStart: number;
+    let sliceEnd: number;
+    let baseHasMore: boolean;
+    let baseHasNewer: boolean;
+    let baseNextBefore: number | null;
+    let baseNextAfter: number | null;
+
+    if (typeof repository.loadMessageSlice === "function") {
+      const slice = await repository.loadMessageSlice(parsedId.data, {
+        ...(beforeIndex !== undefined ? { beforeIndex } : {}),
+        ...(afterIndex !== undefined ? { afterIndex } : {}),
+        ...(aroundIndex !== undefined ? { aroundIndex } : {}),
+        limit,
+        filter,
+        hydrateBlobs: true,
+        hydrateToolBlobs: mode !== "summary",
+      });
+      if (!slice) {
+        throw new Error("Conversation not found");
+      }
+      convHeader = slice.conversation;
+      sliceItems = slice.items;
+      totalMessages = slice.totalMessages;
+      sliceStart = slice.startIndex;
+      sliceEnd = slice.endIndex;
+      baseHasMore = slice.hasMore;
+      baseHasNewer = slice.hasNewer;
+      baseNextBefore = slice.nextBeforeIndex;
+      baseNextAfter = slice.nextAfterIndex;
+    } else {
+      const aggregate = await repository.get(parsedId.data);
+      if (!aggregate) {
+        throw new Error("Conversation not found");
+      }
+      const typed = aggregate as {
+        conversation: RawConvHeader;
+        messages?: RawConvMessage[];
+      };
+      convHeader = typed.conversation;
+      const all = typed.messages ?? [];
+      totalMessages = all.length;
+      const indexed = all.map((message, index) => ({ index, message }));
+      if (filter !== "all") {
+        const endExclusive =
+          beforeIndex !== undefined ? Math.min(totalMessages, beforeIndex) : totalMessages;
+        const matched = indexed.slice(0, endExclusive).filter(({ message }) => {
+          if (filter === "compactions") return message.contextSummary !== undefined;
+          return (
+            message.status === "error" ||
+            message.status === "aborted" ||
+            message.runOutcome === "error" ||
+            message.runOutcome === "aborted" ||
+            Boolean(message.traceError) ||
+            Boolean(message.incompleteReason) ||
+            message.toolResult?.status === "failed" ||
+            message.noticeLevel === "error"
+          );
+        });
+        sliceItems = matched.slice(-limit);
+        sliceStart = sliceItems[0]?.index ?? 0;
+        sliceEnd =
+          sliceItems.length > 0 ? sliceItems[sliceItems.length - 1]!.index + 1 : endExclusive;
+        baseHasMore = matched.length > sliceItems.length;
+        baseHasNewer = endExclusive < totalMessages;
+        baseNextBefore = baseHasMore ? sliceStart : null;
+        baseNextAfter = baseHasNewer ? endExclusive : null;
+      } else {
+        let start = 0;
+        let endExclusive = totalMessages;
+        if (aroundIndex !== undefined) {
+          const target = Math.min(Math.max(0, totalMessages - 1), aroundIndex);
+          start = Math.max(0, target - Math.floor(limit / 3));
+          endExclusive = Math.min(totalMessages, start + limit);
+          if (endExclusive - start < limit) start = Math.max(0, endExclusive - limit);
+        } else if (afterIndex !== undefined) {
+          start = Math.min(totalMessages, afterIndex);
+          endExclusive = Math.min(totalMessages, start + limit);
+        } else {
+          endExclusive =
+            beforeIndex !== undefined ? Math.min(totalMessages, beforeIndex) : totalMessages;
+          start = Math.max(0, endExclusive - limit);
+        }
+        sliceItems = indexed.slice(start, endExclusive);
+        sliceStart = start;
+        sliceEnd = endExclusive;
+        baseHasMore = start > 0;
+        baseHasNewer = endExclusive < totalMessages;
+        baseNextBefore = baseHasMore ? start : null;
+        baseNextAfter = baseHasNewer ? endExclusive : null;
+      }
+    }
+
+    const SUMMARY_CONTENT_PREVIEW_CHARS = 3600;
+    const toolResultStatusByCallId = new Map<string, string>();
+    for (const item of sliceItems) {
+      const tr = item.message.toolResult;
+      if (item.message.role === "tool" && tr?.toolCallId && typeof tr.status === "string") {
+        toolResultStatusByCallId.set(tr.toolCallId, tr.status);
+      }
+    }
+
+    const projectMessage = (item: (typeof sliceItems)[number]) => {
+      const msg = item.message;
+      if (mode === "summary") {
+        const rawContent = typeof msg.content === "string" ? msg.content : "";
+        const contentLength = Math.max(rawContent.length, item.contentBlobBytes ?? 0);
+        const contentTruncated = rawContent.length > SUMMARY_CONTENT_PREVIEW_CHARS;
+        const previewContent = contentTruncated
+          ? rawContent.slice(0, SUMMARY_CONTENT_PREVIEW_CHARS)
+          : rawContent;
+        const toolCallsArr = Array.isArray(msg.toolCalls) ? msg.toolCalls : [];
+        const toolNames = toolCallsArr
+          .map((tc) => (typeof tc?.name === "string" ? tc.name : ""))
+          .filter(Boolean)
+          .slice(0, 12);
+        const toolCallIds = toolCallsArr
+          .map((tc) => (typeof tc?.id === "string" ? tc.id : ""))
+          .filter(Boolean);
+        let toolErrorCount = 0;
+        for (const tc of toolCallsArr) {
+          const cid = typeof tc?.id === "string" ? tc.id : "";
+          const pairedStatus = cid ? toolResultStatusByCallId.get(cid) : undefined;
+          if (tc?.status === "failed" || pairedStatus === "failed") {
+            toolErrorCount += 1;
+          }
+        }
+        const reasoningLength = typeof msg.reasoning === "string" ? msg.reasoning.length : 0;
+        const isToolRow = msg.role === "tool";
+        return {
+          id: msg.id,
+          index: item.index,
+          role: msg.role,
+          content: isToolRow ? "" : previewContent,
+          ...(contentTruncated ? { contentTruncated: true, contentLength } : { contentLength }),
+          status: msg.status ?? "complete",
+          ...(msg.runOutcome !== undefined ? { runOutcome: msg.runOutcome } : {}),
+          ...(msg.contextSummary !== undefined ? { contextSummary: msg.contextSummary } : {}),
+          ...(isToolRow && msg.toolResult
+            ? {
+                toolResult: {
+                  toolCallId: msg.toolResult.toolCallId,
+                  name: msg.toolResult.name,
+                  status: msg.toolResult.status,
+                  ...(msg.toolResult.durationMs !== undefined
+                    ? { durationMs: msg.toolResult.durationMs }
+                    : {}),
+                },
+              }
+            : {}),
+          ...(includeToolCalls && msg.usage !== undefined ? { usage: msg.usage } : {}),
+          ...(includeToolCalls && msg.traceDurationMs !== undefined
+            ? { traceDurationMs: msg.traceDurationMs }
+            : {}),
+          ...(includeToolCalls && msg.runDurationMs !== undefined
+            ? { runDurationMs: msg.runDurationMs }
+            : {}),
+          ...(includeToolCalls && msg.traceError !== undefined
+            ? { traceError: msg.traceError }
+            : {}),
+          ...(includeToolCalls && msg.incompleteReason !== undefined
+            ? { incompleteReason: msg.incompleteReason }
+            : {}),
+          summaryMeta: {
+            hasReasoning: reasoningLength > 0,
+            reasoningLength,
+            hasToolCalls: toolCallsArr.length > 0,
+            toolCallCount: toolCallsArr.length,
+            ...(toolNames.length > 0 ? { toolNames } : {}),
+            ...(toolCallIds.length > 0 ? { toolCallIds } : {}),
+            ...(toolErrorCount > 0 ? { toolErrorCount } : {}),
+            ...(isToolRow
+              ? {
+                  hasToolResult: true,
+                  resultLength: Math.max(
+                    typeof msg.toolResult?.result === "string" ? msg.toolResult.result.length : 0,
+                    item.toolResultBlobBytes ?? 0,
+                  ),
+                }
+              : {}),
+          },
+          createdAt: msg.createdAt,
+          updatedAt: msg.updatedAt,
+        };
+      }
+      return {
+        id: msg.id,
+        index: item.index,
+        role: msg.role,
+        content: msg.content,
+        ...(includeToolCalls && typeof msg.reasoning === "string" && msg.reasoning
+          ? { reasoning: msg.reasoning }
+          : {}),
+        status: msg.status ?? "complete",
+        ...(msg.runOutcome !== undefined ? { runOutcome: msg.runOutcome } : {}),
+        ...(msg.contextSummary !== undefined ? { contextSummary: msg.contextSummary } : {}),
+        ...(includeToolCalls && msg.toolCalls !== undefined ? { toolCalls: msg.toolCalls } : {}),
+        ...(includeToolCalls && msg.toolResult !== undefined ? { toolResult: msg.toolResult } : {}),
+        ...(includeToolCalls && msg.usage !== undefined ? { usage: msg.usage } : {}),
+        ...(includeToolCalls && msg.traceDurationMs !== undefined
+          ? { traceDurationMs: msg.traceDurationMs }
+          : {}),
+        ...(includeToolCalls && msg.runDurationMs !== undefined
+          ? { runDurationMs: msg.runDurationMs }
+          : {}),
+        ...(includeToolCalls && msg.traceError !== undefined ? { traceError: msg.traceError } : {}),
+        ...(includeToolCalls && msg.incompleteReason !== undefined
+          ? { incompleteReason: msg.incompleteReason }
+          : {}),
+        createdAt: msg.createdAt,
+        updatedAt: msg.updatedAt,
+      };
+    };
+
+    const projected = sliceItems.map(projectMessage);
     const MAX_RPC_MESSAGES_BYTES = 192 * 1024;
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
-    const bounded: typeof allMessages = [];
+    const bounded: Array<ReturnType<typeof projectMessage>> = [];
     let usedBytes = 0;
-    let truncated = sliceStart > 0;
+    let truncated = baseHasMore;
 
-    for (let i = sliced.length - 1; i >= 0; i -= 1) {
-      const msg = sliced[i];
-      if (!msg) continue;
-      const serializedBytes = encoder.encode(JSON.stringify(msg)).byteLength;
-      if (usedBytes + serializedBytes <= MAX_RPC_MESSAGES_BYTES) {
-        bounded.push(msg);
-        usedBytes += serializedBytes;
-        continue;
+    const forwardScan = afterIndex !== undefined && filter === "all";
+    const aroundScan = aroundIndex !== undefined && filter === "all";
+    let didDropFromFront = false;
+    let didDropFromBack = false;
+    if (aroundScan && projected.length > 0) {
+      // Expand outward symmetrically from aroundIndex so the jumped target is ALWAYS preserved!
+      let anchorPos = 0;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < projected.length; i += 1) {
+        const idxVal = projected[i]?.index ?? i;
+        const dist = Math.abs(idxVal - aroundIndex);
+        if (dist < bestDist) {
+          bestDist = dist;
+          anchorPos = i;
+        }
       }
-      truncated = true;
-      if (bounded.length === 0) {
-        const overheadBytes = encoder.encode(JSON.stringify({ ...msg, content: "" })).byteLength;
-        const remaining = Math.max(0, MAX_RPC_MESSAGES_BYTES - overheadBytes);
-        const contentBytes = encoder.encode(msg.content);
-        const trimmedContent = decoder.decode(contentBytes.subarray(0, remaining), {
-          stream: true,
-        });
-        bounded.push({ ...msg, content: trimmedContent });
+      const chosen: Array<{ pos: number; msg: ReturnType<typeof projectMessage> }> = [];
+      const anchorMsg = projected[anchorPos];
+      if (anchorMsg) {
+        const anchorBytes = encoder.encode(JSON.stringify(anchorMsg)).byteLength;
+        if (anchorBytes <= MAX_RPC_MESSAGES_BYTES) {
+          chosen.push({ pos: anchorPos, msg: anchorMsg });
+          usedBytes += anchorBytes;
+        } else {
+          truncated = true;
+          const overheadBytes = encoder.encode(
+            JSON.stringify({ ...anchorMsg, content: "" }),
+          ).byteLength;
+          const remaining = Math.max(0, MAX_RPC_MESSAGES_BYTES - overheadBytes);
+          const contentBytes = encoder.encode(anchorMsg.content);
+          const trimmedContent = decoder.decode(contentBytes.subarray(0, remaining), {
+            stream: true,
+          });
+          chosen.push({ pos: anchorPos, msg: { ...anchorMsg, content: trimmedContent } });
+          usedBytes = MAX_RPC_MESSAGES_BYTES;
+        }
       }
-      break;
+      let left = anchorPos - 1;
+      let right = anchorPos + 1;
+      let takeRight = true;
+      while (left >= 0 || right < projected.length) {
+        let pos: number | null = null;
+        if (takeRight && right < projected.length) {
+          pos = right;
+          right += 1;
+        } else if (!takeRight && left >= 0) {
+          pos = left;
+          left -= 1;
+        } else if (right < projected.length) {
+          pos = right;
+          right += 1;
+        } else if (left >= 0) {
+          pos = left;
+          left -= 1;
+        }
+        takeRight = !takeRight;
+        if (pos === null) break;
+        const candidate = projected[pos];
+        if (!candidate) continue;
+        const serializedBytes = encoder.encode(JSON.stringify(candidate)).byteLength;
+        if (usedBytes + serializedBytes <= MAX_RPC_MESSAGES_BYTES) {
+          chosen.push({ pos, msg: candidate });
+          usedBytes += serializedBytes;
+        } else {
+          truncated = true;
+          if (pos < anchorPos) {
+            didDropFromFront = true;
+            left = -1;
+          } else {
+            didDropFromBack = true;
+            right = projected.length;
+          }
+        }
+      }
+      chosen.sort((a, b) => a.pos - b.pos);
+      for (const item of chosen) bounded.push(item.msg);
+      if ((chosen[0]?.pos ?? 0) > 0) didDropFromFront = true;
+      if ((chosen[chosen.length - 1]?.pos ?? projected.length - 1) < projected.length - 1) {
+        didDropFromBack = true;
+      }
+    } else if (forwardScan) {
+      for (let i = 0; i < projected.length; i += 1) {
+        const msg = projected[i];
+        if (!msg) continue;
+        const serializedBytes = encoder.encode(JSON.stringify(msg)).byteLength;
+        if (usedBytes + serializedBytes <= MAX_RPC_MESSAGES_BYTES) {
+          bounded.push(msg);
+          usedBytes += serializedBytes;
+          continue;
+        }
+        truncated = true;
+        if (bounded.length === 0) {
+          const overheadBytes = encoder.encode(JSON.stringify({ ...msg, content: "" })).byteLength;
+          const remaining = Math.max(0, MAX_RPC_MESSAGES_BYTES - overheadBytes);
+          const contentBytes = encoder.encode(msg.content);
+          const trimmedContent = decoder.decode(contentBytes.subarray(0, remaining), {
+            stream: true,
+          });
+          bounded.push({ ...msg, content: trimmedContent });
+        }
+        break;
+      }
+      didDropFromBack = bounded.length < projected.length;
+    } else {
+      for (let i = projected.length - 1; i >= 0; i -= 1) {
+        const msg = projected[i];
+        if (!msg) continue;
+        const serializedBytes = encoder.encode(JSON.stringify(msg)).byteLength;
+        if (usedBytes + serializedBytes <= MAX_RPC_MESSAGES_BYTES) {
+          bounded.push(msg);
+          usedBytes += serializedBytes;
+          continue;
+        }
+        truncated = true;
+        if (bounded.length === 0) {
+          const overheadBytes = encoder.encode(JSON.stringify({ ...msg, content: "" })).byteLength;
+          const remaining = Math.max(0, MAX_RPC_MESSAGES_BYTES - overheadBytes);
+          const contentBytes = encoder.encode(msg.content);
+          const trimmedContent = decoder.decode(contentBytes.subarray(0, remaining), {
+            stream: true,
+          });
+          bounded.push({ ...msg, content: trimmedContent });
+        }
+        break;
+      }
+      bounded.reverse();
+      didDropFromFront = bounded.length < projected.length;
     }
-    bounded.reverse();
-    const startIndex = Math.max(0, endIndex - bounded.length);
-    const hasMore = startIndex > 0;
+    const startIndex =
+      bounded.length > 0 && typeof bounded[0]?.index === "number" ? bounded[0].index : sliceStart;
+    const endIndex =
+      bounded.length > 0 && typeof bounded[bounded.length - 1]?.index === "number"
+        ? bounded[bounded.length - 1]!.index + 1
+        : sliceEnd;
+    const hasMore = didDropFromFront ? startIndex > 0 : baseHasMore;
+    const hasNewer = didDropFromBack ? endIndex < totalMessages : baseHasNewer;
+    const nextBeforeIndex = hasMore
+      ? didDropFromFront
+        ? startIndex
+        : (baseNextBefore ?? startIndex)
+      : null;
+    const nextAfterIndex = hasNewer
+      ? didDropFromBack
+        ? endIndex
+        : (baseNextAfter ?? endIndex)
+      : null;
 
     return {
       conversation: {
-        id: typed.conversation.id,
-        title: typed.conversation.title,
-        origin: typed.conversation.origin ?? "user",
-        siteOrigin: typed.conversation.siteOrigin ?? "",
-        createdAt: typed.conversation.createdAt,
-        updatedAt: typed.conversation.updatedAt,
+        id: convHeader.id,
+        title: convHeader.title,
+        origin: convHeader.origin ?? "user",
+        siteOrigin: convHeader.siteOrigin ?? "",
+        ...(typeof convHeader.revision === "number" ? { revision: convHeader.revision } : {}),
+        ...(typeof convHeader.activeStartSeq === "number"
+          ? { activeStartSeq: convHeader.activeStartSeq }
+          : {}),
+        createdAt: convHeader.createdAt,
+        updatedAt: convHeader.updatedAt,
       },
       messages: bounded,
       totalMessages,
       startIndex,
-      nextBeforeIndex: hasMore ? startIndex : null,
+      endIndex,
+      nextBeforeIndex,
+      nextAfterIndex,
       hasMore,
+      hasNewer,
       truncated,
+      mode,
+      filter,
     };
   }
 

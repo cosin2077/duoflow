@@ -19,11 +19,33 @@ const MAX_TOPICS_PER_CLIENT = 32;
 const MAX_CONNECTIONS_PER_TENANT = 32;
 const MAX_TOTAL_CONNECTIONS = 256;
 
+function parseConvTopic(topic: string): { clientId: string; convId: string } | null {
+  if (!topic.startsWith("conv:")) return null;
+  const rest = topic.slice("conv:".length);
+  const sepIdx = rest.indexOf(":");
+  if (sepIdx <= 0 || sepIdx === rest.length - 1) return null;
+  const rawClientId = rest.slice(0, sepIdx);
+  const rawConvId = rest.slice(sepIdx + 1);
+  if (rawConvId.includes(":")) return null;
+  try {
+    const clientId = decodeURIComponent(rawClientId).trim();
+    const convId = decodeURIComponent(rawConvId).trim();
+    if (!clientId || !convId) return null;
+    return { clientId, convId };
+  } catch {
+    return null;
+  }
+}
+
+export function makeConvTopic(clientId: string, convId: string): string {
+  return `conv:${encodeURIComponent(clientId)}:${encodeURIComponent(convId)}`;
+}
+
 const TopicSchema = z
   .string()
   .trim()
   .min(1)
-  .max(220)
+  .max(360)
   .refine(
     (topic) =>
       topic === "clients" ||
@@ -34,7 +56,8 @@ const TopicSchema = z
       topic === "live-runs:status" ||
       topic.startsWith("task:") ||
       topic.startsWith("eval:") ||
-      topic.startsWith("live-run:"),
+      topic.startsWith("live-run:") ||
+      parseConvTopic(topic) !== null,
     { message: "unsupported topic" },
   );
 
@@ -43,12 +66,22 @@ const ConsoleWsClientMessageSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("subscribe"),
       topics: z.array(TopicSchema).min(1).max(MAX_TOPICS_PER_CLIENT),
+      cursors: z.record(z.string(), z.number().int().nonnegative()).optional(),
     })
     .strict(),
   z
     .object({
       type: z.literal("unsubscribe"),
       topics: z.array(TopicSchema).min(1).max(MAX_TOPICS_PER_CLIENT),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("resync"),
+      topic: TopicSchema,
+      taskId: z.string().trim().min(1).max(160).optional(),
+      afterSeq: z.number().int().nonnegative().optional(),
+      forceSnapshot: z.boolean().optional(),
     })
     .strict(),
   z
@@ -91,14 +124,116 @@ interface ActiveConsoleSocket {
   readonly authHeader?: string;
   readonly tenant: TenantModules;
   readonly topics: Set<string>;
+  readonly initializingTopics: Map<string, { token: number; overflowed: boolean }>;
+  nextInitToken: number;
+  readonly pendingInitFrames: Map<
+    string,
+    Array<{ ts: number; data: Record<string, unknown>; sheddable?: boolean }>
+  >;
+  readonly shedTopics: Map<string, { taskId: string; lastSeq: number }>;
+  shedRecoveryTimer: ReturnType<typeof setTimeout> | null;
   lastSeenAt: number;
   watchingLive: boolean;
 }
 
-const CONSOLE_WS_CAPABILITIES = ["live-runs:status", "subscribed-ack"] as const;
+const CONSOLE_WS_CAPABILITIES = [
+  "live-runs:status",
+  "subscribed-ack",
+  "conv-live-stream",
+  "task-seq-replay",
+] as const;
 
 function isLiveTopic(topic: string): boolean {
-  return topic === "live-runs" || topic === "live-runs:status" || topic.startsWith("live-run:");
+  return (
+    topic === "live-runs" ||
+    topic === "live-runs:status" ||
+    topic.startsWith("live-run:") ||
+    topic.startsWith("conv:")
+  );
+}
+
+function resolveTaskClientId(task: {
+  resolvedClientId?: string;
+  execution?: { clientId?: string } | null;
+  claim?: { clientId?: string } | null;
+  target?: { clientId?: string };
+}): string {
+  return (
+    task.resolvedClientId ||
+    task.execution?.clientId ||
+    task.claim?.clientId ||
+    task.target?.clientId ||
+    ""
+  );
+}
+
+function resolveTaskConvId(task: {
+  resolvedConvId?: string;
+  execution?: { convId?: string } | null;
+  target?: { conversation?: { mode?: string; id?: string } };
+}): string {
+  return (
+    task.resolvedConvId ||
+    task.execution?.convId ||
+    (task.target?.conversation?.mode === "id" ? task.target.conversation.id : "") ||
+    ""
+  );
+}
+
+function isActiveRemoteTaskStatus(status: string): boolean {
+  return (
+    status === "queued" ||
+    status === "claimed" ||
+    status === "opening" ||
+    status === "dispatched" ||
+    status === "running" ||
+    status === "cancel_requested"
+  );
+}
+
+function activeTaskPriority(status: string): number {
+  switch (status) {
+    case "running":
+    case "cancel_requested":
+      return 4;
+    case "dispatched":
+    case "opening":
+      return 3;
+    case "claimed":
+      return 2;
+    case "queued":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+function pickPrimaryActiveTask<
+  T extends {
+    readonly action?: string;
+    readonly status: string;
+    readonly updatedAt?: number;
+    readonly resolvedConvId?: string;
+    readonly execution?: { readonly convId?: string } | null;
+    readonly target?: { readonly conversation?: { readonly mode?: string; readonly id?: string } };
+  },
+>(tasks: readonly T[], convId: string): T | null {
+  let best: T | null = null;
+  let bestPri = -1;
+  let bestUpdated = -1;
+  for (const task of tasks) {
+    if (task.action === "agent.steer") continue;
+    if (!isActiveRemoteTaskStatus(task.status)) continue;
+    if (resolveTaskConvId(task) !== convId) continue;
+    const pri = activeTaskPriority(task.status);
+    const updated = typeof task.updatedAt === "number" ? task.updatedAt : 0;
+    if (pri > bestPri || (pri === bestPri && updated > bestUpdated)) {
+      best = task;
+      bestPri = pri;
+      bestUpdated = updated;
+    }
+  }
+  return best;
 }
 
 function normalizeOrigin(raw: string | undefined): string | null {
@@ -149,8 +284,15 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
   const tenantConnectionCounts = new Map<string, number>();
   const tenantLiveWatchers = new Map<string, number>();
 
-  const sendJson = (socket: WebSocket, payload: unknown): void => {
-    if (socket.readyState !== WebSocket.OPEN) return;
+  const sendJson = (
+    socket: WebSocket,
+    payload: unknown,
+    opts?: { readonly sheddable?: boolean },
+  ): boolean => {
+    if (socket.readyState !== WebSocket.OPEN) return false;
+    if (opts?.sheddable && socket.bufferedAmount > Math.floor(maxOutboundBufferedBytes / 4)) {
+      return false;
+    }
     if (socket.bufferedAmount > maxOutboundBufferedBytes) {
       options.log.warn(
         { bufferedAmount: socket.bufferedAmount, limit: maxOutboundBufferedBytes },
@@ -161,7 +303,7 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       } catch {
         socket.terminate();
       }
-      return;
+      return false;
     }
     const serialized = JSON.stringify(payload);
     if (
@@ -177,11 +319,161 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       } catch {
         socket.terminate();
       }
-      return;
+      return false;
     }
     socket.send(serialized, (err) => {
       if (err) options.log.warn({ err }, "Console WebSocket send failed");
     });
+    return true;
+  };
+
+  const MAX_PENDING_INIT_FRAMES = 64;
+  const SHED_RECOVERY_CHECK_MS = 200;
+
+  const scheduleShedRecovery = (conn: ActiveConsoleSocket): void => {
+    if (conn.shedRecoveryTimer || conn.shedTopics.size === 0) return;
+    conn.shedRecoveryTimer = setTimeout(() => {
+      conn.shedRecoveryTimer = null;
+      if (conn.socket.readyState !== WebSocket.OPEN || conn.shedTopics.size === 0) {
+        conn.shedTopics.clear();
+        return;
+      }
+      if (conn.socket.bufferedAmount > Math.floor(maxOutboundBufferedBytes / 4)) {
+        scheduleShedRecovery(conn);
+        return;
+      }
+      const pending = [...conn.shedTopics.entries()];
+      conn.shedTopics.clear();
+      for (const [topic, info] of pending) {
+        if (!conn.topics.has(topic) || conn.initializingTopics.has(topic)) continue;
+        sendJson(conn.socket, {
+          type: "event",
+          topic,
+          ts: now(),
+          data: {
+            kind: "stream.gap",
+            taskId: info.taskId,
+            lastSeq: info.lastSeq,
+          },
+        });
+      }
+    }, SHED_RECOVERY_CHECK_MS);
+    conn.shedRecoveryTimer.unref?.();
+  };
+
+  const sendTopicEvent = (
+    conn: ActiveConsoleSocket,
+    topic: string,
+    ts: number,
+    data: Record<string, unknown>,
+    opts?: { readonly sheddable?: boolean },
+  ): void => {
+    if (!conn.topics.has(topic)) return;
+    const initState = conn.initializingTopics.get(topic);
+    if (initState) {
+      let queue = conn.pendingInitFrames.get(topic);
+      if (!queue) {
+        queue = [];
+        conn.pendingInitFrames.set(topic, queue);
+      }
+      if (queue.length >= MAX_PENDING_INIT_FRAMES) {
+        initState.overflowed = true;
+        if (opts?.sheddable) {
+          // Drop incoming sheddable delta instead of evicting non-delta state frames.
+          return;
+        }
+        const firstSheddableIdx = queue.findIndex((item) => item.sheddable);
+        if (firstSheddableIdx >= 0) {
+          queue.splice(firstSheddableIdx, 1);
+        } else {
+          queue.shift();
+        }
+      }
+      queue.push({ ts, data, ...(opts?.sheddable ? { sheddable: true } : {}) });
+      return;
+    }
+    const sent = sendJson(conn.socket, { type: "event", topic, ts, data }, opts);
+    if (!sent && opts?.sheddable && conn.socket.readyState === WebSocket.OPEN) {
+      const taskId = typeof data.taskId === "string" ? data.taskId : "";
+      const seq = typeof data.seq === "number" ? data.seq : 0;
+      if (taskId) {
+        const prev = conn.shedTopics.get(topic);
+        conn.shedTopics.set(topic, {
+          taskId,
+          lastSeq: Math.max(prev?.lastSeq ?? 0, seq),
+        });
+        scheduleShedRecovery(conn);
+      }
+    }
+  };
+
+  const beginTopicInit = (conn: ActiveConsoleSocket, topic: string): number => {
+    const token = ++conn.nextInitToken;
+    conn.initializingTopics.set(topic, { token, overflowed: false });
+    conn.pendingInitFrames.delete(topic);
+    return token;
+  };
+
+  const isTopicInitCurrent = (conn: ActiveConsoleSocket, topic: string, token: number): boolean =>
+    conn.socket.readyState === WebSocket.OPEN &&
+    conn.topics.has(topic) &&
+    conn.initializingTopics.get(topic)?.token === token;
+
+  const flushTopicInitBarrier = (
+    conn: ActiveConsoleSocket,
+    topic: string,
+    token: number,
+    replayTaskId: string | null,
+    replayLastSeq: number,
+  ): void => {
+    const initState = conn.initializingTopics.get(topic);
+    if (!initState || initState.token !== token) return;
+    const overflowed = initState.overflowed;
+    conn.initializingTopics.delete(topic);
+    const queued = conn.pendingInitFrames.get(topic);
+    conn.pendingInitFrames.delete(topic);
+    if (!conn.topics.has(topic) || conn.socket.readyState !== WebSocket.OPEN) return;
+    if (overflowed && replayTaskId) {
+      const freshReplay = conn.tenant.consoleEvents.getTaskStreamReplay(replayTaskId, 0);
+      if (freshReplay) {
+        sendJson(conn.socket, {
+          type: "event",
+          topic,
+          ts: now(),
+          data: { kind: "stream.replay", ...freshReplay },
+        });
+        replayLastSeq = Math.max(replayLastSeq, freshReplay.lastSeq);
+      } else {
+        sendJson(conn.socket, {
+          type: "event",
+          topic,
+          ts: now(),
+          data: { kind: "stream.gap", taskId: replayTaskId, lastSeq: replayLastSeq + 1 },
+        });
+      }
+    }
+    if (!queued || queued.length === 0) return;
+    for (const frame of queued) {
+      const kind = frame.data.kind;
+      const frameTaskId = typeof frame.data.taskId === "string" ? frame.data.taskId : "";
+      const frameSeq = typeof frame.data.seq === "number" ? frame.data.seq : 0;
+      if (
+        (kind === "delta" || kind === "task.delta") &&
+        replayTaskId &&
+        frameTaskId === replayTaskId &&
+        frameSeq > 0 &&
+        frameSeq <= replayLastSeq
+      ) {
+        continue;
+      }
+      sendTopicEvent(
+        conn,
+        topic,
+        frame.ts,
+        frame.data,
+        frame.sheddable ? { sheddable: true } : undefined,
+      );
+    }
   };
 
   const closeBySessionHash = (sessionIdHash: string, reason = "Session revoked"): void => {
@@ -306,16 +598,70 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       }
       case "task.event": {
         const taskTopic = `task:${event.taskId}`;
+        const taskClientId = resolveTaskClientId(event.task);
+        const taskConvId = resolveTaskConvId(event.task);
+        const convTopic =
+          taskClientId && taskConvId ? makeConvTopic(taskClientId, taskConvId) : null;
         if (event.kind === "delta") {
           if (conn.topics.has(taskTopic)) {
-            sendJson(conn.socket, {
-              type: "event",
-              topic: taskTopic,
-              ts: event.ts,
-              data: { kind: "delta", taskId: event.taskId, delta: event.delta },
-            });
+            sendTopicEvent(
+              conn,
+              taskTopic,
+              event.ts,
+              {
+                kind: "delta",
+                taskId: event.taskId,
+                ...(event.seq !== undefined ? { seq: event.seq } : {}),
+                delta: event.delta,
+              },
+              { sheddable: true },
+            );
+          }
+          if (convTopic && conn.topics.has(convTopic)) {
+            sendTopicEvent(
+              conn,
+              convTopic,
+              event.ts,
+              {
+                kind: "task.delta",
+                taskId: event.taskId,
+                ...(event.seq !== undefined ? { seq: event.seq } : {}),
+                delta: event.delta,
+              },
+              { sheddable: true },
+            );
           }
           return;
+        }
+        // Deliver topic-scoped stream.gap + task frames BEFORE the global `tasks` broadcast so
+        // clients never close their task stream on a global terminal event before receiving gap/replay.
+        if (conn.topics.has(taskTopic)) {
+          const shed = conn.shedTopics.get(taskTopic);
+          if (shed && shed.taskId === event.taskId) {
+            conn.shedTopics.delete(taskTopic);
+            sendTopicEvent(conn, taskTopic, event.ts, {
+              kind: "stream.gap",
+              taskId: shed.taskId,
+              lastSeq: shed.lastSeq,
+            });
+          }
+          sendTopicEvent(conn, taskTopic, event.ts, { kind: "task", task: event.task });
+        }
+        if (convTopic && conn.topics.has(convTopic)) {
+          const shed = conn.shedTopics.get(convTopic);
+          if (shed && shed.taskId === event.taskId) {
+            conn.shedTopics.delete(convTopic);
+            sendTopicEvent(conn, convTopic, event.ts, {
+              kind: "stream.gap",
+              taskId: shed.taskId,
+              lastSeq: shed.lastSeq,
+            });
+          }
+          sendTopicEvent(conn, convTopic, event.ts, {
+            kind: "task",
+            eventKind: event.kind,
+            task: event.task,
+          });
         }
         if (conn.topics.has("tasks")) {
           sendJson(conn.socket, {
@@ -323,14 +669,6 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             topic: "tasks",
             ts: event.ts,
             data: { kind: event.kind, task: event.task },
-          });
-        }
-        if (conn.topics.has(taskTopic)) {
-          sendJson(conn.socket, {
-            type: "event",
-            topic: taskTopic,
-            ts: event.ts,
-            data: { kind: "task", task: event.task },
           });
         }
         return;
@@ -419,12 +757,23 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             },
           });
         }
+        if (event.run.clientId && event.run.conversationId) {
+          const convTopic = makeConvTopic(event.run.clientId, event.run.conversationId);
+          if (conn.topics.has(convTopic)) {
+            sendTopicEvent(conn, convTopic, event.ts, {
+              kind: "live_run.updated",
+              run: event.run,
+              ...(event.step ? { step: event.step } : {}),
+            });
+          }
+        }
         return;
       }
       case "live_run.removed": {
         const removedData = {
           kind: "removed",
           runId: event.runId,
+          ...(event.clientId ? { clientId: event.clientId } : {}),
           conversationId: event.conversationId,
           finalizedTrajectoryId: event.finalizedTrajectoryId,
           ...(event.reason ? { reason: event.reason } : {}),
@@ -454,6 +803,15 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             data: removedData,
           });
         }
+        if (event.clientId && event.conversationId) {
+          const convTopic = makeConvTopic(event.clientId, event.conversationId);
+          if (conn.topics.has(convTopic)) {
+            sendTopicEvent(conn, convTopic, event.ts, {
+              ...removedData,
+              kind: "live_run.removed",
+            });
+          }
+        }
       }
     }
   };
@@ -477,6 +835,11 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       ...(auth.authHeader ? { authHeader: auth.authHeader } : {}),
       tenant,
       topics: new Set(),
+      initializingTopics: new Map(),
+      nextInitToken: 0,
+      pendingInitFrames: new Map(),
+      shedTopics: new Map(),
+      shedRecoveryTimer: null,
       lastSeenAt: now(),
       watchingLive: false,
     };
@@ -570,20 +933,84 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             }
           } else if (topic.startsWith("task:")) {
             const taskId = topic.slice("task:".length);
+            const cursor = msg.cursors?.[topic];
+            const initToken = beginTopicInit(conn, topic);
             void tenant.remote
               .get(taskId)
               .then((task) => {
-                if (!task || socket.readyState !== WebSocket.OPEN || !conn.topics.has(topic)) {
+                if (!isTopicInitCurrent(conn, topic, initToken)) return;
+                if (!task) {
+                  conn.initializingTopics.delete(topic);
+                  conn.pendingInitFrames.delete(topic);
                   return;
                 }
+                const replay = tenant.consoleEvents.getTaskStreamReplay(taskId, cursor);
                 sendJson(socket, {
                   type: "event",
                   topic,
                   ts: now(),
                   data: { kind: "task", task },
                 });
+                if (replay) {
+                  sendJson(socket, {
+                    type: "event",
+                    topic,
+                    ts: now(),
+                    data: { kind: "stream.replay", ...replay },
+                  });
+                }
+                flushTopicInitBarrier(conn, topic, initToken, taskId, replay?.lastSeq ?? 0);
               })
-              .catch(() => undefined);
+              .catch(() => {
+                flushTopicInitBarrier(conn, topic, initToken, null, 0);
+              });
+          } else if (topic.startsWith("conv:")) {
+            const parsedConv = parseConvTopic(topic);
+            if (!parsedConv) continue;
+            const initToken = beginTopicInit(conn, topic);
+            void tenant.remote
+              .page({
+                clientId: parsedConv.clientId,
+                convId: parsedConv.convId,
+                limit: 100,
+                group: "active",
+              })
+              .then((page) => {
+                if (!isTopicInitCurrent(conn, topic, initToken)) return;
+                const activeTask = pickPrimaryActiveTask(page.tasks, parsedConv.convId);
+                const activeLiveRun = tenant.consoleEvents.findActiveLiveRunForConversation(
+                  parsedConv.clientId,
+                  parsedConv.convId,
+                );
+                // Always initialize conv:* with an authoritative snapshot (afterSeq = 0) so a
+                // previous task's numeric seq cursor can never skip the leading frames of a new task.
+                const taskStreamReplay = activeTask
+                  ? tenant.consoleEvents.getTaskStreamReplay(activeTask.taskId, 0)
+                  : null;
+                sendJson(socket, {
+                  type: "event",
+                  topic,
+                  ts: now(),
+                  data: {
+                    kind: "conv.snapshot",
+                    clientId: parsedConv.clientId,
+                    convId: parsedConv.convId,
+                    activeTask,
+                    activeLiveRun,
+                    taskStreamReplay,
+                  },
+                });
+                flushTopicInitBarrier(
+                  conn,
+                  topic,
+                  initToken,
+                  activeTask?.taskId ?? null,
+                  taskStreamReplay?.lastSeq ?? 0,
+                );
+              })
+              .catch(() => {
+                flushTopicInitBarrier(conn, topic, initToken, null, 0);
+              });
           } else if (topic.startsWith("eval:")) {
             const jobId = topic.slice("eval:".length);
             void tenant.evalJobs
@@ -606,9 +1033,62 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
         }
         return;
       }
+      if (msg.type === "resync") {
+        if (!conn.topics.has(msg.topic)) return;
+        const isTaskTopic = msg.topic.startsWith("task:");
+        const parsedConv = isTaskTopic ? null : parseConvTopic(msg.topic);
+        if (!isTaskTopic && !parsedConv) return;
+        const targetTaskId = isTaskTopic ? msg.topic.slice("task:".length) : msg.taskId || "";
+        if (!targetTaskId) return;
+        conn.shedTopics.delete(msg.topic);
+
+        const deliverResync = () => {
+          if (socket.readyState !== WebSocket.OPEN || !conn.topics.has(msg.topic)) return;
+          const alreadyInit = conn.initializingTopics.has(msg.topic);
+          const initToken = alreadyInit ? null : beginTopicInit(conn, msg.topic);
+          const replay = tenant.consoleEvents.getTaskStreamReplay(
+            targetTaskId,
+            msg.forceSnapshot ? 0 : msg.afterSeq,
+          );
+          if (replay) {
+            sendJson(socket, {
+              type: "event",
+              topic: msg.topic,
+              ts: now(),
+              data: { kind: "stream.replay", ...replay },
+            });
+          }
+          if (initToken !== null) {
+            flushTopicInitBarrier(conn, msg.topic, initToken, targetTaskId, replay?.lastSeq ?? 0);
+          }
+        };
+
+        if (isTaskTopic) {
+          deliverResync();
+          return;
+        }
+        // Verify task ownership for conv:* resync requests so arbitrary taskIds cannot be queried.
+        void tenant.remote
+          .get(targetTaskId)
+          .then((task) => {
+            if (!task || !parsedConv) return;
+            if (
+              resolveTaskClientId(task) !== parsedConv.clientId ||
+              resolveTaskConvId(task) !== parsedConv.convId
+            ) {
+              return;
+            }
+            deliverResync();
+          })
+          .catch(() => undefined);
+        return;
+      }
       if (msg.type === "unsubscribe") {
         for (const topic of msg.topics) {
           conn.topics.delete(topic);
+          conn.initializingTopics.delete(topic);
+          conn.pendingInitFrames.delete(topic);
+          conn.shedTopics.delete(topic);
         }
         updateLiveWatchState(conn);
       }
@@ -617,7 +1097,14 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
     socket.on("close", () => {
       connections.delete(conn);
       unsubscribe();
+      if (conn.shedRecoveryTimer) {
+        clearTimeout(conn.shedRecoveryTimer);
+        conn.shedRecoveryTimer = null;
+      }
       conn.topics.clear();
+      conn.initializingTopics.clear();
+      conn.pendingInitFrames.clear();
+      conn.shedTopics.clear();
       updateLiveWatchState(conn);
       const count = (tenantConnectionCounts.get(user.username) ?? 1) - 1;
       if (count <= 0) tenantConnectionCounts.delete(user.username);

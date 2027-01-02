@@ -47,8 +47,19 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const MAX_SCHEDULE_AHEAD_MS = 6 * 24 * 60 * 60 * 1000;
 export const REMOTE_AGENT_TAB_ID = "__agent__";
 const CHAT_VISIBLE_PAGE_SIZE = 50;
-const CHAT_HISTORY_PAGE_SIZE = 50;
+const CHAT_HISTORY_PAGE_SIZE = 40;
+const CHAT_MAX_DOM_MESSAGES = 80;
+const CHAT_MAX_WINDOW_MESSAGES = 120;
+const CHAT_FOLLOW_THRESHOLD_PX = 80;
+const CHAT_HYDRATED_CACHE_MAX = 30;
+const INCREMENTAL_SYNC_DEBOUNCE_MS = 1800;
+const MAX_INCREMENTAL_SYNC_PAGES = 5;
+const STREAM_RESYNC_MIN_INTERVAL_MS = 150;
 const FLEET_COLLAPSED_STORAGE_KEY = "df.console.remoteFleetCollapsed";
+
+export function makeConvTopic(clientId, convId) {
+  return `conv:${encodeURIComponent(String(clientId || "").trim())}:${encodeURIComponent(String(convId || "").trim())}`;
+}
 
 let untrapTasksDrawer = null;
 let fleetSyncTimer = null;
@@ -129,18 +140,56 @@ const state = {
   chatMessages: [],
   chatTotalMessages: 0,
   chatStartIndex: 0,
+  chatEndIndex: 0,
   chatNextBeforeIndex: null,
+  chatNextAfterIndex: null,
   chatHasMore: false,
+  chatHasNewer: false,
+  chatRevision: 0,
+  chatActiveStartSeq: 0,
+  chatMode: "summary",
+  chatFilter: "all", // all | errors | compactions
+  chatJumpInput: "",
   chatTruncated: false,
   chatLoading: false,
   chatLoadingEarlier: false,
+  chatLoadingNewer: false,
   chatHistoryError: null, // null | { notFound: boolean, message: string }
   chatEarlierError: null,
   chatReqSeq: 0,
   chatEarlierReqSeq: 0,
   chatShowAllHistory: false,
   chatPrependAnchor: null,
+  chatJumpTargetIndex: null,
+  chatFollowTail: true,
+  chatFollowPausedByUser: false,
+  chatUnreadNewCount: 0,
+  chatHydratedMessages: new Map(), // messageId -> { message, toolResults, truncated }
+  chatHydratingMessageIds: new Set(),
+  chatExpandedCompactionIds: new Set(),
+  chatIncrementalSyncTimer: null,
+  chatIncrementalSyncInFlight: false,
+  chatIncrementalSyncDirty: false,
+  chatIncrementalSyncOverlap: false,
   chatLocalTurns: [], // [{ taskId, prompt, reply, error, reasoning, steps, status, createdAt }]
+  // Session-scoped live channel + Live Run Dock state (P1)
+  convLiveTopic: "",
+  convLiveUnsub: null,
+  convLiveClientId: "",
+  convLiveConvId: "",
+  convLiveRun: null,
+  convLiveDockPreviewOpen: false,
+  convLiveDockClock: null,
+  convLiveVisibilityListenerBound: false,
+  streamLastSeq: 0,
+  streamTruncatedLeading: false,
+  streamTransport: "none", // none | ws | sse
+  streamGapPending: false,
+  streamNeedsAuthoritativeSnapshot: false,
+  streamLastResyncAt: 0,
+  streamResyncTimer: null,
+  streamResyncPendingForce: false,
+  streamGlobalTerminalTimer: null,
   pendingConvHistoryLoad: false,
   pendingPromptFocus: false,
   convPickerOpen: false,
@@ -228,17 +277,40 @@ function resetChatHistoryPagination() {
   state.chatMessages = [];
   state.chatTotalMessages = 0;
   state.chatStartIndex = 0;
+  state.chatEndIndex = 0;
   state.chatNextBeforeIndex = null;
+  state.chatNextAfterIndex = null;
   state.chatHasMore = false;
+  state.chatHasNewer = false;
+  state.chatRevision = 0;
+  state.chatActiveStartSeq = 0;
+  state.chatFilter = "all";
+  state.chatJumpInput = "";
   state.chatTruncated = false;
   state.chatLoadingEarlier = false;
+  state.chatLoadingNewer = false;
   state.chatEarlierError = null;
   state.chatEarlierReqSeq += 1;
   state.chatShowAllHistory = false;
   state.chatPrependAnchor = null;
+  state.chatJumpTargetIndex = null;
+  state.chatFollowTail = true;
+  state.chatFollowPausedByUser = false;
+  state.chatUnreadNewCount = 0;
+  state.chatHydratedMessages.clear();
+  state.chatHydratingMessageIds.clear();
+  state.chatExpandedCompactionIds.clear();
+  if (state.chatIncrementalSyncTimer) {
+    clearTimeout(state.chatIncrementalSyncTimer);
+    state.chatIncrementalSyncTimer = null;
+  }
+  state.chatIncrementalSyncInFlight = false;
+  state.chatIncrementalSyncDirty = false;
+  state.chatIncrementalSyncOverlap = false;
 }
 
 function clearPerClientState() {
+  closeConvLiveChannel();
   state.action = "agent.run";
   state.tabId = "";
   state.tabModeExplicit = false;
@@ -289,6 +361,7 @@ function clearPerClientState() {
 
 export function resetRemoteState() {
   closeRemoteStream();
+  closeConvLiveChannel();
   clearRemoteStreamBuffer();
   state.activeTask = null;
   if (state.wsTasksRefreshTimer) {
@@ -922,18 +995,52 @@ export function getSelectedRemoteClientId() {
   return state.selectedClientId;
 }
 
-function hasActiveRemoteStream() {
-  return Boolean(state.eventSource || state.wsTaskUnsub);
+function hasActiveRemoteStream(taskId = null) {
+  if (!(state.eventSource || state.wsTaskUnsub)) return false;
+  if (taskId) return state.streamTaskId === taskId;
+  return true;
 }
 
 function hasPendingOrActiveRemoteStream(taskId) {
-  if (hasActiveRemoteStream()) return true;
-  if (!taskId) return false;
+  if (!taskId) return hasActiveRemoteStream();
+  if (hasActiveRemoteStream(taskId)) return true;
   return Boolean(
-    state.streamRetryTimer ||
+    (state.streamRetryTimer && state.streamBufferTaskId === taskId) ||
       state.streamReconcilingTaskId === taskId ||
       (state.streamRetryExhausted && state.streamBufferTaskId === taskId),
   );
+}
+
+function isPrimaryStreamTask(task) {
+  if (!task || typeof task !== "object") return false;
+  return task.action !== "agent.steer";
+}
+
+function observedTaskPriority(status) {
+  switch (status) {
+    case "running":
+    case "cancel_requested":
+      return 4;
+    case "dispatched":
+    case "opening":
+      return 3;
+    case "claimed":
+      return 2;
+    case "queued":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+function shouldAdoptObservedTask(currentTask, incomingTask) {
+  if (!incomingTask?.taskId || !isTaskActive(incomingTask)) return false;
+  if (!isPrimaryStreamTask(incomingTask)) return false;
+  if (!currentTask || !isTaskActive(currentTask) || currentTask.taskId === incomingTask.taskId) {
+    return true;
+  }
+  // Never allow a lower-priority queued/claimed task to hijack an already-running primary task.
+  return observedTaskPriority(incomingTask.status) >= observedTaskPriority(currentTask.status);
 }
 
 function clearRemoteStreamBuffer() {
@@ -952,12 +1059,36 @@ function clearRemoteStreamBuffer() {
   state.streamEvents = [];
   state.streamStartedAt = 0;
   state.streamEndedAt = 0;
+  state.streamLastSeq = 0;
+  state.streamTruncatedLeading = false;
+  state.streamTransport = "none";
+  state.streamGapPending = false;
+  state.streamNeedsAuthoritativeSnapshot = false;
+  state.streamLastResyncAt = 0;
+  state.streamResyncPendingForce = false;
+  if (state.streamResyncTimer) {
+    clearTimeout(state.streamResyncTimer);
+    state.streamResyncTimer = null;
+  }
+  if (state.streamGlobalTerminalTimer) {
+    clearTimeout(state.streamGlobalTerminalTimer);
+    state.streamGlobalTerminalTimer = null;
+  }
 }
 
 export function closeRemoteStream() {
   state.streamSessionSeq += 1;
   state.streamReconcilingTaskId = null;
   state.streamRetryExhausted = false;
+  if (state.streamResyncTimer) {
+    clearTimeout(state.streamResyncTimer);
+    state.streamResyncTimer = null;
+  }
+  state.streamResyncPendingForce = false;
+  if (state.streamGlobalTerminalTimer) {
+    clearTimeout(state.streamGlobalTerminalTimer);
+    state.streamGlobalTerminalTimer = null;
+  }
   if (state.streamRaf) {
     cancelAnimationFrame(state.streamRaf);
     state.streamRaf = null;
@@ -995,6 +1126,8 @@ export function closeRemoteStream() {
     state.wsStatusUnsub = null;
   }
   state.streamTaskId = null;
+  state.streamTransport = "none";
+  state.streamGapPending = false;
   if (state.streamStartedAt && !state.streamEndedAt) {
     state.streamEndedAt = Date.now();
   }
@@ -1374,16 +1507,252 @@ export function renderRemoteTraceHtml({
   `;
 }
 
+function formatJumpBottomLabel(activeRunning) {
+  if (state.chatHasNewer) return t("remote.jumpToLive");
+  if (state.chatUnreadNewCount > 0) {
+    const key = activeRunning ? "remote.jumpLiveNewCount" : "remote.jumpNewCount";
+    return t(key).replace("{count}", formatNumber(state.chatUnreadNewCount));
+  }
+  return t("remote.jumpToBottom");
+}
+
+function resumeFollowTail(container, clientId, convId, { scroll = true } = {}) {
+  const needsCatchUp = state.chatHasNewer || state.chatUnreadNewCount > 0 || !state.chatFollowTail;
+  state.chatFollowTail = true;
+  state.chatFollowPausedByUser = false;
+  if (state.chatHasNewer && clientId && convId) {
+    state.chatUnreadNewCount = 0;
+    void loadChatHistory(clientId, convId, () => rerenderIfActive(clientId, "agent"), {
+      filter: "all",
+    });
+    return;
+  }
+  if (scroll) {
+    const listEl = container?.querySelector("#rc-chat-messages");
+    if (listEl) {
+      listEl.scrollTo({
+        top: listEl.scrollHeight,
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+      });
+    }
+  }
+  if (needsCatchUp && clientId && convId && state.chatFilter === "all") {
+    scheduleIncrementalHistorySync(clientId, convId, 0);
+  } else {
+    state.chatUnreadNewCount = 0;
+  }
+  updateJumpBottomVisibility(container);
+}
+
 function updateJumpBottomVisibility(container) {
   const listEl = container?.querySelector("#rc-chat-messages");
   const btn = container?.querySelector("#rc-jump-bottom");
   if (!listEl || !btn) return;
   const dist = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight;
-  btn.hidden = dist <= 80;
+  const atBottom = dist <= CHAT_FOLLOW_THRESHOLD_PX;
+  const activeRunning = Boolean(
+    (state.activeTask && isTaskActive(state.activeTask)) ||
+      (state.convLiveRun && state.convLiveRun.status === "running"),
+  );
+  const showBtn =
+    !atBottom || state.chatHasNewer || state.chatUnreadNewCount > 0 || state.chatFollowPausedByUser;
+  btn.hidden = !showBtn;
+  btn.classList.toggle(
+    "is-live",
+    activeRunning || state.chatUnreadNewCount > 0 || state.chatHasNewer,
+  );
+  const labelSpan = btn.querySelector("span");
+  const nextLabel = formatJumpBottomLabel(activeRunning);
+  if (labelSpan && labelSpan.textContent !== nextLabel) {
+    labelSpan.textContent = nextLabel;
+  }
+  patchLiveDockDom(container);
+}
+
+function isLiveRunActiveForView(clientId, convId) {
+  const run = state.convLiveRun;
+  if (!run || run.status !== "running") return false;
+  if (clientId && run.clientId && run.clientId !== clientId) return false;
+  if (convId && run.conversationId && run.conversationId !== convId) return false;
+  return true;
+}
+
+function renderLiveDockMarkup(client, activeConvId) {
+  if (!client || !activeConvId) {
+    return `<div class="df-live-dock" id="rc-live-dock" hidden></div>`;
+  }
+  const activeTaskMatches =
+    state.activeTask &&
+    doesTaskBelongToClient(state.activeTask, client.clientId) &&
+    (!state.activeTask.resolvedConvId || state.activeTask.resolvedConvId === activeConvId) &&
+    isTaskActive(state.activeTask);
+  const activeTask = activeTaskMatches ? state.activeTask : null;
+  const nativeRun =
+    !activeTask && isLiveRunActiveForView(client.clientId, activeConvId) ? state.convLiveRun : null;
+  if (!activeTask && !nativeRun) {
+    return `<div class="df-live-dock" id="rc-live-dock" hidden></div>`;
+  }
+
+  const isRemote = Boolean(activeTask);
+  const sourceLabel = isRemote
+    ? isA2aTask(activeTask)
+      ? t("remote.liveDockA2a")
+      : t("remote.liveDockRemote")
+    : t("remote.liveDockNative");
+  const latestToolStep = isRemote
+    ? [...state.streamSteps].reverse().find((s) => s.kind === "tool" || s.kind === "status")
+    : null;
+  const summaryText = isRemote
+    ? latestToolStep
+      ? `${latestToolStep.name || latestToolStep.detail || ""}${latestToolStep.detail && latestToolStep.name && latestToolStep.detail !== latestToolStep.name ? ` · ${latestToolStep.detail}` : ""}`
+      : formatTaskStatus(activeTask.status)
+    : nativeRun.lastStepSummary || nativeRun.title || t("remote.traceWorking");
+  const elapsedMs = isRemote
+    ? getStreamElapsedMs()
+    : nativeRun.startedAt
+      ? Math.max(0, Date.now() - Number(nativeRun.startedAt))
+      : null;
+  const metaParts = [];
+  if (elapsedMs !== null) metaParts.push(formatDuration(elapsedMs));
+  if (isRemote && state.streamSteps.length > 0) {
+    metaParts.push(
+      t("remote.liveDockSteps").replace("{count}", formatNumber(state.streamSteps.length)),
+    );
+  } else if (!isRemote) {
+    if (nativeRun.model) metaParts.push(String(nativeRun.model));
+    if (nativeRun.stepCount > 0) {
+      metaParts.push(
+        t("remote.liveDockSteps").replace("{count}", formatNumber(nativeRun.stepCount)),
+      );
+    }
+    if (nativeRun.totalTokens > 0) {
+      metaParts.push(
+        t("remote.liveDockTokens").replace("{count}", formatNumber(nativeRun.totalTokens)),
+      );
+    }
+  }
+  const followPaused = !state.chatFollowTail || state.chatHasNewer;
+  const followLabel = followPaused
+    ? state.chatUnreadNewCount > 0
+      ? `${t("remote.followLivePaused")} (+${formatNumber(state.chatUnreadNewCount)})`
+      : t("remote.followLivePaused")
+    : t("remote.followLiveOn");
+  const previewText = state.convLiveDockPreviewOpen
+    ? isRemote
+      ? state.streamText || state.streamReasoning || formatTaskStatus(activeTask.status)
+      : (Array.isArray(nativeRun.steps) ? nativeRun.steps.slice(-6) : [])
+          .map(
+            (st) =>
+              `${st.eventType}${st.name ? ` · ${st.name}` : ""}${st.error ? ` (${st.error})` : ""}`,
+          )
+          .join("\n") ||
+        nativeRun.lastStepSummary ||
+        ""
+    : "";
+  const previewStepsHtml =
+    state.convLiveDockPreviewOpen && isRemote && state.streamSteps.length > 0
+      ? `<div class="df-live-dock-steps">${state.streamSteps
+          .slice(-8)
+          .map(
+            (st) =>
+              `<span class="df-pill ${st.status === "error" ? "df-pill-red" : st.status === "ok" ? "df-pill-green" : "df-pill-accent"}">${esc(st.name || st.detail || st.kind)}</span>`,
+          )
+          .join("")}</div>`
+      : "";
+  const previewInnerHtml = state.convLiveDockPreviewOpen
+    ? `${state.streamTruncatedLeading && isRemote ? `<div class="df-live-dock-truncated">${esc(t("remote.liveDockTruncatedLeading"))}</div>` : ""}${previewStepsHtml}<div class="df-chat-bubble-md">${previewText ? renderSafeMarkdown(previewText.slice(-4000)) : `<span class="muted">${esc(t("remote.traceWorking"))}</span>`}</div>`
+    : "";
+
+  return `
+    <div class="df-live-dock" id="rc-live-dock" role="region" aria-label="${esc(sourceLabel)}">
+      <div class="df-live-dock-main">
+        <div class="df-live-dock-info">
+          <span class="df-live-dot" aria-hidden="true"></span>
+          <span class="df-pill ${isRemote ? "df-pill-accent" : "df-pill-green"}">${esc(sourceLabel)}</span>
+          <span class="df-live-dock-summary" title="${esc(summaryText)}">${esc(summaryText)}</span>
+          ${metaParts.length > 0 ? `<span class="df-live-dock-meta mono">${esc(metaParts.join(" · "))}</span>` : ""}
+        </div>
+        <div class="df-live-dock-actions">
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-live-dock-preview-toggle" aria-expanded="${String(state.convLiveDockPreviewOpen)}">
+            ${esc(state.convLiveDockPreviewOpen ? t("remote.liveDockHidePreview") : t("remote.liveDockPreview"))}
+          </button>
+          <button type="button" class="df-btn df-btn-sm ${followPaused ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="rc-live-dock-follow">
+            ${esc(followLabel)}
+          </button>
+          ${isRemote ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-live-dock-steer">${esc(t("remote.liveDockSteer"))}</button>` : ""}
+          ${isRemote ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-live-dock-stop">${esc(t("remote.liveDockStop"))}</button>` : ""}
+        </div>
+      </div>
+      <div class="df-live-dock-preview" id="rc-live-dock-preview" ${state.convLiveDockPreviewOpen ? "" : "hidden"}>
+        ${previewInnerHtml}
+      </div>
+    </div>
+  `;
+}
+
+function bindLiveDockEvents(container, client, ctx) {
+  if (!container?.querySelector("#rc-live-dock")) return;
+  container.querySelector("#rc-live-dock-preview-toggle")?.addEventListener("click", () => {
+    state.convLiveDockPreviewOpen = !state.convLiveDockPreviewOpen;
+    patchLiveDockDom(container);
+  });
+  container.querySelector("#rc-live-dock-follow")?.addEventListener("click", () => {
+    const activeConvId = getSelectedRemoteConvId();
+    if (!state.chatFollowTail || state.chatHasNewer || state.chatFollowPausedByUser) {
+      resumeFollowTail(container, client?.clientId || "", activeConvId, { scroll: true });
+    } else {
+      state.chatFollowTail = false;
+      state.chatFollowPausedByUser = true;
+      updateJumpBottomVisibility(container);
+    }
+  });
+  container.querySelector("#rc-live-dock-steer")?.addEventListener("click", () => {
+    const promptEl = container.querySelector("#rc-prompt");
+    if (promptEl) promptEl.focus();
+  });
+  container.querySelector("#rc-live-dock-stop")?.addEventListener("click", () => {
+    if (state.activeTask?.taskId && client?.clientId) {
+      state.stopConfirmTaskId = state.activeTask.taskId;
+      syncStopConfirmBar(container, client.clientId, true);
+      syncComposerRightControls(container);
+    }
+  });
+}
+
+function patchLiveDockDom(container = state.lastContainer) {
+  if (!container?.isConnected || container.dataset.view !== "remote" || state.subTab !== "agent") {
+    return;
+  }
+  const slot = container.querySelector("#rc-live-dock-slot");
+  if (!slot) return;
+  const liveCtx = state.lastCtx;
+  const client = getFreshClient(liveCtx);
+  const activeConvId = getSelectedRemoteConvId();
+  const nextHtml = renderLiveDockMarkup(client, activeConvId);
+  if (slot.dataset.lastHtml !== nextHtml) {
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    const focusedDockId = activeEl && slot.contains(activeEl) && activeEl.id ? activeEl.id : "";
+    const prevPreview = slot.querySelector("#rc-live-dock-preview");
+    const prevScrollTop = prevPreview ? prevPreview.scrollTop : 0;
+    const pinned =
+      !prevPreview ||
+      prevPreview.scrollHeight - prevPreview.scrollTop - prevPreview.clientHeight < 28;
+    slot.dataset.lastHtml = nextHtml;
+    slot.innerHTML = nextHtml;
+    bindLiveDockEvents(container, client, liveCtx);
+    const nextPreview = slot.querySelector("#rc-live-dock-preview");
+    if (nextPreview && !nextPreview.hidden) {
+      nextPreview.scrollTop = pinned ? nextPreview.scrollHeight : prevScrollTop;
+    }
+    if (focusedDockId) {
+      slot.querySelector(`#${CSS.escape(focusedDockId)}`)?.focus();
+    }
+  }
 }
 
 function patchStreamDom() {
   const container = state.lastContainer;
+  patchLiveDockDom(container);
   if (
     !container?.isConnected ||
     !state.activeTask ||
@@ -1392,9 +1761,10 @@ function patchStreamDom() {
     return;
   }
   const chatList = container.querySelector("#rc-chat-messages");
-  const chatPinned = chatList
-    ? chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight < 64
-    : true;
+  const chatPinned =
+    state.chatFollowTail &&
+    !state.chatHasNewer &&
+    (chatList ? chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight < 64 : true);
 
   const cardEl = container.querySelector(".df-stream-card");
   const isFailed = state.activeTask.status === "failed";
@@ -1989,10 +2359,42 @@ function attachTaskStream(
     applyActiveTaskFrame(task);
   };
 
-  const handleDeltaFrame = (d) => {
-    if (!d || typeof d !== "object") return;
-    state.streamRetryCount = 0;
-    state.streamStatus = "live";
+  const requestStreamResync = (topic, { forceSnapshot = false } = {}) => {
+    if (!topic || !consoleWs.isConnected()) return;
+    const nowMs = Date.now();
+    const elapsed = nowMs - state.streamLastResyncAt;
+    state.streamGapPending = true;
+    if (!forceSnapshot && elapsed < STREAM_RESYNC_MIN_INTERVAL_MS) {
+      state.streamResyncPendingForce = state.streamResyncPendingForce || forceSnapshot;
+      if (!state.streamResyncTimer) {
+        const delay = Math.max(10, STREAM_RESYNC_MIN_INTERVAL_MS - elapsed);
+        state.streamResyncTimer = setTimeout(() => {
+          state.streamResyncTimer = null;
+          if (state.streamStatus === "closed" || state.streamSessionSeq !== sessionSeq) return;
+          if (!state.streamGapPending && !state.streamNeedsAuthoritativeSnapshot) return;
+          const pendingForce =
+            state.streamResyncPendingForce || state.streamNeedsAuthoritativeSnapshot;
+          state.streamResyncPendingForce = false;
+          requestStreamResync(topic, { forceSnapshot: pendingForce });
+        }, delay);
+      }
+      return;
+    }
+    if (state.streamResyncTimer) {
+      clearTimeout(state.streamResyncTimer);
+      state.streamResyncTimer = null;
+    }
+    const effectiveForce = forceSnapshot || state.streamResyncPendingForce;
+    state.streamResyncPendingForce = false;
+    state.streamLastResyncAt = nowMs;
+    consoleWs.requestResync(topic, {
+      taskId,
+      afterSeq: effectiveForce ? 0 : state.streamLastSeq,
+      ...(effectiveForce ? { forceSnapshot: true } : {}),
+    });
+  };
+
+  const applyDeltaPayload = (d) => {
     if (d.kind === "text" && typeof d.text === "string") {
       const merged = appendTurnDelimitedText(
         state.streamText,
@@ -2011,7 +2413,86 @@ function attachTaskStream(
     ) {
       applyStreamDeltaEvent(d);
     }
+  };
+
+  const handleDeltaFrame = (d, seq = 0, { fromReplay = false, topic = `task:${taskId}` } = {}) => {
+    if (!d || typeof d !== "object") return;
+    if (typeof seq === "number" && Number.isFinite(seq) && seq > 0) {
+      if (seq <= state.streamLastSeq) return;
+      if (!fromReplay) {
+        if (state.streamNeedsAuthoritativeSnapshot) {
+          requestStreamResync(topic, { forceSnapshot: true });
+          return;
+        }
+        if (state.streamGapPending || (state.streamLastSeq > 0 && seq > state.streamLastSeq + 1)) {
+          requestStreamResync(topic);
+          return;
+        }
+      }
+      state.streamLastSeq = seq;
+    }
+    state.streamRetryCount = 0;
+    state.streamStatus = "live";
+    applyDeltaPayload(d);
     scheduleStreamPatch();
+  };
+
+  const applyReplay = (replay) => {
+    if (!replay || typeof replay !== "object") return;
+    if (replay.mode === "replay" && Array.isArray(replay.events)) {
+      if (state.streamNeedsAuthoritativeSnapshot) {
+        // Switching from SSE -> WS with a full replay starting at seq=1: replace buffer cleanly.
+        const firstSeq = replay.events[0]?.seq ?? 0;
+        if (firstSeq <= 1) {
+          state.streamText = "";
+          state.streamTextMessageId = "";
+          state.streamReasoning = "";
+          state.streamReasoningMessageId = "";
+          state.streamSteps = [];
+          state.streamLastSeq = 0;
+          state.streamNeedsAuthoritativeSnapshot = false;
+        } else {
+          requestStreamResync(`task:${taskId}`, { forceSnapshot: true });
+          return;
+        }
+      }
+      for (const item of replay.events) {
+        if (item?.delta) handleDeltaFrame(item.delta, item.seq, { fromReplay: true });
+      }
+      if (typeof replay.lastSeq === "number" && replay.lastSeq > state.streamLastSeq) {
+        state.streamLastSeq = replay.lastSeq;
+      }
+      state.streamGapPending = false;
+      state.streamResyncPendingForce = false;
+      if (state.streamResyncTimer) {
+        clearTimeout(state.streamResyncTimer);
+        state.streamResyncTimer = null;
+      }
+      return;
+    }
+    if (replay.mode === "snapshot" && replay.snapshot) {
+      const snap = replay.snapshot;
+      const snapSeq = Number(snap.lastSeq || replay.lastSeq || 0);
+      const forceApply =
+        state.streamNeedsAuthoritativeSnapshot ||
+        state.streamGapPending ||
+        state.streamLastSeq === 0;
+      if (!forceApply && snapSeq > 0 && snapSeq <= state.streamLastSeq) return;
+      state.streamText = snap.textTail ? String(snap.textTail) : "";
+      state.streamTextMessageId = snap.textMessageId ? String(snap.textMessageId) : "";
+      state.streamReasoning = snap.reasoningTail ? String(snap.reasoningTail) : "";
+      state.streamSteps = Array.isArray(snap.steps) ? snap.steps.map((st) => ({ ...st })) : [];
+      state.streamTruncatedLeading = Boolean(snap.truncatedLeading);
+      if (snapSeq > 0) state.streamLastSeq = snapSeq;
+      state.streamGapPending = false;
+      state.streamNeedsAuthoritativeSnapshot = false;
+      state.streamResyncPendingForce = false;
+      if (state.streamResyncTimer) {
+        clearTimeout(state.streamResyncTimer);
+        state.streamResyncTimer = null;
+      }
+      scheduleStreamPatch();
+    }
   };
 
   const attachEventSource = () => {
@@ -2028,8 +2509,32 @@ function attachTaskStream(
       void reconcileTaskAfterStreamClose(taskId, onTerminal, state.streamSessionSeq);
       return;
     }
+    state.streamTransport = "sse";
     const es = api.openTaskStream(taskId);
     state.eventSource = es;
+
+    // Keep watching WS recovery while SSE is active so healthy SSE immediately hands off back to
+    // WS with an authoritative snapshot instead of running dual consumers or duplicating text.
+    if (!state.wsStatusUnsub) {
+      state.wsStatusUnsub = consoleWs.onStatusChange((status) => {
+        if (state.streamStatus === "closed" || state.streamSessionSeq !== sessionSeq) return;
+        if (status === "connected" && state.eventSource) {
+          try {
+            state.eventSource.close();
+          } catch {
+            // ignore
+          }
+          state.eventSource = null;
+          if (state.wsStatusUnsub) {
+            state.wsStatusUnsub();
+            state.wsStatusUnsub = null;
+          }
+          state.streamNeedsAuthoritativeSnapshot = true;
+          state.streamLastSeq = 0;
+          attachWsTaskStream();
+        }
+      });
+    }
 
     es.onopen = () => {
       if (state.eventSource !== es || state.streamSessionSeq !== sessionSeq) return;
@@ -2090,13 +2595,19 @@ function attachTaskStream(
         return;
       }
       if (consoleWs.isConnected()) {
-        // Shared WS is back while SSE is retrying: switch back cleanly to WS (server sends task snapshot).
+        // Shared WS is back while SSE is retrying: switch back cleanly to WS with authoritative snapshot.
         try {
           es.close();
         } catch {
           // ignore
         }
         state.eventSource = null;
+        if (state.wsStatusUnsub) {
+          state.wsStatusUnsub();
+          state.wsStatusUnsub = null;
+        }
+        state.streamNeedsAuthoritativeSnapshot = true;
+        state.streamLastSeq = 0;
         attachWsTaskStream();
         return;
       }
@@ -2113,15 +2624,31 @@ function attachTaskStream(
     ) {
       return;
     }
+    state.streamTransport = "ws";
     const topic = `task:${taskId}`;
-    state.wsTaskUnsub = consoleWs.subscribe(topic, (ev) => {
-      if (state.streamStatus === "closed" || state.streamSessionSeq !== sessionSeq) return;
-      if (ev?.kind === "task" && ev.task) {
-        handleTaskFrame(ev.task);
-      } else if (ev?.kind === "delta" && ev.delta) {
-        handleDeltaFrame(ev.delta);
-      }
-    });
+    state.wsTaskUnsub = consoleWs.subscribe(
+      topic,
+      (ev) => {
+        if (state.streamStatus === "closed" || state.streamSessionSeq !== sessionSeq) return;
+        if (ev?.kind === "task" && ev.task) {
+          handleTaskFrame(ev.task);
+        } else if (ev?.kind === "delta" && ev.delta) {
+          handleDeltaFrame(ev.delta, ev.seq, { topic });
+        } else if (ev?.kind === "stream.replay") {
+          applyReplay(ev);
+        } else if (ev?.kind === "stream.gap") {
+          if (typeof ev.lastSeq !== "number" || ev.lastSeq > state.streamLastSeq) {
+            requestStreamResync(topic);
+          }
+        }
+      },
+      {
+        getCursor: () => {
+          if (state.streamNeedsAuthoritativeSnapshot) return 0;
+          return state.streamBufferTaskId === taskId ? state.streamLastSeq : 0;
+        },
+      },
+    );
     state.wsStatusUnsub = consoleWs.onStatusChange((status) => {
       if (state.streamStatus === "closed" || state.streamSessionSeq !== sessionSeq) return;
       if (status !== "connected") {
@@ -2172,7 +2699,30 @@ export function applyTaskUpdateFromWs(task) {
     }
   }
   if (state.activeTask?.taskId === task.taskId) {
-    applyActiveTaskFrame(task);
+    const isTerminal = task.finishedAt != null || TERMINAL_STATUSES.has(task.status);
+    // If a dedicated task:* WS stream currently has a pending gap/resync in flight, defer global
+    // terminal close briefly so the in-flight stream.replay can settle before tearing down WS.
+    if (
+      isTerminal &&
+      state.streamTaskId === task.taskId &&
+      state.wsTaskUnsub &&
+      (state.streamGapPending || state.streamResyncTimer)
+    ) {
+      if (!state.streamGlobalTerminalTimer) {
+        const expectedSession = state.streamSessionSeq;
+        state.streamGlobalTerminalTimer = setTimeout(() => {
+          state.streamGlobalTerminalTimer = null;
+          if (
+            state.streamSessionSeq === expectedSession &&
+            state.activeTask?.taskId === task.taskId
+          ) {
+            applyActiveTaskFrame(task);
+          }
+        }, 250);
+      }
+    } else {
+      applyActiveTaskFrame(task);
+    }
   }
   if (
     updatedInPlace &&
@@ -2361,21 +2911,964 @@ function parseConversationPage(res) {
     typeof res?.startIndex === "number" && Number.isFinite(res.startIndex)
       ? Math.max(0, Math.floor(res.startIndex))
       : Math.max(0, totalMessages - messages.length);
+  const endIndex =
+    typeof res?.endIndex === "number" && Number.isFinite(res.endIndex)
+      ? Math.max(startIndex, Math.floor(res.endIndex))
+      : startIndex + messages.length;
   const rawHasMore = typeof res?.hasMore === "boolean" ? res.hasMore : startIndex > 0;
   const candidateBefore =
     typeof res?.nextBeforeIndex === "number" && Number.isFinite(res.nextBeforeIndex)
       ? Math.max(0, Math.floor(res.nextBeforeIndex))
       : startIndex;
   const hasMore = Boolean(rawHasMore && candidateBefore > 0);
+  const rawHasNewer = typeof res?.hasNewer === "boolean" ? res.hasNewer : endIndex < totalMessages;
+  const candidateAfter =
+    typeof res?.nextAfterIndex === "number" && Number.isFinite(res.nextAfterIndex)
+      ? Math.max(0, Math.floor(res.nextAfterIndex))
+      : endIndex;
+  const hasNewer = Boolean(rawHasNewer && candidateAfter < totalMessages);
+  const revision =
+    typeof conv?.revision === "number" && Number.isFinite(conv.revision)
+      ? Math.max(0, Math.floor(conv.revision))
+      : 0;
+  const activeStartSeq =
+    typeof conv?.activeStartSeq === "number" && Number.isFinite(conv.activeStartSeq)
+      ? Math.max(0, Math.floor(conv.activeStartSeq))
+      : 0;
   return {
     conv,
     messages,
     totalMessages,
     startIndex,
+    endIndex,
     nextBeforeIndex: hasMore ? candidateBefore : null,
+    nextAfterIndex: hasNewer ? candidateAfter : null,
     hasMore,
+    hasNewer,
+    revision,
+    activeStartSeq,
+    mode: res?.mode === "summary" ? "summary" : "full",
+    filter: res?.filter === "errors" || res?.filter === "compactions" ? res.filter : "all",
     truncated: Boolean(res?.truncated),
   };
+}
+
+function hasMessageMutatedInPlace(prev, next) {
+  if (!prev || !next) return false;
+  if (Number(next.updatedAt || 0) > Number(prev.updatedAt || 0)) return true;
+  if (String(prev.status || "") !== String(next.status || "")) return true;
+  if (String(prev.runOutcome || "") !== String(next.runOutcome || "")) return true;
+  if (String(prev.content || "") !== String(next.content || "")) return true;
+  if (Number(prev.contentLength || 0) !== Number(next.contentLength || 0)) return true;
+  if (Boolean(prev.contentTruncated) !== Boolean(next.contentTruncated)) return true;
+  if (String(prev.error || prev.traceError || "") !== String(next.error || next.traceError || "")) {
+    return true;
+  }
+  return false;
+}
+
+function dedupeAppendMessages(currentMessages, newerMessages, { allowInPlaceUpdate = false } = {}) {
+  const existingIdxById = new Map();
+  const existingIdxByIndex = new Map();
+  const existingKeys = new Set();
+  const merged = [...currentMessages];
+  for (let i = 0; i < merged.length; i += 1) {
+    const item = merged[i];
+    const id = item?.id ? String(item.id) : "";
+    if (id) {
+      existingIdxById.set(id, i);
+    } else if (typeof item?.index === "number") {
+      existingIdxByIndex.set(item.index, i);
+    } else {
+      const k = getHistoryMessageKey(item);
+      if (k) existingKeys.add(k);
+    }
+  }
+  const incoming = [];
+  let updatedCount = 0;
+  const seenIncoming = new Set();
+  for (const msg of newerMessages) {
+    if (!msg || typeof msg !== "object") continue;
+    const id = msg.id ? String(msg.id) : "";
+    if (id) {
+      if (existingIdxById.has(id)) {
+        if (allowInPlaceUpdate) {
+          const prevIdx = existingIdxById.get(id);
+          if (hasMessageMutatedInPlace(merged[prevIdx], msg)) {
+            merged[prevIdx] = msg;
+            state.chatHydratedMessages.delete(id);
+            updatedCount += 1;
+          }
+        }
+        continue;
+      }
+      if (seenIncoming.has(`id:${id}`)) continue;
+      seenIncoming.add(`id:${id}`);
+      existingIdxById.set(id, merged.length);
+    } else if (typeof msg.index === "number") {
+      if (existingIdxByIndex.has(msg.index)) {
+        if (allowInPlaceUpdate) {
+          const prevIdx = existingIdxByIndex.get(msg.index);
+          if (hasMessageMutatedInPlace(merged[prevIdx], msg)) {
+            merged[prevIdx] = msg;
+            updatedCount += 1;
+          }
+        }
+        continue;
+      }
+      if (seenIncoming.has(`idx:${msg.index}`)) continue;
+      seenIncoming.add(`idx:${msg.index}`);
+      existingIdxByIndex.set(msg.index, merged.length);
+    } else {
+      const k = getHistoryMessageKey(msg);
+      if (k && (existingKeys.has(k) || seenIncoming.has(`key:${k}`))) continue;
+      if (k) {
+        seenIncoming.add(`key:${k}`);
+        existingKeys.add(k);
+      }
+    }
+    incoming.push(msg);
+    merged.push(msg);
+  }
+  return {
+    incoming,
+    updatedCount,
+    merged,
+  };
+}
+
+function enforceChatSlidingWindow() {
+  if (!state.chatFollowTail || state.chatHasNewer || state.chatFilter !== "all") return;
+  if (state.chatMessages.length <= CHAT_MAX_DOM_MESSAGES) return;
+  const overflow = state.chatMessages.length - CHAT_MAX_DOM_MESSAGES;
+  state.chatMessages = state.chatMessages.slice(overflow);
+  const firstIdx =
+    typeof state.chatMessages[0]?.index === "number"
+      ? state.chatMessages[0].index
+      : state.chatStartIndex + overflow;
+  state.chatStartIndex = Math.max(state.chatStartIndex, firstIdx);
+  if (state.chatStartIndex > 0) {
+    state.chatHasMore = true;
+    state.chatNextBeforeIndex = state.chatStartIndex;
+  }
+}
+
+function cacheHydratedMessage(messageId, detail) {
+  if (!messageId || !detail) return;
+  state.chatHydratedMessages.delete(messageId);
+  state.chatHydratedMessages.set(messageId, detail);
+  while (state.chatHydratedMessages.size > CHAT_HYDRATED_CACHE_MAX) {
+    const oldest = state.chatHydratedMessages.keys().next().value;
+    if (oldest === undefined) break;
+    state.chatHydratedMessages.delete(oldest);
+  }
+}
+
+function clearIncrementalSyncTimer() {
+  if (state.chatIncrementalSyncTimer) {
+    clearTimeout(state.chatIncrementalSyncTimer);
+    state.chatIncrementalSyncTimer = null;
+  }
+}
+
+export function closeConvLiveChannel() {
+  clearIncrementalSyncTimer();
+  if (state.convLiveDockClock) {
+    clearInterval(state.convLiveDockClock);
+    state.convLiveDockClock = null;
+  }
+  if (state.convLiveUnsub) {
+    try {
+      state.convLiveUnsub();
+    } catch {
+      // ignore
+    }
+    state.convLiveUnsub = null;
+  }
+  state.convLiveTopic = "";
+  state.convLiveClientId = "";
+  state.convLiveConvId = "";
+  state.convLiveRun = null;
+}
+
+export function getConvLiveState() {
+  return {
+    topic: state.convLiveTopic,
+    clientId: state.convLiveClientId,
+    convId: state.convLiveConvId,
+    liveRun: state.convLiveRun,
+    followTail: state.chatFollowTail,
+    unreadNewCount: state.chatUnreadNewCount,
+    streamLastSeq: state.streamLastSeq,
+    streamTruncatedLeading: state.streamTruncatedLeading,
+  };
+}
+
+function ensureConvLiveDockClock() {
+  const hasRunningNative =
+    Boolean(state.convLiveRun && state.convLiveRun.status === "running") &&
+    !(state.activeTask && isTaskActive(state.activeTask));
+  if (hasRunningNative) {
+    if (!state.convLiveDockClock) {
+      state.convLiveDockClock = setInterval(() => {
+        if (state.convLiveRun?.status === "running") {
+          patchLiveDockDom();
+        } else if (state.convLiveDockClock) {
+          clearInterval(state.convLiveDockClock);
+          state.convLiveDockClock = null;
+        }
+      }, 1000);
+    }
+  } else if (state.convLiveDockClock) {
+    clearInterval(state.convLiveDockClock);
+    state.convLiveDockClock = null;
+  }
+}
+
+function applyConvStreamReplay(taskId, replay) {
+  if (!replay || typeof replay !== "object") return;
+  if (state.streamBufferTaskId !== taskId) {
+    clearRemoteStreamBuffer();
+    state.streamBufferTaskId = taskId;
+    state.streamStartedAt = Date.now();
+  }
+  if (replay.mode === "replay" && Array.isArray(replay.events)) {
+    if (state.streamNeedsAuthoritativeSnapshot) {
+      const firstSeq = replay.events[0]?.seq ?? 0;
+      if (firstSeq <= 1) {
+        state.streamText = "";
+        state.streamTextMessageId = "";
+        state.streamReasoning = "";
+        state.streamReasoningMessageId = "";
+        state.streamSteps = [];
+        state.streamLastSeq = 0;
+        state.streamNeedsAuthoritativeSnapshot = false;
+      } else if (state.convLiveTopic) {
+        consoleWs.requestResync(state.convLiveTopic, { taskId, forceSnapshot: true });
+        return;
+      }
+    }
+    for (const item of replay.events) {
+      if (!item?.delta) continue;
+      if (typeof item.seq === "number" && item.seq > 0) {
+        if (item.seq <= state.streamLastSeq) continue;
+        state.streamLastSeq = item.seq;
+      }
+      if (item.delta.kind === "text" && typeof item.delta.text === "string") {
+        const merged = appendTurnDelimitedText(
+          state.streamText,
+          state.streamTextMessageId,
+          item.delta.text,
+          item.delta.detail && typeof item.delta.detail === "object"
+            ? item.delta.detail.messageId
+            : "",
+        );
+        state.streamText = merged.text;
+        state.streamTextMessageId = merged.messageId;
+      } else {
+        applyStreamDeltaEvent(item.delta);
+      }
+    }
+    if (typeof replay.lastSeq === "number" && replay.lastSeq > state.streamLastSeq) {
+      state.streamLastSeq = replay.lastSeq;
+    }
+    state.streamGapPending = false;
+    return;
+  }
+  if (replay.mode === "snapshot" && replay.snapshot) {
+    const snap = replay.snapshot;
+    const snapSeq = Number(snap.lastSeq || replay.lastSeq || 0);
+    const forceApply =
+      state.streamNeedsAuthoritativeSnapshot || state.streamGapPending || state.streamLastSeq === 0;
+    if (!forceApply && snapSeq > 0 && snapSeq <= state.streamLastSeq) return;
+    state.streamText = snap.textTail ? String(snap.textTail) : "";
+    state.streamTextMessageId = snap.textMessageId ? String(snap.textMessageId) : "";
+    state.streamReasoning = snap.reasoningTail ? String(snap.reasoningTail) : "";
+    state.streamSteps = Array.isArray(snap.steps) ? snap.steps.map((st) => ({ ...st })) : [];
+    state.streamTruncatedLeading = Boolean(snap.truncatedLeading);
+    if (snapSeq > 0) state.streamLastSeq = snapSeq;
+    state.streamGapPending = false;
+    state.streamNeedsAuthoritativeSnapshot = false;
+  }
+}
+
+function adoptObservedActiveTask(task, clientId, convId, replay = null) {
+  if (!shouldAdoptObservedTask(state.activeTask, task)) return;
+  const isDifferentTask = state.activeTask?.taskId !== task.taskId;
+  if (isDifferentTask) {
+    if (state.activeTask && state.activeTask.taskId !== task.taskId) {
+      flushActiveTaskToLocalTurns(state.activeTask, clientId, convId);
+    }
+    // Always close the previous task's stream BEFORE resetting buffers and adopting the new task.
+    closeRemoteStream();
+    clearRemoteStreamBuffer();
+    state.activeTask = task;
+    state.streamBufferTaskId = task.taskId;
+    state.streamStartedAt = Number(task.createdAt || Date.now());
+    state.streamStatus = "live";
+  } else if (!isStaleTaskUpdate(state.activeTask, task)) {
+    state.activeTask = task;
+  }
+  // If we were temporarily on SSE and WS just delivered conv.snapshot, close SSE cleanly before applying replay.
+  if (!isDifferentTask && state.streamTransport === "sse" && state.eventSource) {
+    closeRemoteStream();
+    state.streamNeedsAuthoritativeSnapshot = true;
+    state.streamLastSeq = 0;
+  }
+  if (replay) {
+    applyConvStreamReplay(task.taskId, replay);
+  }
+  const liveCtx = state.lastCtx;
+  if (!hasPendingOrActiveRemoteStream(task.taskId)) {
+    attachTaskStream(task.taskId, (doneTask) =>
+      handleActiveTaskTerminal(doneTask, clientId, liveCtx),
+    );
+  }
+  // If user is following the live tail and this is a brand-new third-party task, mount the live bubble;
+  // otherwise keep scroll/viewport untouched and only update the always-pinned Live Run Dock!
+  if (
+    isDifferentTask &&
+    state.chatFollowTail &&
+    !state.chatHasNewer &&
+    state.chatFilter === "all"
+  ) {
+    rerenderIfActive(clientId, "agent");
+  } else {
+    patchLiveDockDom();
+    scheduleStreamPatch();
+  }
+}
+
+function handleConvLiveEvent(ev, clientId, convId) {
+  if (!ev || typeof ev !== "object") return;
+  if (state.selectedClientId !== clientId || getSelectedRemoteConvId() !== convId) return;
+
+  if (ev.kind === "conv.snapshot") {
+    state.convLiveRun = ev.activeLiveRun || null;
+    ensureConvLiveDockClock();
+    if (ev.activeTask && shouldAdoptObservedTask(state.activeTask, ev.activeTask)) {
+      adoptObservedActiveTask(ev.activeTask, clientId, convId, ev.taskStreamReplay || null);
+    } else {
+      patchLiveDockDom();
+    }
+    return;
+  }
+
+  if (ev.kind === "task" && ev.task) {
+    const task = ev.task;
+    upsertTaskInPlace(task);
+    // Keep steer pills synced on the primary turn without hijacking state.activeTask.
+    if (!isPrimaryStreamTask(task)) {
+      for (const turn of state.chatLocalTurns) {
+        if (!Array.isArray(turn.steers)) continue;
+        const steer = turn.steers.find((item) => item.taskId === task.taskId);
+        if (steer) {
+          steer.status = task.status;
+          if (task.error) steer.error = String(task.error);
+        }
+      }
+      patchLiveDockDom();
+      return;
+    }
+    if (isTaskActive(task)) {
+      if (shouldAdoptObservedTask(state.activeTask, task)) {
+        clearIncrementalSyncTimer();
+        adoptObservedActiveTask(task, clientId, convId);
+      } else {
+        patchLiveDockDom();
+      }
+    } else if (state.activeTask?.taskId === task.taskId) {
+      applyActiveTaskFrame(task);
+    } else {
+      // A third-party task finished in this conversation without being attached as state.activeTask.
+      if (state.chatFollowTail && !state.chatHasNewer && state.chatFilter === "all") {
+        scheduleIncrementalHistorySync(clientId, convId, INCREMENTAL_SYNC_DEBOUNCE_MS, {
+          overlapTail: true,
+        });
+      } else {
+        state.chatUnreadNewCount += 1;
+        updateJumpBottomVisibility(state.lastContainer);
+      }
+      patchLiveDockDom();
+    }
+    return;
+  }
+
+  if (ev.kind === "stream.replay" && ev.taskId) {
+    if (!state.activeTask || state.activeTask.taskId !== ev.taskId) return;
+    if (
+      state.streamTransport === "sse" ||
+      (state.wsTaskUnsub && state.streamTaskId === ev.taskId)
+    ) {
+      return;
+    }
+    applyConvStreamReplay(ev.taskId, ev);
+    scheduleStreamPatch();
+    return;
+  }
+
+  if (ev.kind === "stream.gap" && ev.taskId) {
+    if (!state.activeTask || state.activeTask.taskId !== ev.taskId) return;
+    if (
+      state.streamTransport === "sse" ||
+      (state.wsTaskUnsub && state.streamTaskId === ev.taskId)
+    ) {
+      return;
+    }
+    if (typeof ev.lastSeq !== "number" || ev.lastSeq > state.streamLastSeq) {
+      state.streamGapPending = true;
+      consoleWs.requestResync(state.convLiveTopic, {
+        taskId: ev.taskId,
+        afterSeq: state.streamLastSeq,
+      });
+    }
+    return;
+  }
+
+  if (ev.kind === "task.delta" && ev.delta) {
+    if (!state.activeTask || state.activeTask.taskId !== ev.taskId) return;
+    // Never dual-consume deltas when SSE or dedicated `task:<taskId>` WS stream owns activeTask.
+    if (
+      state.streamTransport === "sse" ||
+      (state.wsTaskUnsub && state.streamTaskId === ev.taskId)
+    ) {
+      return;
+    }
+    if (typeof ev.seq === "number" && ev.seq > 0) {
+      if (ev.seq <= state.streamLastSeq) return;
+      if (
+        state.streamNeedsAuthoritativeSnapshot ||
+        state.streamGapPending ||
+        (state.streamLastSeq > 0 && ev.seq > state.streamLastSeq + 1)
+      ) {
+        const nowMs = Date.now();
+        const elapsed = nowMs - state.streamLastResyncAt;
+        const needSnap = Boolean(state.streamNeedsAuthoritativeSnapshot);
+        state.streamGapPending = true;
+        if (elapsed >= STREAM_RESYNC_MIN_INTERVAL_MS || needSnap) {
+          if (state.streamResyncTimer) {
+            clearTimeout(state.streamResyncTimer);
+            state.streamResyncTimer = null;
+          }
+          state.streamLastResyncAt = nowMs;
+          consoleWs.requestResync(state.convLiveTopic, {
+            taskId: ev.taskId,
+            afterSeq: needSnap ? 0 : state.streamLastSeq,
+            ...(needSnap ? { forceSnapshot: true } : {}),
+          });
+        } else if (!state.streamResyncTimer) {
+          const targetTopic = state.convLiveTopic;
+          const targetTaskId = ev.taskId;
+          state.streamResyncTimer = setTimeout(
+            () => {
+              state.streamResyncTimer = null;
+              if (
+                state.convLiveTopic === targetTopic &&
+                state.activeTask?.taskId === targetTaskId &&
+                (state.streamGapPending || state.streamNeedsAuthoritativeSnapshot)
+              ) {
+                state.streamLastResyncAt = Date.now();
+                consoleWs.requestResync(targetTopic, {
+                  taskId: targetTaskId,
+                  afterSeq: state.streamNeedsAuthoritativeSnapshot ? 0 : state.streamLastSeq,
+                  ...(state.streamNeedsAuthoritativeSnapshot ? { forceSnapshot: true } : {}),
+                });
+              }
+            },
+            Math.max(10, STREAM_RESYNC_MIN_INTERVAL_MS - elapsed),
+          );
+        }
+        return;
+      }
+      state.streamLastSeq = ev.seq;
+    }
+    if (ev.delta.kind === "text" && typeof ev.delta.text === "string") {
+      const merged = appendTurnDelimitedText(
+        state.streamText,
+        state.streamTextMessageId,
+        ev.delta.text,
+        ev.delta.detail && typeof ev.delta.detail === "object" ? ev.delta.detail.messageId : "",
+      );
+      state.streamText = merged.text;
+      state.streamTextMessageId = merged.messageId;
+    } else {
+      applyStreamDeltaEvent(ev.delta);
+    }
+    scheduleStreamPatch();
+    return;
+  }
+
+  if (ev.kind === "live_run.updated" && ev.run) {
+    const prevSteps =
+      state.convLiveRun?.runId === ev.run.runId && Array.isArray(state.convLiveRun.steps)
+        ? state.convLiveRun.steps
+        : [];
+    const nextSteps = ev.step ? [...prevSteps, ev.step].slice(-40) : prevSteps;
+    state.convLiveRun = { ...ev.run, steps: nextSteps };
+    ensureConvLiveDockClock();
+    if (ev.run.status !== "running") {
+      if (state.chatFollowTail && !state.chatHasNewer && state.chatFilter === "all") {
+        scheduleIncrementalHistorySync(clientId, convId, INCREMENTAL_SYNC_DEBOUNCE_MS, {
+          overlapTail: true,
+        });
+      } else {
+        state.chatUnreadNewCount += 1;
+        updateJumpBottomVisibility(state.lastContainer);
+      }
+    }
+    patchLiveDockDom();
+    return;
+  }
+
+  if (ev.kind === "live_run.removed") {
+    if (state.convLiveRun?.runId === ev.runId) {
+      state.convLiveRun = null;
+      ensureConvLiveDockClock();
+      if (state.chatFollowTail && !state.chatHasNewer && state.chatFilter === "all") {
+        scheduleIncrementalHistorySync(clientId, convId, INCREMENTAL_SYNC_DEBOUNCE_MS, {
+          overlapTail: true,
+        });
+      } else {
+        state.chatUnreadNewCount += 1;
+        updateJumpBottomVisibility(state.lastContainer);
+      }
+      patchLiveDockDom();
+    }
+  }
+}
+
+function bindConvVisibilityListenerOnce() {
+  if (state.convLiveVisibilityListenerBound) return;
+  if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  state.convLiveVisibilityListenerBound = true;
+  document.addEventListener("visibilitychange", () => {
+    if (!state.lastContainer?.isConnected || state.lastContainer.dataset.view !== "remote") {
+      closeConvLiveChannel();
+      return;
+    }
+    if (document.visibilityState === "hidden") {
+      closeConvLiveChannel();
+      return;
+    }
+    syncConvLiveChannel();
+    const cid = state.selectedClientId;
+    const convId = getSelectedRemoteConvId();
+    if (
+      cid &&
+      convId &&
+      state.chatFollowTail &&
+      !state.chatHasNewer &&
+      state.chatFilter === "all"
+    ) {
+      scheduleIncrementalHistorySync(cid, convId, 150);
+    }
+  });
+}
+
+function syncConvLiveChannel() {
+  bindConvVisibilityListenerOnce();
+  const isRemoteAgentActive =
+    Boolean(state.lastContainer?.isConnected) &&
+    state.lastContainer?.dataset.view === "remote" &&
+    state.subTab === "agent";
+  const isVisible = typeof document === "undefined" || document.visibilityState !== "hidden";
+  const clientId = state.selectedClientId || "";
+  const convId = getSelectedRemoteConvId();
+  if (!isRemoteAgentActive || !isVisible || !clientId || clientId.startsWith("name:") || !convId) {
+    if (state.convLiveUnsub) closeConvLiveChannel();
+    return;
+  }
+  const desiredTopic = makeConvTopic(clientId, convId);
+  if (state.convLiveTopic === desiredTopic && state.convLiveUnsub) {
+    return;
+  }
+  closeConvLiveChannel();
+  state.convLiveTopic = desiredTopic;
+  state.convLiveClientId = clientId;
+  state.convLiveConvId = convId;
+  // Do NOT send a task-agnostic numeric cursor on conv:* subscribe — conv:* always initializes
+  // with an authoritative snapshot so a previous task's seq can never skip a new task's prefix.
+  state.convLiveUnsub = consoleWs.subscribe(desiredTopic, (ev) =>
+    handleConvLiveEvent(ev, clientId, convId),
+  );
+}
+
+function scheduleIncrementalHistorySync(
+  clientId,
+  convId,
+  delayMs = INCREMENTAL_SYNC_DEBOUNCE_MS,
+  { overlapTail = false } = {},
+) {
+  if (!clientId || !convId) return;
+  if (state.chatFilter !== "all" || state.chatHasNewer) return;
+  if (overlapTail) state.chatIncrementalSyncOverlap = true;
+  if (state.chatIncrementalSyncInFlight) {
+    state.chatIncrementalSyncDirty = true;
+    return;
+  }
+  clearIncrementalSyncTimer();
+  state.chatIncrementalSyncTimer = setTimeout(() => {
+    state.chatIncrementalSyncTimer = null;
+    if (
+      !state.lastContainer?.isConnected ||
+      state.lastContainer.dataset.view !== "remote" ||
+      state.selectedClientId !== clientId ||
+      getSelectedRemoteConvId() !== convId
+    ) {
+      return;
+    }
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (state.chatFilter !== "all" || state.chatHasNewer) return;
+    // If another task is already actively streaming on this conversation, defer sync to avoid RPC pressure.
+    if (
+      state.activeTask &&
+      isTaskActive(state.activeTask) &&
+      (!state.activeTask.resolvedConvId || state.activeTask.resolvedConvId === convId)
+    ) {
+      return;
+    }
+    const useOverlap = state.chatIncrementalSyncOverlap;
+    state.chatIncrementalSyncOverlap = false;
+    void loadIncrementalChatHistory(clientId, convId, { overlapTail: useOverlap });
+  }, delayMs);
+}
+
+function subsumeLocalTurnsForView(clientId, convId) {
+  state.chatLocalTurns = state.chatLocalTurns.filter((item) => {
+    if (!doesLocalTurnBelongToView(item, clientId, convId)) return true;
+    const st = normalizeHistoryMsgStatus(item);
+    if (["cancelled", "failed", "uncertain"].includes(st)) {
+      return !isAbnormalTurnSubsumedByHistory(item, state.chatMessages);
+    }
+    return !isCompletedTurnSubsumedByHistory(item, state.chatMessages);
+  });
+}
+
+async function loadIncrementalChatHistory(clientId, convId, { overlapTail = false } = {}) {
+  if (
+    !clientId ||
+    !convId ||
+    state.chatLoading ||
+    state.chatLoadingEarlier ||
+    state.chatLoadingNewer ||
+    state.chatFilter !== "all" ||
+    state.chatHasNewer
+  ) {
+    return;
+  }
+  if (state.chatIncrementalSyncInFlight) {
+    state.chatIncrementalSyncDirty = true;
+    if (overlapTail) state.chatIncrementalSyncOverlap = true;
+    return;
+  }
+  const fresh = getFreshClient(state.lastCtx, clientId);
+  if (!fresh?.online) return;
+  const reqSeq = state.chatReqSeq;
+  state.chatIncrementalSyncInFlight = true;
+  state.chatIncrementalSyncDirty = false;
+  let totalIncomingCount = 0;
+  let totalUpdatedCount = 0;
+  let fellBackToTailReload = false;
+  try {
+    const baseEnd = Math.max(state.chatEndIndex, state.chatStartIndex + state.chatMessages.length);
+    const tailHasMutableMsg = (state.chatMessages || [])
+      .slice(-4)
+      .some((m) =>
+        ["streaming", "running", "pending", "in_progress"].includes(
+          String(m?.status || "").toLowerCase(),
+        ),
+      );
+    const shouldOverlap = Boolean(overlapTail || tailHasMutableMsg) && baseEnd > 0;
+    const overlapSize = shouldOverlap ? Math.min(4, (state.chatMessages || []).length, baseEnd) : 0;
+    let cursor = Math.max(0, baseEnd - overlapSize);
+    let pagesFetched = 0;
+    let stillHasNewer = false;
+    let nextAfter = null;
+
+    while (pagesFetched < MAX_INCREMENTAL_SYNC_PAGES) {
+      const res = await api.getClientConversation(clientId, convId, {
+        limit: CHAT_HISTORY_PAGE_SIZE,
+        afterIndex: cursor,
+        mode: "summary",
+        ...(shouldOverlap && pagesFetched === 0 ? { fresh: true } : {}),
+      });
+      if (
+        reqSeq !== state.chatReqSeq ||
+        state.selectedClientId !== clientId ||
+        state.chatConvId !== convId ||
+        state.chatFilter !== "all"
+      ) {
+        return;
+      }
+      pagesFetched += 1;
+      const page = parseConversationPage(res);
+      // Compatibility guard: if an older extension/mock ignored `afterIndex` and returned an
+      // overlapping slice starting before `afterIndex`, trim the already-loaded prefix.
+      const candidateMessages =
+        page.startIndex < cursor
+          ? page.messages.slice(Math.max(0, cursor - page.startIndex))
+          : page.messages;
+      const filteredNew = candidateMessages.filter(
+        (m) => !(typeof m?.index === "number" && m.index < cursor),
+      );
+      const { incoming, updatedCount, merged } = dedupeAppendMessages(
+        state.chatMessages || [],
+        filteredNew,
+        { allowInPlaceUpdate: shouldOverlap && pagesFetched === 1 },
+      );
+      state.chatTotalMessages = Math.max(
+        state.chatTotalMessages,
+        page.totalMessages,
+        merged.length,
+      );
+      const nextEnd = Math.max(state.chatEndIndex, page.endIndex, cursor + incoming.length);
+      state.chatEndIndex = nextEnd;
+      if (page.revision > state.chatRevision) state.chatRevision = page.revision;
+      if (page.activeStartSeq > 0) state.chatActiveStartSeq = page.activeStartSeq;
+      if (incoming.length > 0 || updatedCount > 0) {
+        state.chatMessages = merged;
+        totalIncomingCount += incoming.length;
+        totalUpdatedCount += updatedCount;
+      }
+      const candidateAfter = page.nextAfterIndex ?? page.endIndex;
+      stillHasNewer = Boolean(
+        page.hasNewer &&
+          typeof candidateAfter === "number" &&
+          candidateAfter < state.chatTotalMessages,
+      );
+      nextAfter = stillHasNewer ? candidateAfter : null;
+
+      if (!stillHasNewer || typeof candidateAfter !== "number" || candidateAfter <= cursor) {
+        break;
+      }
+      cursor = candidateAfter;
+    }
+
+    if (stillHasNewer) {
+      if (state.chatFollowTail) {
+        // Subsume local turns already visible in the fetched pages BEFORE tail reload discards them!
+        subsumeLocalTurnsForView(clientId, convId);
+        // Too far behind (> MAX_INCREMENTAL_SYNC_PAGES pages): jump cleanly to latest tail page.
+        fellBackToTailReload = true;
+        state.chatIncrementalSyncInFlight = false;
+        await loadChatHistory(clientId, convId, () => rerenderIfActive(clientId, "agent"), {
+          preserveFilter: true,
+        });
+        return;
+      }
+      state.chatHasNewer = true;
+      state.chatNextAfterIndex = nextAfter;
+      state.chatUnreadNewCount = Math.max(
+        state.chatUnreadNewCount,
+        Math.max(0, state.chatTotalMessages - state.chatEndIndex),
+      );
+      updateJumpBottomVisibility(state.lastContainer);
+      return;
+    }
+
+    state.chatHasNewer = false;
+    state.chatNextAfterIndex = null;
+    const totalChangedCount = totalIncomingCount + totalUpdatedCount;
+
+    if (state.chatFollowTail) {
+      // Subsume completed/abnormal local turns BEFORE enforcing the 80-message sliding window!
+      subsumeLocalTurnsForView(clientId, convId);
+      enforceChatSlidingWindow();
+      state.chatUnreadNewCount = 0;
+      if (
+        totalChangedCount > 0 &&
+        state.activeTask &&
+        !isTaskActive(state.activeTask) &&
+        state.activeTask.status === "completed"
+      ) {
+        state.activeTask = null;
+      }
+      if (totalChangedCount > 0) {
+        rerenderIfActive(clientId, "agent");
+      } else {
+        updateJumpBottomVisibility(state.lastContainer);
+      }
+    } else if (totalIncomingCount > 0) {
+      state.chatUnreadNewCount += totalIncomingCount;
+      updateJumpBottomVisibility(state.lastContainer);
+    } else if (totalUpdatedCount > 0) {
+      rerenderIfActive(clientId, "agent");
+    }
+  } catch {
+    // Non-fatal: incremental catch-up will retry on next terminal event or manual refresh.
+  } finally {
+    if (!fellBackToTailReload) {
+      state.chatIncrementalSyncInFlight = false;
+    }
+    if (
+      state.chatIncrementalSyncDirty &&
+      state.selectedClientId === clientId &&
+      state.chatConvId === convId &&
+      state.chatFilter === "all" &&
+      !state.chatHasNewer
+    ) {
+      const nextOverlap = state.chatIncrementalSyncOverlap;
+      state.chatIncrementalSyncDirty = false;
+      state.chatIncrementalSyncOverlap = false;
+      scheduleIncrementalHistorySync(clientId, convId, 150, { overlapTail: nextOverlap });
+    }
+  }
+}
+
+function enforceBidirectionalWindow(direction) {
+  if (state.chatMessages.length <= CHAT_MAX_WINDOW_MESSAGES) return;
+  const overflow = state.chatMessages.length - CHAT_MAX_WINDOW_MESSAGES;
+  if (direction === "prepend") {
+    // Trimming tail while scrolling up into older history.
+    state.chatMessages = state.chatMessages.slice(0, CHAT_MAX_WINDOW_MESSAGES);
+    const lastMsg = state.chatMessages[state.chatMessages.length - 1];
+    const nextEnd =
+      typeof lastMsg?.index === "number"
+        ? lastMsg.index + 1
+        : Math.max(state.chatStartIndex + state.chatMessages.length, state.chatEndIndex - overflow);
+    state.chatEndIndex = nextEnd;
+    if (state.chatEndIndex < state.chatTotalMessages) {
+      state.chatHasNewer = true;
+      state.chatNextAfterIndex = state.chatEndIndex;
+    }
+  } else {
+    // Trimming head while scrolling forward into newer history.
+    state.chatMessages = state.chatMessages.slice(overflow);
+    const firstMsg = state.chatMessages[0];
+    const nextStart =
+      typeof firstMsg?.index === "number" ? firstMsg.index : state.chatStartIndex + overflow;
+    state.chatStartIndex = Math.max(state.chatStartIndex, nextStart);
+    if (state.chatStartIndex > 0) {
+      state.chatHasMore = true;
+      state.chatNextBeforeIndex = state.chatStartIndex;
+    }
+  }
+}
+
+async function loadNewerChatHistory(clientId, convId, onDone) {
+  if (
+    !clientId ||
+    !convId ||
+    state.chatLoading ||
+    state.chatLoadingEarlier ||
+    state.chatLoadingNewer
+  ) {
+    return;
+  }
+  const requestedAfter = state.chatNextAfterIndex ?? state.chatEndIndex;
+  if (!state.chatHasNewer || typeof requestedAfter !== "number") return;
+  const baseReqSeq = state.chatReqSeq;
+  const expectedEndIndex = state.chatEndIndex;
+  state.chatLoadingNewer = true;
+  onDone?.({ phase: "start", ok: false });
+  let loaded = false;
+  try {
+    const res = await api.getClientConversation(clientId, convId, {
+      limit: CHAT_HISTORY_PAGE_SIZE,
+      afterIndex: requestedAfter,
+      mode: "summary",
+    });
+    if (
+      baseReqSeq !== state.chatReqSeq ||
+      state.selectedClientId !== clientId ||
+      state.chatConvId !== convId ||
+      state.chatEndIndex !== expectedEndIndex
+    ) {
+      return;
+    }
+    const page = parseConversationPage(res);
+    const { merged } = dedupeAppendMessages(state.chatMessages || [], page.messages);
+    state.chatMessages = merged;
+    state.chatTotalMessages = Math.max(state.chatTotalMessages, page.totalMessages, merged.length);
+    state.chatEndIndex = Math.max(state.chatEndIndex, page.endIndex);
+    enforceBidirectionalWindow("append");
+    state.chatHasNewer = Boolean(page.hasNewer && state.chatEndIndex < state.chatTotalMessages);
+    state.chatNextAfterIndex = state.chatHasNewer
+      ? (page.nextAfterIndex ?? state.chatEndIndex)
+      : null;
+    if (page.revision > state.chatRevision) state.chatRevision = page.revision;
+    if (page.activeStartSeq > 0) state.chatActiveStartSeq = page.activeStartSeq;
+    if (!state.chatHasNewer) {
+      state.chatFollowTail = true;
+      state.chatFollowPausedByUser = false;
+      state.chatUnreadNewCount = 0;
+    }
+    loaded = true;
+  } catch (err) {
+    if (err?.status !== 401)
+      showToast(String(err?.message || t("remote.chatHistoryLoadError")), "error");
+  } finally {
+    state.chatLoadingNewer = false;
+    onDone?.({ phase: "end", ok: loaded });
+  }
+}
+
+async function expandSummaryMessage(clientId, convId, messageId, container) {
+  if (!clientId || !convId || !messageId) return;
+  if (state.chatHydratingMessageIds.has(messageId)) return;
+  if (state.chatHydratedMessages.has(messageId)) {
+    rerenderIfActive(clientId, "agent");
+    return;
+  }
+  state.chatHydratingMessageIds.add(messageId);
+  const btn = container?.querySelector(`[data-expand-msg-id="${CSS.escape(messageId)}"]`);
+  if (btn) setButtonBusy(btn, true);
+  try {
+    const res = await api.getClientConversationMessage(clientId, convId, messageId);
+    if (state.selectedClientId !== clientId || state.chatConvId !== convId) return;
+    if (res?.message) {
+      const hydratedMsg = res.truncated ? { ...res.message, detailTruncated: true } : res.message;
+      cacheHydratedMessage(messageId, {
+        message: hydratedMsg,
+        toolResults: Array.isArray(res.toolResults) ? res.toolResults : [],
+        truncated: Boolean(res.truncated),
+      });
+      // Patch ONLY the target bubble in place (O(1) DOM update without scrolling!).
+      const existingBubble = container?.querySelector(
+        `[data-chat-msg-id="${CSS.escape(messageId)}"]`,
+      );
+      if (existingBubble && existingBubble.parentElement) {
+        const toolMap = new Map();
+        for (const tr of Array.isArray(res.toolResults) ? res.toolResults : []) {
+          const cid = String(tr?.toolCallId || tr?.toolResult?.toolCallId || tr?.id || "");
+          if (cid) toolMap.set(cid, tr);
+        }
+        const wrapper = document.createElement("div");
+        wrapper.innerHTML = renderChatMessageBubble(hydratedMsg, toolMap);
+        const nextBubble = wrapper.firstElementChild;
+        if (nextBubble) {
+          existingBubble.replaceWith(nextBubble);
+          bindMarkdownCopyButtons(nextBubble, safeCopy);
+          nextBubble.querySelectorAll("[data-chat-copy]").forEach((copyBtn) => {
+            copyBtn.addEventListener("click", async () => {
+              await safeCopy(copyBtn.getAttribute("data-chat-copy") || "", copyBtn);
+            });
+          });
+          nextBubble.querySelectorAll("[data-toggle-compaction-id]").forEach((toggleBtn) => {
+            toggleBtn.addEventListener("click", () => {
+              const cid = toggleBtn.getAttribute("data-toggle-compaction-id") || "";
+              if (!cid) return;
+              if (state.chatExpandedCompactionIds.has(cid)) {
+                state.chatExpandedCompactionIds.delete(cid);
+              } else {
+                state.chatExpandedCompactionIds.add(cid);
+              }
+              rerenderIfActive(clientId, "agent");
+            });
+          });
+          return;
+        }
+      }
+      rerenderIfActive(clientId, "agent");
+    }
+  } catch (err) {
+    if (err?.status !== 401) {
+      showToast(String(err?.message || t("remote.summaryLoadFailed")), "error");
+    }
+  } finally {
+    state.chatHydratingMessageIds.delete(messageId);
+    if (btn?.isConnected) setButtonBusy(btn, false);
+  }
 }
 
 function dedupePrependMessages(olderMessages, currentMessages) {
@@ -2706,52 +4199,28 @@ function dispatchQueuedFollowUp(clientId, convId, itemId, mode, ctx, triggerBtn 
 }
 
 function handleActiveTaskTerminal(task, clientId, ctx) {
-  void loadTasks(() => patchActiveRecentTasks());
+  scheduleTasksRefreshFromWs();
   const liveCtx = state.lastCtx || ctx;
-  void (liveCtx?.refreshSilently ? liveCtx.refreshSilently() : liveCtx?.refreshAll?.());
   if (!task || !doesTaskBelongToClient(task, state.selectedClientId)) return;
 
   syncActiveTaskToChat(task);
-  const finishedTaskId = task.taskId;
   const activeConvId = String(task.resolvedConvId || getSelectedRemoteConvId() || "").trim();
   const q = state.queueBySession.get(sessionQueueKey(clientId, activeConvId));
 
   if (task.status === "completed") {
     const fresh = getFreshClient(liveCtx, clientId);
     if (fresh?.online && activeConvId) {
-      const preLoadBaseline = captureHistoryBaseline(activeConvId);
-      void loadChatHistory(clientId, activeConvId, (evt) => {
-        if (evt?.phase === "end" && evt.ok && state.chatMessages.length > 0) {
-          const doneIdx = state.chatLocalTurns.findIndex((item) => item.taskId === finishedTaskId);
-          const doneTurn = doneIdx >= 0 ? state.chatLocalTurns[doneIdx] : null;
-          const turnToMatch = doneTurn || {
-            taskId: finishedTaskId,
-            prompt: String(task.input?.text || "").trim(),
-            reply: getStreamReplyOnlyText(task),
-            status: task.status,
-            createdAt: task.createdAt || 0,
-            ...preLoadBaseline,
-          };
-          const doneSubsumed = isCompletedTurnSubsumedByHistory(turnToMatch, state.chatMessages);
-          if (doneSubsumed) {
-            if (doneIdx >= 0) {
-              state.chatLocalTurns = state.chatLocalTurns.filter((item, idx) => {
-                if (idx > doneIdx) return true;
-                if (idx === doneIdx) return false;
-                const st = normalizeHistoryMsgStatus(item);
-                if (["cancelled", "failed", "uncertain"].includes(st)) {
-                  return !isAbnormalTurnSubsumedByHistory(item, state.chatMessages);
-                }
-                return !isCompletedTurnSubsumedByHistory(item, state.chatMessages);
-              });
-            }
-            if (state.activeTask?.taskId === finishedTaskId) {
-              state.activeTask = null;
-            }
-          }
-        }
+      if (state.chatFollowTail && !state.chatHasNewer && state.chatFilter === "all") {
+        // Zero-storm convergence: keep the already-received local turn visible immediately and
+        // coalesce a lightweight `afterIndex` incremental sync (with tail overlap for in-place updates).
+        scheduleIncrementalHistorySync(clientId, activeConvId, 0, { overlapTail: true });
         rerenderIfActive(clientId, "agent");
-      });
+      } else {
+        // User is reading older history: never hijack scroll or hammer the extension SW.
+        state.chatUnreadNewCount += 1;
+        updateJumpBottomVisibility(state.lastContainer);
+        patchLiveDockDom();
+      }
     } else {
       rerenderIfActive(clientId, "agent");
     }
@@ -2786,7 +4255,24 @@ function handleActiveTaskTerminal(task, clientId, ctx) {
     if (q && q.items.length > 0) {
       q.paused = true;
     }
-    rerenderIfActive(clientId, "agent");
+    const fresh = getFreshClient(liveCtx, clientId);
+    if (
+      fresh?.online &&
+      activeConvId &&
+      state.chatFollowTail &&
+      !state.chatHasNewer &&
+      state.chatFilter === "all"
+    ) {
+      // Converge any in-place streaming message persisted in history on failed/cancelled terminal!
+      scheduleIncrementalHistorySync(clientId, activeConvId, 0, { overlapTail: true });
+    }
+    if (!state.chatFollowTail) {
+      state.chatUnreadNewCount += 1;
+      updateJumpBottomVisibility(state.lastContainer);
+      patchLiveDockDom();
+    } else {
+      rerenderIfActive(clientId, "agent");
+    }
   }
 }
 
@@ -3065,22 +4551,49 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
   }
 }
 
-async function loadChatHistory(clientId, convId, onDone) {
+async function loadChatHistory(clientId, convId, onDone, opts = {}) {
   if (!clientId || !convId) return;
   const reqId = ++state.chatReqSeq;
   state.chatEarlierReqSeq += 1;
+  clearIncrementalSyncTimer();
+  const convChanged = state.chatConvId !== convId;
   state.chatConvId = convId;
+  const nextFilter =
+    opts.filter === "errors" || opts.filter === "compactions" || opts.filter === "all"
+      ? opts.filter
+      : opts.preserveFilter
+        ? state.chatFilter
+        : "all";
+  state.chatFilter = nextFilter;
+  if (convChanged || opts.fresh) {
+    state.chatHydratedMessages.clear();
+    state.chatHydratingMessageIds.clear();
+    state.chatExpandedCompactionIds.clear();
+  }
   state.chatLoading = true;
   state.chatLoadingEarlier = false;
+  state.chatLoadingNewer = false;
   state.chatHistoryError = null;
   state.chatEarlierError = null;
   state.chatShowAllHistory = false;
   state.chatPrependAnchor = null;
+  const isJumpMode = typeof opts.aroundIndex === "number" && Number.isFinite(opts.aroundIndex);
+  state.chatJumpTargetIndex = isJumpMode ? Math.max(0, Math.floor(opts.aroundIndex)) : null;
+  if (convChanged || opts.resetFollowTail) {
+    state.chatFollowPausedByUser = false;
+  }
+  state.chatFollowTail = !isJumpMode && nextFilter === "all" && !state.chatFollowPausedByUser;
+  state.chatUnreadNewCount = 0;
+  syncConvLiveChannel();
   let loaded = false;
   onDone?.({ phase: "start", ok: false });
   try {
     const res = await api.getClientConversation(clientId, convId, {
       limit: CHAT_HISTORY_PAGE_SIZE,
+      mode: "summary",
+      ...(nextFilter !== "all" ? { filter: nextFilter } : {}),
+      ...(isJumpMode ? { aroundIndex: Math.max(0, Math.floor(opts.aroundIndex)) } : {}),
+      ...(opts.fresh ? { fresh: true } : {}),
     });
     if (
       reqId !== state.chatReqSeq ||
@@ -3093,11 +4606,20 @@ async function loadChatHistory(clientId, convId, onDone) {
     state.chatMessages = page.messages;
     state.chatTotalMessages = page.totalMessages;
     state.chatStartIndex = page.startIndex;
+    state.chatEndIndex = page.endIndex;
     state.chatNextBeforeIndex = page.nextBeforeIndex;
+    state.chatNextAfterIndex = page.nextAfterIndex;
     state.chatHasMore = page.hasMore;
+    state.chatHasNewer = page.hasNewer;
+    state.chatRevision = page.revision;
+    state.chatActiveStartSeq = page.activeStartSeq;
+    state.chatMode = page.mode;
     state.chatTruncated = page.truncated;
     state.chatHistoryError = null;
     state.chatEarlierError = null;
+    if (page.hasNewer) {
+      state.chatFollowTail = false;
+    }
     loaded = true;
     if (page.conv.title && !state.convLabel) {
       state.convLabel = String(page.conv.title);
@@ -3124,33 +4646,76 @@ async function loadChatHistory(clientId, convId, onDone) {
 }
 
 async function loadEarlierChatHistory(clientId, convId, onDone) {
-  if (!clientId || !convId || state.chatLoading || state.chatLoadingEarlier) return;
+  if (
+    !clientId ||
+    !convId ||
+    state.chatLoading ||
+    state.chatLoadingEarlier ||
+    state.chatLoadingNewer
+  ) {
+    return;
+  }
   const requestedBefore = state.chatNextBeforeIndex;
   if (!state.chatHasMore || typeof requestedBefore !== "number" || requestedBefore <= 0) return;
 
   const baseReqSeq = state.chatReqSeq;
   const earlierReqSeq = ++state.chatEarlierReqSeq;
+  const expectedStartIndex = state.chatStartIndex;
   state.chatLoadingEarlier = true;
   state.chatEarlierError = null;
+  state.chatFollowTail = false;
   onDone?.({ phase: "start", ok: false });
   let loaded = false;
   try {
     const res = await api.getClientConversation(clientId, convId, {
       limit: CHAT_HISTORY_PAGE_SIZE,
       beforeIndex: requestedBefore,
+      mode: "summary",
+      ...(state.chatFilter !== "all" ? { filter: state.chatFilter } : {}),
     });
     if (
       baseReqSeq !== state.chatReqSeq ||
       earlierReqSeq !== state.chatEarlierReqSeq ||
       state.selectedClientId !== clientId ||
-      state.chatConvId !== convId
+      state.chatConvId !== convId ||
+      state.chatStartIndex !== expectedStartIndex
     ) {
       return;
     }
     const page = parseConversationPage(res);
     const listEl = state.lastContainer?.querySelector("#rc-chat-messages");
+    let anchorMsgId = "";
+    let anchorRelTop = 0;
+    if (listEl && typeof listEl.querySelectorAll === "function") {
+      const listRect =
+        typeof listEl.getBoundingClientRect === "function" ? listEl.getBoundingClientRect() : null;
+      const items = listEl.querySelectorAll("[data-chat-msg-id]");
+      for (const itemEl of items) {
+        const msgIdAttr = itemEl.getAttribute?.("data-chat-msg-id") || "";
+        if (!msgIdAttr) continue;
+        if (listRect && typeof itemEl.getBoundingClientRect === "function") {
+          const itemRect = itemEl.getBoundingClientRect();
+          if (itemRect.bottom >= listRect.top) {
+            anchorMsgId = msgIdAttr;
+            anchorRelTop = itemRect.top - listRect.top;
+            break;
+          }
+        } else if (typeof itemEl.offsetTop === "number") {
+          if (itemEl.offsetTop >= listEl.scrollTop) {
+            anchorMsgId = msgIdAttr;
+            anchorRelTop = itemEl.offsetTop - listEl.scrollTop;
+            break;
+          }
+        }
+      }
+    }
     const anchor = listEl
-      ? { prevScrollHeight: listEl.scrollHeight, prevScrollTop: listEl.scrollTop }
+      ? {
+          prevScrollHeight: listEl.scrollHeight,
+          prevScrollTop: listEl.scrollTop,
+          anchorMsgId,
+          anchorRelTop,
+        }
       : null;
     const { incoming, merged } = dedupePrependMessages(page.messages, state.chatMessages || []);
     state.chatMessages = merged;
@@ -3169,11 +4734,12 @@ async function loadEarlierChatHistory(clientId, convId, onDone) {
     const madeProgress =
       typeof candidateBefore === "number" &&
       candidateBefore < requestedBefore &&
-      page.messages.length > 0;
+      (state.chatFilter !== "all" || page.messages.length > 0);
     state.chatTotalMessages = Math.max(state.chatTotalMessages, page.totalMessages, merged.length);
     state.chatStartIndex = Math.min(state.chatStartIndex, page.startIndex);
     state.chatHasMore = Boolean(page.hasMore && madeProgress && candidateBefore > 0);
     state.chatNextBeforeIndex = state.chatHasMore ? candidateBefore : null;
+    enforceBidirectionalWindow("prepend");
     state.chatTruncated = Boolean(state.chatTruncated || page.truncated);
     state.chatShowAllHistory = true;
     state.chatEarlierError = null;
@@ -3579,11 +5145,56 @@ function renderSubTabBody(container, client, ctx, animate = false) {
   }
   const nextChatList = bodyEl.querySelector("#rc-chat-messages");
   if (nextChatList) {
-    if (state.chatPrependAnchor) {
-      const { prevScrollHeight, prevScrollTop } = state.chatPrependAnchor;
+    if (state.chatJumpTargetIndex !== null) {
+      const targetIdx = state.chatJumpTargetIndex;
+      state.chatJumpTargetIndex = null;
+      const targetEl = nextChatList.querySelector(`[data-chat-msg-index="${targetIdx}"]`);
+      if (targetEl) {
+        targetEl.classList?.add("is-jump-target");
+        if (typeof targetEl.scrollIntoView === "function") {
+          targetEl.scrollIntoView({ block: "center" });
+        } else if (typeof targetEl.offsetTop === "number") {
+          nextChatList.scrollTop = Math.max(
+            0,
+            targetEl.offsetTop - Math.floor((nextChatList.clientHeight || 0) / 3),
+          );
+        }
+      }
+    } else if (state.chatPrependAnchor) {
+      const { prevScrollHeight, prevScrollTop, anchorMsgId, anchorRelTop } =
+        state.chatPrependAnchor;
       state.chatPrependAnchor = null;
-      const delta = Math.max(0, nextChatList.scrollHeight - prevScrollHeight);
-      nextChatList.scrollTop = prevScrollTop + delta;
+      let restoredByAnchor = false;
+      if (anchorMsgId) {
+        const anchorEl = nextChatList.querySelector(
+          `[data-chat-msg-id="${CSS.escape(anchorMsgId)}"]`,
+        );
+        if (anchorEl) {
+          if (
+            typeof nextChatList.getBoundingClientRect === "function" &&
+            typeof anchorEl.getBoundingClientRect === "function"
+          ) {
+            const listRect = nextChatList.getBoundingClientRect();
+            const itemRect = anchorEl.getBoundingClientRect();
+            if (listRect.height > 0 || itemRect.top !== 0) {
+              nextChatList.scrollTop = Math.max(
+                0,
+                nextChatList.scrollTop + (itemRect.top - listRect.top - anchorRelTop),
+              );
+              restoredByAnchor = true;
+            }
+          } else if (typeof anchorEl.offsetTop === "number") {
+            nextChatList.scrollTop = Math.max(0, anchorEl.offsetTop - anchorRelTop);
+            restoredByAnchor = true;
+          }
+        }
+      }
+      if (!restoredByAnchor) {
+        const delta = Math.max(0, nextChatList.scrollHeight - prevScrollHeight);
+        nextChatList.scrollTop = prevScrollTop + delta;
+      }
+    } else if (state.chatHasNewer || !state.chatFollowTail) {
+      nextChatList.scrollTop = prevChatList ? prevChatScroll : 0;
     } else {
       nextChatList.scrollTop =
         !prevChatList || prevChatPinned || state.streamJustCreated
@@ -3591,6 +5202,7 @@ function renderSubTabBody(container, client, ctx, animate = false) {
           : prevChatScroll;
     }
   }
+  syncConvLiveChannel();
   const nextFpPre = bodyEl.querySelector("#fp-output-card pre");
   if (nextFpPre && prevFpPre) {
     nextFpPre.scrollTop = prevFpScroll;
@@ -4495,32 +6107,59 @@ function buildHistoryStepsForAssistant(m, toolResultsByCallId) {
 
 function renderHistoryMessages(messages) {
   const toolResultsByCallId = new Map();
+  const toolResultIndicesByCallId = new Map();
   const foldedToolIndices = new Set();
   for (let i = 0; i < messages.length; i += 1) {
     const m = messages[i];
     if (String(m?.role || "").toLowerCase() === "tool") {
       const cid = String(m.toolCallId || m.toolResult?.toolCallId || m.id || "");
-      if (cid) toolResultsByCallId.set(cid, m);
+      if (cid) {
+        toolResultsByCallId.set(cid, m);
+        let idxs = toolResultIndicesByCallId.get(cid);
+        if (!idxs) {
+          idxs = [];
+          toolResultIndicesByCallId.set(cid, idxs);
+        }
+        idxs.push(i);
+      }
     }
   }
   for (let i = 0; i < messages.length; i += 1) {
-    const m = messages[i];
-    if (String(m?.role || "").toLowerCase() === "assistant" && Array.isArray(m.toolCalls)) {
-      for (const tc of m.toolCalls) {
-        const cid = String(tc?.id || tc?.toolCallId || tc?.idempotencyKey || "");
-        if (!cid) continue;
-        const resultIdx = messages.findIndex(
-          (cand) =>
-            String(cand?.role || "").toLowerCase() === "tool" &&
-            String(cand.toolCallId || cand.toolResult?.toolCallId || cand.id || "") === cid,
-        );
-        if (resultIdx >= 0) foldedToolIndices.add(resultIdx);
+    const raw = messages[i];
+    const hydrated = raw?.id ? state.chatHydratedMessages.get(String(raw.id)) : null;
+    const m = hydrated?.message || raw;
+    if (hydrated?.toolResults) {
+      for (const tr of hydrated.toolResults) {
+        const cid = String(tr?.toolCallId || tr?.toolResult?.toolCallId || tr?.id || "");
+        if (cid) toolResultsByCallId.set(cid, tr);
+      }
+    }
+    if (String(m?.role || "").toLowerCase() === "assistant") {
+      const callIds = new Set();
+      if (Array.isArray(m.toolCalls)) {
+        for (const tc of m.toolCalls) {
+          const cid = String(tc?.id || tc?.toolCallId || tc?.idempotencyKey || "");
+          if (cid) callIds.add(cid);
+        }
+      }
+      if (Array.isArray(m.summaryMeta?.toolCallIds)) {
+        for (const cid of m.summaryMeta.toolCallIds) {
+          if (cid) callIds.add(String(cid));
+        }
+      }
+      for (const cid of callIds) {
+        const idxs = toolResultIndicesByCallId.get(cid);
+        if (idxs) {
+          for (const resultIdx of idxs) foldedToolIndices.add(resultIdx);
+        }
       }
     }
   }
   return messages
-    .map((m, idx) => {
+    .map((raw, idx) => {
       if (foldedToolIndices.has(idx)) return "";
+      const hydrated = raw?.id ? state.chatHydratedMessages.get(String(raw.id)) : null;
+      const m = hydrated?.message || raw;
       return renderChatMessageBubble(m, toolResultsByCallId);
     })
     .join("");
@@ -4649,6 +6288,7 @@ function normalizeHistoryMsgStatus(msg) {
   if (raw === "cancelled" || raw === "aborted") return "cancelled";
   if (raw === "failed" || raw === "error") return "failed";
   if (raw === "uncertain") return "uncertain";
+  if (raw === "complete" || raw === "completed" || raw === "done") return "completed";
   return raw || "completed";
 }
 
@@ -4665,11 +6305,17 @@ function captureHistoryBaseline(convId) {
   const activeConv = String(state.chatConvId || "").trim();
   const targetConv = String(convId || "").trim();
   if (targetConv && activeConv && targetConv !== activeConv) {
-    return { historyBaselineCount: 0, historyBaselineTailKey: "" };
+    return {
+      historyBaselineCount: 0,
+      historyBaselineEndIndex: 0,
+      historyBaselineTailKey: "",
+    };
   }
   const msgs = Array.isArray(state.chatMessages) ? state.chatMessages : [];
+  const computedEnd = Math.max(state.chatEndIndex || 0, (state.chatStartIndex || 0) + msgs.length);
   return {
     historyBaselineCount: msgs.length,
+    historyBaselineEndIndex: computedEnd,
     historyBaselineTailKey: msgs.length > 0 ? getHistoryMessageKey(msgs[msgs.length - 1]) : "",
   };
 }
@@ -4683,24 +6329,33 @@ function doesLocalTurnBelongToView(turn, clientId, activeConvId) {
 
 function findHistorySearchStart(turn, historyMessages) {
   if (!Array.isArray(historyMessages) || historyMessages.length === 0) return -1;
+  const baselineEndIndex = Number(turn?.historyBaselineEndIndex || 0);
+  // Prefer absolute monotonic message index when present (immune to 80-message DOM sliding window!).
+  if (baselineEndIndex > 0) {
+    const hasExplicitIndices = historyMessages.some((m) => typeof m?.index === "number");
+    if (hasExplicitIndices) {
+      const firstNewIdx = historyMessages.findIndex(
+        (m) => typeof m?.index === "number" && m.index >= baselineEndIndex,
+      );
+      return firstNewIdx;
+    }
+  }
   const baselineCount = Number(turn?.historyBaselineCount || 0);
   const baselineTailKey = String(turn?.historyBaselineTailKey || "");
   if (baselineCount > 0) {
-    if (historyMessages.length <= baselineCount) {
-      return -1;
-    }
-    if (
-      baselineTailKey &&
-      getHistoryMessageKey(historyMessages[baselineCount - 1]) === baselineTailKey
-    ) {
-      return baselineCount;
-    }
     if (baselineTailKey) {
       for (let i = historyMessages.length - 1; i >= 0; i -= 1) {
         if (getHistoryMessageKey(historyMessages[i]) === baselineTailKey) {
           return i + 1 < historyMessages.length ? i + 1 : -1;
         }
       }
+    }
+    if (historyMessages.length <= baselineCount) {
+      // If sliding window evicted the baseline tail, allow scanning when total messages grew.
+      if (baselineEndIndex > 0 && state.chatEndIndex > baselineEndIndex) {
+        return 0;
+      }
+      return -1;
     }
     return baselineCount;
   }
@@ -4729,6 +6384,20 @@ function collectTurnAssistantSlice(turn, historyMessages, userIdx) {
   return assistants;
 }
 
+function doesHistoryReplyMatchTurn(assistantMsg, turnReply) {
+  const histContent = String(assistantMsg?.content || "").trim();
+  if (!histContent) return false;
+  if (histContent === turnReply) return true;
+  if (assistantMsg?.contentTruncated) {
+    // Summary mode truncates long assistant replies (e.g. >3600 chars) with trailing ellipsis.
+    const cleanPrefix = histContent.replace(/[….\s]+$/u, "").trim();
+    if (cleanPrefix.length >= 40 && turnReply.startsWith(cleanPrefix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isCompletedTurnSubsumedByHistory(turn, historyMessages) {
   if (normalizeHistoryMsgStatus(turn) !== "completed") return false;
   const startIdx = findHistorySearchStart(turn, historyMessages);
@@ -4738,20 +6407,29 @@ function isCompletedTurnSubsumedByHistory(turn, historyMessages) {
   if (!prompt) return false;
   for (let i = historyMessages.length - 1; i >= startIdx; i -= 1) {
     const msg = historyMessages[i];
-    if (
-      String(msg?.role || "").toLowerCase() === "user" &&
-      String(msg?.content || "").trim() === prompt
-    ) {
+    const msgContent = String(msg?.content || "").trim();
+    const promptMatches =
+      msgContent === prompt ||
+      (msg?.contentTruncated &&
+        msgContent.replace(/[….\s]+$/u, "").trim().length >= 40 &&
+        prompt.startsWith(msgContent.replace(/[….\s]+$/u, "").trim()));
+    if (String(msg?.role || "").toLowerCase() === "user" && promptMatches) {
       const assistants = collectTurnAssistantSlice(turn, historyMessages, i);
-      const normalParts = assistants
-        .filter((a) => normalizeHistoryMsgStatus(a) === "completed")
+      const normalAssistants = assistants.filter(
+        (a) => normalizeHistoryMsgStatus(a) === "completed",
+      );
+      const normalParts = normalAssistants
         .map((a) => String(a?.content || "").trim())
         .filter(Boolean);
       if (!reply) {
         if (normalParts.length > 0) return true;
         continue;
       }
-      if (normalParts.includes(reply) || normalParts.join("\n\n") === reply) {
+      if (
+        normalParts.includes(reply) ||
+        normalParts.join("\n\n") === reply ||
+        normalAssistants.some((a) => doesHistoryReplyMatchTurn(a, reply))
+      ) {
         return true;
       }
     }
@@ -4815,13 +6493,83 @@ function reconcileActiveUserAndSteers(
   return { activeUserAlreadyInHistory, visibleSteers };
 }
 
+function formatApproxSize(chars) {
+  const n = Number(chars || 0);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${n} B`;
+}
+
 function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
+  const msgId = m?.id ? String(m.id) : "";
+  const msgIdxLabel =
+    typeof m?.index === "number" && Number.isFinite(m.index) ? `#${formatNumber(m.index + 1)}` : "";
+
+  // P2: Render compaction summary messages as crisp Compaction Epoch Dividers.
+  if (m?.contextSummary && typeof m.contextSummary === "object") {
+    const cs = m.contextSummary;
+    const archivedCount = Number(cs.originalMessageCount || 0);
+    const expanded = msgId && state.chatExpandedCompactionIds.has(msgId);
+    const tokenNote =
+      typeof cs.sourceTokens === "number" && typeof cs.summaryTokens === "number"
+        ? `${formatNumber(cs.sourceTokens)} → ${formatNumber(cs.summaryTokens)} tok`
+        : typeof cs.estimatedTokens === "number" && cs.estimatedTokens > 0
+          ? `~${formatNumber(cs.estimatedTokens)} tok`
+          : "";
+    const metaText = [
+      archivedCount > 0
+        ? t("remote.compactionArchivedCount").replace("{count}", formatNumber(archivedCount))
+        : "",
+      tokenNote,
+      msgIdxLabel,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const summaryContent = typeof m.content === "string" ? m.content.trim() : "";
+    const needsExpandFetch = Boolean(
+      msgId && m.contentTruncated && !state.chatHydratedMessages.has(msgId),
+    );
+    return `
+      <div class="df-compaction-divider" data-chat-msg-id="${esc(msgId)}"${typeof m.index === "number" ? ` data-chat-msg-index="${m.index}"` : ""}>
+        <div class="df-compaction-divider-head">
+          <span class="df-compaction-divider-title">
+            ${icon("sparkles")}
+            <span>${esc(t("remote.compactionDivider"))}</span>
+            ${metaText ? `<span class="muted mono" style="font-weight:400">${esc(metaText)}</span>` : ""}
+          </span>
+          ${
+            msgId
+              ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" data-toggle-compaction-id="${esc(msgId)}">${esc(expanded ? t("remote.compactionHideSummary") : t("remote.compactionExpandSummary"))}</button>`
+              : ""
+          }
+        </div>
+        ${
+          expanded
+            ? `<div class="df-compaction-divider-body df-chat-bubble-md">
+                ${summaryContent ? renderSafeMarkdown(summaryContent) : ""}
+                ${
+                  needsExpandFetch
+                    ? `<div class="df-msg-expand-row"><button type="button" class="df-btn df-btn-sm df-btn-ghost" data-expand-msg-id="${esc(msgId)}">${esc(t("remote.expandFullContent").replace("{size}", formatApproxSize(m.contentLength)))}</button></div>`
+                    : ""
+                }
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+  }
+
   const role = String(m.role || "msg").toLowerCase();
   const isUser = role === "user";
   const isAssistant = role === "assistant";
   const rawTaskStatus = isAssistant
     ? String(
-        m.taskStatus || m.status || (m.aborted ? "cancelled" : "") || (m.error ? "failed" : ""),
+        m.taskStatus ||
+          m.status ||
+          m.runOutcome ||
+          (m.aborted ? "cancelled" : "") ||
+          (m.error || m.traceError ? "failed" : ""),
       ).toLowerCase()
     : "";
   const isCancelled = isAssistant && (rawTaskStatus === "cancelled" || rawTaskStatus === "aborted");
@@ -4851,7 +6599,13 @@ function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
   const contentText =
     rawContent ||
     (m.toolResult !== undefined && m.toolResult !== null ? prettyJson(m.toolResult) : "");
-  const errorText = isAssistant && typeof m.error === "string" ? m.error.trim() : "";
+  const errorText = isAssistant
+    ? typeof m.error === "string" && m.error.trim()
+      ? m.error.trim()
+      : typeof m.traceError === "string" && m.traceError.trim()
+        ? m.traceError.trim()
+        : ""
+    : "";
   const msgTs = m.timestamp || m.createdAt || m.updatedAt;
   const reasoning = typeof m.reasoning === "string" ? m.reasoning.trim() : "";
   const toolSteps = isAssistant
@@ -4871,7 +6625,53 @@ function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
         })
       : "";
 
-  if (!contentText && !traceHtml && !errorText && !isAbnormalTerminal) return "";
+  // P0 Summary Mode lazy indicators when full reasoning/toolCalls/content were deferred.
+  const sm = m?.summaryMeta && typeof m.summaryMeta === "object" ? m.summaryMeta : null;
+  const hasDeferredTrace = Boolean(
+    isAssistant &&
+      !traceHtml &&
+      sm &&
+      (sm.hasToolCalls || sm.hasReasoning) &&
+      msgId &&
+      !state.chatHydratedMessages.has(msgId),
+  );
+  const hasDeferredContent = Boolean(
+    m?.contentTruncated && msgId && !state.chatHydratedMessages.has(msgId),
+  );
+  const summaryBarHtml = hasDeferredTrace
+    ? `<div class="df-msg-summary-bar">
+        ${
+          sm.toolCallCount > 0
+            ? `<span class="df-pill df-pill-blue">${esc(t("remote.summaryToolsPill").replace("{count}", formatNumber(sm.toolCallCount)))}</span>`
+            : ""
+        }
+        ${
+          sm.toolErrorCount > 0
+            ? `<span class="df-pill df-pill-red">${esc(t("remote.summaryToolsFailedPill").replace("{count}", formatNumber(sm.toolErrorCount)))}</span>`
+            : ""
+        }
+        ${sm.hasReasoning ? `<span class="df-pill">${esc(t("remote.summaryReasoningPill"))}</span>` : ""}
+        ${
+          typeof m.runDurationMs === "number" || typeof m.traceDurationMs === "number"
+            ? `<span class="muted mono" style="font-size:11px">${esc(formatDuration(typeof m.runDurationMs === "number" ? m.runDurationMs : m.traceDurationMs))}</span>`
+            : ""
+        }
+        <button type="button" class="df-btn df-btn-ghost df-btn-sm" data-expand-msg-id="${esc(msgId)}">${esc(t("remote.expandDetail"))}</button>
+      </div>`
+    : "";
+  const expandContentHtml = hasDeferredContent
+    ? `<div class="df-msg-expand-row">
+        <button type="button" class="df-btn df-btn-sm df-btn-ghost" data-expand-msg-id="${esc(msgId)}">${esc(
+          t("remote.expandFullContent").replace("{size}", formatApproxSize(m.contentLength)),
+        )}</button>
+      </div>`
+    : m?.detailTruncated
+      ? `<div class="df-msg-expand-row">
+          <span class="df-pill df-pill-amber">${esc(t("remote.detailTruncatedNotice"))}</span>
+        </div>`
+      : "";
+
+  if (!contentText && !traceHtml && !summaryBarHtml && !errorText && !isAbnormalTerminal) return "";
 
   const errorHtml = errorText
     ? `<div class="df-stream-error df-chat-bubble-error" role="alert">${icon("alert")}<span>${esc(errorText)}</span></div>`
@@ -4918,9 +6718,10 @@ function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
   const copyPayload = contentText || errorText;
 
   return `
-    <div class="df-chat-bubble ${bubbleModifiers}"${canonicalStatus ? ` data-turn-status="${esc(canonicalStatus)}"` : ""}${isUser && m.isSteer ? ' data-turn-steer="true"' : ""}>
+    <div class="df-chat-bubble ${bubbleModifiers}"${msgId ? ` data-chat-msg-id="${esc(msgId)}"` : ""}${typeof m.index === "number" ? ` data-chat-msg-index="${m.index}"` : ""}${canonicalStatus ? ` data-turn-status="${esc(canonicalStatus)}"` : ""}${isUser && m.isSteer ? ' data-turn-steer="true"' : ""}>
       <div class="df-chat-bubble-head">
         <span class="df-pill ${pillCls}">${esc(formatConversationRole(role))}</span>
+        ${msgIdxLabel ? `<span class="df-chat-bubble-index mono">${esc(msgIdxLabel)}</span>` : ""}
         ${isUser && m.isSteer ? `<span class="df-pill df-pill-blue">${esc(t("remote.steerBadge"))}</span>` : ""}
         ${canonicalStatus ? `<span class="df-pill ${statusPillClass(canonicalStatus)}" data-turn-status-pill="${esc(canonicalStatus)}">${esc(formatTaskStatus(canonicalStatus))}</span>` : ""}
         ${msgTs ? `<span class="muted" style="font-size:11px">${esc(formatTime(msgTs))}</span>` : ""}
@@ -4928,7 +6729,9 @@ function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
       </div>
       ${errorHtml}
       ${traceHtml}
+      ${summaryBarHtml}
       ${bodyHtml}
+      ${expandContentHtml}
       ${statusNoteHtml}
     </div>
   `;
@@ -5072,10 +6875,82 @@ function renderAgentSubTab(client, locale, ctx) {
         </div>`
       : "";
 
+  const showNavBar = Boolean(
+    activeConvId &&
+      isOnline &&
+      (totalKnownMessages > 30 ||
+        state.chatFilter !== "all" ||
+        state.chatHasNewer ||
+        state.chatActiveStartSeq > 1),
+  );
+  const windowStartDisplay =
+    visibleHistory.length > 0
+      ? typeof visibleHistory[0]?.index === "number"
+        ? visibleHistory[0].index + 1
+        : state.chatStartIndex + 1
+      : 0;
+  const windowEndDisplay =
+    visibleHistory.length > 0
+      ? typeof visibleHistory[visibleHistory.length - 1]?.index === "number"
+        ? visibleHistory[visibleHistory.length - 1].index + 1
+        : Math.max(
+            windowStartDisplay,
+            state.chatEndIndex || state.chatStartIndex + visibleHistory.length,
+          )
+      : 0;
+  const navRangeLabel =
+    windowStartDisplay > 0 && totalKnownMessages > 0
+      ? t("remote.windowRangeSummary")
+          .replace("{start}", formatNumber(windowStartDisplay))
+          .replace("{end}", formatNumber(windowEndDisplay))
+          .replace("{total}", formatNumber(totalKnownMessages))
+      : totalKnownMessages > 0
+        ? formatNumber(totalKnownMessages)
+        : "";
+  const navBarHtml = showNavBar
+    ? `<div class="df-chat-nav-bar" id="rc-chat-nav-bar">
+        <div class="df-chat-nav-group">
+          ${navRangeLabel ? `<span class="muted mono">${esc(navRangeLabel)}</span>` : ""}
+          <div class="df-chat-nav-filters" role="group" aria-label="Message filter">
+            <button type="button" class="df-chat-nav-filter-btn ${state.chatFilter === "all" ? "is-active" : ""}" data-chat-filter="all">${esc(t("remote.filterAll"))}</button>
+            <button type="button" class="df-chat-nav-filter-btn ${state.chatFilter === "errors" ? "is-active" : ""}" data-chat-filter="errors">${esc(t("remote.filterErrors"))}</button>
+            <button type="button" class="df-chat-nav-filter-btn ${state.chatFilter === "compactions" ? "is-active" : ""}" data-chat-filter="compactions">${esc(t("remote.filterCompactions"))}</button>
+          </div>
+        </div>
+        <div class="df-chat-nav-group">
+          ${
+            state.chatActiveStartSeq > 1
+              ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-chat-jump-compaction" title="#${esc(String(state.chatActiveStartSeq))}">${esc(t("remote.jumpToLatestCompaction"))} (#${esc(formatNumber(state.chatActiveStartSeq))})</button>`
+              : ""
+          }
+          <form class="df-chat-jump-form" id="rc-chat-jump-form">
+            <input type="number" min="1" max="${esc(String(Math.max(1, totalKnownMessages)))}" class="df-input mono df-chat-jump-input" id="rc-chat-jump-input" placeholder="${esc(t("remote.jumpTurnPlaceholder"))}" value="${esc(state.chatJumpInput)}" aria-label="${esc(t("remote.jumpTurnPlaceholder"))}">
+            <button type="submit" class="df-btn df-btn-sm">${esc(t("remote.jumpTurnBtn"))}</button>
+          </form>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-chat-open-traj">${icon("trajectories")}<span>${esc(t("remote.openInTrajectories"))}</span></button>
+        </div>
+      </div>`
+    : "";
+
+  const filterEmptyHtml =
+    state.chatFilter !== "all" && visibleHistory.length === 0 && !state.chatLoading
+      ? `<div class="df-chat-earlier-bar" role="status">
+          <span>${esc(state.chatFilter === "errors" ? t("remote.filterEmptyErrors") : t("remote.filterEmptyCompactions"))}</span>
+          <button type="button" class="df-btn df-btn-sm" data-chat-filter="all">${esc(t("remote.filterAll"))}</button>
+        </div>`
+      : "";
+  const newerBarHtml =
+    state.chatHasNewer && state.chatFilter === "all"
+      ? `<div class="df-chat-earlier-bar" id="rc-chat-newer-bar">
+          <button type="button" class="df-btn df-btn-sm" id="rc-chat-load-newer" ${state.chatLoadingNewer ? "disabled" : ""}>${esc(t("remote.loadNewer"))}</button>
+          <button type="button" class="df-btn df-btn-sm df-btn-accent-subtle" id="rc-chat-jump-live">${esc(t("remote.jumpToLive"))}</button>
+        </div>`
+      : "";
+
   const chatMessagesHtml =
     state.chatLoading && !hasChatContent
       ? renderLoadingState({ title: t("remote.chatLoading"), variant: "inline" })
-      : !hasChatContent && !historyErrorBannerHtml
+      : !hasChatContent && !historyErrorBannerHtml && !filterEmptyHtml
         ? `<div class="df-chat-welcome ${emptyState.isLegacy ? "is-legacy" : ""}">
           <div class="df-chat-welcome-icon" aria-hidden="true">${icon(
             !isOnline
@@ -5105,7 +6980,9 @@ function renderAgentSubTab(client, locale, ctx) {
               </div>`
             : ""
         }
+        ${filterEmptyHtml}
         ${renderHistoryMessages(visibleHistory)}
+        ${newerBarHtml}
         ${priorLocalTurns
           .map((turn) => {
             const turnStatus = String(turn.status || "").toLowerCase();
@@ -5230,12 +7107,15 @@ function renderAgentSubTab(client, locale, ctx) {
         </div>
       </div>
 
+      <div id="rc-live-dock-slot">${renderLiveDockMarkup(client, activeConvId)}</div>
+      ${navBarHtml}
+
       <div class="df-chat-messages-shell">
         <div class="df-chat-messages" id="rc-chat-messages">
           ${chatMessagesHtml}
         </div>
-        <button type="button" class="df-jump-bottom-btn ${activeRunning ? "is-live" : ""}" id="rc-jump-bottom" hidden aria-label="${esc(t("remote.jumpToBottom"))}">
-          ${icon("arrowDown")}<span>${esc(t("remote.jumpToBottom"))}</span>
+        <button type="button" class="df-jump-bottom-btn ${activeRunning || state.chatUnreadNewCount > 0 || state.chatHasNewer ? "is-live" : ""}" id="rc-jump-bottom" hidden aria-label="${esc(t("remote.jumpToBottom"))}">
+          ${icon("arrowDown")}<span>${esc(formatJumpBottomLabel(activeRunning))}</span>
         </button>
       </div>
 
@@ -6316,7 +8196,103 @@ function bindAgentSubTab(container, client, ctx) {
 
   container.querySelector("#rc-chat-refresh-history")?.addEventListener("click", () => {
     const id = state.chatConvId || state.convIdInput.trim();
-    if (id) void loadChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"));
+    if (id) {
+      void loadChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"), {
+        fresh: true,
+        preserveFilter: true,
+      });
+    }
+  });
+
+  bindLiveDockEvents(container, client, ctx);
+
+  container.querySelectorAll("[data-chat-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextFilter = btn.getAttribute("data-chat-filter") || "all";
+      const id = state.chatConvId || state.convIdInput.trim();
+      if (!id || (nextFilter === state.chatFilter && !state.chatHasNewer)) return;
+      void loadChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"), {
+        filter: nextFilter,
+      });
+    });
+  });
+
+  container.querySelector("#rc-chat-jump-compaction")?.addEventListener("click", () => {
+    const id = state.chatConvId || state.convIdInput.trim();
+    if (!id || state.chatActiveStartSeq <= 1) return;
+    void loadChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"), {
+      aroundIndex: Math.max(0, state.chatActiveStartSeq - 1),
+      filter: "all",
+    });
+  });
+
+  container.querySelector("#rc-chat-jump-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const inputEl = container.querySelector("#rc-chat-jump-input");
+    const rawVal = inputEl ? inputEl.value.trim() : "";
+    state.chatJumpInput = rawVal;
+    const targetNum = Number(rawVal);
+    const id = state.chatConvId || state.convIdInput.trim();
+    if (!id || !Number.isFinite(targetNum) || targetNum < 1) return;
+    void loadChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"), {
+      aroundIndex: Math.max(0, Math.floor(targetNum) - 1),
+      filter: "all",
+    });
+  });
+
+  container.querySelector("#rc-chat-open-traj")?.addEventListener("click", () => {
+    const liveCtx = state.lastCtx || ctx;
+    const id = state.chatConvId || state.convIdInput.trim();
+    const trajs = liveCtx?.trajectories || [];
+    const matched = id
+      ? trajs.find((it) => it.conversationId === id || it.id === `conv-${id}`)
+      : null;
+    if (matched?.id) {
+      liveCtx.navigate("trajectories", { trajectoryId: matched.id });
+    } else {
+      liveCtx.navigate("trajectories", { client: clientId });
+    }
+  });
+
+  container.querySelector("#rc-chat-load-newer")?.addEventListener("click", () => {
+    const id = state.chatConvId || state.convIdInput.trim();
+    if (id && state.chatHasNewer) {
+      void loadNewerChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"));
+    }
+  });
+
+  container.querySelector("#rc-chat-jump-live")?.addEventListener("click", () => {
+    const id = state.chatConvId || state.convIdInput.trim();
+    state.chatFollowTail = true;
+    state.chatUnreadNewCount = 0;
+    if (id) {
+      void loadChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"), {
+        filter: "all",
+      });
+    }
+  });
+
+  container.querySelectorAll("[data-expand-msg-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const msgId = btn.getAttribute("data-expand-msg-id") || "";
+      const id = state.chatConvId || state.convIdInput.trim();
+      if (id && msgId) {
+        void expandSummaryMessage(clientId, id, msgId, container);
+      }
+    });
+  });
+
+  container.querySelectorAll("[data-toggle-compaction-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const msgId = btn.getAttribute("data-toggle-compaction-id") || "";
+      if (!msgId) return;
+      if (state.chatExpandedCompactionIds.has(msgId)) {
+        state.chatExpandedCompactionIds.delete(msgId);
+      } else {
+        state.chatExpandedCompactionIds.add(msgId);
+      }
+      rerenderIfActive(clientId, "agent");
+    });
   });
 
   container.querySelector("#rc-chat-load-earlier")?.addEventListener("click", () => {
@@ -6360,17 +8336,32 @@ function bindAgentSubTab(container, client, ctx) {
 
   const chatMessagesEl = container.querySelector("#rc-chat-messages");
   bindMarkdownCopyButtons(chatMessagesEl, safeCopy);
-  chatMessagesEl?.addEventListener("scroll", () => updateJumpBottomVisibility(container), {
-    passive: true,
-  });
+  chatMessagesEl?.addEventListener(
+    "scroll",
+    () => {
+      const dist =
+        chatMessagesEl.scrollHeight - chatMessagesEl.scrollTop - chatMessagesEl.clientHeight;
+      if (dist > CHAT_FOLLOW_THRESHOLD_PX) {
+        if (state.chatFollowTail) state.chatFollowTail = false;
+      } else if (
+        dist <= 48 &&
+        !state.chatFollowPausedByUser &&
+        !state.chatFollowTail &&
+        !state.chatHasNewer
+      ) {
+        const id = state.chatConvId || state.convIdInput.trim();
+        resumeFollowTail(container, clientId, id, { scroll: false });
+        return;
+      }
+      updateJumpBottomVisibility(container);
+    },
+    { passive: true },
+  );
   updateJumpBottomVisibility(container);
 
   container.querySelector("#rc-jump-bottom")?.addEventListener("click", () => {
-    if (!chatMessagesEl) return;
-    chatMessagesEl.scrollTo({
-      top: chatMessagesEl.scrollHeight,
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-    });
+    const id = state.chatConvId || state.convIdInput.trim();
+    resumeFollowTail(container, clientId, id, { scroll: true });
   });
 
   container

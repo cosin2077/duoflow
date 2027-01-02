@@ -202,8 +202,37 @@ export const api = {
     ) {
       qs.set("beforeIndex", String(Math.floor(opts.beforeIndex)));
     }
+    if (
+      typeof opts?.afterIndex === "number" &&
+      Number.isFinite(opts.afterIndex) &&
+      opts.afterIndex >= 0
+    ) {
+      qs.set("afterIndex", String(Math.floor(opts.afterIndex)));
+    }
+    if (
+      typeof opts?.aroundIndex === "number" &&
+      Number.isFinite(opts.aroundIndex) &&
+      opts.aroundIndex >= 0
+    ) {
+      qs.set("aroundIndex", String(Math.floor(opts.aroundIndex)));
+    }
+    if (opts?.mode === "summary" || opts?.mode === "full") {
+      qs.set("mode", opts.mode);
+    }
+    if (opts?.filter === "errors" || opts?.filter === "compactions" || opts?.filter === "all") {
+      qs.set("filter", opts.filter);
+    }
+    if (opts?.fresh) {
+      qs.set("fresh", "1");
+    }
     return apiRequest(
       `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}?${qs}`,
+    );
+  },
+  getClientConversationMessage: (clientId, convId, messageId, opts = {}) => {
+    const qs = opts?.fresh ? "?fresh=1" : "";
+    return apiRequest(
+      `/remote-control/clients/${encodeURIComponent(clientId)}/conversations/${encodeURIComponent(convId)}/messages/${encodeURIComponent(messageId)}${qs}`,
     );
   },
   createClientConversation: (clientId, bodyOrTitle = {}) => {

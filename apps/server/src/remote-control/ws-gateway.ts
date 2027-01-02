@@ -162,6 +162,7 @@ export interface RemoteWsGatewayOptions {
 export type RemoteWsRpcMethod =
   | "conversations.list"
   | "conversations.get"
+  | "conversations.message.get"
   | "conversations.create"
   | "conversations.rename"
   | "conversations.delete"

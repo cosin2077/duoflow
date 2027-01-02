@@ -33,6 +33,8 @@ export class ConsoleWsClient {
     this.legacySubscribedTimer = null;
     /** @type {Map<string, Set<(event: any) => void>>} */
     this.topicHandlers = new Map();
+    /** @type {Map<string, Set<() => number | null>>} */
+    this.topicCursorProviders = new Map();
     /** @type {Set<(status: string, meta: { isReconnect: boolean }) => void>} */
     this.statusHandlers = new Set();
     /** @type {Set<(info: { capabilities: string[], serverVersion: string, heartbeatMs: number }) => void>} */
@@ -149,7 +151,33 @@ export class ConsoleWsClient {
     this._setStatus("offline", false);
   }
 
-  subscribe(topic, handler) {
+  _collectCursors(topics) {
+    /** @type {Record<string, number>} */
+    const cursors = {};
+    let hasAny = false;
+    for (const topic of topics) {
+      const providers = this.topicCursorProviders.get(topic);
+      if (!providers || providers.size === 0) continue;
+      let maxSeq = 0;
+      for (const fn of providers) {
+        try {
+          const val = fn();
+          if (typeof val === "number" && Number.isFinite(val) && val > maxSeq) {
+            maxSeq = Math.floor(val);
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (maxSeq > 0) {
+        cursors[topic] = maxSeq;
+        hasAny = true;
+      }
+    }
+    return hasAny ? cursors : null;
+  }
+
+  subscribe(topic, handler, opts = {}) {
     if (!topic || typeof handler !== "function") return () => {};
     let set = this.topicHandlers.get(topic);
     const isNewTopic = !set || set.size === 0;
@@ -158,23 +186,59 @@ export class ConsoleWsClient {
       this.topicHandlers.set(topic, set);
     }
     set.add(handler);
+    const cursorProvider = typeof opts?.getCursor === "function" ? opts.getCursor : null;
+    if (cursorProvider) {
+      let cset = this.topicCursorProviders.get(topic);
+      if (!cset) {
+        cset = new Set();
+        this.topicCursorProviders.set(topic, cset);
+      }
+      cset.add(cursorProvider);
+    }
     if (isNewTopic && this.isConnected()) {
-      this._send({ type: "subscribe", topics: [topic] });
+      const cursors = this._collectCursors([topic]);
+      this._send({
+        type: "subscribe",
+        topics: [topic],
+        ...(cursors ? { cursors } : {}),
+      });
     }
     let active = true;
     return () => {
       if (!active) return;
       active = false;
+      if (cursorProvider) {
+        const cset = this.topicCursorProviders.get(topic);
+        if (cset) {
+          cset.delete(cursorProvider);
+          if (cset.size === 0) this.topicCursorProviders.delete(topic);
+        }
+      }
       const current = this.topicHandlers.get(topic);
       if (!current) return;
       current.delete(handler);
       if (current.size === 0) {
         this.topicHandlers.delete(topic);
+        this.topicCursorProviders.delete(topic);
         if (this.isConnected()) {
           this._send({ type: "unsubscribe", topics: [topic] });
         }
       }
     };
+  }
+
+  requestResync(topic, opts = {}) {
+    if (!topic || !this.isConnected()) return false;
+    const payload = {
+      type: "resync",
+      topic,
+      ...(opts?.taskId ? { taskId: String(opts.taskId) } : {}),
+      ...(typeof opts?.afterSeq === "number" && Number.isFinite(opts.afterSeq) && opts.afterSeq >= 0
+        ? { afterSeq: Math.floor(opts.afterSeq) }
+        : {}),
+      ...(opts?.forceSnapshot ? { forceSnapshot: true } : {}),
+    };
+    return this._send(payload);
   }
 
   _setStatus(next, isReconnect) {
@@ -306,7 +370,12 @@ export class ConsoleWsClient {
       this.serverCapabilities.clear();
       const topics = [...this.topicHandlers.keys()];
       if (topics.length > 0) {
-        this._send({ type: "subscribe", topics });
+        const cursors = this._collectCursors(topics);
+        this._send({
+          type: "subscribe",
+          topics,
+          ...(cursors ? { cursors } : {}),
+        });
       }
       this._setStatus("connected", isReconnect);
       this._startHeartbeat();
