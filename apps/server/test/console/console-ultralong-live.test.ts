@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { WebSocket } from "ws";
 import { buildApp } from "../../src/app.js";
+import { createAuthenticator } from "../../src/auth/auth-tenant.js";
+import { createConsoleSessionStore } from "../../src/auth/console-session.js";
 import { loadConfig } from "../../src/config/config.js";
 import { type ConsoleBusEvent, createConsoleEventBus } from "../../src/console/console-events.js";
-import { makeConvTopic } from "../../src/console/console-ws-gateway.js";
+import { createConsoleWsGateway, makeConvTopic } from "../../src/console/console-ws-gateway.js";
 import type { EvalJobStore } from "../../src/evals/job-store.js";
+import type { TenantModules } from "../../src/http/route-context.js";
 import type { PublicRemoteTask } from "../../src/remote-control/model.js";
 import type {
   RemoteStoreEvent,
@@ -461,5 +466,242 @@ test("Console WS conv:<clientId>:<convId> live channel, telemetry.watch, seq rep
     extWs?.close();
     await app.close();
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ConsoleWsGateway: init barrier prevents pending-delta race (P1-01), resync recovers missed seq (P1-02), and conv.snapshot picks running primary task over queued/steer (P1-04)", async () => {
+  let remoteListener: ((ev: RemoteStoreEvent) => void) | null = null;
+  const clientId = "client_race_1";
+  const convId = "conv:race:1";
+  const convTopic = makeConvTopic(clientId, convId);
+
+  const runningTask = makeStubTask({
+    taskId: "rt_primary_running",
+    resolvedClientId: clientId,
+    resolvedConvId: convId,
+    status: "running",
+    updatedAt: 1_000,
+  });
+  const queuedTask = makeStubTask({
+    taskId: "rt_queued_newer",
+    resolvedClientId: clientId,
+    resolvedConvId: convId,
+    status: "queued",
+    updatedAt: 5_000,
+  });
+  const steerTask = makeStubTask({
+    taskId: "rt_steer_newest",
+    action: "agent.steer",
+    resolvedClientId: clientId,
+    resolvedConvId: convId,
+    status: "running",
+    updatedAt: 9_000,
+  });
+
+  const fakeRemote = {
+    subscribe(fn: (ev: RemoteStoreEvent) => void) {
+      remoteListener = fn;
+      return () => {
+        remoteListener = null;
+      };
+    },
+    async get(taskId: string) {
+      if (taskId === runningTask.taskId) return runningTask;
+      return null;
+    },
+    async page() {
+      // Return newer queued + steer tasks alongside older running task to verify priority ranking!
+      return { tasks: [steerTask, queuedTask, runningTask] };
+    },
+  } as unknown as RemoteTaskStore;
+  const fakeEvals = {
+    subscribe() {
+      return () => undefined;
+    },
+  } as unknown as EvalJobStore;
+
+  let clock = 10_000;
+  const bus = createConsoleEventBus({
+    remote: fakeRemote,
+    evalJobs: fakeEvals,
+    now: () => clock,
+    deltaCoalesceMs: 500,
+  });
+
+  const tenant = {
+    remote: fakeRemote,
+    evalJobs: fakeEvals,
+    consoleEvents: bus,
+  } as unknown as TenantModules;
+
+  const authConfig = {
+    users: [{ username: "default" }],
+    multiUser: false,
+  };
+  const authenticator = createAuthenticator(authConfig);
+  const consoleSessions = createConsoleSessionStore(authConfig, { ttlMs: 60_000 });
+  const gateway = createConsoleWsGateway({
+    apiMount: API,
+    authenticator,
+    consoleSessions,
+    tenantFor: () => tenant,
+    log: {
+      info() {},
+      warn() {},
+      error() {},
+      debug() {},
+      trace() {},
+      fatal() {},
+      child() {
+        return this;
+      },
+      level: "silent",
+      silent() {},
+    } as never,
+  });
+
+  const server = createServer();
+  server.on("upgrade", (req, sock, head) => gateway.handleUpgrade(req, sock, head));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const origin = `http://127.0.0.1:${port}`;
+  let ws: WebSocket | null = null;
+
+  try {
+    // Emit leading delta "A" (seq=1) and pending coalesced delta "B" (inside 500ms coalesce window).
+    remoteListener!({
+      type: "task.delta",
+      task: runningTask,
+      delta: { kind: "text", text: "A", detail: { messageId: "m1" } },
+    });
+    clock += 10;
+    remoteListener!({
+      type: "task.delta",
+      task: runningTask,
+      delta: { kind: "text", text: "B", detail: { messageId: "m1" } },
+    });
+
+    ws = new WebSocket(`ws://127.0.0.1:${port}${API}/console/ws`, { origin });
+    const received: Array<Record<string, unknown>> = [];
+    ws.on("message", (raw) => {
+      received.push(JSON.parse(raw.toString("utf8")) as Record<string, unknown>);
+    });
+    const q = new MessageQueue(ws);
+    await waitForWsOpen(ws);
+    await q.next((m) => m.type === "console.welcome");
+
+    // Subscribe to both task:* and conv:* while "B" is pending in coalescer!
+    ws.send(
+      JSON.stringify({
+        type: "subscribe",
+        topics: [`task:${runningTask.taskId}`, convTopic],
+      }),
+    );
+
+    const taskReplay = await q.next(
+      (m) =>
+        m.type === "event" &&
+        m.topic === `task:${runningTask.taskId}` &&
+        (m.data as { kind?: string })?.kind === "stream.replay",
+    );
+    const convSnap = await q.next(
+      (m) =>
+        m.type === "event" &&
+        m.topic === convTopic &&
+        (m.data as { kind?: string })?.kind === "conv.snapshot",
+    );
+
+    // P1-01: No live delta frame may precede stream.replay or conv.snapshot, and snapshot contains full "AB"!
+    const taskFrames = received.filter(
+      (m) => m.type === "event" && m.topic === `task:${runningTask.taskId}`,
+    );
+    const taskKinds = taskFrames.map((m) => (m.data as { kind?: string }).kind);
+    assert.deepEqual(taskKinds, ["task", "stream.replay"]);
+    assert.equal((taskReplay.data as { mode?: string }).mode, "snapshot");
+    assert.equal((taskReplay.data as { lastSeq?: number }).lastSeq, 2);
+    assert.equal(
+      (taskReplay.data as { snapshot?: { textTail?: string } }).snapshot?.textTail,
+      "AB",
+    );
+
+    const convFrames = received.filter((m) => m.type === "event" && m.topic === convTopic);
+    assert.equal((convFrames[0]?.data as { kind?: string })?.kind, "conv.snapshot");
+
+    // P1-04: conv.snapshot MUST pick the running primary task, NOT queued or agent.steer!
+    const snapData = convSnap.data as {
+      activeTask?: { taskId?: string };
+      taskStreamReplay?: { mode?: string; lastSeq?: number; snapshot?: { textTail?: string } };
+    };
+    assert.equal(snapData.activeTask?.taskId, runningTask.taskId);
+    assert.equal(snapData.taskStreamReplay?.mode, "snapshot");
+    assert.equal(snapData.taskStreamReplay?.snapshot?.textTail, "AB");
+
+    // Emit live delta "C" (seq=3) and verify resync from afterSeq=1 returns seq 2 ("B") and seq 3 ("C").
+    clock += 600;
+    remoteListener!({
+      type: "task.delta",
+      task: runningTask,
+      delta: { kind: "text", text: "C", detail: { messageId: "m1" } },
+    });
+    const liveC = await q.next(
+      (m) =>
+        m.type === "event" &&
+        m.topic === `task:${runningTask.taskId}` &&
+        (m.data as { kind?: string; seq?: number })?.kind === "delta" &&
+        (m.data as { seq?: number })?.seq === 3,
+    );
+    assert.equal((liveC.data as { delta?: { text?: string } }).delta?.text, "C");
+
+    // P1-02: Explicit resync recovers missed deltas without re-subscribing.
+    ws.send(
+      JSON.stringify({
+        type: "resync",
+        topic: `task:${runningTask.taskId}`,
+        taskId: runningTask.taskId,
+        afterSeq: 1,
+      }),
+    );
+    const resyncReplay = await q.next(
+      (m) =>
+        m.type === "event" &&
+        m.topic === `task:${runningTask.taskId}` &&
+        (m.data as { kind?: string; mode?: string })?.kind === "stream.replay" &&
+        (m.data as { mode?: string })?.mode === "replay",
+    );
+    const events = (
+      resyncReplay.data as { events?: Array<{ seq?: number; delta?: { text?: string } }> }
+    ).events;
+    assert.equal(events?.length, 2);
+    assert.equal(events?.[0]?.seq, 2);
+    assert.equal(events?.[0]?.delta?.text, "B");
+    assert.equal(events?.[1]?.seq, 3);
+    assert.equal(events?.[1]?.delta?.text, "C");
+
+    // P1-02: forceSnapshot returns full authoritative snapshot "ABC".
+    ws.send(
+      JSON.stringify({
+        type: "resync",
+        topic: `task:${runningTask.taskId}`,
+        taskId: runningTask.taskId,
+        forceSnapshot: true,
+      }),
+    );
+    const forcedSnap = await q.next(
+      (m) =>
+        m.type === "event" &&
+        m.topic === `task:${runningTask.taskId}` &&
+        (m.data as { kind?: string; mode?: string; lastSeq?: number })?.kind === "stream.replay" &&
+        (m.data as { mode?: string })?.mode === "snapshot" &&
+        (m.data as { lastSeq?: number })?.lastSeq === 3,
+    );
+    assert.equal(
+      (forcedSnap.data as { snapshot?: { textTail?: string } }).snapshot?.textTail,
+      "ABC",
+    );
+  } finally {
+    ws?.close();
+    gateway.shutdown();
+    bus.shutdown();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

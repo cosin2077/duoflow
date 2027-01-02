@@ -227,6 +227,20 @@ export class ConsoleWsClient {
     };
   }
 
+  requestResync(topic, opts = {}) {
+    if (!topic || !this.isConnected()) return false;
+    const payload = {
+      type: "resync",
+      topic,
+      ...(opts?.taskId ? { taskId: String(opts.taskId) } : {}),
+      ...(typeof opts?.afterSeq === "number" && Number.isFinite(opts.afterSeq) && opts.afterSeq >= 0
+        ? { afterSeq: Math.floor(opts.afterSeq) }
+        : {}),
+      ...(opts?.forceSnapshot ? { forceSnapshot: true } : {}),
+    };
+    return this._send(payload);
+  }
+
   _setStatus(next, isReconnect) {
     if (this.status === next && !isReconnect) return;
     this.status = next;

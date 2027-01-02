@@ -49,9 +49,12 @@ export const REMOTE_AGENT_TAB_ID = "__agent__";
 const CHAT_VISIBLE_PAGE_SIZE = 50;
 const CHAT_HISTORY_PAGE_SIZE = 40;
 const CHAT_MAX_DOM_MESSAGES = 80;
+const CHAT_MAX_WINDOW_MESSAGES = 120;
 const CHAT_FOLLOW_THRESHOLD_PX = 80;
 const CHAT_HYDRATED_CACHE_MAX = 30;
 const INCREMENTAL_SYNC_DEBOUNCE_MS = 1800;
+const MAX_INCREMENTAL_SYNC_PAGES = 5;
+const STREAM_RESYNC_MIN_INTERVAL_MS = 150;
 const FLEET_COLLAPSED_STORAGE_KEY = "df.console.remoteFleetCollapsed";
 
 export function makeConvTopic(clientId, convId) {
@@ -158,12 +161,14 @@ const state = {
   chatShowAllHistory: false,
   chatPrependAnchor: null,
   chatFollowTail: true,
+  chatFollowPausedByUser: false,
   chatUnreadNewCount: 0,
-  chatHydratedMessages: new Map(), // messageId -> { message, toolResults }
+  chatHydratedMessages: new Map(), // messageId -> { message, toolResults, truncated }
   chatHydratingMessageIds: new Set(),
   chatExpandedCompactionIds: new Set(),
   chatIncrementalSyncTimer: null,
   chatIncrementalSyncInFlight: false,
+  chatIncrementalSyncDirty: false,
   chatLocalTurns: [], // [{ taskId, prompt, reply, error, reasoning, steps, status, createdAt }]
   // Session-scoped live channel + Live Run Dock state (P1)
   convLiveTopic: "",
@@ -176,6 +181,10 @@ const state = {
   convLiveVisibilityListenerBound: false,
   streamLastSeq: 0,
   streamTruncatedLeading: false,
+  streamTransport: "none", // none | ws | sse
+  streamGapPending: false,
+  streamNeedsAuthoritativeSnapshot: false,
+  streamLastResyncAt: 0,
   pendingConvHistoryLoad: false,
   pendingPromptFocus: false,
   convPickerOpen: false,
@@ -280,6 +289,7 @@ function resetChatHistoryPagination() {
   state.chatShowAllHistory = false;
   state.chatPrependAnchor = null;
   state.chatFollowTail = true;
+  state.chatFollowPausedByUser = false;
   state.chatUnreadNewCount = 0;
   state.chatHydratedMessages.clear();
   state.chatHydratingMessageIds.clear();
@@ -289,6 +299,7 @@ function resetChatHistoryPagination() {
     state.chatIncrementalSyncTimer = null;
   }
   state.chatIncrementalSyncInFlight = false;
+  state.chatIncrementalSyncDirty = false;
 }
 
 function clearPerClientState() {
@@ -977,18 +988,52 @@ export function getSelectedRemoteClientId() {
   return state.selectedClientId;
 }
 
-function hasActiveRemoteStream() {
-  return Boolean(state.eventSource || state.wsTaskUnsub);
+function hasActiveRemoteStream(taskId = null) {
+  if (!(state.eventSource || state.wsTaskUnsub)) return false;
+  if (taskId) return state.streamTaskId === taskId;
+  return true;
 }
 
 function hasPendingOrActiveRemoteStream(taskId) {
-  if (hasActiveRemoteStream()) return true;
-  if (!taskId) return false;
+  if (!taskId) return hasActiveRemoteStream();
+  if (hasActiveRemoteStream(taskId)) return true;
   return Boolean(
-    state.streamRetryTimer ||
+    (state.streamRetryTimer && state.streamBufferTaskId === taskId) ||
       state.streamReconcilingTaskId === taskId ||
       (state.streamRetryExhausted && state.streamBufferTaskId === taskId),
   );
+}
+
+function isPrimaryStreamTask(task) {
+  if (!task || typeof task !== "object") return false;
+  return task.action !== "agent.steer";
+}
+
+function observedTaskPriority(status) {
+  switch (status) {
+    case "running":
+    case "cancel_requested":
+      return 4;
+    case "dispatched":
+    case "opening":
+      return 3;
+    case "claimed":
+      return 2;
+    case "queued":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+function shouldAdoptObservedTask(currentTask, incomingTask) {
+  if (!incomingTask?.taskId || !isTaskActive(incomingTask)) return false;
+  if (!isPrimaryStreamTask(incomingTask)) return false;
+  if (!currentTask || !isTaskActive(currentTask) || currentTask.taskId === incomingTask.taskId) {
+    return true;
+  }
+  // Never allow a lower-priority queued/claimed task to hijack an already-running primary task.
+  return observedTaskPriority(incomingTask.status) >= observedTaskPriority(currentTask.status);
 }
 
 function clearRemoteStreamBuffer() {
@@ -1009,6 +1054,10 @@ function clearRemoteStreamBuffer() {
   state.streamEndedAt = 0;
   state.streamLastSeq = 0;
   state.streamTruncatedLeading = false;
+  state.streamTransport = "none";
+  state.streamGapPending = false;
+  state.streamNeedsAuthoritativeSnapshot = false;
+  state.streamLastResyncAt = 0;
 }
 
 export function closeRemoteStream() {
@@ -1052,6 +1101,8 @@ export function closeRemoteStream() {
     state.wsStatusUnsub = null;
   }
   state.streamTaskId = null;
+  state.streamTransport = "none";
+  state.streamGapPending = false;
   if (state.streamStartedAt && !state.streamEndedAt) {
     state.streamEndedAt = Date.now();
   }
@@ -1440,23 +1491,46 @@ function formatJumpBottomLabel(activeRunning) {
   return t("remote.jumpToBottom");
 }
 
+function resumeFollowTail(container, clientId, convId, { scroll = true } = {}) {
+  const needsCatchUp = state.chatHasNewer || state.chatUnreadNewCount > 0 || !state.chatFollowTail;
+  state.chatFollowTail = true;
+  state.chatFollowPausedByUser = false;
+  if (state.chatHasNewer && clientId && convId) {
+    state.chatUnreadNewCount = 0;
+    void loadChatHistory(clientId, convId, () => rerenderIfActive(clientId, "agent"), {
+      filter: "all",
+    });
+    return;
+  }
+  if (scroll) {
+    const listEl = container?.querySelector("#rc-chat-messages");
+    if (listEl) {
+      listEl.scrollTo({
+        top: listEl.scrollHeight,
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+      });
+    }
+  }
+  if (needsCatchUp && clientId && convId && state.chatFilter === "all") {
+    scheduleIncrementalHistorySync(clientId, convId, 0);
+  } else {
+    state.chatUnreadNewCount = 0;
+  }
+  updateJumpBottomVisibility(container);
+}
+
 function updateJumpBottomVisibility(container) {
   const listEl = container?.querySelector("#rc-chat-messages");
   const btn = container?.querySelector("#rc-jump-bottom");
   if (!listEl || !btn) return;
   const dist = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight;
   const atBottom = dist <= CHAT_FOLLOW_THRESHOLD_PX;
-  if (!atBottom && state.chatFollowTail) {
-    state.chatFollowTail = false;
-  } else if (atBottom && !state.chatFollowTail && !state.chatHasNewer) {
-    state.chatFollowTail = true;
-    state.chatUnreadNewCount = 0;
-  }
   const activeRunning = Boolean(
     (state.activeTask && isTaskActive(state.activeTask)) ||
       (state.convLiveRun && state.convLiveRun.status === "running"),
   );
-  const showBtn = !atBottom || state.chatHasNewer || state.chatUnreadNewCount > 0;
+  const showBtn =
+    !atBottom || state.chatHasNewer || state.chatUnreadNewCount > 0 || state.chatFollowPausedByUser;
   btn.hidden = !showBtn;
   btn.classList.toggle(
     "is-live",
@@ -1599,29 +1673,12 @@ function bindLiveDockEvents(container, client, ctx) {
   });
   container.querySelector("#rc-live-dock-follow")?.addEventListener("click", () => {
     const activeConvId = getSelectedRemoteConvId();
-    if (!state.chatFollowTail || state.chatHasNewer) {
-      state.chatFollowTail = true;
-      state.chatUnreadNewCount = 0;
-      if (state.chatHasNewer && client?.clientId && activeConvId) {
-        void loadChatHistory(client.clientId, activeConvId, () =>
-          rerenderIfActive(client.clientId, "agent"),
-        );
-        return;
-      }
-      const listEl = container.querySelector("#rc-chat-messages");
-      if (listEl) {
-        listEl.scrollTo({
-          top: listEl.scrollHeight,
-          behavior: prefersReducedMotion() ? "auto" : "smooth",
-        });
-      }
-      if (client?.clientId && activeConvId) {
-        scheduleIncrementalHistorySync(client.clientId, activeConvId, 120);
-      }
-      updateJumpBottomVisibility(container);
+    if (!state.chatFollowTail || state.chatHasNewer || state.chatFollowPausedByUser) {
+      resumeFollowTail(container, client?.clientId || "", activeConvId, { scroll: true });
     } else {
       state.chatFollowTail = false;
-      patchLiveDockDom(container);
+      state.chatFollowPausedByUser = true;
+      updateJumpBottomVisibility(container);
     }
   });
   container.querySelector("#rc-live-dock-steer")?.addEventListener("click", () => {
@@ -1648,6 +1705,8 @@ function patchLiveDockDom(container = state.lastContainer) {
   const activeConvId = getSelectedRemoteConvId();
   const nextHtml = renderLiveDockMarkup(client, activeConvId);
   if (slot.dataset.lastHtml !== nextHtml) {
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    const focusedDockId = activeEl && slot.contains(activeEl) && activeEl.id ? activeEl.id : "";
     const prevPreview = slot.querySelector("#rc-live-dock-preview");
     const prevScrollTop = prevPreview ? prevPreview.scrollTop : 0;
     const pinned =
@@ -1659,6 +1718,9 @@ function patchLiveDockDom(container = state.lastContainer) {
     const nextPreview = slot.querySelector("#rc-live-dock-preview");
     if (nextPreview && !nextPreview.hidden) {
       nextPreview.scrollTop = pinned ? nextPreview.scrollHeight : prevScrollTop;
+    }
+    if (focusedDockId) {
+      slot.querySelector(`#${CSS.escape(focusedDockId)}`)?.focus();
     }
   }
 }
@@ -2272,14 +2334,22 @@ function attachTaskStream(
     applyActiveTaskFrame(task);
   };
 
-  const handleDeltaFrame = (d, seq = 0) => {
-    if (!d || typeof d !== "object") return;
-    if (typeof seq === "number" && Number.isFinite(seq) && seq > 0) {
-      if (seq <= state.streamLastSeq) return;
-      state.streamLastSeq = seq;
+  const requestStreamResync = (topic, { forceSnapshot = false } = {}) => {
+    if (!topic || !consoleWs.isConnected()) return;
+    const nowMs = Date.now();
+    if (!forceSnapshot && nowMs - state.streamLastResyncAt < STREAM_RESYNC_MIN_INTERVAL_MS) {
+      return;
     }
-    state.streamRetryCount = 0;
-    state.streamStatus = "live";
+    state.streamLastResyncAt = nowMs;
+    state.streamGapPending = true;
+    consoleWs.requestResync(topic, {
+      taskId,
+      afterSeq: forceSnapshot ? 0 : state.streamLastSeq,
+      ...(forceSnapshot ? { forceSnapshot: true } : {}),
+    });
+  };
+
+  const applyDeltaPayload = (d) => {
     if (d.kind === "text" && typeof d.text === "string") {
       const merged = appendTurnDelimitedText(
         state.streamText,
@@ -2298,36 +2368,74 @@ function attachTaskStream(
     ) {
       applyStreamDeltaEvent(d);
     }
+  };
+
+  const handleDeltaFrame = (d, seq = 0, { fromReplay = false, topic = `task:${taskId}` } = {}) => {
+    if (!d || typeof d !== "object") return;
+    if (typeof seq === "number" && Number.isFinite(seq) && seq > 0) {
+      if (seq <= state.streamLastSeq) return;
+      if (!fromReplay) {
+        if (state.streamNeedsAuthoritativeSnapshot) {
+          requestStreamResync(topic, { forceSnapshot: true });
+          return;
+        }
+        if (state.streamGapPending || (state.streamLastSeq > 0 && seq > state.streamLastSeq + 1)) {
+          requestStreamResync(topic);
+          return;
+        }
+      }
+      state.streamLastSeq = seq;
+    }
+    state.streamRetryCount = 0;
+    state.streamStatus = "live";
+    applyDeltaPayload(d);
     scheduleStreamPatch();
   };
 
   const applyReplay = (replay) => {
     if (!replay || typeof replay !== "object") return;
     if (replay.mode === "replay" && Array.isArray(replay.events)) {
+      if (state.streamNeedsAuthoritativeSnapshot) {
+        // Switching from SSE -> WS with a full replay starting at seq=1: replace buffer cleanly.
+        const firstSeq = replay.events[0]?.seq ?? 0;
+        if (firstSeq <= 1) {
+          state.streamText = "";
+          state.streamTextMessageId = "";
+          state.streamReasoning = "";
+          state.streamReasoningMessageId = "";
+          state.streamSteps = [];
+          state.streamLastSeq = 0;
+          state.streamNeedsAuthoritativeSnapshot = false;
+        } else {
+          requestStreamResync(`task:${taskId}`, { forceSnapshot: true });
+          return;
+        }
+      }
       for (const item of replay.events) {
-        if (item?.delta) handleDeltaFrame(item.delta, item.seq);
+        if (item?.delta) handleDeltaFrame(item.delta, item.seq, { fromReplay: true });
       }
       if (typeof replay.lastSeq === "number" && replay.lastSeq > state.streamLastSeq) {
         state.streamLastSeq = replay.lastSeq;
       }
+      state.streamGapPending = false;
       return;
     }
     if (replay.mode === "snapshot" && replay.snapshot) {
       const snap = replay.snapshot;
       const snapSeq = Number(snap.lastSeq || replay.lastSeq || 0);
-      if (snapSeq > 0 && snapSeq <= state.streamLastSeq) return;
-      if (snap.textTail) {
-        state.streamText = String(snap.textTail);
-        state.streamTextMessageId = String(snap.textMessageId || "");
-      }
-      if (snap.reasoningTail) {
-        state.streamReasoning = String(snap.reasoningTail);
-      }
-      if (Array.isArray(snap.steps) && snap.steps.length > 0) {
-        state.streamSteps = snap.steps.map((st) => ({ ...st }));
-      }
+      const forceApply =
+        state.streamNeedsAuthoritativeSnapshot ||
+        state.streamGapPending ||
+        state.streamLastSeq === 0;
+      if (!forceApply && snapSeq > 0 && snapSeq <= state.streamLastSeq) return;
+      state.streamText = snap.textTail ? String(snap.textTail) : "";
+      state.streamTextMessageId = snap.textMessageId ? String(snap.textMessageId) : "";
+      state.streamReasoning = snap.reasoningTail ? String(snap.reasoningTail) : "";
+      state.streamSteps = Array.isArray(snap.steps) ? snap.steps.map((st) => ({ ...st })) : [];
       state.streamTruncatedLeading = Boolean(snap.truncatedLeading);
-      if (snapSeq > state.streamLastSeq) state.streamLastSeq = snapSeq;
+      if (snapSeq > 0) state.streamLastSeq = snapSeq;
+      state.streamGapPending = false;
+      state.streamNeedsAuthoritativeSnapshot = false;
       scheduleStreamPatch();
     }
   };
@@ -2346,8 +2454,32 @@ function attachTaskStream(
       void reconcileTaskAfterStreamClose(taskId, onTerminal, state.streamSessionSeq);
       return;
     }
+    state.streamTransport = "sse";
     const es = api.openTaskStream(taskId);
     state.eventSource = es;
+
+    // Keep watching WS recovery while SSE is active so healthy SSE immediately hands off back to
+    // WS with an authoritative snapshot instead of running dual consumers or duplicating text.
+    if (!state.wsStatusUnsub) {
+      state.wsStatusUnsub = consoleWs.onStatusChange((status) => {
+        if (state.streamStatus === "closed" || state.streamSessionSeq !== sessionSeq) return;
+        if (status === "connected" && state.eventSource) {
+          try {
+            state.eventSource.close();
+          } catch {
+            // ignore
+          }
+          state.eventSource = null;
+          if (state.wsStatusUnsub) {
+            state.wsStatusUnsub();
+            state.wsStatusUnsub = null;
+          }
+          state.streamNeedsAuthoritativeSnapshot = true;
+          state.streamLastSeq = 0;
+          attachWsTaskStream();
+        }
+      });
+    }
 
     es.onopen = () => {
       if (state.eventSource !== es || state.streamSessionSeq !== sessionSeq) return;
@@ -2408,13 +2540,19 @@ function attachTaskStream(
         return;
       }
       if (consoleWs.isConnected()) {
-        // Shared WS is back while SSE is retrying: switch back cleanly to WS (server sends task snapshot).
+        // Shared WS is back while SSE is retrying: switch back cleanly to WS with authoritative snapshot.
         try {
           es.close();
         } catch {
           // ignore
         }
         state.eventSource = null;
+        if (state.wsStatusUnsub) {
+          state.wsStatusUnsub();
+          state.wsStatusUnsub = null;
+        }
+        state.streamNeedsAuthoritativeSnapshot = true;
+        state.streamLastSeq = 0;
         attachWsTaskStream();
         return;
       }
@@ -2431,6 +2569,7 @@ function attachTaskStream(
     ) {
       return;
     }
+    state.streamTransport = "ws";
     const topic = `task:${taskId}`;
     state.wsTaskUnsub = consoleWs.subscribe(
       topic,
@@ -2439,13 +2578,20 @@ function attachTaskStream(
         if (ev?.kind === "task" && ev.task) {
           handleTaskFrame(ev.task);
         } else if (ev?.kind === "delta" && ev.delta) {
-          handleDeltaFrame(ev.delta, ev.seq);
+          handleDeltaFrame(ev.delta, ev.seq, { topic });
         } else if (ev?.kind === "stream.replay") {
           applyReplay(ev);
+        } else if (ev?.kind === "stream.gap") {
+          if (typeof ev.lastSeq !== "number" || ev.lastSeq > state.streamLastSeq) {
+            requestStreamResync(topic);
+          }
         }
       },
       {
-        getCursor: () => (state.streamBufferTaskId === taskId ? state.streamLastSeq : 0),
+        getCursor: () => {
+          if (state.streamNeedsAuthoritativeSnapshot) return 0;
+          return state.streamBufferTaskId === taskId ? state.streamLastSeq : 0;
+        },
       },
     );
     state.wsStatusUnsub = consoleWs.onStatusChange((status) => {
@@ -2846,6 +2992,21 @@ function applyConvStreamReplay(taskId, replay) {
     state.streamStartedAt = Date.now();
   }
   if (replay.mode === "replay" && Array.isArray(replay.events)) {
+    if (state.streamNeedsAuthoritativeSnapshot) {
+      const firstSeq = replay.events[0]?.seq ?? 0;
+      if (firstSeq <= 1) {
+        state.streamText = "";
+        state.streamTextMessageId = "";
+        state.streamReasoning = "";
+        state.streamReasoningMessageId = "";
+        state.streamSteps = [];
+        state.streamLastSeq = 0;
+        state.streamNeedsAuthoritativeSnapshot = false;
+      } else if (state.convLiveTopic) {
+        consoleWs.requestResync(state.convLiveTopic, { taskId, forceSnapshot: true });
+        return;
+      }
+    }
     for (const item of replay.events) {
       if (!item?.delta) continue;
       if (typeof item.seq === "number" && item.seq > 0) {
@@ -2870,34 +3031,35 @@ function applyConvStreamReplay(taskId, replay) {
     if (typeof replay.lastSeq === "number" && replay.lastSeq > state.streamLastSeq) {
       state.streamLastSeq = replay.lastSeq;
     }
+    state.streamGapPending = false;
     return;
   }
   if (replay.mode === "snapshot" && replay.snapshot) {
     const snap = replay.snapshot;
     const snapSeq = Number(snap.lastSeq || replay.lastSeq || 0);
-    if (snapSeq > 0 && snapSeq <= state.streamLastSeq) return;
-    if (snap.textTail) {
-      state.streamText = String(snap.textTail);
-      state.streamTextMessageId = String(snap.textMessageId || "");
-    }
-    if (snap.reasoningTail) {
-      state.streamReasoning = String(snap.reasoningTail);
-    }
-    if (Array.isArray(snap.steps) && snap.steps.length > 0) {
-      state.streamSteps = snap.steps.map((st) => ({ ...st }));
-    }
+    const forceApply =
+      state.streamNeedsAuthoritativeSnapshot || state.streamGapPending || state.streamLastSeq === 0;
+    if (!forceApply && snapSeq > 0 && snapSeq <= state.streamLastSeq) return;
+    state.streamText = snap.textTail ? String(snap.textTail) : "";
+    state.streamTextMessageId = snap.textMessageId ? String(snap.textMessageId) : "";
+    state.streamReasoning = snap.reasoningTail ? String(snap.reasoningTail) : "";
+    state.streamSteps = Array.isArray(snap.steps) ? snap.steps.map((st) => ({ ...st })) : [];
     state.streamTruncatedLeading = Boolean(snap.truncatedLeading);
-    if (snapSeq > state.streamLastSeq) state.streamLastSeq = snapSeq;
+    if (snapSeq > 0) state.streamLastSeq = snapSeq;
+    state.streamGapPending = false;
+    state.streamNeedsAuthoritativeSnapshot = false;
   }
 }
 
 function adoptObservedActiveTask(task, clientId, convId, replay = null) {
-  if (!task?.taskId || !isTaskActive(task)) return;
+  if (!shouldAdoptObservedTask(state.activeTask, task)) return;
   const isDifferentTask = state.activeTask?.taskId !== task.taskId;
   if (isDifferentTask) {
     if (state.activeTask && state.activeTask.taskId !== task.taskId) {
       flushActiveTaskToLocalTurns(state.activeTask, clientId, convId);
     }
+    // Always close the previous task's stream BEFORE resetting buffers and adopting the new task.
+    closeRemoteStream();
     clearRemoteStreamBuffer();
     state.activeTask = task;
     state.streamBufferTaskId = task.taskId;
@@ -2905,6 +3067,12 @@ function adoptObservedActiveTask(task, clientId, convId, replay = null) {
     state.streamStatus = "live";
   } else if (!isStaleTaskUpdate(state.activeTask, task)) {
     state.activeTask = task;
+  }
+  // If we were temporarily on SSE and WS just delivered conv.snapshot, close SSE cleanly before applying replay.
+  if (!isDifferentTask && state.streamTransport === "sse" && state.eventSource) {
+    closeRemoteStream();
+    state.streamNeedsAuthoritativeSnapshot = true;
+    state.streamLastSeq = 0;
   }
   if (replay) {
     applyConvStreamReplay(task.taskId, replay);
@@ -2937,7 +3105,7 @@ function handleConvLiveEvent(ev, clientId, convId) {
   if (ev.kind === "conv.snapshot") {
     state.convLiveRun = ev.activeLiveRun || null;
     ensureConvLiveDockClock();
-    if (ev.activeTask && isTaskActive(ev.activeTask)) {
+    if (ev.activeTask && shouldAdoptObservedTask(state.activeTask, ev.activeTask)) {
       adoptObservedActiveTask(ev.activeTask, clientId, convId, ev.taskStreamReplay || null);
     } else {
       patchLiveDockDom();
@@ -2948,9 +3116,26 @@ function handleConvLiveEvent(ev, clientId, convId) {
   if (ev.kind === "task" && ev.task) {
     const task = ev.task;
     upsertTaskInPlace(task);
+    // Keep steer pills synced on the primary turn without hijacking state.activeTask.
+    if (!isPrimaryStreamTask(task)) {
+      for (const turn of state.chatLocalTurns) {
+        if (!Array.isArray(turn.steers)) continue;
+        const steer = turn.steers.find((item) => item.taskId === task.taskId);
+        if (steer) {
+          steer.status = task.status;
+          if (task.error) steer.error = String(task.error);
+        }
+      }
+      patchLiveDockDom();
+      return;
+    }
     if (isTaskActive(task)) {
-      clearIncrementalSyncTimer();
-      adoptObservedActiveTask(task, clientId, convId);
+      if (shouldAdoptObservedTask(state.activeTask, task)) {
+        clearIncrementalSyncTimer();
+        adoptObservedActiveTask(task, clientId, convId);
+      } else {
+        patchLiveDockDom();
+      }
     } else if (state.activeTask?.taskId === task.taskId) {
       applyActiveTaskFrame(task);
     } else {
@@ -2966,10 +3151,65 @@ function handleConvLiveEvent(ev, clientId, convId) {
     return;
   }
 
+  if (ev.kind === "stream.replay" && ev.taskId) {
+    if (!state.activeTask || state.activeTask.taskId !== ev.taskId) return;
+    if (
+      state.streamTransport === "sse" ||
+      (state.wsTaskUnsub && state.streamTaskId === ev.taskId)
+    ) {
+      return;
+    }
+    applyConvStreamReplay(ev.taskId, ev);
+    scheduleStreamPatch();
+    return;
+  }
+
+  if (ev.kind === "stream.gap" && ev.taskId) {
+    if (!state.activeTask || state.activeTask.taskId !== ev.taskId) return;
+    if (
+      state.streamTransport === "sse" ||
+      (state.wsTaskUnsub && state.streamTaskId === ev.taskId)
+    ) {
+      return;
+    }
+    if (typeof ev.lastSeq !== "number" || ev.lastSeq > state.streamLastSeq) {
+      state.streamGapPending = true;
+      consoleWs.requestResync(state.convLiveTopic, {
+        taskId: ev.taskId,
+        afterSeq: state.streamLastSeq,
+      });
+    }
+    return;
+  }
+
   if (ev.kind === "task.delta" && ev.delta) {
     if (!state.activeTask || state.activeTask.taskId !== ev.taskId) return;
+    // Never dual-consume deltas when SSE or dedicated `task:<taskId>` WS stream owns activeTask.
+    if (
+      state.streamTransport === "sse" ||
+      (state.wsTaskUnsub && state.streamTaskId === ev.taskId)
+    ) {
+      return;
+    }
     if (typeof ev.seq === "number" && ev.seq > 0) {
       if (ev.seq <= state.streamLastSeq) return;
+      if (
+        state.streamNeedsAuthoritativeSnapshot ||
+        state.streamGapPending ||
+        (state.streamLastSeq > 0 && ev.seq > state.streamLastSeq + 1)
+      ) {
+        const nowMs = Date.now();
+        if (nowMs - state.streamLastResyncAt >= STREAM_RESYNC_MIN_INTERVAL_MS) {
+          state.streamLastResyncAt = nowMs;
+          state.streamGapPending = true;
+          consoleWs.requestResync(state.convLiveTopic, {
+            taskId: ev.taskId,
+            afterSeq: state.streamNeedsAuthoritativeSnapshot ? 0 : state.streamLastSeq,
+            ...(state.streamNeedsAuthoritativeSnapshot ? { forceSnapshot: true } : {}),
+          });
+        }
+        return;
+      }
       state.streamLastSeq = ev.seq;
     }
     if (ev.delta.kind === "text" && typeof ev.delta.text === "string") {
@@ -3071,6 +3311,9 @@ function syncConvLiveChannel() {
     (ev) => handleConvLiveEvent(ev, clientId, convId),
     {
       getCursor: () => {
+        if (state.streamTransport === "sse" || state.streamNeedsAuthoritativeSnapshot) {
+          return 0;
+        }
         if (
           state.activeTask &&
           state.streamBufferTaskId === state.activeTask.taskId &&
@@ -3087,6 +3330,10 @@ function syncConvLiveChannel() {
 function scheduleIncrementalHistorySync(clientId, convId, delayMs = INCREMENTAL_SYNC_DEBOUNCE_MS) {
   if (!clientId || !convId) return;
   if (state.chatFilter !== "all" || state.chatHasNewer) return;
+  if (state.chatIncrementalSyncInFlight) {
+    state.chatIncrementalSyncDirty = true;
+    return;
+  }
   clearIncrementalSyncTimer();
   state.chatIncrementalSyncTimer = setTimeout(() => {
     state.chatIncrementalSyncTimer = null;
@@ -3119,51 +3366,106 @@ async function loadIncrementalChatHistory(clientId, convId) {
     state.chatLoading ||
     state.chatLoadingEarlier ||
     state.chatLoadingNewer ||
-    state.chatIncrementalSyncInFlight ||
     state.chatFilter !== "all" ||
     state.chatHasNewer
   ) {
     return;
   }
+  if (state.chatIncrementalSyncInFlight) {
+    state.chatIncrementalSyncDirty = true;
+    return;
+  }
   const fresh = getFreshClient(state.lastCtx, clientId);
   if (!fresh?.online) return;
   const reqSeq = state.chatReqSeq;
-  const afterIndex = Math.max(state.chatEndIndex, state.chatStartIndex + state.chatMessages.length);
   state.chatIncrementalSyncInFlight = true;
+  state.chatIncrementalSyncDirty = false;
+  let totalIncomingCount = 0;
+  let fellBackToTailReload = false;
   try {
-    const res = await api.getClientConversation(clientId, convId, {
-      limit: CHAT_HISTORY_PAGE_SIZE,
-      afterIndex,
-      mode: "summary",
-    });
-    if (
-      reqSeq !== state.chatReqSeq ||
-      state.selectedClientId !== clientId ||
-      state.chatConvId !== convId ||
-      state.chatFilter !== "all"
-    ) {
+    let cursor = Math.max(state.chatEndIndex, state.chatStartIndex + state.chatMessages.length);
+    let pagesFetched = 0;
+    let stillHasNewer = false;
+    let nextAfter = null;
+
+    while (pagesFetched < MAX_INCREMENTAL_SYNC_PAGES) {
+      const res = await api.getClientConversation(clientId, convId, {
+        limit: CHAT_HISTORY_PAGE_SIZE,
+        afterIndex: cursor,
+        mode: "summary",
+      });
+      if (
+        reqSeq !== state.chatReqSeq ||
+        state.selectedClientId !== clientId ||
+        state.chatConvId !== convId ||
+        state.chatFilter !== "all"
+      ) {
+        return;
+      }
+      pagesFetched += 1;
+      const page = parseConversationPage(res);
+      // Compatibility guard: if an older extension/mock ignored `afterIndex` and returned an
+      // overlapping slice starting before `afterIndex`, trim the already-loaded prefix.
+      const candidateMessages =
+        page.startIndex < cursor
+          ? page.messages.slice(Math.max(0, cursor - page.startIndex))
+          : page.messages;
+      const filteredNew = candidateMessages.filter(
+        (m) => !(typeof m?.index === "number" && m.index < cursor),
+      );
+      const { incoming, merged } = dedupeAppendMessages(state.chatMessages || [], filteredNew);
+      state.chatTotalMessages = Math.max(
+        state.chatTotalMessages,
+        page.totalMessages,
+        merged.length,
+      );
+      const nextEnd = Math.max(state.chatEndIndex, page.endIndex, cursor + incoming.length);
+      state.chatEndIndex = nextEnd;
+      if (page.revision > state.chatRevision) state.chatRevision = page.revision;
+      if (page.activeStartSeq > 0) state.chatActiveStartSeq = page.activeStartSeq;
+      if (incoming.length > 0) {
+        state.chatMessages = merged;
+        totalIncomingCount += incoming.length;
+      }
+      const candidateAfter = page.nextAfterIndex ?? page.endIndex;
+      stillHasNewer = Boolean(
+        page.hasNewer &&
+          typeof candidateAfter === "number" &&
+          candidateAfter < state.chatTotalMessages,
+      );
+      nextAfter = stillHasNewer ? candidateAfter : null;
+
+      if (!stillHasNewer || typeof candidateAfter !== "number" || candidateAfter <= cursor) {
+        break;
+      }
+      cursor = candidateAfter;
+    }
+
+    if (stillHasNewer) {
+      if (state.chatFollowTail) {
+        // Too far behind (> MAX_INCREMENTAL_SYNC_PAGES pages): jump cleanly to latest tail page.
+        fellBackToTailReload = true;
+        state.chatIncrementalSyncInFlight = false;
+        await loadChatHistory(clientId, convId, () => rerenderIfActive(clientId, "agent"), {
+          preserveFilter: true,
+        });
+        return;
+      }
+      state.chatHasNewer = true;
+      state.chatNextAfterIndex = nextAfter;
+      state.chatUnreadNewCount = Math.max(
+        state.chatUnreadNewCount,
+        Math.max(0, state.chatTotalMessages - state.chatEndIndex),
+      );
+      updateJumpBottomVisibility(state.lastContainer);
       return;
     }
-    const page = parseConversationPage(res);
-    // Compatibility guard: if an older extension/mock ignored `afterIndex` and returned an
-    // overlapping slice starting before `afterIndex`, trim the already-loaded prefix.
-    const candidateMessages =
-      page.startIndex < afterIndex
-        ? page.messages.slice(Math.max(0, afterIndex - page.startIndex))
-        : page.messages;
-    const filteredNew = candidateMessages.filter(
-      (m) => !(typeof m?.index === "number" && m.index < afterIndex),
-    );
-    const { incoming, merged } = dedupeAppendMessages(state.chatMessages || [], filteredNew);
-    state.chatTotalMessages = Math.max(state.chatTotalMessages, page.totalMessages, merged.length);
-    if (page.endIndex > state.chatEndIndex) state.chatEndIndex = page.endIndex;
-    if (page.revision > state.chatRevision) state.chatRevision = page.revision;
-    if (page.activeStartSeq > 0) state.chatActiveStartSeq = page.activeStartSeq;
-    if (incoming.length === 0) return;
 
-    state.chatMessages = merged;
+    state.chatHasNewer = false;
+    state.chatNextAfterIndex = null;
+
     if (state.chatFollowTail) {
-      enforceChatSlidingWindow();
+      // Subsume completed/abnormal local turns BEFORE enforcing the 80-message sliding window!
       state.chatLocalTurns = state.chatLocalTurns.filter((item) => {
         if (!doesLocalTurnBelongToView(item, clientId, convId)) return true;
         const st = normalizeHistoryMsgStatus(item);
@@ -3172,22 +3474,71 @@ async function loadIncrementalChatHistory(clientId, convId) {
         }
         return !isCompletedTurnSubsumedByHistory(item, state.chatMessages);
       });
+      enforceChatSlidingWindow();
+      state.chatUnreadNewCount = 0;
       if (
+        totalIncomingCount > 0 &&
         state.activeTask &&
         !isTaskActive(state.activeTask) &&
         state.activeTask.status === "completed"
       ) {
         state.activeTask = null;
       }
-      rerenderIfActive(clientId, "agent");
-    } else {
-      state.chatUnreadNewCount += incoming.length;
+      if (totalIncomingCount > 0) {
+        rerenderIfActive(clientId, "agent");
+      } else {
+        updateJumpBottomVisibility(state.lastContainer);
+      }
+    } else if (totalIncomingCount > 0) {
+      state.chatUnreadNewCount += totalIncomingCount;
       updateJumpBottomVisibility(state.lastContainer);
     }
   } catch {
     // Non-fatal: incremental catch-up will retry on next terminal event or manual refresh.
   } finally {
-    state.chatIncrementalSyncInFlight = false;
+    if (!fellBackToTailReload) {
+      state.chatIncrementalSyncInFlight = false;
+    }
+    if (
+      state.chatIncrementalSyncDirty &&
+      state.selectedClientId === clientId &&
+      state.chatConvId === convId &&
+      state.chatFilter === "all" &&
+      !state.chatHasNewer
+    ) {
+      state.chatIncrementalSyncDirty = false;
+      scheduleIncrementalHistorySync(clientId, convId, 150);
+    }
+  }
+}
+
+function enforceBidirectionalWindow(direction) {
+  if (state.chatMessages.length <= CHAT_MAX_WINDOW_MESSAGES) return;
+  const overflow = state.chatMessages.length - CHAT_MAX_WINDOW_MESSAGES;
+  if (direction === "prepend") {
+    // Trimming tail while scrolling up into older history.
+    state.chatMessages = state.chatMessages.slice(0, CHAT_MAX_WINDOW_MESSAGES);
+    const lastMsg = state.chatMessages[state.chatMessages.length - 1];
+    const nextEnd =
+      typeof lastMsg?.index === "number"
+        ? lastMsg.index + 1
+        : Math.max(state.chatStartIndex + state.chatMessages.length, state.chatEndIndex - overflow);
+    state.chatEndIndex = nextEnd;
+    if (state.chatEndIndex < state.chatTotalMessages) {
+      state.chatHasNewer = true;
+      state.chatNextAfterIndex = state.chatEndIndex;
+    }
+  } else {
+    // Trimming head while scrolling forward into newer history.
+    state.chatMessages = state.chatMessages.slice(overflow);
+    const firstMsg = state.chatMessages[0];
+    const nextStart =
+      typeof firstMsg?.index === "number" ? firstMsg.index : state.chatStartIndex + overflow;
+    state.chatStartIndex = Math.max(state.chatStartIndex, nextStart);
+    if (state.chatStartIndex > 0) {
+      state.chatHasMore = true;
+      state.chatNextBeforeIndex = state.chatStartIndex;
+    }
   }
 }
 
@@ -3217,12 +3568,16 @@ async function loadNewerChatHistory(clientId, convId, onDone) {
     state.chatMessages = merged;
     state.chatTotalMessages = Math.max(state.chatTotalMessages, page.totalMessages, merged.length);
     state.chatEndIndex = Math.max(state.chatEndIndex, page.endIndex);
-    state.chatHasNewer = Boolean(page.hasNewer && page.endIndex < state.chatTotalMessages);
-    state.chatNextAfterIndex = state.chatHasNewer ? (page.nextAfterIndex ?? page.endIndex) : null;
+    enforceBidirectionalWindow("append");
+    state.chatHasNewer = Boolean(page.hasNewer && state.chatEndIndex < state.chatTotalMessages);
+    state.chatNextAfterIndex = state.chatHasNewer
+      ? (page.nextAfterIndex ?? state.chatEndIndex)
+      : null;
     if (page.revision > state.chatRevision) state.chatRevision = page.revision;
     if (page.activeStartSeq > 0) state.chatActiveStartSeq = page.activeStartSeq;
     if (!state.chatHasNewer) {
       state.chatFollowTail = true;
+      state.chatFollowPausedByUser = false;
       state.chatUnreadNewCount = 0;
     }
     loaded = true;
@@ -3249,9 +3604,11 @@ async function expandSummaryMessage(clientId, convId, messageId, container) {
     const res = await api.getClientConversationMessage(clientId, convId, messageId);
     if (state.selectedClientId !== clientId || state.chatConvId !== convId) return;
     if (res?.message) {
+      const hydratedMsg = res.truncated ? { ...res.message, detailTruncated: true } : res.message;
       cacheHydratedMessage(messageId, {
-        message: res.message,
+        message: hydratedMsg,
         toolResults: Array.isArray(res.toolResults) ? res.toolResults : [],
+        truncated: Boolean(res.truncated),
       });
       // Patch ONLY the target bubble in place (O(1) DOM update without scrolling!).
       const existingBubble = container?.querySelector(
@@ -3264,7 +3621,7 @@ async function expandSummaryMessage(clientId, convId, messageId, container) {
           if (cid) toolMap.set(cid, tr);
         }
         const wrapper = document.createElement("div");
-        wrapper.innerHTML = renderChatMessageBubble(res.message, toolMap);
+        wrapper.innerHTML = renderChatMessageBubble(hydratedMsg, toolMap);
         const nextBubble = wrapper.firstElementChild;
         if (nextBubble) {
           existingBubble.replaceWith(nextBubble);
@@ -3272,6 +3629,18 @@ async function expandSummaryMessage(clientId, convId, messageId, container) {
           nextBubble.querySelectorAll("[data-chat-copy]").forEach((copyBtn) => {
             copyBtn.addEventListener("click", async () => {
               await safeCopy(copyBtn.getAttribute("data-chat-copy") || "", copyBtn);
+            });
+          });
+          nextBubble.querySelectorAll("[data-toggle-compaction-id]").forEach((toggleBtn) => {
+            toggleBtn.addEventListener("click", () => {
+              const cid = toggleBtn.getAttribute("data-toggle-compaction-id") || "";
+              if (!cid) return;
+              if (state.chatExpandedCompactionIds.has(cid)) {
+                state.chatExpandedCompactionIds.delete(cid);
+              } else {
+                state.chatExpandedCompactionIds.add(cid);
+              }
+              rerenderIfActive(clientId, "agent");
             });
           });
           return;
@@ -4102,6 +4471,7 @@ async function loadEarlierChatHistory(clientId, convId, onDone) {
     state.chatStartIndex = Math.min(state.chatStartIndex, page.startIndex);
     state.chatHasMore = Boolean(page.hasMore && madeProgress && candidateBefore > 0);
     state.chatNextBeforeIndex = state.chatHasMore ? candidateBefore : null;
+    enforceBidirectionalWindow("prepend");
     state.chatTruncated = Boolean(state.chatTruncated || page.truncated);
     state.chatShowAllHistory = true;
     state.chatEarlierError = null;
@@ -5426,12 +5796,21 @@ function buildHistoryStepsForAssistant(m, toolResultsByCallId) {
 
 function renderHistoryMessages(messages) {
   const toolResultsByCallId = new Map();
+  const toolResultIndicesByCallId = new Map();
   const foldedToolIndices = new Set();
   for (let i = 0; i < messages.length; i += 1) {
     const m = messages[i];
     if (String(m?.role || "").toLowerCase() === "tool") {
       const cid = String(m.toolCallId || m.toolResult?.toolCallId || m.id || "");
-      if (cid) toolResultsByCallId.set(cid, m);
+      if (cid) {
+        toolResultsByCallId.set(cid, m);
+        let idxs = toolResultIndicesByCallId.get(cid);
+        if (!idxs) {
+          idxs = [];
+          toolResultIndicesByCallId.set(cid, idxs);
+        }
+        idxs.push(i);
+      }
     }
   }
   for (let i = 0; i < messages.length; i += 1) {
@@ -5458,12 +5837,10 @@ function renderHistoryMessages(messages) {
         }
       }
       for (const cid of callIds) {
-        const resultIdx = messages.findIndex(
-          (cand) =>
-            String(cand?.role || "").toLowerCase() === "tool" &&
-            String(cand.toolCallId || cand.toolResult?.toolCallId || cand.id || "") === cid,
-        );
-        if (resultIdx >= 0) foldedToolIndices.add(resultIdx);
+        const idxs = toolResultIndicesByCallId.get(cid);
+        if (idxs) {
+          for (const resultIdx of idxs) foldedToolIndices.add(resultIdx);
+        }
       }
     }
   }
@@ -5600,6 +5977,7 @@ function normalizeHistoryMsgStatus(msg) {
   if (raw === "cancelled" || raw === "aborted") return "cancelled";
   if (raw === "failed" || raw === "error") return "failed";
   if (raw === "uncertain") return "uncertain";
+  if (raw === "complete" || raw === "completed" || raw === "done") return "completed";
   return raw || "completed";
 }
 
@@ -5616,11 +5994,17 @@ function captureHistoryBaseline(convId) {
   const activeConv = String(state.chatConvId || "").trim();
   const targetConv = String(convId || "").trim();
   if (targetConv && activeConv && targetConv !== activeConv) {
-    return { historyBaselineCount: 0, historyBaselineTailKey: "" };
+    return {
+      historyBaselineCount: 0,
+      historyBaselineEndIndex: 0,
+      historyBaselineTailKey: "",
+    };
   }
   const msgs = Array.isArray(state.chatMessages) ? state.chatMessages : [];
+  const computedEnd = Math.max(state.chatEndIndex || 0, (state.chatStartIndex || 0) + msgs.length);
   return {
     historyBaselineCount: msgs.length,
+    historyBaselineEndIndex: computedEnd,
     historyBaselineTailKey: msgs.length > 0 ? getHistoryMessageKey(msgs[msgs.length - 1]) : "",
   };
 }
@@ -5634,24 +6018,33 @@ function doesLocalTurnBelongToView(turn, clientId, activeConvId) {
 
 function findHistorySearchStart(turn, historyMessages) {
   if (!Array.isArray(historyMessages) || historyMessages.length === 0) return -1;
+  const baselineEndIndex = Number(turn?.historyBaselineEndIndex || 0);
+  // Prefer absolute monotonic message index when present (immune to 80-message DOM sliding window!).
+  if (baselineEndIndex > 0) {
+    const hasExplicitIndices = historyMessages.some((m) => typeof m?.index === "number");
+    if (hasExplicitIndices) {
+      const firstNewIdx = historyMessages.findIndex(
+        (m) => typeof m?.index === "number" && m.index >= baselineEndIndex,
+      );
+      return firstNewIdx;
+    }
+  }
   const baselineCount = Number(turn?.historyBaselineCount || 0);
   const baselineTailKey = String(turn?.historyBaselineTailKey || "");
   if (baselineCount > 0) {
-    if (historyMessages.length <= baselineCount) {
-      return -1;
-    }
-    if (
-      baselineTailKey &&
-      getHistoryMessageKey(historyMessages[baselineCount - 1]) === baselineTailKey
-    ) {
-      return baselineCount;
-    }
     if (baselineTailKey) {
       for (let i = historyMessages.length - 1; i >= 0; i -= 1) {
         if (getHistoryMessageKey(historyMessages[i]) === baselineTailKey) {
           return i + 1 < historyMessages.length ? i + 1 : -1;
         }
       }
+    }
+    if (historyMessages.length <= baselineCount) {
+      // If sliding window evicted the baseline tail, allow scanning when total messages grew.
+      if (baselineEndIndex > 0 && state.chatEndIndex > baselineEndIndex) {
+        return 0;
+      }
+      return -1;
     }
     return baselineCount;
   }
@@ -5680,6 +6073,20 @@ function collectTurnAssistantSlice(turn, historyMessages, userIdx) {
   return assistants;
 }
 
+function doesHistoryReplyMatchTurn(assistantMsg, turnReply) {
+  const histContent = String(assistantMsg?.content || "").trim();
+  if (!histContent) return false;
+  if (histContent === turnReply) return true;
+  if (assistantMsg?.contentTruncated) {
+    // Summary mode truncates long assistant replies (e.g. >3600 chars) with trailing ellipsis.
+    const cleanPrefix = histContent.replace(/[….\s]+$/u, "").trim();
+    if (cleanPrefix.length >= 40 && turnReply.startsWith(cleanPrefix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isCompletedTurnSubsumedByHistory(turn, historyMessages) {
   if (normalizeHistoryMsgStatus(turn) !== "completed") return false;
   const startIdx = findHistorySearchStart(turn, historyMessages);
@@ -5689,20 +6096,29 @@ function isCompletedTurnSubsumedByHistory(turn, historyMessages) {
   if (!prompt) return false;
   for (let i = historyMessages.length - 1; i >= startIdx; i -= 1) {
     const msg = historyMessages[i];
-    if (
-      String(msg?.role || "").toLowerCase() === "user" &&
-      String(msg?.content || "").trim() === prompt
-    ) {
+    const msgContent = String(msg?.content || "").trim();
+    const promptMatches =
+      msgContent === prompt ||
+      (msg?.contentTruncated &&
+        msgContent.replace(/[….\s]+$/u, "").trim().length >= 40 &&
+        prompt.startsWith(msgContent.replace(/[….\s]+$/u, "").trim()));
+    if (String(msg?.role || "").toLowerCase() === "user" && promptMatches) {
       const assistants = collectTurnAssistantSlice(turn, historyMessages, i);
-      const normalParts = assistants
-        .filter((a) => normalizeHistoryMsgStatus(a) === "completed")
+      const normalAssistants = assistants.filter(
+        (a) => normalizeHistoryMsgStatus(a) === "completed",
+      );
+      const normalParts = normalAssistants
         .map((a) => String(a?.content || "").trim())
         .filter(Boolean);
       if (!reply) {
         if (normalParts.length > 0) return true;
         continue;
       }
-      if (normalParts.includes(reply) || normalParts.join("\n\n") === reply) {
+      if (
+        normalParts.includes(reply) ||
+        normalParts.join("\n\n") === reply ||
+        normalAssistants.some((a) => doesHistoryReplyMatchTurn(a, reply))
+      ) {
         return true;
       }
     }
@@ -5938,7 +6354,11 @@ function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
           t("remote.expandFullContent").replace("{size}", formatApproxSize(m.contentLength)),
         )}</button>
       </div>`
-    : "";
+    : m?.detailTruncated
+      ? `<div class="df-msg-expand-row">
+          <span class="df-pill df-pill-amber">${esc(t("remote.detailTruncatedNotice"))}</span>
+        </div>`
+      : "";
 
   if (!contentText && !traceHtml && !summaryBarHtml && !errorText && !isAbnormalTerminal) return "";
 
@@ -7605,29 +8025,32 @@ function bindAgentSubTab(container, client, ctx) {
 
   const chatMessagesEl = container.querySelector("#rc-chat-messages");
   bindMarkdownCopyButtons(chatMessagesEl, safeCopy);
-  chatMessagesEl?.addEventListener("scroll", () => updateJumpBottomVisibility(container), {
-    passive: true,
-  });
+  chatMessagesEl?.addEventListener(
+    "scroll",
+    () => {
+      const dist =
+        chatMessagesEl.scrollHeight - chatMessagesEl.scrollTop - chatMessagesEl.clientHeight;
+      if (dist > CHAT_FOLLOW_THRESHOLD_PX) {
+        if (state.chatFollowTail) state.chatFollowTail = false;
+      } else if (
+        dist <= 48 &&
+        !state.chatFollowPausedByUser &&
+        !state.chatFollowTail &&
+        !state.chatHasNewer
+      ) {
+        const id = state.chatConvId || state.convIdInput.trim();
+        resumeFollowTail(container, clientId, id, { scroll: false });
+        return;
+      }
+      updateJumpBottomVisibility(container);
+    },
+    { passive: true },
+  );
   updateJumpBottomVisibility(container);
 
   container.querySelector("#rc-jump-bottom")?.addEventListener("click", () => {
     const id = state.chatConvId || state.convIdInput.trim();
-    state.chatFollowTail = true;
-    state.chatUnreadNewCount = 0;
-    if (state.chatHasNewer && id) {
-      void loadChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"), {
-        filter: "all",
-      });
-      return;
-    }
-    if (chatMessagesEl) {
-      chatMessagesEl.scrollTo({
-        top: chatMessagesEl.scrollHeight,
-        behavior: prefersReducedMotion() ? "auto" : "smooth",
-      });
-    }
-    if (id) scheduleIncrementalHistorySync(clientId, id, 100);
-    updateJumpBottomVisibility(container);
+    resumeFollowTail(container, clientId, id, { scroll: true });
   });
 
   container

@@ -1278,9 +1278,10 @@ export class ConversationRepository {
   }
 
   /**
-   * O(limit) slice reader for Remote Control & Console pagination:
-   * - Reads only the conversation header + target slice IDs via `bulkGet`, never loading
-   *   or hydrating the entire transcript for multi-thousand-turn conversations.
+   * Sliced message reader for Remote Control & Console pagination:
+   * - Reads the conversation header manifest (`messageIds`) and fetches only O(limit)
+   *   target message entities via `bulkGet`, avoiding loading or hydrating the entire
+   *   transcript for multi-thousand-turn conversations.
    * - Supports backward (`beforeIndex`), incremental forward (`afterIndex`), centered jump
    *   (`aroundIndex`), and reverse-chunk filtered scans (`errors` / `compactions`) without
    *   decompressing cold textBlobs for non-matching rows.

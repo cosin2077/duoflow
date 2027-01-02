@@ -2406,91 +2406,176 @@ export class RemoteControlCoordinator {
         throw new Error("Conversation message not found");
       }
       const MAX_SINGLE_MESSAGE_RPC_BYTES = 512 * 1024;
+      const ENVELOPE_MARGIN_BYTES = 2 * 1024;
+      const HARD_DATA_BUDGET_BYTES = MAX_SINGLE_MESSAGE_RPC_BYTES - ENVELOPE_MARGIN_BYTES;
       const encoder = new TextEncoder();
-      const decoder = new TextDecoder();
-      const formatFullMsg = (raw: Record<string, unknown>, idx?: number) => ({
-        id: String(raw.id ?? ""),
-        ...(idx !== undefined ? { index: idx } : {}),
-        role: String(raw.role ?? "assistant"),
-        content: typeof raw.content === "string" ? raw.content : "",
-        ...(typeof raw.reasoning === "string" && raw.reasoning ? { reasoning: raw.reasoning } : {}),
-        status: typeof raw.status === "string" ? raw.status : "complete",
-        ...(raw.runOutcome !== undefined ? { runOutcome: raw.runOutcome } : {}),
-        ...(raw.toolCalls !== undefined ? { toolCalls: raw.toolCalls } : {}),
-        ...(raw.toolResult !== undefined ? { toolResult: raw.toolResult } : {}),
-        ...(raw.contextSummary !== undefined ? { contextSummary: raw.contextSummary } : {}),
-        ...(raw.usage !== undefined ? { usage: raw.usage } : {}),
-        ...(raw.traceDurationMs !== undefined ? { traceDurationMs: raw.traceDurationMs } : {}),
-        ...(raw.runDurationMs !== undefined ? { runDurationMs: raw.runDurationMs } : {}),
-        ...(raw.traceError !== undefined ? { traceError: raw.traceError } : {}),
-        ...(raw.incompleteReason !== undefined ? { incompleteReason: raw.incompleteReason } : {}),
-        createdAt: typeof raw.createdAt === "number" ? raw.createdAt : 0,
-        updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
-      });
+      const utf8Bytes = (value: string): number => encoder.encode(value).byteLength;
+      const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value));
+      let truncated = false;
+
+      // Trim a string by binary-searching its UTF-16 length so its JSON-serialized representation
+      // (including quotes and any escaping such as `\"`, `\n`, `\uXXXX`) fits within `maxJsonBytes`.
+      const trimStringToJsonBytes = (str: string, maxJsonBytes: number): string => {
+        if (jsonBytes(str) <= maxJsonBytes) return str;
+        truncated = true;
+        if (maxJsonBytes <= 2) return "";
+        let lo = 0;
+        let hi = str.length;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          // Avoid splitting a UTF-16 surrogate pair.
+          let end = mid;
+          const code = str.charCodeAt(end - 1);
+          if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+          if (jsonBytes(str.slice(0, end)) <= maxJsonBytes) {
+            lo = mid;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        let finalEnd = lo;
+        if (finalEnd > 0) {
+          const code = str.charCodeAt(finalEnd - 1);
+          if (code >= 0xd800 && code <= 0xdbff) finalEnd -= 1;
+        }
+        return str.slice(0, finalEnd);
+      };
+
+      const cloneToolResult = (raw: unknown): Record<string, unknown> | undefined => {
+        if (!raw || typeof raw !== "object") return undefined;
+        return { ...(raw as Record<string, unknown>) };
+      };
+      const cloneToolCalls = (raw: unknown): Array<Record<string, unknown>> | undefined => {
+        if (!Array.isArray(raw)) return undefined;
+        return raw.map((item) =>
+          item && typeof item === "object" ? { ...(item as Record<string, unknown>) } : {},
+        );
+      };
+
+      const formatFullMsg = (raw: Record<string, unknown>, idx?: number) => {
+        const clonedToolCalls = cloneToolCalls(raw.toolCalls);
+        const clonedToolResult = cloneToolResult(raw.toolResult);
+        return {
+          id: String(raw.id ?? ""),
+          ...(idx !== undefined ? { index: idx } : {}),
+          role: String(raw.role ?? "assistant"),
+          content: typeof raw.content === "string" ? raw.content : "",
+          ...(typeof raw.reasoning === "string" && raw.reasoning
+            ? { reasoning: raw.reasoning }
+            : {}),
+          status: typeof raw.status === "string" ? raw.status : "complete",
+          ...(raw.runOutcome !== undefined ? { runOutcome: raw.runOutcome } : {}),
+          ...(clonedToolCalls !== undefined ? { toolCalls: clonedToolCalls } : {}),
+          ...(clonedToolResult !== undefined ? { toolResult: clonedToolResult } : {}),
+          ...(raw.contextSummary !== undefined ? { contextSummary: raw.contextSummary } : {}),
+          ...(raw.usage !== undefined ? { usage: raw.usage } : {}),
+          ...(raw.traceDurationMs !== undefined ? { traceDurationMs: raw.traceDurationMs } : {}),
+          ...(raw.runDurationMs !== undefined ? { runDurationMs: raw.runDurationMs } : {}),
+          ...(raw.traceError !== undefined ? { traceError: raw.traceError } : {}),
+          ...(raw.incompleteReason !== undefined ? { incompleteReason: raw.incompleteReason } : {}),
+          createdAt: typeof raw.createdAt === "number" ? raw.createdAt : 0,
+          updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
+        };
+      };
+
+      const conversationHeader = {
+        id: detail.conversation.id,
+        title: detail.conversation.title,
+        origin: detail.conversation.origin ?? "user",
+        siteOrigin: detail.conversation.siteOrigin ?? "",
+        ...(typeof detail.conversation.revision === "number"
+          ? { revision: detail.conversation.revision }
+          : {}),
+        ...(typeof detail.conversation.activeStartSeq === "number"
+          ? { activeStartSeq: detail.conversation.activeStartSeq }
+          : {}),
+        createdAt: detail.conversation.createdAt,
+        updatedAt: detail.conversation.updatedAt,
+      };
       const formattedMessage = formatFullMsg(detail.message, detail.index);
       const formattedToolResults = detail.toolResults.map((tr) => formatFullMsg(tr));
-      let truncated = false;
-      const trimStringToBytes = (str: string, maxBytes: number): string => {
-        if (maxBytes <= 0) return "";
-        const bytes = encoder.encode(str);
-        if (bytes.byteLength <= maxBytes) return str;
-        truncated = true;
-        return decoder.decode(bytes.subarray(0, maxBytes), { stream: true });
-      };
-      const payloadBytes = () =>
-        encoder.encode(
-          JSON.stringify({ message: formattedMessage, toolResults: formattedToolResults }),
-        ).byteLength;
-      if (payloadBytes() > MAX_SINGLE_MESSAGE_RPC_BYTES) {
-        for (const tr of formattedToolResults) {
-          if (payloadBytes() <= MAX_SINGLE_MESSAGE_RPC_BYTES) break;
-          if (tr.toolResult && typeof tr.toolResult === "object") {
-            const trObj = tr.toolResult as Record<string, unknown>;
-            if (typeof trObj.result === "string" && trObj.result.length > 4000) {
-              trObj.result = trimStringToBytes(trObj.result, 4000);
-            }
-          }
-          if (tr.content.length > 4000) {
-            tr.content = trimStringToBytes(tr.content, 4000);
-          }
-        }
-        if (
-          payloadBytes() > MAX_SINGLE_MESSAGE_RPC_BYTES &&
-          typeof formattedMessage.reasoning === "string"
-        ) {
-          formattedMessage.reasoning = trimStringToBytes(formattedMessage.reasoning, 64 * 1024);
-        }
-        if (payloadBytes() > MAX_SINGLE_MESSAGE_RPC_BYTES) {
-          const overhead = encoder.encode(
-            JSON.stringify({
-              message: { ...formattedMessage, content: "" },
-              toolResults: formattedToolResults,
-            }),
-          ).byteLength;
-          const remaining = Math.max(4096, MAX_SINGLE_MESSAGE_RPC_BYTES - overhead);
-          formattedMessage.content = trimStringToBytes(formattedMessage.content, remaining);
-        }
-      }
-      return {
-        conversation: {
-          id: detail.conversation.id,
-          title: detail.conversation.title,
-          origin: detail.conversation.origin ?? "user",
-          siteOrigin: detail.conversation.siteOrigin ?? "",
-          ...(typeof detail.conversation.revision === "number"
-            ? { revision: detail.conversation.revision }
-            : {}),
-          ...(typeof detail.conversation.activeStartSeq === "number"
-            ? { activeStartSeq: detail.conversation.activeStartSeq }
-            : {}),
-          createdAt: detail.conversation.createdAt,
-          updatedAt: detail.conversation.updatedAt,
-        },
+
+      const buildResponse = () => ({
+        conversation: conversationHeader,
         index: detail.index,
         message: formattedMessage,
         toolResults: formattedToolResults,
         truncated,
-      };
+      });
+
+      const currentSize = () => jsonBytes(buildResponse());
+
+      if (currentSize() > HARD_DATA_BUDGET_BYTES) {
+        // 1. Trim paired toolResults payloads first.
+        for (const tr of formattedToolResults) {
+          if (currentSize() <= HARD_DATA_BUDGET_BYTES) break;
+          if (tr.toolResult && typeof tr.toolResult.result === "string") {
+            tr.toolResult.result = trimStringToJsonBytes(tr.toolResult.result, 4_000);
+          }
+          if (tr.content.length > 0) {
+            tr.content = trimStringToJsonBytes(tr.content, 4_000);
+          }
+        }
+        // 2. If still over budget, drop trailing paired toolResults until within budget.
+        while (formattedToolResults.length > 0 && currentSize() > HARD_DATA_BUDGET_BYTES) {
+          formattedToolResults.pop();
+          truncated = true;
+        }
+        // 3. Trim target message's own toolResult (e.g., when expanding a standalone tool message).
+        if (
+          currentSize() > HARD_DATA_BUDGET_BYTES &&
+          formattedMessage.toolResult &&
+          typeof formattedMessage.toolResult.result === "string"
+        ) {
+          const prevResult = formattedMessage.toolResult.result;
+          formattedMessage.toolResult.result = "";
+          const overhead = currentSize();
+          const remaining = Math.max(0, HARD_DATA_BUDGET_BYTES - overhead);
+          formattedMessage.toolResult.result = trimStringToJsonBytes(prevResult, remaining);
+        }
+        // 4. Trim oversized toolCalls arguments on the target message.
+        if (currentSize() > HARD_DATA_BUDGET_BYTES && Array.isArray(formattedMessage.toolCalls)) {
+          for (const tc of formattedMessage.toolCalls) {
+            if (currentSize() <= HARD_DATA_BUDGET_BYTES) break;
+            if (tc.arguments !== undefined && jsonBytes(tc.arguments) > 2_000) {
+              const rawArgs =
+                typeof tc.arguments === "string" ? tc.arguments : JSON.stringify(tc.arguments);
+              tc.arguments = {
+                _truncated: true,
+                preview: trimStringToJsonBytes(rawArgs, 1_500),
+              };
+              truncated = true;
+            }
+          }
+        }
+        // 5. Trim reasoning if still over budget.
+        if (
+          currentSize() > HARD_DATA_BUDGET_BYTES &&
+          typeof formattedMessage.reasoning === "string"
+        ) {
+          const prevReasoning = formattedMessage.reasoning;
+          formattedMessage.reasoning = "";
+          const overhead = currentSize();
+          const cap = Math.min(64 * 1024, Math.max(0, HARD_DATA_BUDGET_BYTES - overhead));
+          formattedMessage.reasoning = trimStringToJsonBytes(prevReasoning, cap);
+        }
+        // 6. Trim message.content to fit remaining JSON byte budget strictly.
+        if (currentSize() > HARD_DATA_BUDGET_BYTES) {
+          const prevContent = formattedMessage.content;
+          formattedMessage.content = "";
+          const overhead = currentSize();
+          const remaining = Math.max(0, HARD_DATA_BUDGET_BYTES - overhead);
+          formattedMessage.content = trimStringToJsonBytes(prevContent, remaining);
+        }
+        // 7. Final safety valve if toolCalls array itself still exceeds budget.
+        if (currentSize() > HARD_DATA_BUDGET_BYTES && Array.isArray(formattedMessage.toolCalls)) {
+          while (formattedMessage.toolCalls.length > 0 && currentSize() > HARD_DATA_BUDGET_BYTES) {
+            formattedMessage.toolCalls.pop();
+            truncated = true;
+          }
+        }
+      }
+      return buildResponse();
     }
     if (method !== "conversations.get") {
       throw new Error(`Unsupported RPC method: ${String(method)}`);

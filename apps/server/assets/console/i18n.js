@@ -394,6 +394,7 @@ const DICT = {
     "remote.liveDockTokens": "{count} tok",
     "remote.liveDockTruncatedLeading": "已省略较早流式片段，仅展示最新尾巴",
     "remote.expandFullContent": "展开全文 ({size})",
+    "remote.detailTruncatedNotice": "部分超大内容已按 512 KB 上限截断，完整记录请查看运行轨迹",
     "remote.expandingContent": "正在加载完整内容…",
     "remote.expandDetail": "加载执行详情",
     "remote.summaryToolsPill": "{count} 次工具调用",
@@ -1403,6 +1404,8 @@ const DICT = {
     "remote.liveDockTokens": "{count} tok",
     "remote.liveDockTruncatedLeading": "Earlier streaming prefix omitted; showing latest tail",
     "remote.expandFullContent": "Expand full text ({size})",
+    "remote.detailTruncatedNotice":
+      "Large payload truncated at 512 KB limit — view full data in Trajectories",
     "remote.expandingContent": "Loading full message…",
     "remote.expandDetail": "Load trace details",
     "remote.summaryToolsPill": "{count} tool calls",

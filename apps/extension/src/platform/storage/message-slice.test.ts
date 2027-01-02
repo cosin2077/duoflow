@@ -347,4 +347,118 @@ describe("ConversationRepository O(limit) loadMessageSlice & getMessageDetail + 
     expect(toolResults[0]?.toolResult?.toolCallId).toBe("tc_1");
     expect(String(toolResults[0]?.toolResult?.result ?? "")).toContain("RESULT_LINE_XYZ");
   });
+
+  it("enforces strict <= 512 KiB JSON UTF-8 ceiling on adversarial conversations.message.get payloads (quotes, 2.2M toolResult, huge toolCalls, emoji)", async () => {
+    const db = createTestDatabase();
+    const repo = new ConversationRepository(db);
+    const convId = ConversationIdSchema.parse(createId("conversation"));
+
+    const mQuotes = CanonicalMessageSchema.parse({
+      id: MessageIdSchema.parse(createId("message")),
+      conversationId: convId,
+      role: "assistant",
+      content: '"'.repeat(600_000),
+      reasoning: "\\".repeat(120_000),
+      toolCalls: [
+        {
+          id: "tc_huge",
+          name: "dump_dom",
+          arguments: { blob: "😀".repeat(180_000), note: '"'.repeat(80_000) },
+        },
+      ],
+      createdAt: 100,
+      updatedAt: 100,
+    });
+    const mPairedTool = CanonicalMessageSchema.parse({
+      id: MessageIdSchema.parse(createId("message")),
+      conversationId: convId,
+      role: "tool",
+      content: '"'.repeat(400_000),
+      toolResult: {
+        toolCallId: "tc_huge",
+        name: "dump_dom",
+        result: '"'.repeat(400_000),
+        outputTrust: "page",
+      },
+      createdAt: 101,
+      updatedAt: 101,
+    });
+    const mStandaloneTool = CanonicalMessageSchema.parse({
+      id: MessageIdSchema.parse(createId("message")),
+      conversationId: convId,
+      role: "tool",
+      content: "中文内容😀".repeat(120_000),
+      toolResult: {
+        toolCallId: "tc_solo",
+        name: "read_giant",
+        result: "X".repeat(2_200_000),
+        outputTrust: "page",
+      },
+      createdAt: 200,
+      updatedAt: 200,
+    });
+
+    await repo.save(
+      ConversationSchema.parse({
+        id: convId,
+        title: "Adversarial Payload Test",
+        messageIds: [mQuotes.id, mPairedTool.id, mStandaloneTool.id],
+        createdAt: 100,
+        updatedAt: 200,
+        revision: 3,
+      }),
+      [mQuotes, mPairedTool, mStandaloneTool],
+    );
+
+    const coordinator = new RemoteControlCoordinator({
+      database: db,
+      documents: new DocumentRegistry(),
+      extensionId: "ext-slice-budget",
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+      remoteTasks: new RemoteControlTaskRepository(db),
+      runtimeEvents: new RuntimeEventBus(db),
+      supervisor: Promise.resolve({
+        getRun: async () => undefined,
+        transition: async () => ({}) as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => ({}) as never,
+      tabs: {
+        create: async () => ({ id: 1 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: () => repo,
+    });
+
+    const invoke = (
+      coordinator as unknown as {
+        handleClientRpc(
+          method: "conversations.message.get",
+          params: Record<string, unknown>,
+        ): Promise<Record<string, unknown>>;
+      }
+    ).handleClientRpc.bind(coordinator);
+
+    const quotesRes = await invoke("conversations.message.get", {
+      convId,
+      messageId: mQuotes.id,
+    });
+    const quotesBytes = Buffer.byteLength(JSON.stringify(quotesRes), "utf8");
+    expect(quotesBytes).toBeLessThanOrEqual(512 * 1024);
+    expect(quotesRes.truncated).toBe(true);
+
+    const soloRes = await invoke("conversations.message.get", {
+      convId,
+      messageId: mStandaloneTool.id,
+    });
+    const soloBytes = Buffer.byteLength(JSON.stringify(soloRes), "utf8");
+    expect(soloBytes).toBeLessThanOrEqual(512 * 1024);
+    expect(soloRes.truncated).toBe(true);
+    // Ensure UTF-16 surrogate pairs are never split on truncation boundary
+    const soloContent = String((soloRes.message as { content?: string }).content ?? "");
+    expect(soloContent.isWellFormed()).toBe(true);
+  });
 });

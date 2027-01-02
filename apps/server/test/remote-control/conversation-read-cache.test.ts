@@ -123,3 +123,85 @@ test("conversation-read-cache: honors mutable vs immutable TTLs, invalidation, a
   }
   assert.equal(cache.size(), 16);
 });
+
+test("conversation-read-cache: generation guard prevents stale in-flight writes after invalidation and bypassCache (?fresh=1)", async () => {
+  let nowMs = 50_000;
+  let calls = 0;
+  let releaseV1: ((v: Record<string, unknown>) => void) | null = null;
+  let releaseClientV1: ((v: Record<string, unknown>) => void) | null = null;
+  const cache = createConversationReadCache({
+    now: () => nowMs,
+    mutableTtlMs: 5_000,
+    immutableTtlMs: 10_000,
+  });
+
+  // 1. Start a slow v1 read.
+  const pV1 = cache.getOrLoad(
+    { username: "alice", clientId: "c1", convId: "conv1", queryKey: "tail:40" },
+    () => {
+      calls += 1;
+      return new Promise<Record<string, unknown>>((resolve) => {
+        releaseV1 = resolve;
+      });
+    },
+  );
+  assert.equal(calls, 1);
+
+  // 2. While v1 is still in-flight, invalidate conversation AND perform a ?fresh=1 bypass read returning v2.
+  cache.invalidateConversation("alice", "c1", "conv1");
+  const rV2 = await cache.getOrLoad(
+    {
+      username: "alice",
+      clientId: "c1",
+      convId: "conv1",
+      queryKey: "tail:40",
+      bypassCache: true,
+    },
+    async () => {
+      calls += 1;
+      return { version: "v2", totalMessages: 200 };
+    },
+  );
+  assert.equal(calls, 2, "bypassCache must not join stale in-flight loader");
+  assert.deepEqual(rV2, { version: "v2", totalMessages: 200 });
+
+  // 3. Now delayed v1 finally completes — it returns v1 to its caller, but MUST NOT overwrite v2 in cache!
+  releaseV1!({ version: "v1", totalMessages: 199 });
+  const rV1 = await pV1;
+  assert.deepEqual(rV1, { version: "v1", totalMessages: 199 });
+
+  nowMs += 100;
+  const cachedAfter = await cache.getOrLoad(
+    { username: "alice", clientId: "c1", convId: "conv1", queryKey: "tail:40" },
+    async () => {
+      calls += 1;
+      return { version: "v3" };
+    },
+  );
+  assert.equal(calls, 2, "v2 must remain cached without being overwritten by stale v1");
+  assert.deepEqual(cachedAfter, { version: "v2", totalMessages: 200 });
+
+  // 4. Same guard for invalidateClient: stale in-flight read completing after invalidateClient cannot populate cache.
+  const pClientV1 = cache.getOrLoad(
+    { username: "alice", clientId: "c2", convId: "convA", queryKey: "tail:40" },
+    () => {
+      calls += 1;
+      return new Promise<Record<string, unknown>>((resolve) => {
+        releaseClientV1 = resolve;
+      });
+    },
+  );
+  cache.invalidateClient("alice", "c2");
+  releaseClientV1!({ version: "stale-client" });
+  await pClientV1;
+
+  const afterClientInvalidation = await cache.getOrLoad(
+    { username: "alice", clientId: "c2", convId: "convA", queryKey: "tail:40" },
+    async () => {
+      calls += 1;
+      return { version: "fresh-client" };
+    },
+  );
+  assert.equal(calls, 4);
+  assert.deepEqual(afterClientInvalidation, { version: "fresh-client" });
+});

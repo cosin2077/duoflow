@@ -39,6 +39,7 @@ interface FakeElement {
   querySelector: (sel: string) => FakeElement | null;
   querySelectorAll: (sel: string) => FakeElement[];
   appendChild: (child: FakeElement) => FakeElement;
+  append: (...nodes: unknown[]) => void;
   replaceWith: (next: FakeElement) => void;
   remove: () => void;
   click: () => void;
@@ -57,6 +58,22 @@ function createFakeEl(id = "", tagName = "DIV"): FakeElement {
   const classes = new Set<string>();
   const attrs = new Map<string, string>();
   const dataset: Record<string, string> = {};
+  const attrsForEl = (node: FakeElement): Array<[string, string]> => {
+    const res: Array<[string, string]> = [];
+    for (const key of [
+      "data-toggle-compaction-id",
+      "data-expand-msg-id",
+      "data-chat-msg-id",
+      "data-chat-copy",
+      "data-chat-filter",
+      "class",
+      "id",
+    ]) {
+      const v = node.getAttribute(key);
+      if (v !== null) res.push([key, v]);
+    }
+    return res;
+  };
   let html = "";
   let text = "";
   const childrenById = new Map<string, FakeElement>();
@@ -102,6 +119,14 @@ function createFakeEl(id = "", tagName = "DIV"): FakeElement {
         childrenByAttr.push({ attrs: parsedAttrs, el: child });
       }
       match = tagRe.exec(raw);
+    }
+    if (!id && !el.parentElement && tagName === "DIV" && childrenByAttr.length > 1) {
+      const rootItem = childrenByAttr[0]!;
+      for (let i = 1; i < childrenByAttr.length; i += 1) {
+        const sub = childrenByAttr[i]!;
+        sub.el.parentElement = rootItem.el;
+        rootItem.el.appendChild(sub.el);
+      }
     }
   };
 
@@ -222,11 +247,29 @@ function createFakeEl(id = "", tagName = "DIV"): FakeElement {
     },
     querySelectorAll(sel) {
       const out: FakeElement[] = [];
+      const seen = new Set<FakeElement>();
+      const push = (node: FakeElement) => {
+        if (!seen.has(node)) {
+          seen.add(node);
+          out.push(node);
+        }
+      };
       for (const item of childrenByAttr) {
-        if (matchSelector(sel, item)) out.push(item.el);
+        if (matchSelector(sel, item)) push(item.el);
       }
       for (const child of childrenById.values()) {
-        out.push(...child.querySelectorAll(sel));
+        for (const found of child.querySelectorAll(sel)) push(found);
+      }
+      for (const child of appended) {
+        if (
+          matchSelector(sel, {
+            attrs: Object.fromEntries(attrsForEl(child)),
+            el: child,
+          })
+        ) {
+          push(child);
+        }
+        for (const found of child.querySelectorAll(sel)) push(found);
       }
       return out;
     },
@@ -237,9 +280,17 @@ function createFakeEl(id = "", tagName = "DIV"): FakeElement {
       if (child.id) childrenById.set(child.id, child);
       return child;
     },
+    append(...nodes) {
+      for (const node of nodes) {
+        if (node && typeof node === "object" && "tagName" in node) {
+          el.appendChild(node as FakeElement);
+        }
+      }
+    },
     replaceWith(next) {
       next.parentElement = el.parentElement;
       el.isConnected = false;
+      next.isConnected = true;
       el.parentElement?.appendChild(next);
     },
     remove() {
@@ -263,7 +314,10 @@ function createFakeEl(id = "", tagName = "DIV"): FakeElement {
       for (const child of appended) if (child.contains(node)) return true;
       return false;
     },
-    focus() {},
+    focus() {
+      const doc = Reflect.get(globalThis, "document") as { activeElement?: unknown } | undefined;
+      if (doc) doc.activeElement = el;
+    },
     setSelectionRange() {},
     scrollTo(opts) {
       if (opts && typeof opts.top === "number") el.scrollTop = opts.top;
@@ -282,6 +336,7 @@ async function setupUltraLongHarness(t: test.TestContext) {
   const prevHtmlEl = Reflect.get(globalThis, "HTMLElement");
   const prevRaf = Reflect.get(globalThis, "requestAnimationFrame");
   const prevCancelRaf = Reflect.get(globalThis, "cancelAnimationFrame");
+  const prevEventSource = Reflect.get(globalThis, "EventSource");
 
   const storage = new Map<string, string>([["duoflow_console_locale", "zh-CN"]]);
   const bodyEl = createFakeEl("body", "BODY");
@@ -289,6 +344,43 @@ async function setupUltraLongHarness(t: test.TestContext) {
   bodyEl.appendChild(toastRoot);
   const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
   let visibilityState: "visible" | "hidden" = "visible";
+
+  interface FakeEventSource {
+    url: string;
+    closed: boolean;
+    onopen: (() => void) | null;
+    onerror: ((ev?: unknown) => void) | null;
+    addEventListener: (type: string, fn: (ev: { data: string }) => void) => void;
+    emit: (type: string, data: unknown) => void;
+    close: () => void;
+  }
+  const eventSources: FakeEventSource[] = [];
+  class MockEventSource implements FakeEventSource {
+    url: string;
+    closed = false;
+    onopen: (() => void) | null = null;
+    onerror: ((ev?: unknown) => void) | null = null;
+    private readonly listeners = new Map<string, Set<(ev: { data: string }) => void>>();
+    constructor(url: string) {
+      this.url = url;
+      eventSources.push(this);
+    }
+    addEventListener(type: string, fn: (ev: { data: string }) => void) {
+      let set = this.listeners.get(type);
+      if (!set) {
+        set = new Set();
+        this.listeners.set(type, set);
+      }
+      set.add(fn);
+    }
+    emit(type: string, data: unknown) {
+      const payload = { data: typeof data === "string" ? data : JSON.stringify(data) };
+      for (const fn of [...(this.listeners.get(type) ?? [])]) fn(payload);
+    }
+    close() {
+      this.closed = true;
+    }
+  }
 
   Object.assign(globalThis, {
     document: {
@@ -337,6 +429,7 @@ async function setupUltraLongHarness(t: test.TestContext) {
       return 1;
     },
     cancelAnimationFrame: () => {},
+    EventSource: MockEventSource,
   });
 
   const asset = (name: string) =>
@@ -350,16 +443,30 @@ async function setupUltraLongHarness(t: test.TestContext) {
   const topicHandlers = new Map<string, Set<(ev: unknown) => void>>();
   const activeTopics = new Set<string>();
   const subscribeHistory: string[] = [];
+  const resyncCalls: Array<{ topic: string; opts: Record<string, unknown> }> = [];
+  const statusListeners = new Set<(status: string, meta?: { isReconnect: boolean }) => void>();
+  let wsConnected = true;
   const origIsConnected = consoleWs.isConnected.bind(consoleWs);
   const origSubscribe = consoleWs.subscribe.bind(consoleWs);
+  const origRequestResync = consoleWs.requestResync.bind(consoleWs);
   const origOnStatusChange = consoleWs.onStatusChange.bind(consoleWs);
   const origGetClientConv = api.getClientConversation;
   const origGetClientConvMsg = api.getClientConversationMessage;
   const origGetClientConvs = api.getClientConversations;
   const origListTasks = api.listTasks;
+  const origOpenTaskStream = api.openTaskStream;
 
-  consoleWs.isConnected = () => true;
-  consoleWs.onStatusChange = () => () => {};
+  consoleWs.isConnected = () => wsConnected;
+  consoleWs.onStatusChange = (fn: (status: string, meta?: { isReconnect: boolean }) => void) => {
+    statusListeners.add(fn);
+    return () => {
+      statusListeners.delete(fn);
+    };
+  };
+  consoleWs.requestResync = (topic: string, opts: Record<string, unknown> = {}) => {
+    resyncCalls.push({ topic, opts });
+    return true;
+  };
   consoleWs.subscribe = (topic: string, handler: (ev: unknown) => void) => {
     subscribeHistory.push(topic);
     activeTopics.add(topic);
@@ -424,6 +531,8 @@ async function setupUltraLongHarness(t: test.TestContext) {
   };
   api.getClientConversations = async () => ({ conversations: [] });
   api.listTasks = async () => ({ tasks: [], total: 0, summary: { active: 0 } });
+  api.openTaskStream = (taskId: string) =>
+    new MockEventSource(`/duoflow/api/remote-control/tasks/${taskId}/stream`);
 
   const container = createFakeEl("main-view");
   container.dataset.view = "remote";
@@ -449,11 +558,13 @@ async function setupUltraLongHarness(t: test.TestContext) {
     view.resetRemoteState();
     consoleWs.isConnected = origIsConnected;
     consoleWs.subscribe = origSubscribe;
+    consoleWs.requestResync = origRequestResync;
     consoleWs.onStatusChange = origOnStatusChange;
     api.getClientConversation = origGetClientConv;
     api.getClientConversationMessage = origGetClientConvMsg;
     api.getClientConversations = origGetClientConvs;
     api.listTasks = origListTasks;
+    api.openTaskStream = origOpenTaskStream;
     Object.assign(globalThis, {
       document: prevDoc,
       window: prevWin,
@@ -461,6 +572,7 @@ async function setupUltraLongHarness(t: test.TestContext) {
       HTMLElement: prevHtmlEl,
       requestAnimationFrame: prevRaf,
       cancelAnimationFrame: prevCancelRaf,
+      EventSource: prevEventSource,
     });
   });
 
@@ -473,6 +585,13 @@ async function setupUltraLongHarness(t: test.TestContext) {
     msgDetailCalls,
     activeTopics,
     subscribeHistory,
+    resyncCalls,
+    eventSources,
+    setWsConnected: (connected: boolean, isReconnect = false) => {
+      wsConnected = connected;
+      const status = connected ? "connected" : "reconnecting";
+      for (const fn of [...statusListeners]) fn(status, { isReconnect });
+    },
     setConvHandler: (fn: typeof convHandler) => {
       convHandler = fn;
     },
@@ -726,5 +845,465 @@ test("Console view-remote: Compaction Epoch Divider, P2 Navigator/Filters, Jump-
     h.getBodyHtml(),
     /id="rc-chat-newer-bar"/,
     "跳转历史中间段后应显示向下加载更新消息栏",
+  );
+});
+
+test("Console view-remote: P1-02 seq gap & stream.gap resync, P1-03 SSE->WS handoff without duplication, and P1-04 multi-task priority", async (t) => {
+  const h = await setupUltraLongHarness(t);
+  const convId = "conv:stream-resilience";
+  const convTopic = `conv:${encodeURIComponent(h.client.clientId)}:${encodeURIComponent(convId)}`;
+
+  h.setConvHandler(async () => ({
+    ok: true,
+    conversation: { id: convId, title: "Resilience", revision: 1, activeStartSeq: 0 },
+    messages: [{ id: "m0", index: 0, role: "user", content: "Start", timestamp: 1000 }],
+    totalMessages: 1,
+    startIndex: 0,
+    endIndex: 1,
+    hasMore: false,
+    hasNewer: false,
+    mode: "summary",
+    filter: "all",
+  }));
+
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation(convId, "Resilience");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1. Adopt primary running task A via conv.snapshot
+  h.emitTopic(convTopic, {
+    kind: "conv.snapshot",
+    activeTask: {
+      taskId: "rt_primary_A",
+      action: "agent.run",
+      status: "running",
+      resolvedClientId: h.client.clientId,
+      resolvedConvId: convId,
+      input: { text: "Primary task" },
+      createdAt: Date.now() - 1000,
+    },
+    taskStreamReplay: {
+      mode: "replay",
+      lastSeq: 1,
+      events: [{ seq: 1, delta: { kind: "text", text: "Hello" } }],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(h.activeTopics.has("task:rt_primary_A"), true);
+  assert.equal(h.view.getConvLiveState().streamLastSeq, 1);
+
+  // 2. P1-04: Incoming queued task B and agent.steer C on conv:* MUST NOT hijack primary task A!
+  h.emitTopic(convTopic, {
+    kind: "task",
+    task: {
+      taskId: "rt_queued_B",
+      action: "agent.run",
+      status: "queued",
+      resolvedClientId: h.client.clientId,
+      resolvedConvId: convId,
+      input: { text: "Queued task" },
+      createdAt: Date.now(),
+    },
+  });
+  h.emitTopic(convTopic, {
+    kind: "task",
+    task: {
+      taskId: "rt_steer_C",
+      action: "agent.steer",
+      status: "running",
+      resolvedClientId: h.client.clientId,
+      resolvedConvId: convId,
+      input: { text: "Steer instruction" },
+      createdAt: Date.now(),
+    },
+  });
+  assert.equal(h.activeTopics.has("task:rt_primary_A"), true);
+  assert.equal(h.activeTopics.has("task:rt_queued_B"), false);
+  assert.equal(h.activeTopics.has("task:rt_steer_C"), false);
+
+  // 3. P1-02: Receiving seq=4 after seq=1 detects gap, does NOT advance streamLastSeq, and triggers requestResync!
+  h.emitTopic("task:rt_primary_A", {
+    kind: "delta",
+    taskId: "rt_primary_A",
+    seq: 4,
+    delta: { kind: "text", text: "!" },
+  });
+  assert.equal(h.view.getConvLiveState().streamLastSeq, 1, "缺口帧不得推进 streamLastSeq");
+  assert.equal(h.view.getRemoteStreamSnapshot().text, "Hello");
+  assert.equal(h.resyncCalls.length, 1);
+  assert.equal(h.resyncCalls[0]?.topic, "task:rt_primary_A");
+  assert.equal(h.resyncCalls[0]?.opts.afterSeq, 1);
+
+  // Deliver replay recovering seq 2..4
+  h.emitTopic("task:rt_primary_A", {
+    kind: "stream.replay",
+    mode: "replay",
+    lastSeq: 4,
+    events: [
+      { seq: 2, delta: { kind: "text", text: " " } },
+      { seq: 3, delta: { kind: "text", text: "World" } },
+      { seq: 4, delta: { kind: "text", text: "!" } },
+    ],
+  });
+  assert.equal(h.view.getConvLiveState().streamLastSeq, 4);
+  assert.equal(h.view.getRemoteStreamSnapshot().text, "Hello World!");
+
+  // Explicit stream.gap from server backpressure triggers resync -> snapshot recovers cleanly
+  h.emitTopic("task:rt_primary_A", {
+    kind: "stream.gap",
+    taskId: "rt_primary_A",
+    lastSeq: 7,
+  });
+  h.emitTopic("task:rt_primary_A", {
+    kind: "stream.replay",
+    mode: "snapshot",
+    lastSeq: 7,
+    snapshot: {
+      textTail: "Hello World! Recovered",
+      reasoningTail: "",
+      steps: [],
+      lastSeq: 7,
+      truncatedLeading: false,
+    },
+  });
+  assert.equal(h.view.getConvLiveState().streamLastSeq, 7);
+  assert.equal(h.view.getRemoteStreamSnapshot().text, "Hello World! Recovered");
+
+  // 4. P1-03: WS drops -> fallback to SSE -> healthy SSE receives text -> WS reconnects -> closes SSE & replaces with authoritative snapshot (zero duplication!)
+  h.setWsConnected(false);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(h.eventSources.length >= 1, "WS 断连后应回退到 SSE");
+  const activeEs = h.eventSources.at(-1)!;
+  assert.equal(activeEs.closed, false);
+  activeEs.emit("delta", { kind: "text", text: " SSE-part" });
+  assert.equal(h.view.getRemoteStreamSnapshot().text, "Hello World! Recovered SSE-part");
+
+  // WS reconnects while SSE is still healthy: SSE must close immediately & WS replaces buffer via snapshot!
+  h.setWsConnected(true, true);
+  assert.equal(activeEs.closed, true, "WS 重连后必须立即关闭健康 SSE 防止双通道重复");
+  h.emitTopic("task:rt_primary_A", {
+    kind: "stream.replay",
+    mode: "snapshot",
+    lastSeq: 9,
+    snapshot: {
+      textTail: "Hello World! Recovered SSE-part WS-part",
+      reasoningTail: "",
+      steps: [],
+      lastSeq: 9,
+      truncatedLeading: false,
+    },
+  });
+  assert.equal(
+    h.view.getRemoteStreamSnapshot().text,
+    "Hello World! Recovered SSE-part WS-part",
+    "SSE->WS 切换后必须由权威快照覆盖，严禁文本翻倍",
+  );
+});
+
+test("Console view-remote: P1-05 multi-page incremental catch-up (>40 msgs), P1-06 complete+truncated+sliding-window subsumption, P2-02/03/06 UX invariants", async (t) => {
+  const h = await setupUltraLongHarness(t);
+  const convId = "conv:catchup-subsumption";
+  const convTopic = `conv:${encodeURIComponent(h.client.clientId)}:${encodeURIComponent(convId)}`;
+
+  const longReply = "ULTRA_LONG_ANSWER_SEGMENT_".repeat(220); // > 5000 chars
+  assert.ok(longReply.length > 4000);
+
+  const backendMessages = Array.from({ length: 80 }, (_, idx) => ({
+    id: `m_${idx}`,
+    index: idx,
+    role: idx % 2 === 0 ? "user" : "assistant",
+    status: "complete",
+    content: `History message #${idx}`,
+    timestamp: 1000 + idx,
+  }));
+  // Include a truncated compaction divider at index 78 to verify P2-06 re-bind after replaceWith()
+  backendMessages[78] = {
+    id: "m_comp_78",
+    index: 78,
+    role: "system",
+    status: "complete",
+    content: "Compact preview...",
+    contentTruncated: true,
+    contentLength: 6000,
+    contextSummary: {
+      originalMessageCount: 78,
+      sourceTokens: 50000,
+      summaryTokens: 900,
+      mode: "normal",
+    },
+    timestamp: 1078,
+  } as never;
+
+  h.setConvHandler(async (_cid, _conv, opts) => {
+    const limit = typeof opts.limit === "number" ? opts.limit : 40;
+    const total = backendMessages.length;
+    if (typeof opts.afterIndex === "number") {
+      const start = Math.min(total, opts.afterIndex);
+      const end = Math.min(total, start + limit);
+      return {
+        ok: true,
+        conversation: { id: convId, title: "Catchup", revision: total, activeStartSeq: 79 },
+        messages: backendMessages.slice(start, end),
+        totalMessages: total,
+        startIndex: start,
+        endIndex: end,
+        hasMore: start > 0,
+        hasNewer: end < total,
+        nextBeforeIndex: start > 0 ? start : null,
+        nextAfterIndex: end < total ? end : null,
+        mode: "summary",
+        filter: "all",
+      };
+    }
+    const start = Math.max(0, total - limit);
+    return {
+      ok: true,
+      conversation: { id: convId, title: "Catchup", revision: total, activeStartSeq: 79 },
+      messages: backendMessages.slice(start, total),
+      totalMessages: total,
+      startIndex: start,
+      endIndex: total,
+      hasMore: start > 0,
+      hasNewer: false,
+      nextBeforeIndex: start > 0 ? start : null,
+      nextAfterIndex: null,
+      mode: "summary",
+      filter: "all",
+    };
+  });
+
+  h.setMsgDetailHandler(async (_cid, _conv, messageId) => ({
+    ok: true,
+    message: {
+      id: messageId,
+      index: 78,
+      role: "system",
+      content: "FULL_COMPACTION_SUMMARY_EXPANDED",
+      contentTruncated: false,
+      contextSummary: {
+        originalMessageCount: 78,
+        sourceTokens: 50000,
+        summaryTokens: 900,
+        mode: "normal",
+      },
+      timestamp: 1078,
+    },
+    toolResults: [],
+  }));
+
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation(convId, "Catchup");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((r) => setTimeout(r, 25));
+
+  // P2-06 (a): Open collapsed compaction divider -> click expand full -> replaceWith() must preserve [data-toggle-compaction-id] click binding!
+  const openCompBtn = h.container.querySelector('[data-toggle-compaction-id="m_comp_78"]');
+  assert.ok(openCompBtn, "压缩分水岭应渲染展开摘要按钮");
+  openCompBtn.click();
+  const expandCompBtn = h.container.querySelector('[data-expand-msg-id="m_comp_78"]');
+  assert.ok(expandCompBtn, "展开截断的压缩摘要后应显示加载完整内容按钮");
+  expandCompBtn.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const toggleCompBtns = h.container.querySelectorAll('[data-toggle-compaction-id="m_comp_78"]');
+  const toggleCompBtn = toggleCompBtns.at(-1);
+  assert.ok(toggleCompBtn, "replaceWith 替换后的压缩分水岭仍应保留折叠切换按钮");
+  toggleCompBtn.click();
+  assert.doesNotMatch(
+    h.getBodyHtml(),
+    /FULL_COMPACTION_SUMMARY_EXPANDED/,
+    "replaceWith 后点击折叠按钮应能正常收起压缩摘要",
+  );
+
+  // P2-02 & P2-06 (b): Explicit Dock pause persists at bottom AND focus inside Dock is preserved across patches!
+  h.emitTopic(convTopic, {
+    kind: "conv.snapshot",
+    activeLiveRun: {
+      runId: "run_dock_focus",
+      clientId: h.client.clientId,
+      conversationId: convId,
+      status: "running",
+      title: "Focus test",
+      stepCount: 1,
+      lastStepSummary: "step 1",
+      startedAt: Date.now() - 1000,
+      updatedAt: Date.now(),
+    },
+  });
+  const dockSlot = h.container.querySelector("#rc-live-dock-slot");
+  assert.ok(dockSlot);
+  const pauseBtn = dockSlot.querySelector("#rc-live-dock-follow");
+  assert.ok(pauseBtn);
+  pauseBtn.click();
+  assert.equal(h.view.getConvLiveState().followTail, false, "点击暂停跟随应退出跟随态");
+
+  // Simulate scroll at bottom — explicit user pause must NOT be overwritten back to followTail=true!
+  const chatMessagesEl = h.container.querySelector("#rc-chat-messages");
+  assert.ok(chatMessagesEl);
+  chatMessagesEl.scrollHeight = 1200;
+  chatMessagesEl.clientHeight = 400;
+  chatMessagesEl.scrollTop = 800; // at exact bottom
+  chatMessagesEl.dispatch("scroll");
+  assert.equal(
+    h.view.getConvLiveState().followTail,
+    false,
+    "在底部显式暂停跟随时不得被 updateJumpBottomVisibility 强制改回 true",
+  );
+
+  // Focus preview button inside Dock, then trigger Dock update -> focus must stay on #rc-live-dock-preview-toggle
+  const previewBtn = dockSlot.querySelector("#rc-live-dock-preview-toggle");
+  assert.ok(previewBtn);
+  previewBtn.focus();
+  h.emitTopic(convTopic, {
+    kind: "live_run.updated",
+    run: {
+      runId: "run_dock_focus",
+      clientId: h.client.clientId,
+      conversationId: convId,
+      status: "running",
+      title: "Focus test",
+      stepCount: 2,
+      lastStepSummary: "step 2",
+      startedAt: Date.now() - 2000,
+      updatedAt: Date.now(),
+    },
+  });
+  assert.equal(
+    (Reflect.get(globalThis, "document") as { activeElement?: FakeElement | null } | undefined)
+      ?.activeElement?.id,
+    "rc-live-dock-preview-toggle",
+    "Dock 刷新后应恢复键盘焦点",
+  );
+
+  // Resume follow-tail via Dock button, then test P2-03 (scroll up -> reading history -> unread accumulates -> manual scroll back to bottom triggers catch-up sync!)
+  dockSlot.querySelector("#rc-live-dock-follow")?.click();
+  assert.equal(h.view.getConvLiveState().followTail, true);
+  chatMessagesEl.scrollTop = 100; // scroll far up into history
+  chatMessagesEl.dispatch("scroll");
+  assert.equal(h.view.getConvLiveState().followTail, false);
+  backendMessages.push({
+    id: "m_p203_80",
+    index: 80,
+    role: "assistant",
+    status: "complete",
+    content: "New message while reading history",
+    timestamp: 1999,
+  });
+  h.emitTopic(convTopic, {
+    kind: "live_run.removed",
+    runId: "run_dock_focus",
+    clientId: h.client.clientId,
+    conversationId: convId,
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(h.view.getConvLiveState().unreadNewCount >= 1, "阅读历史态收到新消息应累计未读计数");
+  h.convCalls.length = 0;
+  chatMessagesEl.scrollTop = 800; // manually scroll back to bottom
+  chatMessagesEl.dispatch("scroll");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(h.view.getConvLiveState().followTail, true, "手动滚回底部应恢复跟随态");
+  assert.equal(h.view.getConvLiveState().unreadNewCount, 0, "手动滚回底部应清零未读计数");
+  assert.ok(
+    h.convCalls.some((c) => typeof c.opts.afterIndex === "number"),
+    "手动滚回底部时必须触发一次增量追齐拉取",
+  );
+  // P1-05: Add 100 new messages on top of index 80 (>40, requires 3 incremental afterIndex pages: 81->121->161->181)
+  // AND include a long >3600-char assistant reply with status="complete" & contentTruncated=true (P1-06)
+  const baseIdx = backendMessages.length; // 81
+  const extraCount = 100;
+  for (let i = 0; i < extraCount - 2; i += 1) {
+    const idx = baseIdx + i;
+    backendMessages.push({
+      id: `m_${idx}`,
+      index: idx,
+      role: idx % 2 === 0 ? "user" : "assistant",
+      status: "complete",
+      content: `Burst message #${idx}`,
+      timestamp: 2000 + idx,
+    });
+  }
+  backendMessages.push({
+    id: `m_${baseIdx + extraCount - 2}`,
+    index: baseIdx + extraCount - 2,
+    role: "user",
+    status: "complete",
+    content: "Final prompt",
+    timestamp: 2178,
+  });
+  backendMessages.push({
+    id: `m_${baseIdx + extraCount - 1}`,
+    index: baseIdx + extraCount - 1,
+    role: "assistant",
+    status: "complete",
+    content: `${longReply.slice(0, 3600)}…`,
+    contentTruncated: true,
+    contentLength: longReply.length,
+    timestamp: 2179,
+  } as never);
+
+  // Complete an observed remote task with matching >3600-char output so P1-06 subsumption runs across the 80-message sliding window!
+  h.emitTopic(convTopic, {
+    kind: "conv.snapshot",
+    activeTask: {
+      taskId: "rt_long_subsumption",
+      action: "agent.run",
+      status: "running",
+      resolvedClientId: h.client.clientId,
+      resolvedConvId: convId,
+      input: { text: "Final prompt" },
+      createdAt: Date.now() - 1000,
+    },
+    taskStreamReplay: {
+      mode: "snapshot",
+      lastSeq: 1,
+      snapshot: { textTail: longReply, reasoningTail: "", steps: [], lastSeq: 1 },
+    },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  h.convCalls.length = 0;
+  h.emitTopic("task:rt_long_subsumption", {
+    kind: "task",
+    task: {
+      taskId: "rt_long_subsumption",
+      action: "agent.run",
+      status: "completed",
+      result: longReply,
+      resolvedClientId: h.client.clientId,
+      resolvedConvId: convId,
+      input: { text: "Final prompt" },
+      createdAt: Date.now() - 1000,
+      finishedAt: Date.now(),
+    },
+  });
+  await new Promise((r) => setTimeout(r, 50));
+
+  const afterIndices = h.convCalls
+    .map((c) => c.opts.afterIndex)
+    .filter((v): v is number => typeof v === "number");
+  assert.deepEqual(
+    afterIndices,
+    [81, 121, 161],
+    "增量追齐超过 40 条新消息时应连续翻页直至追齐全部 100 条",
+  );
+  const renderedHtml = h.getBodyHtml();
+  assert.match(renderedHtml, /Burst message #178/);
+  // P1-06: Local completed turn MUST be cleanly subsumed (no duplicate user/assistant bubble for "Final prompt")
+  const userCopyMatches = renderedHtml.match(/data-chat-copy="Final prompt"/g) ?? [];
+  assert.equal(
+    userCopyMatches.length,
+    1,
+    "status=complete + 摘要截断 + 滑动窗口裁剪后本地轮次应被彻底吞并，不得出现重复用户气泡",
+  );
+  assert.equal(
+    renderedHtml.includes(longReply),
+    false,
+    "本地未截断的长回答气泡应被已持久化的截断摘要气泡吞并，不得双份渲染",
+  );
+  assert.match(
+    renderedHtml,
+    /data-expand-msg-id="m_180"/,
+    "持久化后的截断长回答应保留按需展开按钮",
   );
 });
