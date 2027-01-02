@@ -8861,7 +8861,12 @@ h6.df-md-h {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 240px;
+  overflow: hidden;
+}
+
+.df-live-dock-info .df-pill {
+  flex-shrink: 0;
 }
 
 .df-live-dock-summary {
@@ -8888,6 +8893,33 @@ h6.df-md-h {
   gap: 6px;
   flex-shrink: 0;
   flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .df-live-dock {
+    padding: 8px 12px;
+  }
+
+  .df-live-dock-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .df-live-dock-info {
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .df-live-dock-summary {
+    flex: 1 1 140px;
+  }
+
+  .df-live-dock-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 
 .df-live-dock-preview {

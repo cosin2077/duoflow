@@ -1395,7 +1395,8 @@ export function renderRemoteTraceHtml({
   let summaryText = "";
   if (streaming) {
     if (activeTool) {
-      summaryText = `${activeTool.name}${activeTool.detail ? ` · ${truncateLabel(activeTool.detail, 42)}` : ""}`;
+      const cleanToolDetail = stripRedundantToolPrefix(activeTool.name, activeTool.detail);
+      summaryText = `${activeTool.name}${cleanToolDetail ? ` · ${truncateLabel(cleanToolDetail, 42)}` : ""}`;
       if (doneTools > 0) summaryText += ` (${doneTools} ${t("remote.traceStepUnit")})`;
     } else if (statusLabel) {
       summaryText = statusLabel;
@@ -1577,6 +1578,27 @@ function isLiveRunActiveForView(clientId, convId) {
   return true;
 }
 
+function stripRedundantToolPrefix(toolName, detail) {
+  const name = String(toolName || "").trim();
+  const text = String(detail || "").trim();
+  if (!name || !text) return text;
+  if (text === name) return "";
+  if (text.startsWith(name)) {
+    const rest = text.slice(name.length);
+    const stripped = rest.replace(/^[\s·:|/—-]+/, "").trim();
+    if (stripped.length !== rest.length) return stripped;
+  }
+  return text;
+}
+
+function formatLiveDockToolSummary(step) {
+  if (!step) return "";
+  const name = String(step.name || "").trim();
+  const detail = stripRedundantToolPrefix(name, step.detail);
+  if (!name) return detail;
+  return detail ? `${name} · ${detail}` : name;
+}
+
 function renderLiveDockMarkup(client, activeConvId) {
   if (!client || !activeConvId) {
     return `<div class="df-live-dock" id="rc-live-dock" hidden></div>`;
@@ -1604,7 +1626,7 @@ function renderLiveDockMarkup(client, activeConvId) {
     : null;
   const summaryText = isRemote
     ? latestToolStep
-      ? `${latestToolStep.name || latestToolStep.detail || ""}${latestToolStep.detail && latestToolStep.name && latestToolStep.detail !== latestToolStep.name ? ` · ${latestToolStep.detail}` : ""}`
+      ? formatLiveDockToolSummary(latestToolStep)
       : formatTaskStatus(activeTask.status)
     : nativeRun.lastStepSummary || nativeRun.title || t("remote.traceWorking");
   const elapsedMs = isRemote
@@ -1963,9 +1985,10 @@ export function applyStreamDeltaEvent(d) {
       detail.toolName || detail.name || d.toolName || d.text || detail.detail || "",
     ).trim();
     const callId = String(detail.toolCallId || detail.callId || "").trim();
-    const summaryDetail = String(
+    const summaryDetail = stripRedundantToolPrefix(
+      toolName,
       detail.argsSummary || detail.summary || detail.detail || "",
-    ).trim();
+    );
     const resultSummary = String(detail.resultSummary || detail.error || "").trim();
     if (detail.event === "tool_committed") {
       const outcome = detail.ok === false ? "error" : "ok";
@@ -4551,6 +4574,36 @@ async function dispatchRemoteInstruction(clientId, rawText, opts = {}) {
   }
 }
 
+function matchesLegacyChatFilter(msg, filter) {
+  if (!msg || typeof msg !== "object" || filter === "all") return true;
+  if (filter === "compactions") {
+    return Boolean(
+      msg.isCompactionSummary ||
+        msg.role === "compaction" ||
+        msg.kind === "compaction" ||
+        (msg.role === "system" &&
+          typeof msg.content === "string" &&
+          /compaction|上下文压缩|历史摘要/i.test(msg.content)),
+    );
+  }
+  if (filter === "errors") {
+    if (msg.status === "error" || msg.runOutcome === "failed" || msg.runOutcome === "error") {
+      return true;
+    }
+    if (msg.toolSummary && Number(msg.toolSummary.errorCount || 0) > 0) return true;
+    if (msg.role === "tool" && typeof msg.content === "string") {
+      if (/"ok"\s*:\s*false\b|"error"\s*:/i.test(msg.content)) return true;
+    }
+    if (Array.isArray(msg.toolCalls)) {
+      for (const tc of msg.toolCalls) {
+        if (tc?.status === "error" || tc?.error) return true;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
 async function loadChatHistory(clientId, convId, onDone, opts = {}) {
   if (!clientId || !convId) return;
   const reqId = ++state.chatReqSeq;
@@ -4603,7 +4656,23 @@ async function loadChatHistory(clientId, convId, onDone, opts = {}) {
       return;
     }
     const page = parseConversationPage(res);
-    state.chatMessages = page.messages;
+    const isLegacySliceResponse = res?.mode === undefined && res?.filter === undefined;
+    let effectiveMessages = page.messages;
+    if (isJumpMode && isLegacySliceResponse) {
+      const targetIdx = Math.max(0, Math.floor(opts.aroundIndex));
+      if (targetIdx < page.startIndex || targetIdx >= page.endIndex) {
+        state.chatJumpTargetIndex = null;
+        if (!page.hasNewer && nextFilter === "all" && !state.chatFollowPausedByUser) {
+          state.chatFollowTail = true;
+        }
+        showToast(t("remote.legacyJumpUnsupported"), "info");
+      }
+    }
+    if (nextFilter !== "all" && res?.filter !== nextFilter) {
+      effectiveMessages = page.messages.filter((m) => matchesLegacyChatFilter(m, nextFilter));
+      showToast(t("remote.legacyFilterWindowOnly"), "info");
+    }
+    state.chatMessages = effectiveMessages;
     state.chatTotalMessages = page.totalMessages;
     state.chatStartIndex = page.startIndex;
     state.chatEndIndex = page.endIndex;
@@ -4683,6 +4752,10 @@ async function loadEarlierChatHistory(clientId, convId, onDone) {
       return;
     }
     const page = parseConversationPage(res);
+    const effectivePageMessages =
+      state.chatFilter !== "all" && res?.filter !== state.chatFilter
+        ? page.messages.filter((m) => matchesLegacyChatFilter(m, state.chatFilter))
+        : page.messages;
     const listEl = state.lastContainer?.querySelector("#rc-chat-messages");
     let anchorMsgId = "";
     let anchorRelTop = 0;
@@ -4717,7 +4790,10 @@ async function loadEarlierChatHistory(clientId, convId, onDone) {
           anchorRelTop,
         }
       : null;
-    const { incoming, merged } = dedupePrependMessages(page.messages, state.chatMessages || []);
+    const { incoming, merged } = dedupePrependMessages(
+      effectivePageMessages,
+      state.chatMessages || [],
+    );
     state.chatMessages = merged;
     if (incoming.length > 0) {
       for (const turn of state.chatLocalTurns) {

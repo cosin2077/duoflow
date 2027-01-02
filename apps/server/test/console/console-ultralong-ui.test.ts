@@ -1582,3 +1582,99 @@ test("Console view-remote Round 2 invariants: P1-B trailing resync, P1-C in-plac
     "稀疏筛选空命中但游标前移时应保留继续向前翻页按钮",
   );
 });
+
+test("Console view-remote live-prod polish: deduplicated Live Dock tool summary, legacy extension jump/filter fallback, and mobile Live Dock CSS", async (t) => {
+  const h = await setupUltraLongHarness(t);
+  const convId = "conv:legacy-client-v010133";
+  const convTopic = `conv:${encodeURIComponent(h.client.clientId)}:${encodeURIComponent(convId)}`;
+
+  // Simulate legacy extension (v0.101.33): ignores aroundIndex/filter and omits mode/filter/endIndex
+  h.setConvHandler(async () => ({
+    ok: true,
+    conversation: { id: convId, title: "Legacy 8600", revision: 5 },
+    messages: [
+      { id: "m_8653", role: "user", status: "complete", content: "Normal user msg", timestamp: 10 },
+      {
+        id: "m_8654",
+        role: "assistant",
+        status: "error",
+        content: "Tool execution error occurred",
+        timestamp: 20,
+      },
+    ],
+    totalMessages: 8655,
+    startIndex: 8653,
+    hasMore: true,
+  }));
+
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation(convId, "Legacy 8600");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1. Live Dock tool summary should NOT duplicate tool prefix when detail already starts with name
+  h.emitTopic(convTopic, {
+    kind: "conv.snapshot",
+    activeTask: {
+      taskId: "rt_dedup_tool",
+      action: "agent.run",
+      status: "running",
+      resolvedClientId: h.client.clientId,
+      resolvedConvId: convId,
+      input: { text: "Run" },
+      createdAt: Date.now() - 500,
+    },
+    taskStreamReplay: {
+      mode: "replay",
+      lastSeq: 1,
+      events: [
+        {
+          seq: 1,
+          delta: {
+            kind: "tool",
+            text: "file_system",
+            detail: {
+              toolName: "file_system",
+              toolCallId: "tc_1",
+              summary: "file_system · query: FIFO",
+            },
+          },
+        },
+      ],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  const dockHtml = h.getBodyHtml();
+  assert.match(dockHtml, /file_system · query: FIFO/);
+  assert.equal(
+    dockHtml.includes("file_system · file_system"),
+    false,
+    "Live Dock 工具摘要不得重复拼接工具名前缀",
+  );
+
+  // 2. Legacy extension filter=errors gracefully filters client-side on the loaded window
+  h.container.querySelector('[data-chat-filter="errors"]')?.click();
+  await new Promise((r) => setTimeout(r, 25));
+  const filteredHtml = h.getBodyHtml();
+  assert.match(filteredHtml, /Tool execution error occurred/);
+  assert.equal(
+    filteredHtml.includes("Normal user msg"),
+    false,
+    "旧版扩展未实现 filter 时，控制台应在当前窗口内降级筛选，不得原样展示非异常消息",
+  );
+
+  // 3. Legacy extension aroundIndex=49 ignores jump -> must NOT stay stuck in jump mode or crash
+  const jumpInput = h.container.querySelector("#rc-chat-jump-input");
+  const jumpForm = h.container.querySelector("#rc-chat-jump-form");
+  if (jumpInput && jumpForm) {
+    jumpInput.value = "50";
+    jumpForm.dispatch("submit");
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(
+      h.view.getConvLiveState().followTail,
+      true,
+      "旧版扩展忽略定点跳转并回到尾页时，应保持尾流跟随而非误停在假跳转状态",
+    );
+  }
+});

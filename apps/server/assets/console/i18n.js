@@ -413,6 +413,10 @@ const DICT = {
     "remote.filterCompactions": "压缩节点",
     "remote.filterEmptyErrors": "当前会话未发现异常消息",
     "remote.filterEmptyCompactions": "当前会话暂无上下文压缩记录",
+    "remote.legacyJumpUnsupported":
+      "该客户端扩展版本暂不支持跨页定点跳转，升级扩展至 v0.101.34+ 后生效",
+    "remote.legacyFilterWindowOnly":
+      "该客户端扩展版本较低，当前仅在已加载窗口内筛选；升级扩展至 v0.101.34+ 支持全会话索引",
     "remote.openInTrajectories": "完整轨迹",
     "remote.windowRangeSummary": "第 {start}–{end} / {total} 条",
     "remote.loadNewer": "加载更新消息",
@@ -1424,6 +1428,10 @@ const DICT = {
     "remote.filterCompactions": "Compactions",
     "remote.filterEmptyErrors": "No error or abnormal messages found in this conversation",
     "remote.filterEmptyCompactions": "No compaction epochs recorded in this conversation",
+    "remote.legacyJumpUnsupported":
+      "This client extension does not yet support cross-page index jump; upgrade extension to v0.101.34+",
+    "remote.legacyFilterWindowOnly":
+      "Older client extension detected; filtering loaded window only. Upgrade extension to v0.101.34+ for full-conversation search",
     "remote.openInTrajectories": "Full Trajectory",
     "remote.windowRangeSummary": "#{start}–{end} / {total}",
     "remote.loadNewer": "Load newer messages",
