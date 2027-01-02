@@ -27,6 +27,7 @@ import {
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { Spinner } from "../../platform/ui/Spinner";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { ClipLibrary } from "../research/ClipLibrary";
@@ -877,7 +878,10 @@ export const ConversationMenu = memo(function ConversationMenu({
                   className={`wa-conversation-empty${!conversationSearchPending && !normalizedConversationQuery ? " is-tab-empty" : ""}`}
                 >
                   {historyStatus === "loading" ? (
-                    "正在读取历史会话…"
+                    <span className="wa-loading-inline" role="status">
+                      <Spinner size={14} />
+                      <span>正在读取历史会话…</span>
+                    </span>
                   ) : historyStatus === "error" ? (
                     <>
                       <span>读不到历史会话</span>
@@ -893,7 +897,10 @@ export const ConversationMenu = memo(function ConversationMenu({
                       <strong>{t("history.empty")}</strong>
                     </>
                   ) : conversationSearchPending ? (
-                    "正在搜索会话正文…"
+                    <span className="wa-loading-inline" role="status">
+                      <Spinner size={14} />
+                      <span>正在搜索会话正文…</span>
+                    </span>
                   ) : normalizedConversationQuery ? (
                     "没有匹配的会话"
                   ) : (

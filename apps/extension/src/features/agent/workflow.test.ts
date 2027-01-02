@@ -434,6 +434,11 @@ describe("AgentWorkflow", () => {
     const afterDraft = await workflow.createDraft(target(), undefined, { reuseEmpty: true });
     expect(afterDraft.conversation.id).not.toBe(draft.conversation.id);
     expect(afterDraft.messages).toHaveLength(0);
+    // Calling createDraft with an already-persisted conversationId must return its existing snapshot
+    // idempotently instead of throwing an IndexedDB ConstraintError.
+    const duplicate = await workflow.createDraft(target(), draft.conversation.id);
+    expect(duplicate.conversation.id).toBe(draft.conversation.id);
+    expect(duplicate.run.id).toBe(draft.run.id);
   });
 
   it.each([

@@ -9,6 +9,7 @@ import { Clock, Cpu, MessageSquare, Plug, Server, Settings2, Shield, Terminal } 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import type { OptionsFocus } from "../../platform/messaging/background-handler";
+import { Spinner } from "../../platform/ui/Spinner";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
 import type { GitHubSyncSource } from "../github-sync/source";
 import {
@@ -616,7 +617,10 @@ export function SettingsView({
               onSave={(nextProfile, options) => saveProviderProfile(nextProfile, options)}
             />
           ) : (
-            <p className="wa-settings-loading">正在读取模型配置…</p>
+            <div className="wa-loading-state wa-settings-loading" role="status">
+              <Spinner size={14} />
+              <span>正在读取模型配置…</span>
+            </div>
           )}
         </section>
         <ReferenceCommandsView />

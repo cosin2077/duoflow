@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { useConfirmDialog } from "../../platform/ui/Dialog";
+import { Spinner } from "../../platform/ui/Spinner";
 import {
   LIFECYCLE_HOOK_TRIGGERS,
   type LifecycleHook,
@@ -356,7 +357,12 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
   const hookContent = (
     <>
       <div className="wa-hook-list" aria-live="polite">
-        {loading ? <div className="wa-hook-empty">正在读取当前页面适用的 JS 脚本…</div> : null}
+        {loading ? (
+          <div className="wa-hook-empty wa-loading-state" role="status">
+            <Spinner size={14} />
+            <span>正在读取当前页面适用的 JS 脚本…</span>
+          </div>
+        ) : null}
         {!loading && error && hooks.length === 0 ? (
           <div className="wa-hook-empty wa-hook-empty-error">{error}</div>
         ) : null}

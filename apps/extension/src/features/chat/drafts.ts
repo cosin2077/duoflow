@@ -34,9 +34,11 @@ export class ConversationDraftRepository {
   ) {}
 
   async get(conversationId: ConversationId): Promise<ConversationDraft> {
+    const stored = await this.database.conversationDrafts.get(conversationId);
+    if (stored !== undefined) return ConversationDraftSchema.parse(stored);
     return this.database.transaction("rw", this.database.conversationDrafts, async () => {
-      const stored = await this.database.conversationDrafts.get(conversationId);
-      if (stored !== undefined) return ConversationDraftSchema.parse(stored);
+      const existing = await this.database.conversationDrafts.get(conversationId);
+      if (existing !== undefined) return ConversationDraftSchema.parse(existing);
       const created = ConversationDraftSchema.parse({
         conversationId,
         text: "",

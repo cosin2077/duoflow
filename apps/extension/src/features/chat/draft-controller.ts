@@ -1,6 +1,7 @@
 import {
   type ArtifactId,
   type ConversationDraft,
+  ConversationDraftSchema,
   type ConversationId,
   domainError,
 } from "@duoflow/contracts";
@@ -45,6 +46,8 @@ export class ConversationDraftController {
   private readonly writeErrors = new Map<ConversationId, unknown>();
   private readonly optimisticText = new Map<ConversationId, { revision: number; text: string }>();
   private readonly pendingTextSaves = new Map<ConversationId, PendingTextSave>();
+  private readonly inFlightLoads = new Map<ConversationId, Promise<ConversationDraftView>>();
+  private readonly locallySeeded = new Set<ConversationId>();
   private optimisticRevision = 0;
 
   constructor(
@@ -52,15 +55,64 @@ export class ConversationDraftController {
     private readonly artifacts: Pick<ArtifactSource, "create" | "list">,
   ) {}
 
+  getCachedView(conversationId: ConversationId): ConversationDraftView | undefined {
+    return this.views.get(conversationId);
+  }
+
+  /**
+   * Optimistically seed a blank canonical draft for a freshly minted local conversation ID
+   * that cannot exist in persisted storage yet, so the composer renders immediately without
+   * waiting on a background RPC or IndexedDB write.
+   */
+  seedEmpty(conversationId: ConversationId): ConversationDraftView {
+    const existing = this.views.get(conversationId);
+    if (existing !== undefined) return existing;
+    const draft = ConversationDraftSchema.parse({
+      conversationId,
+      text: "",
+      artifactIds: [],
+      revision: 0,
+      updatedAt: Date.now(),
+    });
+    this.locallySeeded.add(conversationId);
+    return this.commitResolvedView(draft, []);
+  }
+
+  isLocallySeeded(conversationId: ConversationId): boolean {
+    return this.locallySeeded.has(conversationId);
+  }
+
   getCurrentText(conversationId: ConversationId): string | undefined {
     return (
       this.optimisticText.get(conversationId)?.text ?? this.views.get(conversationId)?.draft.text
     );
   }
 
-  async load(conversationId: ConversationId): Promise<ConversationDraftView> {
-    const draft = await this.source.get(conversationId);
-    return this.refreshView(draft);
+  load(conversationId: ConversationId): Promise<ConversationDraftView> {
+    const inFlight = this.inFlightLoads.get(conversationId);
+    if (inFlight !== undefined) return inFlight;
+    let settled = false;
+    let request: Promise<ConversationDraftView> | undefined;
+    request = (async () => {
+      try {
+        const draft = await this.source.get(conversationId);
+        this.locallySeeded.delete(conversationId);
+        const existing = this.views.get(conversationId);
+        if (existing !== undefined && existing.draft.revision > draft.revision) {
+          return existing;
+        }
+        return await this.refreshView(draft);
+      } finally {
+        settled = true;
+        if (this.inFlightLoads.get(conversationId) === request) {
+          this.inFlightLoads.delete(conversationId);
+        }
+      }
+    })();
+    if (!settled) {
+      this.inFlightLoads.set(conversationId, request);
+    }
+    return request;
   }
 
   setText(
@@ -391,6 +443,7 @@ export class ConversationDraftController {
   }
 
   private async refreshView(draft: ConversationDraft): Promise<ConversationDraftView> {
+    this.locallySeeded.delete(draft.conversationId);
     if (draft.artifactIds.length === 0) {
       return this.commitResolvedView(draft, []);
     }

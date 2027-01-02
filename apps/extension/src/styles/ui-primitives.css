@@ -1,16 +1,42 @@
 /* Unified styling for platform/ui primitives (tokens-driven, light/dark safe). */
 
+@keyframes wa-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .wa-ui-spin {
   animation: wa-spin 0.8s linear infinite;
   flex-shrink: 0;
 }
 
-.wa-ui-spinner-wrap {
+.wa-ui-spinner-wrap,
+.wa-loading-inline {
   display: inline-flex;
   align-items: center;
   gap: var(--wa-xs);
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
+  line-height: 1.45;
+}
+
+.wa-loading-state {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wa-xs);
+  padding: var(--wa-lg) var(--wa-md);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  line-height: 1.45;
+  text-align: center;
+}
+
+.wa-settings-loading {
+  justify-content: flex-start;
+  padding: var(--wa-md) 0;
 }
 
 .wa-ui-btn {

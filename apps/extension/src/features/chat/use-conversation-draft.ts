@@ -14,15 +14,21 @@ export function useConversationDraftState(
   controller: ConversationDraftController,
   conversationId: ConversationId | undefined,
 ) {
-  const [view, setView] = useState<ConversationDraftView>();
+  const cached =
+    conversationId === undefined ? undefined : controller.getCachedView(conversationId);
+  const [view, setView] = useState<ConversationDraftView | undefined>(cached);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     void attempt; // An explicit retry repeats the persisted read.
-    setView(undefined);
     setError(false);
-    if (conversationId === undefined) return;
+    if (conversationId === undefined) {
+      setView(undefined);
+      return;
+    }
+    const currentCached = controller.getCachedView(conversationId);
+    setView(currentCached);
     let active = true;
     const unsubscribe = controller.subscribe(conversationId, (next) => {
       if (active) {
@@ -30,12 +36,27 @@ export function useConversationDraftState(
         setError(false);
       }
     });
+    if (
+      attempt === 0 &&
+      controller.isLocallySeeded(conversationId) &&
+      currentCached !== undefined
+    ) {
+      return () => {
+        active = false;
+        unsubscribe();
+      };
+    }
     void controller.load(conversationId).then(
       (next) => {
-        if (active) setView(next);
+        if (active) {
+          setView(controller.getCachedView(conversationId) ?? next);
+          setError(false);
+        }
       },
       () => {
-        if (active) setError(true);
+        if (active && controller.getCachedView(conversationId) === undefined) {
+          setError(true);
+        }
       },
     );
     return () => {
@@ -44,9 +65,16 @@ export function useConversationDraftState(
     };
   }, [controller, conversationId, attempt]);
 
+  const resolvedView =
+    view?.draft.conversationId === conversationId
+      ? view
+      : cached?.draft.conversationId === conversationId
+        ? cached
+        : undefined;
+
   return {
-    view: view?.draft.conversationId === conversationId ? view : undefined,
-    error,
+    view: resolvedView,
+    error: resolvedView === undefined ? error : false,
     retry: () => setAttempt((value) => value + 1),
   };
 }

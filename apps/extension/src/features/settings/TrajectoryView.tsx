@@ -7,6 +7,7 @@ import { useI18n } from "../../platform/i18n/I18nContext";
 import type { TrajectoryTraceRecord } from "../../platform/storage/database";
 import { DuoFlowDatabase } from "../../platform/storage/database";
 import { Select } from "../../platform/ui/Select";
+import { Spinner } from "../../platform/ui/Spinner";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { buildTrajectoryZip, trajectoryFilename } from "../trajectory/export";
 import { isServerTrajectoryUploadActive, TrajectoryRecorder } from "../trajectory/recorder";
@@ -509,7 +510,12 @@ function TrajectoryManagerDialog({
               />
             </label>
           </div>
-          {loading ? <p role="status">{L("正在读取执行轨迹", "Loading recordings…")}</p> : null}
+          {loading ? (
+            <div className="wa-trajectory-empty wa-loading-state" role="status">
+              <Spinner size={14} />
+              <span>{L("正在读取执行轨迹…", "Loading recordings…")}</span>
+            </div>
+          ) : null}
           {!loading && records.length === 0 ? (
             <p className="wa-trajectory-empty">{L("暂无执行轨迹", "No recordings yet")}</p>
           ) : null}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { chromeExtensionSource } from "../../src/features/shell/source";
 import { useI18n } from "../../src/platform/i18n/I18nContext";
+import { Spinner } from "../../src/platform/ui/Spinner";
 
 export function ModelSetupCard({
   providerConfigured,
@@ -19,7 +20,10 @@ export function ModelSetupCard({
     <section className="wa-welcome-card">
       <h2>{t("welcome.step1Title")}</h2>
       {providerConfigured === undefined ? (
-        <p>{t("welcome.step1Loading")}</p>
+        <p className="wa-loading-inline" role="status">
+          <Spinner size={14} />
+          <span>{t("welcome.step1Loading")}</span>
+        </p>
       ) : (
         <>
           <p>

@@ -5,6 +5,7 @@ import { ArtifactPreviewDialog, downloadArtifactFile } from "../../src/features/
 import type { ResolvedArtifact } from "../../src/features/artifacts/service";
 import { chromeArtifactSource } from "../../src/features/artifacts/source";
 import { useI18n } from "../../src/platform/i18n/I18nContext";
+import { Spinner } from "../../src/platform/ui/Spinner";
 import "../../src/styles/host-document.css";
 import styles from "../../src/styles/shared.css?inline";
 
@@ -112,7 +113,10 @@ function AttachmentPreviewPage() {
         fontSize: "13px",
       }}
     >
-      <p role="status">{t("attachment.loading")}</p>
+      <div className="wa-loading-state" role="status">
+        <Spinner size={16} />
+        <span>{t("attachment.loading")}</span>
+      </div>
     </main>
   );
 }

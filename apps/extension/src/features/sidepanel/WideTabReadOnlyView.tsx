@@ -4,6 +4,7 @@ import { Download, FileJson, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
 import { Select } from "../../platform/ui/Select";
+import { Spinner } from "../../platform/ui/Spinner";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { conversationMarkdown, downloadText, exportFileBase } from "../chat/conversation-download";
 import { displayConversationTitle } from "../chat/display-title";
@@ -163,7 +164,10 @@ export function WideTabReadOnlyView({ initialRunId, agentSource }: WideTabReadOn
               <span>{error}</span>
             </div>
           ) : loading ? (
-            <div className="wa-clip-empty">{t("wideView.loading")}</div>
+            <div className="wa-clip-empty wa-loading-state" role="status">
+              <Spinner size={14} />
+              <span>{t("wideView.loading")}</span>
+            </div>
           ) : messages.length === 0 ? (
             <div className="wa-clip-empty">{t("wideView.empty")}</div>
           ) : (

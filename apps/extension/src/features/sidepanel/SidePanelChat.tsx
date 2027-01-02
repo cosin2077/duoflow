@@ -293,10 +293,19 @@ export function SidePanelChat({
     () => new ConversationDraftController(drafts, artifacts),
     [drafts, artifacts],
   );
+  const mintFreshDraftId = useCallback(() => {
+    const id = newConversationId();
+    draftController.seedEmpty(id);
+    return id;
+  }, [draftController]);
   const [session, setSession] = useState<AgentSessionSnapshot>();
   const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
   sessionRef.current = session;
-  const [draftConversationId, setDraftConversationId] = useState(newConversationId);
+  const [draftConversationId, setDraftConversationId] = useState(() => {
+    const id = newConversationId();
+    draftController.seedEmpty(id);
+    return id;
+  });
   const draftIdRef = useRef(draftConversationId);
   draftIdRef.current = draftConversationId;
   const [progress, setProgress] = useState<{ runId: string; message: CanonicalMessage }>();
@@ -398,7 +407,7 @@ export function SidePanelChat({
       sessionRef.current = saved?.session;
       setSession(saved?.session);
       setDraftConversationId(
-        saved?.draftId ?? (previous ? newConversationId() : draftIdRef.current),
+        saved?.draftId ?? (previous ? mintFreshDraftId() : draftIdRef.current),
       );
       setPendingApproval(undefined);
       setError(undefined);
@@ -407,7 +416,7 @@ export function SidePanelChat({
       setLoadRequest(undefined);
       setTab(next);
     },
-    [setOpenedHistory, setPageNotice],
+    [mintFreshDraftId, setOpenedHistory, setPageNotice],
   );
 
   const isUnboundSession =
@@ -543,11 +552,20 @@ export function SidePanelChat({
             historySource.getHistory?.(persisted.runId) ?? historySource.get(persisted.runId)
           ).catch(() => undefined);
           if (restored) {
+            await draftController.load(restored.conversation.id).catch(() => undefined);
             return { session: restored, conversationId: restored.conversation.id };
           }
         }
         if (persisted?.conversationId) {
-          return { session: undefined, conversationId: persisted.conversationId };
+          const draftView = await draftController
+            .load(persisted.conversationId)
+            .catch(() => undefined);
+          if (
+            draftView &&
+            (draftView.draft.text.length > 0 || draftView.draft.artifactIds.length > 0)
+          ) {
+            return { session: undefined, conversationId: persisted.conversationId };
+          }
         }
         return undefined;
       })()
@@ -559,6 +577,21 @@ export function SidePanelChat({
             snapshotReadVersion.current === readVersion
           ) {
             if (restored.session) {
+              const earlyText = !sessionRef.current
+                ? draftController.getCurrentText(draftIdRef.current)
+                : undefined;
+              const restoredDraft = draftController.getCachedView(restored.conversationId)?.draft;
+              if (
+                earlyText &&
+                draftIdRef.current !== restored.conversationId &&
+                !restoredDraft?.text &&
+                !restoredDraft?.artifactIds.length
+              ) {
+                void draftController
+                  .setText(restored.conversationId, earlyText)
+                  .catch(() => undefined);
+                void draftController.setText(draftIdRef.current, "").catch(() => undefined);
+              }
               sessionRef.current = restored.session;
               setSession(restored.session);
               setDraftConversationId(restored.conversationId);
@@ -622,15 +655,19 @@ export function SidePanelChat({
           }
           loaded = undefined;
         }
-        if (loaded) return { session: loaded, conversationId: loaded.conversation.id };
+        if (loaded) {
+          await draftController.load(loaded.conversation.id).catch(() => undefined);
+          return { session: loaded, conversationId: loaded.conversation.id };
+        }
       }
       if (!runId && persistedPanel?.conversationId) {
-        const persistedDraft = await drafts
-          .get(persistedPanel.conversationId)
+        const persistedDraftView = await draftController
+          .load(persistedPanel.conversationId)
           .catch(() => undefined);
         if (
-          persistedDraft &&
-          (persistedDraft.text.length > 0 || persistedDraft.artifactIds.length > 0)
+          persistedDraftView &&
+          (persistedDraftView.draft.text.length > 0 ||
+            persistedDraftView.draft.artifactIds.length > 0)
         ) {
           return {
             session: undefined,
@@ -641,13 +678,11 @@ export function SidePanelChat({
       }
       const current = await source.current();
       if (current) {
+        await draftController.load(current.conversation.id).catch(() => undefined);
         return { session: current, conversationId: current.conversation.id };
       }
       return {
         session: undefined,
-        ...(persistedPanel?.conversationId
-          ? { conversationId: persistedPanel.conversationId }
-          : {}),
       };
     })()
       .then((resolved) => {
@@ -663,8 +698,21 @@ export function SidePanelChat({
             setDraftConversationId(resolved.conversationId);
             return;
           }
-          sessionRef.current = resolved.session ?? saved;
-          setSession(resolved.session ?? saved);
+          const earlyText = !sessionRef.current
+            ? draftController.getCurrentText(draftIdRef.current)
+            : undefined;
+          const nextSession = resolved.session ?? saved;
+          if (earlyText && nextSession && draftIdRef.current !== nextSession.conversation.id) {
+            const targetDraft = draftController.getCachedView(nextSession.conversation.id)?.draft;
+            if (!targetDraft?.text && !targetDraft?.artifactIds.length) {
+              void draftController
+                .setText(nextSession.conversation.id, earlyText)
+                .catch(() => undefined);
+              void draftController.setText(draftIdRef.current, "").catch(() => undefined);
+            }
+          }
+          sessionRef.current = nextSession;
+          setSession(nextSession);
           if (resolved.session) {
             setDraftConversationId(resolved.session.conversation.id);
           } else if (
@@ -698,7 +746,6 @@ export function SidePanelChat({
     };
   }, [
     draftController,
-    drafts,
     extensionPage,
     historySource,
     loadRequest,
@@ -730,13 +777,15 @@ export function SidePanelChat({
       if (!runId) {
         sessionRef.current = undefined;
         setSession(undefined);
-        setDraftConversationId(newConversationId());
+        setDraftConversationId(mintFreshDraftId());
         return;
       }
       void source
         .get(runId as AgentSessionSnapshot["run"]["id"])
-        .then((snapshot) => {
+        .then(async (snapshot) => {
           if (!active || request !== version || !snapshot) return;
+          await draftController.load(snapshot.conversation.id).catch(() => undefined);
+          if (!active || request !== version) return;
           sessionRef.current = snapshot;
           setSession(snapshot);
         })
@@ -748,7 +797,7 @@ export function SidePanelChat({
       active = false;
       unsubscribe();
     };
-  }, [source, tab?.id]);
+  }, [draftController, mintFreshDraftId, source, tab?.id]);
   const rememberRun = useCallback(
     (
       runId: string | undefined,
@@ -1182,7 +1231,23 @@ export function SidePanelChat({
       try {
         created = await source.create(id);
       } catch (cause) {
-        throw new DraftTaskCreationError(cause);
+        const msg = cause instanceof Error ? cause.message : String(cause ?? "");
+        const canFallbackToUnbound =
+          historySource &&
+          historySource !== source &&
+          (isTargetUnavailableError(cause) ||
+            /sender document is not registered|page document is not registered|STALE_TARGET|not an ordinary web page/iu.test(
+              msg,
+            ));
+        if (canFallbackToUnbound) {
+          try {
+            created = await historySource.create(id);
+          } catch (fallbackCause) {
+            throw new DraftTaskCreationError(fallbackCause);
+          }
+        } else {
+          throw new DraftTaskCreationError(cause);
+        }
       }
       if (conversationRef.current === id && tabRef.current?.id === targetId) {
         sessionRef.current = created;
@@ -1191,7 +1256,7 @@ export function SidePanelChat({
       replaceHistoryEntry(created);
     }
     return view;
-  }, [draftController, replaceHistoryEntry, source]);
+  }, [draftController, historySource, replaceHistoryEntry, source]);
   const onSendRef = useRef<
     | ((
         draft: ConversationDraft,
@@ -1353,8 +1418,12 @@ export function SidePanelChat({
         }
       }
       if (version !== currentReadVersion.current) return;
+      if (snapshot) {
+        await draftController.load(snapshot.conversation.id).catch(() => undefined);
+        if (version !== currentReadVersion.current) return;
+      }
       if (resolvedTab) switchTarget(resolvedTab);
-      const nextConversationId = snapshot?.conversation.id ?? newConversationId();
+      const nextConversationId = snapshot?.conversation.id ?? mintFreshDraftId();
       rememberRun(
         snapshot?.run.id,
         request.kind === "open" && !request.run.target ? undefined : nextTab?.id,
@@ -1373,6 +1442,7 @@ export function SidePanelChat({
     draftController,
     hasChrome,
     historySource,
+    mintFreshDraftId,
     onActivateChat,
     preserveCurrentDraft,
     rememberRun,
@@ -1853,9 +1923,10 @@ export function SidePanelChat({
           } catch (cause) {
             const msg = cause instanceof Error ? cause.message : String(cause ?? "");
             if (
-              /sender document is not registered|page document is not registered|STALE_TARGET/iu.test(
-                msg,
-              ) &&
+              (isTargetUnavailableError(cause) ||
+                /sender document is not registered|page document is not registered|STALE_TARGET|not an ordinary web page/iu.test(
+                  msg,
+                )) &&
               historySource
             ) {
               try {
@@ -1870,8 +1941,12 @@ export function SidePanelChat({
           }
         }
         if (version !== currentReadVersion.current) return;
+        if (created) {
+          await draftController.load(created.conversation.id).catch(() => undefined);
+          if (version !== currentReadVersion.current) return;
+        }
         if (!sameTab(target, bound)) switchTarget(target);
-        const nextConversationId = created?.conversation.id ?? newConversationId();
+        const nextConversationId = created?.conversation.id ?? mintFreshDraftId();
         rememberRun(created?.run.id, target?.id, nextConversationId);
         setOpenedHistory(undefined);
         sessionRef.current = created;
@@ -2044,10 +2119,17 @@ export function SidePanelChat({
           const version = ++currentReadVersion.current;
           setChangingTask(true);
           const loadSnapshot = historySource.getHistory?.(runId) ?? historySource.get(runId);
-          void Promise.all([preserveCurrentDraft(), loadSnapshot])
-            .then(([, snapshot]) => {
+          const preloadDraft = selectedEntry?.conversation.id
+            ? draftController.load(selectedEntry.conversation.id).catch(() => undefined)
+            : Promise.resolve(undefined);
+          void Promise.all([preserveCurrentDraft(), loadSnapshot, preloadDraft])
+            .then(async ([, snapshot]) => {
               if (version !== currentReadVersion.current) return;
               if (!snapshot) throw new Error("找不到这个会话");
+              if (snapshot.conversation.id !== selectedEntry?.conversation.id) {
+                await draftController.load(snapshot.conversation.id).catch(() => undefined);
+                if (version !== currentReadVersion.current) return;
+              }
               const savedTarget = snapshot.run.target;
               const browsed = browsedTabRef.current;
               const target = savedTarget
@@ -2100,6 +2182,8 @@ export function SidePanelChat({
                   refreshBackgroundTabTasks();
                   if (sessionRef.current?.run.id === current.id) {
                     const created = await historySource.create();
+                    if (sessionRef.current?.run.id !== current.id) return;
+                    await draftController.load(created.conversation.id).catch(() => undefined);
                     if (sessionRef.current?.run.id !== current.id) return;
                     currentReadVersion.current++;
                     sessionRef.current = created;
@@ -2171,7 +2255,7 @@ export function SidePanelChat({
               sessionRef.current = undefined;
               setOpenedHistory(undefined);
               setSession(undefined);
-              setDraftConversationId(newConversationId());
+              setDraftConversationId(mintFreshDraftId());
               const tabId = tabRef.current?.id;
               const activeTabRunMatches =
                 tabId !== undefined &&
@@ -2203,7 +2287,8 @@ export function SidePanelChat({
           void preserveCurrentDraft()
             .catch(() => undefined)
             .then(() => forkSource.fork(current.run.id, message.id))
-            .then((snapshot) => {
+            .then(async (snapshot) => {
+              await draftController.load(snapshot.conversation.id).catch(() => undefined);
               sessionRef.current = snapshot;
               setSession(snapshot);
               setDraftConversationId(snapshot.conversation.id);

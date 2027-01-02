@@ -11,6 +11,7 @@ import {
 } from "@duoflow/contracts";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSource } from "../agent/source";
 import { createMemoryArtifactSource } from "../artifacts/source";
@@ -30,6 +31,12 @@ vi.mock("../chat/ConversationPermission", async (importOriginal) => {
   return {
     ConversationPermission(props: ConversationPermissionProps) {
       permissionView.props = props;
+      useEffect(
+        () => () => {
+          if (permissionView.props === props) permissionView.props = undefined;
+        },
+        [props],
+      );
       return <original.ConversationPermission {...props} />;
     },
   };
@@ -438,6 +445,7 @@ describe("SidePanelChat", () => {
     });
     const user = userEvent.setup();
     render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    await screen.findAllByText("当前会话");
     const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
 
     await user.type(input, "/model fast-model");
@@ -3585,5 +3593,20 @@ describe("SidePanelChat P1 agent-centric flows", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("mounts the interactive composer immediately on a fresh restricted tab without a draft loading flash", () => {
+    const draftSource = createMemoryConversationDraftSource();
+    const getSpy = vi.spyOn(draftSource, "get");
+    render(
+      <SidePanelChat
+        {...props()}
+        draftSource={draftSource}
+        tabSource={tabs({ id: 99, url: "chrome://extensions/" })}
+      />,
+    );
+    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toBeEnabled();
+    expect(screen.queryByText("正在读取草稿…")).toBeNull();
+    expect(getSpy).not.toHaveBeenCalled();
   });
 });

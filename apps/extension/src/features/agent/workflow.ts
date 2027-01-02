@@ -569,6 +569,14 @@ export class AgentWorkflow {
         // Reusing an empty draft is best-effort; never block creating a fresh conversation.
       }
     }
+    if (draftConversationId !== undefined) {
+      const existingConversation =
+        await this.options.database.conversations.get(draftConversationId);
+      if (existingConversation?.currentRunId) {
+        const existingSnapshot = await this.getSnapshot(existingConversation.currentRunId);
+        if (existingSnapshot) return existingSnapshot;
+      }
+    }
     const runId = RunIdSchema.parse(createId("run"));
     const conversation = ConversationSchema.parse({
       id: ConversationIdSchema.parse(draftConversationId ?? createId("conversation")),

@@ -1,6 +1,7 @@
 import type { AnnotationColor, AnnotationRecord, ResearchAnchorRecord } from "@duoflow/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { Spinner } from "../../platform/ui/Spinner";
 import { ClipLibrary } from "../research/ClipLibrary";
 import { buildClipEntries, type ClipEntry, type ClipFilterState } from "../research/clips";
 import { chromeResearchSource, type ResearchSource } from "../research/source";
@@ -210,7 +211,10 @@ export function SidePanelClipsView({
         </article>
       ) : null}
       {loading && entries.length === 0 ? (
-        <div className="wa-clip-empty">{t("clips.loading")}</div>
+        <div className="wa-clip-empty wa-loading-state" role="status">
+          <Spinner size={14} />
+          <span>{t("clips.loading")}</span>
+        </div>
       ) : (
         <ClipLibrary
           entries={entries}

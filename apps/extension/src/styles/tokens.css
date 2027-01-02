@@ -1806,6 +1806,107 @@
 .wa-composer.wa-composer-loading {
   gap: var(--wa-sm);
 }
+.wa-composer-card-loading {
+  opacity: 0.96;
+}
+.wa-composer-card-loading.is-error {
+  border-color: color-mix(in srgb, var(--wa-error) 42%, var(--wa-line));
+  background: color-mix(in srgb, var(--wa-error-soft) 35%, var(--wa-paper-raised));
+}
+.wa-composer-card-loading textarea:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+.wa-composer-loading-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  min-height: var(--wa-size-send, 34px);
+  min-width: 0;
+}
+.wa-composer-loading-bar.is-error {
+  flex-wrap: wrap;
+}
+.wa-composer-loading-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
+  min-width: 0;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  line-height: 1.4;
+  animation: wa-draft-loading-reveal 0.16s var(--wa-ease-out) 0.12s both;
+}
+@keyframes wa-draft-loading-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.wa-composer-loading-send {
+  flex: none;
+  width: var(--wa-size-send, 34px);
+  height: var(--wa-size-send, 34px);
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-fill);
+  opacity: 0.65;
+}
+.wa-composer-loading-message {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--wa-error-ink);
+  font-size: var(--wa-font-xs);
+  line-height: 1.4;
+}
+.wa-composer-loading-error-icon {
+  flex: none;
+  color: var(--wa-error-ink);
+}
+.wa-composer-draft-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wa-xs);
+  flex: none;
+  min-height: 28px;
+  padding: 0 var(--wa-sm);
+  border: 1px solid color-mix(in srgb, var(--wa-error) 35%, var(--wa-line));
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  font-family: inherit;
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s var(--wa-ease-out),
+    border-color 0.15s var(--wa-ease-out),
+    color 0.15s var(--wa-ease-out);
+}
+.wa-composer-draft-retry:hover {
+  border-color: var(--wa-error);
+  background: var(--wa-error-soft);
+  color: var(--wa-error-ink);
+}
+.wa-composer-draft-retry:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 2px;
+  box-shadow: var(--wa-focus-ring-shadow);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-composer-loading-status {
+    animation: none;
+    opacity: 1;
+  }
+}
 .wa-composer-card {
   display: flex;
   flex-direction: column;

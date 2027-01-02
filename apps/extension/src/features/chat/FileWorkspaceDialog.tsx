@@ -1,6 +1,7 @@
 import type { RunId } from "@duoflow/contracts";
 import { Check, Copy, Download, Eye, FolderOpen, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Spinner } from "../../platform/ui/Spinner";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import {
   chromeFileWorkspaceSource,
@@ -351,7 +352,12 @@ export function FileWorkspaceDialog({
           </p>
         ) : null}
         <div className="wa-file-workspace-body">
-          {loading ? <p className="wa-file-workspace-empty">正在读取文件列表…</p> : null}
+          {loading ? (
+            <div className="wa-file-workspace-empty wa-loading-state" role="status">
+              <Spinner size={14} />
+              <span>正在读取文件列表…</span>
+            </div>
+          ) : null}
           {!loading && !page?.entries.length ? (
             <div className="wa-file-workspace-empty">
               <FolderOpen size={24} aria-hidden="true" />

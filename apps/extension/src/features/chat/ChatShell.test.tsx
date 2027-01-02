@@ -97,7 +97,7 @@ it("lets users open tabless A2A direct-chat background tasks directly in convers
 it("shows a recoverable composer when the persisted draft cannot be loaded", async () => {
   const harness = createDraftTestHarness();
   vi.spyOn(harness.controller, "load").mockRejectedValueOnce(new Error("storage unavailable"));
-  render(
+  const { container } = render(
     <ChatShell
       conversationId={harness.conversationId}
       draftController={harness.controller}
@@ -107,9 +107,70 @@ it("shows a recoverable composer when the persisted draft cannot be loaded", asy
     />,
   );
   expect(await screen.findByText("草稿读取失败，请重试")).toBeVisible();
+  expect(
+    container.querySelector(".wa-composer-card.wa-composer-card-loading.is-error"),
+  ).not.toBeNull();
   expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toBeDisabled();
   await userEvent.setup().click(screen.getByRole("button", { name: "重新读取草稿" }));
   expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toBeEnabled();
+});
+
+it("renders the draft loading shell inside a styled composer card without duplicate copy", () => {
+  const harness = createDraftTestHarness();
+  vi.spyOn(harness.controller, "load").mockReturnValue(new Promise(() => undefined));
+  const { container } = render(
+    <ChatShell
+      conversationId={harness.conversationId}
+      draftController={harness.controller}
+      messages={[]}
+      status="created"
+      onSend={vi.fn()}
+    />,
+  );
+  expect(container.querySelector(".wa-composer-card.wa-composer-card-loading")).not.toBeNull();
+  expect(screen.getByRole("textbox", { name: "正在读取草稿" })).toHaveAttribute("placeholder", "");
+  expect(screen.getAllByText("正在读取草稿…")).toHaveLength(1);
+});
+
+it("renders a seeded or cached draft synchronously without flashing the loading state", async () => {
+  const harness = createDraftTestHarness();
+  const loadSpy = vi.spyOn(harness.controller, "load");
+  harness.controller.seedEmpty(harness.conversationId);
+  render(
+    <ChatShell
+      conversationId={harness.conversationId}
+      draftController={harness.controller}
+      messages={[]}
+      status="created"
+      onSend={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toBeEnabled();
+  expect(screen.queryByText("正在读取草稿…")).toBeNull();
+  expect(loadSpy).not.toHaveBeenCalled();
+
+  const secondId = createId("conversation");
+  await harness.controller.setText(secondId, "已缓存草稿");
+  const { rerender } = render(
+    <ChatShell
+      conversationId={secondId}
+      draftController={harness.controller}
+      messages={[]}
+      status="created"
+      onSend={vi.fn()}
+    />,
+  );
+  expect(screen.getAllByRole("combobox", { name: "给 Agent 的指令" })[1]).toHaveValue("已缓存草稿");
+  rerender(
+    <ChatShell
+      conversationId={harness.conversationId}
+      draftController={harness.controller}
+      messages={[]}
+      status="created"
+      onSend={vi.fn()}
+    />,
+  );
+  expect(screen.queryByText("正在读取草稿…")).toBeNull();
 });
 
 describe("editor handoff recovery", () => {
@@ -4468,6 +4529,7 @@ describe("composer card layout (R3-A/Q1)", () => {
     }
     render(<CardWithAttachment />);
     const textbox = await screen.findByRole("combobox");
+    await screen.findByText("notes.txt");
     const card = textbox.closest(".wa-composer-card");
     expect(card).not.toBeNull();
     // The tray is a descendant of the single card, not a sibling of it.

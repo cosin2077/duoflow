@@ -378,4 +378,53 @@ describe("ConversationDraftController", () => {
     expect(updateSpy).toHaveBeenCalledTimes(1);
     await expect(source.get(conversationId)).resolves.toMatchObject({ text: "不要丢失的草稿" });
   });
+
+  it("seeds a fresh local draft synchronously and persists cleanly on first edit", async () => {
+    const { source, controller } = setup();
+    const getSpy = vi.spyOn(source, "get");
+    const updateSpy = vi.spyOn(source, "update");
+    const conversationId = createId("conversation");
+
+    const seeded = controller.seedEmpty(conversationId);
+    expect(seeded.draft).toMatchObject({ conversationId, text: "", artifactIds: [], revision: 0 });
+    expect(controller.getCachedView(conversationId)).toEqual(seeded);
+    expect(controller.isLocallySeeded(conversationId)).toBe(true);
+    expect(getSpy).not.toHaveBeenCalled();
+
+    const saved = await controller.setText(conversationId, "fresh prompt");
+    expect(saved.draft.text).toBe("fresh prompt");
+    expect(saved.draft.revision).toBe(1);
+    expect(controller.isLocallySeeded(conversationId)).toBe(false);
+    expect(updateSpy).toHaveBeenCalledWith(conversationId, 0, { text: "fresh prompt" });
+  });
+
+  it("deduplicates concurrent load calls for the same conversation and allows retry after error", async () => {
+    const { source, controller } = setup();
+    const conversationId = createId("conversation");
+    let release!: () => void;
+    const realGet = source.get.bind(source);
+    const getSpy = vi
+      .spyOn(source, "get")
+      .mockImplementationOnce(async (id) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return realGet(id);
+      })
+      .mockRejectedValueOnce(new Error("transient"))
+      .mockImplementationOnce((id) => realGet(id));
+
+    const first = controller.load(conversationId);
+    const second = controller.load(conversationId);
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toEqual(b);
+
+    const otherId = createId("conversation");
+    await expect(controller.load(otherId)).rejects.toThrow("transient");
+    await expect(controller.load(otherId)).resolves.toMatchObject({
+      draft: { conversationId: otherId, text: "" },
+    });
+  });
 });

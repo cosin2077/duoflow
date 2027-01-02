@@ -149,4 +149,14 @@ describe("ConversationDraftRepository", () => {
     await expect(drafts.get(conversationId)).resolves.toEqual(updated);
     unsubscribe();
   });
+
+  it("reads existing drafts without opening a read-write IndexedDB transaction", async () => {
+    const { database, drafts } = setup();
+    const conversationId = createId("conversation");
+    const created = await drafts.get(conversationId);
+    const txSpy = vi.spyOn(database, "transaction");
+
+    await expect(drafts.get(conversationId)).resolves.toEqual(created);
+    expect(txSpy).not.toHaveBeenCalled();
+  });
 });

@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Download, Eye, RefreshCw, Search, Trash2 } f
 import { useEffect, useRef, useState } from "react";
 import { downloadBlob } from "../../platform/download";
 import { useI18n } from "../../platform/i18n/I18nContext";
+import { Spinner } from "../../platform/ui/Spinner";
 import { SettingsSection } from "./SettingsDesign";
 
 import {
@@ -335,9 +336,10 @@ export function SharedStoreManagerView({
         </p>
       ) : null}
       {loading ? (
-        <p className="wa-shared-store-empty" role="status">
-          {L("正在读取…", "Loading…")}
-        </p>
+        <div className="wa-shared-store-empty wa-loading-state" role="status">
+          <Spinner size={14} />
+          <span>{L("正在读取…", "Loading…")}</span>
+        </div>
       ) : !items.length ? (
         <p className="wa-shared-store-empty">
           {query ? L("没有匹配项", "No matching items") : L("没有共享资料", "No shared items yet")}
