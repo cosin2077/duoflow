@@ -1783,3 +1783,78 @@ test("Console view-remote perf & legacy load-newer safety: non-contiguous legacy
   );
   assert.ok(callIdx >= 3);
 });
+
+test("Console view-remote multi-anchor skips consecutive orphan tool bubbles via data-chat-role", async (t) => {
+  const h = await setupUltraLongHarness(t);
+  const convId = "conv:orphan-tools-anchor";
+
+  let pageCount = 0;
+  h.setConvHandler(async (_cid, _conv, opts) => {
+    pageCount += 1;
+    if (typeof opts.beforeIndex === "number") {
+      return {
+        ok: true,
+        conversation: { id: convId, title: "Orphan Tool Boundary", revision: 2 },
+        messages: [
+          { id: "m_10", role: "user", status: "complete", content: "Run 4 tools", timestamp: 10 },
+          {
+            id: "m_11",
+            role: "assistant",
+            status: "complete",
+            content: "Executing tools",
+            toolCalls: [
+              { id: "tc_1", name: "fetch", arguments: "{}" },
+              { id: "tc_2", name: "fetch", arguments: "{}" },
+              { id: "tc_3", name: "fetch", arguments: "{}" },
+              { id: "tc_4", name: "fetch", arguments: "{}" },
+            ],
+            timestamp: 11,
+          },
+        ],
+        totalMessages: 20,
+        startIndex: 10,
+        endIndex: 12,
+        hasMore: true,
+      };
+    }
+    return {
+      ok: true,
+      conversation: { id: convId, title: "Orphan Tool Boundary", revision: 2 },
+      messages: [
+        { id: "m_12", role: "tool", toolCallId: "tc_1", content: "r1", timestamp: 12 },
+        { id: "m_13", role: "tool", toolCallId: "tc_2", content: "r2", timestamp: 13 },
+        { id: "m_14", role: "tool", toolCallId: "tc_3", content: "r3", timestamp: 14 },
+        { id: "m_15", role: "tool", toolCallId: "tc_4", content: "r4", timestamp: 15 },
+        {
+          id: "m_16",
+          role: "user",
+          status: "complete",
+          content: "Surviving user anchor",
+          timestamp: 16,
+        },
+      ],
+      totalMessages: 20,
+      startIndex: 12,
+      endIndex: 17,
+      hasMore: true,
+    };
+  });
+
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation(convId, "Orphan Tool Boundary");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((r) => setTimeout(r, 25));
+
+  const beforeHtml = h.getBodyHtml();
+  assert.match(beforeHtml, /data-chat-msg-id="m_12" data-chat-role="tool"/);
+  assert.match(beforeHtml, /data-chat-msg-id="m_16" data-chat-role="user"/);
+
+  h.container.querySelector("#rc-chat-load-earlier")?.click();
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(pageCount, 2);
+  const afterHtml = h.getBodyHtml();
+  assert.equal(afterHtml.includes('data-chat-msg-id="m_12"'), false);
+  assert.equal(afterHtml.includes('data-chat-msg-id="m_15"'), false);
+  assert.match(afterHtml, /data-chat-msg-id="m_16" data-chat-role="user"/);
+});

@@ -6030,6 +6030,7 @@ textarea {
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--bg-surface);
+  contain: layout style;
 }
 
 .df-chat-bubble-user {
