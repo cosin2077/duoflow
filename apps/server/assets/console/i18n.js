@@ -417,6 +417,8 @@ const DICT = {
       "该客户端扩展版本暂不支持跨页定点跳转，升级扩展至 v0.101.34+ 后生效",
     "remote.legacyFilterWindowOnly":
       "该客户端扩展版本较低，当前仅在已加载窗口内筛选；升级扩展至 v0.101.34+ 支持全会话索引",
+    "remote.legacyLoadNewerJumpedTail":
+      "该客户端扩展版本暂不支持连续向下翻页，已直接返回最新尾页；升级扩展至 v0.101.34+ 后支持双向连续分页",
     "remote.openInTrajectories": "完整轨迹",
     "remote.windowRangeSummary": "第 {start}–{end} / {total} 条",
     "remote.loadNewer": "加载更新消息",
@@ -1432,6 +1434,8 @@ const DICT = {
       "This client extension does not yet support cross-page index jump; upgrade extension to v0.101.34+",
     "remote.legacyFilterWindowOnly":
       "Older client extension detected; filtering loaded window only. Upgrade extension to v0.101.34+ for full-conversation search",
+    "remote.legacyLoadNewerJumpedTail":
+      "Older client extension does not support forward paging; jumped back to latest tail. Upgrade extension to v0.101.34+ for contiguous forward paging",
     "remote.openInTrajectories": "Full Trajectory",
     "remote.windowRangeSummary": "#{start}–{end} / {total}",
     "remote.loadNewer": "Load newer messages",

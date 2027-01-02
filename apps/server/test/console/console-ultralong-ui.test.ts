@@ -1678,3 +1678,108 @@ test("Console view-remote live-prod polish: deduplicated Live Dock tool summary,
     );
   }
 });
+
+test("Console view-remote perf & legacy load-newer safety: non-contiguous legacy afterIndex replaces window cleanly without silent gap", async (t) => {
+  const h = await setupUltraLongHarness(t);
+  const convId = "conv:legacy-load-newer-gap";
+
+  let callIdx = 0;
+  h.setConvHandler(async (_cid, _conv, opts) => {
+    callIdx += 1;
+    if (typeof opts.afterIndex === "number") {
+      // Legacy v0.101.33 ignores afterIndex=8600 and returns tail [8668..8700]!
+      return {
+        ok: true,
+        conversation: { id: convId, title: "Gap Guard", revision: 9 },
+        messages: [
+          { id: "m_8668", role: "user", status: "complete", content: "Tail 8668", timestamp: 8668 },
+          {
+            id: "m_8699",
+            role: "assistant",
+            status: "complete",
+            content: "Tail 8699",
+            timestamp: 8699,
+          },
+        ],
+        totalMessages: 8700,
+        startIndex: 8668,
+        hasMore: true,
+      };
+    }
+    if (typeof opts.aroundIndex === "number") {
+      return {
+        ok: true,
+        conversation: { id: convId, title: "Gap Guard", revision: 9 },
+        messages: [
+          {
+            id: "m_8500",
+            index: 8500,
+            role: "user",
+            status: "complete",
+            content: "Old 8500",
+            timestamp: 8500,
+          },
+        ],
+        totalMessages: 8700,
+        startIndex: 8500,
+        endIndex: 8600,
+        nextBeforeIndex: 8500,
+        nextAfterIndex: 8600,
+        hasMore: true,
+        hasNewer: true,
+        mode: "summary",
+        filter: "all",
+      };
+    }
+    return {
+      ok: true,
+      conversation: { id: convId, title: "Gap Guard", revision: 9 },
+      messages: [
+        {
+          id: "m_8699",
+          index: 8699,
+          role: "assistant",
+          status: "complete",
+          content: "Tail 8699",
+          timestamp: 8699,
+        },
+      ],
+      totalMessages: 8700,
+      startIndex: 8699,
+      endIndex: 8700,
+      hasMore: true,
+      hasNewer: false,
+      mode: "summary",
+      filter: "all",
+    };
+  });
+
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation(convId, "Gap Guard");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Jump to middle [8500..8600] so #rc-chat-load-newer appears
+  const jumpInput = h.container.querySelector("#rc-chat-jump-input");
+  const jumpForm = h.container.querySelector("#rc-chat-jump-form");
+  assert.ok(jumpInput && jumpForm);
+  jumpInput.value = "8501";
+  jumpForm.dispatch("submit");
+  await new Promise((r) => setTimeout(r, 25));
+  assert.match(h.getBodyHtml(), /Old 8500/);
+
+  // Click Load Newer -> legacy response jumps to 8668 (> 8600) -> MUST replace Old 8500 cleanly, NOT stitch a 68-msg hole!
+  const loadNewerBtn = h.container.querySelector("#rc-chat-load-newer");
+  assert.ok(loadNewerBtn);
+  loadNewerBtn.click();
+  await new Promise((r) => setTimeout(r, 25));
+  const afterHtml = h.getBodyHtml();
+  assert.match(afterHtml, /Tail 8668/);
+  assert.equal(
+    afterHtml.includes("Old 8500"),
+    false,
+    "旧版扩展返回非连续尾页时不得与旧窗口拼接制造历史空洞",
+  );
+  assert.ok(callIdx >= 3);
+});
