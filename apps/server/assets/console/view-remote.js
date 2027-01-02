@@ -6852,7 +6852,7 @@ function renderChatMessageBubble(m, toolResultsByCallId = new Map()) {
   const copyPayload = contentText || errorText;
 
   return `
-    <div class="df-chat-bubble ${bubbleModifiers}"${msgId ? ` data-chat-msg-id="${esc(msgId)}"` : ""}${typeof m.index === "number" ? ` data-chat-msg-index="${m.index}"` : ""}${canonicalStatus ? ` data-turn-status="${esc(canonicalStatus)}"` : ""}${isUser && m.isSteer ? ' data-turn-steer="true"' : ""}>
+    <div class="df-chat-bubble ${bubbleModifiers}"${msgId ? ` data-chat-msg-id="${esc(msgId)}"` : ""} data-chat-role="${esc(role)}"${typeof m.index === "number" ? ` data-chat-msg-index="${m.index}"` : ""}${canonicalStatus ? ` data-turn-status="${esc(canonicalStatus)}"` : ""}${isUser && m.isSteer ? ' data-turn-steer="true"' : ""}>
       <div class="df-chat-bubble-head">
         <span class="df-pill ${pillCls}">${esc(formatConversationRole(role))}</span>
         ${msgIdxLabel ? `<span class="df-chat-bubble-index mono">${esc(msgIdxLabel)}</span>` : ""}
