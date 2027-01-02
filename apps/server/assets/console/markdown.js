@@ -88,9 +88,44 @@ function renderCodeBlock(lang, codeLines) {
   return `<div class="df-md-pre-wrap"><div class="df-md-pre-head"><span class="df-md-pre-lang mono">${esc(cleanLang || "text")}</span><button type="button" class="df-btn df-btn-ghost df-btn-sm df-md-copy-btn" data-md-copy-code="${esc(rawCode)}" aria-label="${esc(t("common.copy"))}">${icon("copy")}<span>${esc(t("common.copy"))}</span></button></div><pre class="df-md-pre"><code>${esc(rawCode)}</code></pre></div>`;
 }
 
+const MD_CACHE_MAX_ENTRIES = 256;
+const MD_CACHE_MAX_CHARS = 3_000_000;
+const mdRenderCache = new Map();
+let mdRenderCacheChars = 0;
+
+function getCachedMarkdown(key) {
+  const hit = mdRenderCache.get(key);
+  if (hit === undefined) return null;
+  mdRenderCache.delete(key);
+  mdRenderCache.set(key, hit);
+  return hit;
+}
+
+function setCachedMarkdown(key, html) {
+  const weight = key.length + html.length;
+  if (weight > 400_000) return;
+  const prev = mdRenderCache.get(key);
+  if (prev !== undefined) {
+    mdRenderCacheChars -= key.length + prev.length;
+    mdRenderCache.delete(key);
+  }
+  mdRenderCache.set(key, html);
+  mdRenderCacheChars += weight;
+  while (mdRenderCache.size > MD_CACHE_MAX_ENTRIES || mdRenderCacheChars > MD_CACHE_MAX_CHARS) {
+    const oldest = mdRenderCache.keys().next().value;
+    if (oldest === undefined) break;
+    const oldVal = mdRenderCache.get(oldest) || "";
+    mdRenderCache.delete(oldest);
+    mdRenderCacheChars = Math.max(0, mdRenderCacheChars - (oldest.length + oldVal.length));
+  }
+}
+
 export function renderSafeMarkdown(source) {
   const normalized = String(source ?? "").replace(/\r\n?/g, "\n");
   if (!normalized.trim()) return "";
+  const cacheKey = `${t("common.copy")}\0${normalized}`;
+  const cached = getCachedMarkdown(cacheKey);
+  if (cached !== null) return cached;
 
   const lines = normalized.split("\n");
   const out = [];
@@ -241,7 +276,9 @@ export function renderSafeMarkdown(source) {
     out.push(`<p class="df-md-p">${paraLines.map(renderInlineMarkdown).join("<br>")}</p>`);
   }
 
-  return `<div class="df-md">${out.join("")}</div>`;
+  const html = `<div class="df-md">${out.join("")}</div>`;
+  setCachedMarkdown(cacheKey, html);
+  return html;
 }
 
 export function bindMarkdownCopyButtons(root, safeCopy) {

@@ -3800,6 +3800,36 @@ async function loadNewerChatHistory(clientId, convId, onDone) {
       return;
     }
     const page = parseConversationPage(res);
+    if (page.startIndex > expectedEndIndex) {
+      // Legacy extension (< v0.101.34) ignored `afterIndex` and jumped straight to the latest tail.
+      // Never stitch non-contiguous ranges together (which would create a silent history gap);
+      // instead replace cleanly with the returned tail window and inform the user.
+      state.chatMessages = page.messages;
+      state.chatTotalMessages = Math.max(
+        state.chatTotalMessages,
+        page.totalMessages,
+        page.messages.length,
+      );
+      state.chatStartIndex = page.startIndex;
+      state.chatEndIndex = page.endIndex;
+      state.chatHasMore = Boolean(page.hasMore && page.startIndex > 0);
+      state.chatNextBeforeIndex = state.chatHasMore
+        ? (page.nextBeforeIndex ?? page.startIndex)
+        : null;
+      state.chatHasNewer = Boolean(page.hasNewer && state.chatEndIndex < state.chatTotalMessages);
+      state.chatNextAfterIndex = state.chatHasNewer
+        ? (page.nextAfterIndex ?? state.chatEndIndex)
+        : null;
+      if (page.revision > state.chatRevision) state.chatRevision = page.revision;
+      if (page.activeStartSeq > 0) state.chatActiveStartSeq = page.activeStartSeq;
+      if (!state.chatHasNewer) {
+        state.chatFollowTail = !state.chatFollowPausedByUser;
+        state.chatUnreadNewCount = 0;
+      }
+      showToast(t("remote.legacyLoadNewerJumpedTail"), "info");
+      loaded = true;
+      return;
+    }
     const { merged } = dedupeAppendMessages(state.chatMessages || [], page.messages);
     state.chatMessages = merged;
     state.chatTotalMessages = Math.max(state.chatTotalMessages, page.totalMessages, merged.length);
@@ -4714,6 +4744,58 @@ async function loadChatHistory(clientId, convId, onDone, opts = {}) {
   }
 }
 
+function captureChatScrollAnchor(listEl) {
+  if (!listEl) return null;
+  const nonToolCandidates = [];
+  const toolCandidates = [];
+  if (typeof listEl.querySelectorAll === "function") {
+    const listRect =
+      typeof listEl.getBoundingClientRect === "function" ? listEl.getBoundingClientRect() : null;
+    const items = listEl.querySelectorAll("[data-chat-msg-id]");
+    for (const itemEl of items) {
+      const msgIdAttr = itemEl.getAttribute?.("data-chat-msg-id") || "";
+      if (!msgIdAttr) continue;
+      let relTop = null;
+      if (listRect && typeof itemEl.getBoundingClientRect === "function") {
+        const itemRect = itemEl.getBoundingClientRect();
+        if (itemRect.bottom >= listRect.top) {
+          relTop = itemRect.top - listRect.top;
+        }
+      } else if (typeof itemEl.offsetTop === "number") {
+        if (itemEl.offsetTop >= listEl.scrollTop) {
+          relTop = itemEl.offsetTop - listEl.scrollTop;
+        }
+      }
+      if (relTop === null) continue;
+      const isToolBubble = Boolean(
+        itemEl.classList?.contains("df-chat-bubble-tool") ||
+          itemEl.getAttribute?.("data-chat-role") === "tool",
+      );
+      const bucket = isToolBubble ? toolCandidates : nonToolCandidates;
+      if (bucket.length < 3) {
+        bucket.push({ anchorMsgId: msgIdAttr, anchorRelTop: relTop });
+      }
+      if (nonToolCandidates.length >= 3) break;
+    }
+  }
+  const anchorCandidates = [...nonToolCandidates, ...toolCandidates].slice(0, 4);
+  const primary = anchorCandidates[0] || { anchorMsgId: "", anchorRelTop: 0 };
+  return {
+    prevScrollHeight: listEl.scrollHeight,
+    prevScrollTop: listEl.scrollTop,
+    anchorMsgId: primary.anchorMsgId,
+    anchorRelTop: primary.anchorRelTop,
+    anchorCandidates,
+  };
+}
+
+function patchPagingButtonLoading(container, selector, loadingText) {
+  const btn = container?.querySelector(selector);
+  if (!btn) return;
+  btn.disabled = true;
+  btn.innerHTML = `<span class="df-inline-spinner" aria-hidden="true"></span><span>${esc(loadingText)}</span>`;
+}
+
 async function loadEarlierChatHistory(clientId, convId, onDone) {
   if (
     !clientId ||
@@ -4757,39 +4839,7 @@ async function loadEarlierChatHistory(clientId, convId, onDone) {
         ? page.messages.filter((m) => matchesLegacyChatFilter(m, state.chatFilter))
         : page.messages;
     const listEl = state.lastContainer?.querySelector("#rc-chat-messages");
-    let anchorMsgId = "";
-    let anchorRelTop = 0;
-    if (listEl && typeof listEl.querySelectorAll === "function") {
-      const listRect =
-        typeof listEl.getBoundingClientRect === "function" ? listEl.getBoundingClientRect() : null;
-      const items = listEl.querySelectorAll("[data-chat-msg-id]");
-      for (const itemEl of items) {
-        const msgIdAttr = itemEl.getAttribute?.("data-chat-msg-id") || "";
-        if (!msgIdAttr) continue;
-        if (listRect && typeof itemEl.getBoundingClientRect === "function") {
-          const itemRect = itemEl.getBoundingClientRect();
-          if (itemRect.bottom >= listRect.top) {
-            anchorMsgId = msgIdAttr;
-            anchorRelTop = itemRect.top - listRect.top;
-            break;
-          }
-        } else if (typeof itemEl.offsetTop === "number") {
-          if (itemEl.offsetTop >= listEl.scrollTop) {
-            anchorMsgId = msgIdAttr;
-            anchorRelTop = itemEl.offsetTop - listEl.scrollTop;
-            break;
-          }
-        }
-      }
-    }
-    const anchor = listEl
-      ? {
-          prevScrollHeight: listEl.scrollHeight,
-          prevScrollTop: listEl.scrollTop,
-          anchorMsgId,
-          anchorRelTop,
-        }
-      : null;
+    const anchor = captureChatScrollAnchor(listEl);
     const { incoming, merged } = dedupePrependMessages(
       effectivePageMessages,
       state.chatMessages || [],
@@ -5237,32 +5287,40 @@ function renderSubTabBody(container, client, ctx, animate = false) {
         }
       }
     } else if (state.chatPrependAnchor) {
-      const { prevScrollHeight, prevScrollTop, anchorMsgId, anchorRelTop } =
+      const { prevScrollHeight, prevScrollTop, anchorMsgId, anchorRelTop, anchorCandidates } =
         state.chatPrependAnchor;
       state.chatPrependAnchor = null;
       let restoredByAnchor = false;
-      if (anchorMsgId) {
+      const candidates =
+        Array.isArray(anchorCandidates) && anchorCandidates.length > 0
+          ? anchorCandidates
+          : anchorMsgId
+            ? [{ anchorMsgId, anchorRelTop }]
+            : [];
+      for (const cand of candidates) {
+        if (!cand?.anchorMsgId) continue;
         const anchorEl = nextChatList.querySelector(
-          `[data-chat-msg-id="${CSS.escape(anchorMsgId)}"]`,
+          `[data-chat-msg-id="${CSS.escape(cand.anchorMsgId)}"]`,
         );
-        if (anchorEl) {
-          if (
-            typeof nextChatList.getBoundingClientRect === "function" &&
-            typeof anchorEl.getBoundingClientRect === "function"
-          ) {
-            const listRect = nextChatList.getBoundingClientRect();
-            const itemRect = anchorEl.getBoundingClientRect();
-            if (listRect.height > 0 || itemRect.top !== 0) {
-              nextChatList.scrollTop = Math.max(
-                0,
-                nextChatList.scrollTop + (itemRect.top - listRect.top - anchorRelTop),
-              );
-              restoredByAnchor = true;
-            }
-          } else if (typeof anchorEl.offsetTop === "number") {
-            nextChatList.scrollTop = Math.max(0, anchorEl.offsetTop - anchorRelTop);
+        if (!anchorEl) continue;
+        if (
+          typeof nextChatList.getBoundingClientRect === "function" &&
+          typeof anchorEl.getBoundingClientRect === "function"
+        ) {
+          const listRect = nextChatList.getBoundingClientRect();
+          const itemRect = anchorEl.getBoundingClientRect();
+          if (listRect.height > 0 || itemRect.top !== 0) {
+            nextChatList.scrollTop = Math.max(
+              0,
+              nextChatList.scrollTop + (itemRect.top - listRect.top - cand.anchorRelTop),
+            );
             restoredByAnchor = true;
+            break;
           }
+        } else if (typeof anchorEl.offsetTop === "number") {
+          nextChatList.scrollTop = Math.max(0, anchorEl.offsetTop - cand.anchorRelTop);
+          restoredByAnchor = true;
+          break;
         }
       }
       if (!restoredByAnchor) {
@@ -8333,7 +8391,13 @@ function bindAgentSubTab(container, client, ctx) {
   container.querySelector("#rc-chat-load-newer")?.addEventListener("click", () => {
     const id = state.chatConvId || state.convIdInput.trim();
     if (id && state.chatHasNewer) {
-      void loadNewerChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"));
+      void loadNewerChatHistory(clientId, id, (ev) => {
+        if (ev?.phase === "start") {
+          patchPagingButtonLoading(container, "#rc-chat-load-newer", t("remote.loadNewer"));
+          return;
+        }
+        rerenderIfActive(clientId, "agent");
+      });
     }
   });
 
@@ -8379,19 +8443,24 @@ function bindAgentSubTab(container, client, ctx) {
         : 0;
     if (localHidden > 0) {
       const listEl = container.querySelector("#rc-chat-messages");
-      if (listEl) {
-        state.chatPrependAnchor = {
-          prevScrollHeight: listEl.scrollHeight,
-          prevScrollTop: listEl.scrollTop,
-        };
-      }
+      state.chatPrependAnchor = captureChatScrollAnchor(listEl);
       state.chatShowAllHistory = true;
       rerenderIfActive(clientId, "agent");
       return;
     }
     const id = state.chatConvId || state.convIdInput.trim();
     if (id && state.chatHasMore) {
-      void loadEarlierChatHistory(clientId, id, () => rerenderIfActive(clientId, "agent"));
+      void loadEarlierChatHistory(clientId, id, (ev) => {
+        if (ev?.phase === "start") {
+          patchPagingButtonLoading(
+            container,
+            "#rc-chat-load-earlier",
+            t("remote.chatLoadingEarlier"),
+          );
+          return;
+        }
+        rerenderIfActive(clientId, "agent");
+      });
     }
   });
 
