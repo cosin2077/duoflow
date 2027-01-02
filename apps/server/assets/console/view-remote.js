@@ -320,6 +320,7 @@ function clearPerClientState() {
   state.convIdInput = "";
   state.convLabel = "";
   state.convIdEntryOpen = false;
+  state.convLiveDockPreviewOpen = false;
   state.scheduleOpen = false;
   state.parentTaskId = "";
   state.parentTaskSummary = "";
@@ -391,6 +392,7 @@ export function resetRemoteState() {
   state.convIdInput = "";
   state.convLabel = "";
   state.convIdEntryOpen = false;
+  state.convLiveDockPreviewOpen = false;
   state.tabModeExplicit = false;
   state.tabAutoBound = false;
   state.contextInherit = false;
@@ -1545,7 +1547,7 @@ function resumeFollowTail(container, clientId, convId, { scroll = true } = {}) {
   updateJumpBottomVisibility(container);
 }
 
-function updateJumpBottomVisibility(container) {
+function updateJumpBottomVisibility(container, { skipLiveDock = false } = {}) {
   const listEl = container?.querySelector("#rc-chat-messages");
   const btn = container?.querySelector("#rc-jump-bottom");
   if (!listEl || !btn) return;
@@ -1567,7 +1569,7 @@ function updateJumpBottomVisibility(container) {
   if (labelSpan && labelSpan.textContent !== nextLabel) {
     labelSpan.textContent = nextLabel;
   }
-  patchLiveDockDom(container);
+  if (!skipLiveDock) patchLiveDockDom(container);
 }
 
 function isLiveRunActiveForView(clientId, convId) {
@@ -1599,10 +1601,8 @@ function formatLiveDockToolSummary(step) {
   return detail ? `${name} · ${detail}` : name;
 }
 
-function renderLiveDockMarkup(client, activeConvId) {
-  if (!client || !activeConvId) {
-    return `<div class="df-live-dock" id="rc-live-dock" hidden></div>`;
-  }
+function computeLiveDockViewModel(client, activeConvId) {
+  if (!client || !activeConvId) return null;
   const activeTaskMatches =
     state.activeTask &&
     doesTaskBelongToClient(state.activeTask, client.clientId) &&
@@ -1611,9 +1611,7 @@ function renderLiveDockMarkup(client, activeConvId) {
   const activeTask = activeTaskMatches ? state.activeTask : null;
   const nativeRun =
     !activeTask && isLiveRunActiveForView(client.clientId, activeConvId) ? state.convLiveRun : null;
-  if (!activeTask && !nativeRun) {
-    return `<div class="df-live-dock" id="rc-live-dock" hidden></div>`;
-  }
+  if (!activeTask && !nativeRun) return null;
 
   const isRemote = Boolean(activeTask);
   const sourceLabel = isRemote
@@ -1659,7 +1657,8 @@ function renderLiveDockMarkup(client, activeConvId) {
       ? `${t("remote.followLivePaused")} (+${formatNumber(state.chatUnreadNewCount)})`
       : t("remote.followLivePaused")
     : t("remote.followLiveOn");
-  const previewText = state.convLiveDockPreviewOpen
+  const previewOpen = Boolean(state.convLiveDockPreviewOpen);
+  const previewText = previewOpen
     ? isRemote
       ? state.streamText || state.streamReasoning || formatTaskStatus(activeTask.status)
       : (Array.isArray(nativeRun.steps) ? nativeRun.steps.slice(-6) : [])
@@ -1672,7 +1671,7 @@ function renderLiveDockMarkup(client, activeConvId) {
         ""
     : "";
   const previewStepsHtml =
-    state.convLiveDockPreviewOpen && isRemote && state.streamSteps.length > 0
+    previewOpen && isRemote && state.streamSteps.length > 0
       ? `<div class="df-live-dock-steps">${state.streamSteps
           .slice(-8)
           .map(
@@ -1681,61 +1680,88 @@ function renderLiveDockMarkup(client, activeConvId) {
           )
           .join("")}</div>`
       : "";
-  const previewInnerHtml = state.convLiveDockPreviewOpen
+  const previewInnerHtml = previewOpen
     ? `${state.streamTruncatedLeading && isRemote ? `<div class="df-live-dock-truncated">${esc(t("remote.liveDockTruncatedLeading"))}</div>` : ""}${previewStepsHtml}<div class="df-chat-bubble-md">${previewText ? renderSafeMarkdown(previewText.slice(-4000)) : `<span class="muted">${esc(t("remote.traceWorking"))}</span>`}</div>`
     : "";
 
+  return {
+    isRemote,
+    sourceLabel,
+    sourcePillClass: `df-pill ${isRemote ? "df-pill-accent" : "df-pill-green"}`,
+    summaryText,
+    metaText: metaParts.join(" · "),
+    previewOpen,
+    previewToggleLabel: previewOpen ? t("remote.liveDockHidePreview") : t("remote.liveDockPreview"),
+    followPaused,
+    followBtnClass: `df-btn df-btn-sm ${followPaused ? "df-btn-accent-subtle" : "df-btn-ghost"}`,
+    followLabel,
+    steerLabel: t("remote.liveDockSteer"),
+    stopLabel: t("remote.liveDockStop"),
+    previewInnerHtml,
+  };
+}
+
+function renderLiveDockMarkup(
+  client,
+  activeConvId,
+  vm = computeLiveDockViewModel(client, activeConvId),
+) {
+  if (!vm) {
+    return `<div class="df-live-dock" id="rc-live-dock" data-dock-mounted="empty" hidden></div>`;
+  }
   return `
-    <div class="df-live-dock" id="rc-live-dock" role="region" aria-label="${esc(sourceLabel)}">
+    <div class="df-live-dock" id="rc-live-dock" data-dock-mounted="active" role="region" aria-label="${esc(vm.sourceLabel)}">
       <div class="df-live-dock-main">
         <div class="df-live-dock-info">
           <span class="df-live-dot" aria-hidden="true"></span>
-          <span class="df-pill ${isRemote ? "df-pill-accent" : "df-pill-green"}">${esc(sourceLabel)}</span>
-          <span class="df-live-dock-summary" title="${esc(summaryText)}">${esc(summaryText)}</span>
-          ${metaParts.length > 0 ? `<span class="df-live-dock-meta mono">${esc(metaParts.join(" · "))}</span>` : ""}
+          <span class="${vm.sourcePillClass}" id="rc-live-dock-source">${esc(vm.sourceLabel)}</span>
+          <span class="df-live-dock-summary" id="rc-live-dock-summary" title="${esc(vm.summaryText)}">${esc(vm.summaryText)}</span>
+          <span class="df-live-dock-meta mono" id="rc-live-dock-meta"${vm.metaText ? "" : " hidden"}>${esc(vm.metaText)}</span>
         </div>
         <div class="df-live-dock-actions">
-          <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-live-dock-preview-toggle" aria-expanded="${String(state.convLiveDockPreviewOpen)}">
-            ${esc(state.convLiveDockPreviewOpen ? t("remote.liveDockHidePreview") : t("remote.liveDockPreview"))}
-          </button>
-          <button type="button" class="df-btn df-btn-sm ${followPaused ? "df-btn-accent-subtle" : "df-btn-ghost"}" id="rc-live-dock-follow">
-            ${esc(followLabel)}
-          </button>
-          ${isRemote ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-live-dock-steer">${esc(t("remote.liveDockSteer"))}</button>` : ""}
-          ${isRemote ? `<button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-live-dock-stop">${esc(t("remote.liveDockStop"))}</button>` : ""}
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-live-dock-preview-toggle" aria-expanded="${String(vm.previewOpen)}">${esc(vm.previewToggleLabel)}</button>
+          <button type="button" class="${vm.followBtnClass}" id="rc-live-dock-follow">${esc(vm.followLabel)}</button>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-live-dock-steer"${vm.isRemote ? "" : " hidden"}>${esc(vm.steerLabel)}</button>
+          <button type="button" class="df-btn df-btn-ghost df-btn-sm" id="rc-live-dock-stop"${vm.isRemote ? "" : " hidden"}>${esc(vm.stopLabel)}</button>
         </div>
       </div>
-      <div class="df-live-dock-preview" id="rc-live-dock-preview" ${state.convLiveDockPreviewOpen ? "" : "hidden"}>
-        ${previewInnerHtml}
-      </div>
+      <div class="df-live-dock-preview" id="rc-live-dock-preview"${vm.previewOpen ? "" : " hidden"}>${vm.previewInnerHtml}</div>
     </div>
   `;
 }
 
-function bindLiveDockEvents(container, client, ctx) {
-  if (!container?.querySelector("#rc-live-dock")) return;
-  container.querySelector("#rc-live-dock-preview-toggle")?.addEventListener("click", () => {
+function bindLiveDockEvents(container, client, _ctx) {
+  const dockRoot = container?.querySelector("#rc-live-dock-slot") || container;
+  const dockEl = dockRoot?.querySelector("#rc-live-dock");
+  if (!dockEl || dockEl.dataset?.dockMounted !== "active" || dockEl.dataset?.dockBound === "1") {
+    return;
+  }
+  dockEl.dataset.dockBound = "1";
+  const resolveClientId = () =>
+    getFreshClient(state.lastCtx)?.clientId || state.selectedClientId || client?.clientId || "";
+  dockRoot.querySelector("#rc-live-dock-preview-toggle")?.addEventListener("click", () => {
     state.convLiveDockPreviewOpen = !state.convLiveDockPreviewOpen;
     patchLiveDockDom(container);
   });
-  container.querySelector("#rc-live-dock-follow")?.addEventListener("click", () => {
+  dockRoot.querySelector("#rc-live-dock-follow")?.addEventListener("click", () => {
     const activeConvId = getSelectedRemoteConvId();
     if (!state.chatFollowTail || state.chatHasNewer || state.chatFollowPausedByUser) {
-      resumeFollowTail(container, client?.clientId || "", activeConvId, { scroll: true });
+      resumeFollowTail(container, resolveClientId(), activeConvId, { scroll: true });
     } else {
       state.chatFollowTail = false;
       state.chatFollowPausedByUser = true;
       updateJumpBottomVisibility(container);
     }
   });
-  container.querySelector("#rc-live-dock-steer")?.addEventListener("click", () => {
+  dockRoot.querySelector("#rc-live-dock-steer")?.addEventListener("click", () => {
     const promptEl = container.querySelector("#rc-prompt");
     if (promptEl) promptEl.focus();
   });
-  container.querySelector("#rc-live-dock-stop")?.addEventListener("click", () => {
-    if (state.activeTask?.taskId && client?.clientId) {
+  dockRoot.querySelector("#rc-live-dock-stop")?.addEventListener("click", () => {
+    const cid = resolveClientId();
+    if (state.activeTask?.taskId && cid) {
       state.stopConfirmTaskId = state.activeTask.taskId;
-      syncStopConfirmBar(container, client.clientId, true);
+      syncStopConfirmBar(container, cid, true);
       syncComposerRightControls(container);
     }
   });
@@ -1750,26 +1776,106 @@ function patchLiveDockDom(container = state.lastContainer) {
   const liveCtx = state.lastCtx;
   const client = getFreshClient(liveCtx);
   const activeConvId = getSelectedRemoteConvId();
-  const nextHtml = renderLiveDockMarkup(client, activeConvId);
-  if (slot.dataset.lastHtml !== nextHtml) {
+  const vm = computeLiveDockViewModel(client, activeConvId);
+  const existingDock = slot.querySelector("#rc-live-dock");
+
+  if (!vm) {
+    if (!existingDock || existingDock.dataset?.dockMounted !== "empty" || !existingDock.hidden) {
+      slot.innerHTML = renderLiveDockMarkup(client, activeConvId, null);
+      slot.dataset.dockMounted = "empty";
+    }
+    return;
+  }
+
+  const canPatchInPlace = Boolean(
+    existingDock &&
+      existingDock.dataset?.dockMounted === "active" &&
+      slot.querySelector("#rc-live-dock-meta") &&
+      slot.querySelector("#rc-live-dock-preview-toggle") &&
+      slot.querySelector("#rc-live-dock-follow"),
+  );
+
+  if (!canPatchInPlace) {
     const activeEl = typeof document !== "undefined" ? document.activeElement : null;
     const focusedDockId = activeEl && slot.contains(activeEl) && activeEl.id ? activeEl.id : "";
-    const prevPreview = slot.querySelector("#rc-live-dock-preview");
-    const prevScrollTop = prevPreview ? prevPreview.scrollTop : 0;
-    const pinned =
-      !prevPreview ||
-      prevPreview.scrollHeight - prevPreview.scrollTop - prevPreview.clientHeight < 28;
-    slot.dataset.lastHtml = nextHtml;
-    slot.innerHTML = nextHtml;
+    slot.innerHTML = renderLiveDockMarkup(client, activeConvId, vm);
+    slot.dataset.dockMounted = "active";
+    const mountedPreview = slot.querySelector("#rc-live-dock-preview");
+    if (mountedPreview) mountedPreview.dataset.lastHtml = vm.previewInnerHtml;
     bindLiveDockEvents(container, client, liveCtx);
-    const nextPreview = slot.querySelector("#rc-live-dock-preview");
-    if (nextPreview && !nextPreview.hidden) {
-      nextPreview.scrollTop = pinned ? nextPreview.scrollHeight : prevScrollTop;
-    }
     if (focusedDockId) {
       slot.querySelector(`#${CSS.escape(focusedDockId)}`)?.focus();
     }
+    return;
   }
+
+  // Patch live dock fields in place without replacing action buttons or restarting animations.
+  if (existingDock.hidden) existingDock.hidden = false;
+  if (existingDock.getAttribute?.("aria-label") !== vm.sourceLabel) {
+    existingDock.setAttribute?.("aria-label", vm.sourceLabel);
+  }
+  const sourceEl = slot.querySelector("#rc-live-dock-source");
+  if (sourceEl) {
+    if (sourceEl.className !== vm.sourcePillClass) sourceEl.className = vm.sourcePillClass;
+    if (sourceEl.textContent !== vm.sourceLabel) sourceEl.textContent = vm.sourceLabel;
+  }
+  const summaryEl = slot.querySelector("#rc-live-dock-summary");
+  if (summaryEl) {
+    if (summaryEl.textContent !== vm.summaryText) summaryEl.textContent = vm.summaryText;
+    if (summaryEl.getAttribute?.("title") !== vm.summaryText) {
+      summaryEl.setAttribute?.("title", vm.summaryText);
+    }
+  }
+  const metaEl = slot.querySelector("#rc-live-dock-meta");
+  if (metaEl) {
+    const hideMeta = !vm.metaText;
+    if (metaEl.hidden !== hideMeta) metaEl.hidden = hideMeta;
+    if (metaEl.textContent !== vm.metaText) metaEl.textContent = vm.metaText;
+  }
+  const previewToggleEl = slot.querySelector("#rc-live-dock-preview-toggle");
+  if (previewToggleEl) {
+    const expandedStr = String(vm.previewOpen);
+    if (previewToggleEl.getAttribute?.("aria-expanded") !== expandedStr) {
+      previewToggleEl.setAttribute?.("aria-expanded", expandedStr);
+    }
+    if (previewToggleEl.textContent !== vm.previewToggleLabel) {
+      previewToggleEl.textContent = vm.previewToggleLabel;
+    }
+  }
+  const followEl = slot.querySelector("#rc-live-dock-follow");
+  if (followEl) {
+    if (followEl.className !== vm.followBtnClass) followEl.className = vm.followBtnClass;
+    if (followEl.textContent !== vm.followLabel) followEl.textContent = vm.followLabel;
+  }
+  const steerEl = slot.querySelector("#rc-live-dock-steer");
+  if (steerEl) {
+    const hideSteer = !vm.isRemote;
+    if (steerEl.hidden !== hideSteer) steerEl.hidden = hideSteer;
+    if (steerEl.textContent !== vm.steerLabel) steerEl.textContent = vm.steerLabel;
+  }
+  const stopEl = slot.querySelector("#rc-live-dock-stop");
+  if (stopEl) {
+    const hideStop = !vm.isRemote;
+    if (stopEl.hidden !== hideStop) stopEl.hidden = hideStop;
+    if (stopEl.textContent !== vm.stopLabel) stopEl.textContent = vm.stopLabel;
+  }
+  const previewEl = slot.querySelector("#rc-live-dock-preview");
+  if (previewEl) {
+    const prevScrollTop = previewEl.scrollTop;
+    const pinned =
+      previewEl.hidden ||
+      previewEl.scrollHeight - previewEl.scrollTop - previewEl.clientHeight < 28;
+    const hidePreview = !vm.previewOpen;
+    if (previewEl.hidden !== hidePreview) previewEl.hidden = hidePreview;
+    if (previewEl.dataset.lastHtml !== vm.previewInnerHtml) {
+      previewEl.dataset.lastHtml = vm.previewInnerHtml;
+      previewEl.innerHTML = vm.previewInnerHtml;
+      if (!previewEl.hidden) {
+        previewEl.scrollTop = pinned ? previewEl.scrollHeight : prevScrollTop;
+      }
+    }
+  }
+  bindLiveDockEvents(container, client, liveCtx);
 }
 
 function patchStreamDom() {
@@ -1906,7 +2012,7 @@ function patchStreamDom() {
     if (chatPinned) {
       chatList.scrollTop = chatList.scrollHeight;
     }
-    updateJumpBottomVisibility(container);
+    updateJumpBottomVisibility(container, { skipLiveDock: true });
   }
   syncComposerRightControls(container);
 }
@@ -2163,10 +2269,13 @@ async function navigateToTaskTrajectory(task, fallbackClientId, btn, ctx) {
 
 function scheduleStreamPatch() {
   if (state.streamRaf) return;
-  state.streamRaf = requestAnimationFrame(() => {
+  let fired = false;
+  const rafId = requestAnimationFrame(() => {
+    fired = true;
     state.streamRaf = null;
     patchStreamDom();
   });
+  if (!fired) state.streamRaf = rafId;
 }
 
 const MAX_STREAM_RETRIES = 6;

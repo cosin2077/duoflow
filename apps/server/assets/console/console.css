@@ -8884,6 +8884,7 @@ h6.df-md-h {
   align-items: center;
   gap: 6px;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   flex-shrink: 0;
 }

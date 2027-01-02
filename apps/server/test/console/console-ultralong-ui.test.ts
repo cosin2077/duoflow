@@ -1858,3 +1858,78 @@ test("Console view-remote multi-anchor skips consecutive orphan tool bubbles via
   assert.equal(afterHtml.includes('data-chat-msg-id="m_15"'), false);
   assert.match(afterHtml, /data-chat-msg-id="m_16" data-chat-role="user"/);
 });
+
+test("Console view-remote Live Dock patches elapsed/summary/preview in place without recreating action buttons", async (t) => {
+  const h = await setupUltraLongHarness(t);
+  const convId = "conv:live-dock-no-flicker";
+  const convTopic = `conv:${encodeURIComponent(h.client.clientId)}:${encodeURIComponent(convId)}`;
+
+  h.setConvHandler(async () => ({
+    ok: true,
+    conversation: { id: convId, title: "Live Dock Stability", revision: 1 },
+    messages: [{ id: "m_1", role: "user", status: "complete", content: "Start", timestamp: 1 }],
+    totalMessages: 1,
+    startIndex: 0,
+    endIndex: 1,
+    hasMore: false,
+  }));
+
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation(convId, "Live Dock Stability");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  h.emitTopic(convTopic, {
+    kind: "conv.snapshot",
+    activeTask: {
+      taskId: "rt_no_flicker",
+      action: "agent.run",
+      status: "running",
+      resolvedClientId: h.client.clientId,
+      resolvedConvId: convId,
+      input: { text: "Think" },
+      createdAt: Date.now() - 4000,
+    },
+    taskStreamReplay: {
+      mode: "replay",
+      lastSeq: 1,
+      events: [{ seq: 1, delta: { kind: "status", text: "streaming · 模型正在思考" } }],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+
+  const dockSlot = h.container.querySelector("#rc-live-dock-slot");
+  assert.ok(dockSlot);
+  const previewBtnBefore = dockSlot.querySelector("#rc-live-dock-preview-toggle");
+  const followBtnBefore = dockSlot.querySelector("#rc-live-dock-follow");
+  const steerBtnBefore = dockSlot.querySelector("#rc-live-dock-steer");
+  const stopBtnBefore = dockSlot.querySelector("#rc-live-dock-stop");
+  assert.ok(previewBtnBefore && followBtnBefore && steerBtnBefore && stopBtnBefore);
+
+  // Trigger preview open + multiple live deltas + elapsed time changes
+  previewBtnBefore.click();
+  h.emitTopic("task:rt_no_flicker", {
+    kind: "delta",
+    taskId: "rt_no_flicker",
+    seq: 2,
+    delta: { kind: "text", text: "Hello streaming chunk 1" },
+  });
+  h.emitTopic("task:rt_no_flicker", {
+    kind: "delta",
+    taskId: "rt_no_flicker",
+    seq: 3,
+    delta: { kind: "text", text: " and chunk 2" },
+  });
+  await new Promise((r) => setTimeout(r, 90));
+
+  // All 4 action buttons MUST keep exact DOM node identity (zero innerHTML teardown / zero hover flicker)
+  assert.equal(dockSlot.querySelector("#rc-live-dock-preview-toggle"), previewBtnBefore);
+  assert.equal(dockSlot.querySelector("#rc-live-dock-follow"), followBtnBefore);
+  assert.equal(dockSlot.querySelector("#rc-live-dock-steer"), steerBtnBefore);
+  assert.equal(dockSlot.querySelector("#rc-live-dock-stop"), stopBtnBefore);
+  assert.match(
+    dockSlot.querySelector("#rc-live-dock-preview")?.innerHTML || "",
+    /Hello streaming chunk 1 and chunk 2/,
+  );
+});
