@@ -29,6 +29,7 @@ interface ToolBlock {
 }
 
 type AnthropicContentBlock =
+  | { type: "thinking"; thinking: string; signature: string }
   | { type: "text"; text: string }
   | {
       type: "image";
@@ -40,6 +41,11 @@ type AnthropicContentBlock =
 interface AnthropicMessage {
   role: "user" | "assistant";
   content: string | AnthropicContentBlock[];
+}
+
+interface StableBlockLocation {
+  messageIndex: number;
+  blockIndex?: number;
 }
 
 function anthropicContent(content: ModelMessage["content"]): string | AnthropicContentBlock[] {
@@ -63,10 +69,57 @@ function modelText(content: ModelMessage["content"]): string {
     .join("\n");
 }
 
-function anthropicRequestMessages(messages: ModelMessage[]): AnthropicMessage[] {
+function isCacheableAnthropicBlock(block: AnthropicContentBlock): boolean {
+  return block.type !== "thinking";
+}
+
+function lastCacheableBlockIndex(blocks: readonly AnthropicContentBlock[]): number | undefined {
+  for (let idx = blocks.length - 1; idx >= 0; idx -= 1) {
+    const block = blocks[idx];
+    if (block && isCacheableAnthropicBlock(block)) return idx;
+  }
+  return undefined;
+}
+
+function applyCacheControlToLocation(
+  items: AnthropicMessage[],
+  location: StableBlockLocation | undefined,
+): void {
+  if (!location) return;
+  const target = items[location.messageIndex];
+  if (!target) return;
+  if (typeof target.content === "string") {
+    if (!target.content) return;
+    target.content = [
+      {
+        type: "text",
+        text: target.content,
+        cache_control: { type: "ephemeral" },
+      } as AnthropicContentBlock,
+    ];
+    return;
+  }
+  const blockIndex =
+    location.blockIndex !== undefined
+      ? location.blockIndex
+      : lastCacheableBlockIndex(target.content);
+  if (blockIndex === undefined) return;
+  const block = target.content[blockIndex];
+  if (!block || !isCacheableAnthropicBlock(block)) return;
+  (block as AnthropicContentBlock & { cache_control?: unknown }).cache_control = {
+    type: "ephemeral",
+  };
+}
+
+function anthropicRequestMessages(messages: ModelMessage[]): {
+  items: AnthropicMessage[];
+  lastStableLocation?: StableBlockLocation;
+} {
   const mapped: AnthropicMessage[] = [];
+  let lastStableLocation: StableBlockLocation | undefined;
   for (const message of messages) {
     if (message.role === "system") continue;
+    const isStable = message.ephemeral !== true;
     if (message.role === "tool") {
       if (!message.toolResult) {
         throw new ProviderStreamError("PROVIDER_ERROR", "A tool message has no linked tool result");
@@ -83,16 +136,38 @@ function anthropicRequestMessages(messages: ModelMessage[]): AnthropicMessage[] 
         previous.content.every(({ type }) => type === "tool_result")
       ) {
         previous.content.push(block);
+        if (isStable) {
+          lastStableLocation = {
+            messageIndex: mapped.length - 1,
+            blockIndex: previous.content.length - 1,
+          };
+        }
       } else {
         mapped.push({ role: "user", content: [block] });
+        if (isStable) {
+          lastStableLocation = { messageIndex: mapped.length - 1, blockIndex: 0 };
+        }
       }
       continue;
     }
-    if (message.role === "assistant" && message.toolCalls && message.toolCalls.length > 0) {
+    if (
+      message.role === "assistant" &&
+      ((message.toolCalls && message.toolCalls.length > 0) ||
+        (message.reasoning && message.reasoningSignature))
+    ) {
       const text = modelText(message.content);
       const content: AnthropicContentBlock[] = [
+        ...(message.reasoning && message.reasoningSignature
+          ? [
+              {
+                type: "thinking" as const,
+                thinking: message.reasoning,
+                signature: message.reasoningSignature,
+              },
+            ]
+          : []),
         ...(text ? [{ type: "text" as const, text }] : []),
-        ...message.toolCalls.map((call) => ({
+        ...(message.toolCalls ?? []).map((call) => ({
           type: "tool_use" as const,
           id: call.id,
           name: call.name,
@@ -100,6 +175,12 @@ function anthropicRequestMessages(messages: ModelMessage[]): AnthropicMessage[] 
         })),
       ];
       mapped.push({ role: "assistant", content });
+      if (isStable) {
+        const blockIndex = lastCacheableBlockIndex(content);
+        if (blockIndex !== undefined) {
+          lastStableLocation = { messageIndex: mapped.length - 1, blockIndex };
+        }
+      }
       continue;
     }
     const mappedContent = anthropicContent(message.content);
@@ -112,11 +193,32 @@ function anthropicRequestMessages(messages: ModelMessage[]): AnthropicMessage[] 
       const nextBlocks: AnthropicContentBlock[] =
         typeof mappedContent === "string" ? [{ type: "text", text: mappedContent }] : mappedContent;
       previous.content = [...prevBlocks, ...nextBlocks];
+      if (isStable) {
+        const blockIndex = lastCacheableBlockIndex(previous.content);
+        if (blockIndex !== undefined) {
+          lastStableLocation = { messageIndex: mapped.length - 1, blockIndex };
+        }
+      }
       continue;
     }
     mapped.push({ role: message.role, content: mappedContent });
+    if (isStable) {
+      if (typeof mappedContent === "string") {
+        if (mappedContent) {
+          lastStableLocation = { messageIndex: mapped.length - 1 };
+        }
+      } else {
+        const blockIndex = lastCacheableBlockIndex(mappedContent);
+        if (blockIndex !== undefined) {
+          lastStableLocation = { messageIndex: mapped.length - 1, blockIndex };
+        }
+      }
+    }
   }
-  return mapped;
+  return {
+    items: mapped,
+    ...(lastStableLocation === undefined ? {} : { lastStableLocation }),
+  };
 }
 
 export class AnthropicProvider implements ModelProvider {
@@ -184,34 +286,19 @@ export class AnthropicProvider implements ModelProvider {
               }
             : {}),
           messages: (() => {
-            const items = anthropicRequestMessages(request.messages);
-            // Place a prompt-cache breakpoint on the second-to-last message (last stable history
-            // message before the volatile tail / <agent_status> / compaction prompt) when multi-turn
-            // history exists and prompt caching is enabled.
-            const breakpointIndex =
-              includeCacheControl && items.length >= 2 ? items.length - 2 : -1;
-            if (breakpointIndex >= 0) {
-              const target = items[breakpointIndex];
-              if (target) {
-                if (typeof target.content === "string") {
-                  target.content = [
-                    {
-                      type: "text",
-                      text: target.content,
-                      cache_control: { type: "ephemeral" },
-                    } as AnthropicContentBlock,
-                  ];
-                } else if (target.content.length > 0) {
-                  const lastBlock = target.content[target.content.length - 1];
-                  if (lastBlock) {
-                    (
-                      lastBlock as AnthropicContentBlock & { cache_control?: unknown }
-                    ).cache_control = {
-                      type: "ephemeral",
-                    };
-                  }
-                }
+            const { items, lastStableLocation } = anthropicRequestMessages(request.messages);
+            if (!includeCacheControl) return items;
+            // In `"read_only"` mode (e.g. shared-prefix compaction), keep the breakpoint on the
+            // second-to-last message so the one-shot compaction tail is excluded from caching.
+            // In `"default"` mode, place the breakpoint on the last stable (non-ephemeral) block
+            // so the latest tool_result is cached immediately without caching volatile tails
+            // (`<agent_status>`, transient recall/checkpoints).
+            if (request.cacheControlMode === "read_only") {
+              if (items.length >= 2) {
+                applyCacheControlToLocation(items, { messageIndex: items.length - 2 });
               }
+            } else if (items.length >= 2) {
+              applyCacheControlToLocation(items, lastStableLocation);
             }
             return items;
           })(),
@@ -309,6 +396,8 @@ export class AnthropicProvider implements ModelProvider {
             yield { type: "text", delta: delta.text };
           } else if (delta?.type === "thinking_delta" && typeof delta.thinking === "string") {
             yield { type: "reasoning", delta: delta.thinking };
+          } else if (delta?.type === "signature_delta" && typeof delta.signature === "string") {
+            yield { type: "reasoning-signature", delta: delta.signature };
           } else if (delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
             const index = record.index;
             if (typeof index !== "number" || !tools.has(index)) {

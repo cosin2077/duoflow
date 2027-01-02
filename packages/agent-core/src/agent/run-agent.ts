@@ -285,6 +285,7 @@ export interface RunAgentResult {
 interface CollectedRound {
   content: string;
   reasoning: string;
+  reasoningSignature?: string;
   calls: Array<{ id: string; name: string; arguments: Record<string, unknown> }>;
   usage?: Usage;
   finishReason: string;
@@ -449,6 +450,7 @@ function createMessage(
     createdAt: number;
     status: CanonicalMessage["status"];
   },
+  reasoningSignature?: string,
 ): CanonicalMessage {
   const now = Date.now();
   return CanonicalMessageSchema.parse({
@@ -461,6 +463,7 @@ function createMessage(
     artifactIds,
     modelArtifactIds,
     ...(reasoning ? { reasoning } : {}),
+    ...(reasoning && reasoningSignature ? { reasoningSignature } : {}),
     ...(toolCalls ? { toolCalls } : {}),
     ...(toolResult ? { toolResult } : {}),
     status: identity?.status ?? "complete",
@@ -481,6 +484,7 @@ async function collectRound(
   const startedAt = Date.now();
   let content = "";
   let reasoning = "";
+  let reasoningSignature = "";
   let usage: Usage | undefined;
   let finishReason: string | undefined;
   let finishMessage: string | undefined;
@@ -499,6 +503,9 @@ async function collectRound(
         reasoning += event.delta;
         changed = event.delta.length > 0;
         if (changed) progressKind = "reasoning";
+        break;
+      case "reasoning-signature":
+        reasoningSignature += event.delta;
         break;
       case "tool-call-progress":
         toolCallsPresent = true;
@@ -535,6 +542,7 @@ async function collectRound(
   return {
     content,
     reasoning,
+    ...(reasoningSignature ? { reasoningSignature } : {}),
     calls,
     ...(usage ? { usage } : {}),
     finishReason,
@@ -1180,20 +1188,25 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
               });
             })();
       const statusIndex = Math.min(projectedMessages.length, messages.length);
+      const ephemeralIds = new Set<string>([
+        ...(statusMessage ? [statusMessage.id] : []),
+        ...transientMessages.map((message) => message.id),
+      ]);
       const requestMessages =
         statusMessage === undefined
           ? messages
           : [...messages.slice(0, statusIndex), statusMessage, ...messages.slice(statusIndex)];
       const safeMessages = projectToolMessages(requestMessages);
-      const prepared = options.prepareMessages
+      const prepared: ModelMessage[] = options.prepareMessages
         ? await options.prepareMessages(safeMessages, context)
-        : safeMessages;
+        : safeMessages.map((message) => ({ ...message, sourceMessageId: message.id }));
       const linked = prepared.map((message) =>
-        options.prepareMessages
-          ? message
-          : { ...message, sourceMessageId: (message as CanonicalMessage).id },
+        message.ephemeral === true ||
+        (message.sourceMessageId !== undefined && ephemeralIds.has(message.sourceMessageId))
+          ? { ...message, ephemeral: true }
+          : message,
       );
-      return outputRecovery ? [...linked, outputRecovery] : linked;
+      return outputRecovery ? [...linked, { ...outputRecovery, ephemeral: true }] : linked;
     };
     const commitTurnStatusAnnouncement = () => {
       if (turnStatusCommitted) return;
@@ -1685,6 +1698,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       undefined,
       [],
       { ...assistantIdentity, status: "complete" },
+      round.reasoningSignature,
     );
     const normalizedUsage = normalizeModelUsage(round.usage);
     const finalAssistant = CanonicalMessageSchema.parse({

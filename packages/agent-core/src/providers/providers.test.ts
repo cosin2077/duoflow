@@ -824,7 +824,6 @@ describe("model provider adapters", () => {
               id: "provider-call-1",
               name: "page_snapshot",
               input: { depth: 2 },
-              cache_control: { type: "ephemeral" },
             },
           ],
         },
@@ -835,6 +834,7 @@ describe("model provider adapters", () => {
               type: "tool_result",
               tool_use_id: "provider-call-1",
               content: '{"title":"Fixture"}',
+              cache_control: { type: "ephemeral" },
             },
           ],
         },
@@ -1778,5 +1778,100 @@ describe("model provider adapters", () => {
     );
     expect(openAiNone.prompt_cache_key).toBeUndefined();
     expect(openAiReadOnly.prompt_cache_key).toBe("sess-cache-mode");
+  });
+
+  it("places Anthropic cache_control on the last stable tool_result block before an ephemeral tail and replays signed thinking", async () => {
+    let sentBody: Record<string, unknown> | undefined;
+    const anthropic = new AnthropicProvider(profile("anthropic"), async (_u, init) => {
+      sentBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return fragmentedResponse(
+        [
+          'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":40}}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"step 1"}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_abc"}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"done"}}\n\n',
+          'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}\n\n',
+          'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+        ].join(""),
+      );
+    });
+    const events = await collect(anthropic, new AbortController().signal, {
+      tools: [],
+      messages: [
+        { role: "system", content: "sys" },
+        { role: "user", content: "u1" },
+        {
+          role: "assistant",
+          content: "Checking",
+          reasoning: "prior thought",
+          reasoningSignature: "sig_prev",
+          toolCalls: [{ id: "call-1", name: "page_snapshot", arguments: {} }],
+        },
+        {
+          role: "tool",
+          content: '{"ok":true}',
+          toolResult: {
+            toolCallId: "call-1",
+            name: "page_snapshot",
+            result: '{"ok":true}',
+            outputTrust: "page",
+          },
+        },
+        { role: "user", content: "<agent_status>volatile</agent_status>", ephemeral: true },
+      ],
+    });
+    expect(events).toContainEqual({ type: "reasoning-signature", delta: "sig_abc" });
+    const wireMessages = (sentBody?.messages ?? []) as Array<{
+      role: string;
+      content: Array<Record<string, unknown>>;
+    }>;
+    // Signed thinking block is replayed verbatim ahead of text and tool_use
+    expect(wireMessages[1]?.content[0]).toEqual({
+      type: "thinking",
+      thinking: "prior thought",
+      signature: "sig_prev",
+    });
+    // Ephemeral status merges into the trailing user turn, while cache_control stays on tool_result
+    const lastUserBlocks = wireMessages[2]?.content ?? [];
+    expect(lastUserBlocks[0]).toMatchObject({
+      type: "tool_result",
+      tool_use_id: "call-1",
+      cache_control: { type: "ephemeral" },
+    });
+    expect(lastUserBlocks[1]).toEqual({
+      type: "text",
+      text: "<agent_status>volatile</agent_status>",
+    });
+  });
+
+  it("extracts fallback cacheReadTokens for DeepSeek/OpenAI-compatible gateways and Gemini cachedContentTokenCount", async () => {
+    const deepseek = new OpenAiCompatibleProvider(profile("openai-compatible"), async () =>
+      fragmentedResponse(
+        'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":10,"total_tokens":130,"prompt_cache_hit_tokens":96}}\n\ndata: [DONE]\n\n',
+      ),
+    );
+    const dsEvents = await collect(deepseek);
+    expect(dsEvents).toContainEqual(
+      expect.objectContaining({
+        type: "usage",
+        inputTokens: 120,
+        cacheReadTokens: 96,
+      }),
+    );
+
+    const gemini = new GeminiProvider(profile("gemini"), async () =>
+      fragmentedResponse(
+        'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":200,"candidatesTokenCount":15,"totalTokenCount":215,"cachedContentTokenCount":160}}\n\n',
+      ),
+    );
+    const gemEvents = await collect(gemini);
+    expect(gemEvents).toContainEqual(
+      expect.objectContaining({
+        type: "usage",
+        inputTokens: 200,
+        outputTokens: 15,
+        cacheReadTokens: 160,
+      }),
+    );
   });
 });

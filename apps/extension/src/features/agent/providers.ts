@@ -170,8 +170,12 @@ function toModelMessage(message: CanonicalMessage): ModelMessage {
     role: message.role,
     content: message.content,
     ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
+    ...(message.reasoningSignature === undefined
+      ? {}
+      : { reasoningSignature: message.reasoningSignature }),
     ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
     ...(message.toolResult === undefined ? {} : { toolResult: message.toolResult }),
+    ...(message.promptEnvelope?.meta?.ephemeral === true ? { ephemeral: true } : {}),
   };
 }
 

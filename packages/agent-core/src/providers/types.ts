@@ -19,10 +19,16 @@ export type ModelContentPart =
 
 export type ModelMessage = Pick<
   CanonicalMessage,
-  "role" | "reasoning" | "toolCalls" | "toolResult"
+  "role" | "reasoning" | "reasoningSignature" | "toolCalls" | "toolResult"
 > & {
   content: string | ModelContentPart[];
   sourceMessageId?: CanonicalMessage["id"];
+  /**
+   * Marks per-request volatile tail messages (e.g. `<agent_status>`, transient recall,
+   * one-shot runtime checkpoints) so providers keep cache breakpoints strictly on the
+   * preceding stable prefix rather than caching or mutating the volatile tail.
+   */
+  ephemeral?: boolean;
 };
 
 export type PromptCacheControlMode = "default" | "read_only" | "none";
@@ -55,6 +61,7 @@ export interface ModelRequest {
 export type ModelEvent =
   | { type: "text"; delta: string }
   | { type: "reasoning"; delta: string }
+  | { type: "reasoning-signature"; delta: string }
   | { type: "tool-call-progress" }
   | { type: "tool-call"; id: string; name: string; arguments: Record<string, unknown> }
   | {

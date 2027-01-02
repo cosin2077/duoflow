@@ -680,15 +680,17 @@ describe("projectModelContext", () => {
     }
   });
 
-  it("folds bulky get_page_text, page_batch_actions, and run_js in epoch strides for prompt-cache stability", () => {
-    expect(computeEpochFoldCutoff(3)).toBe(0);
-    expect(computeEpochFoldCutoff(4)).toBe(2);
-    expect(computeEpochFoldCutoff(5)).toBe(2);
-    expect(computeEpochFoldCutoff(6)).toBe(2);
-    expect(computeEpochFoldCutoff(7)).toBe(5);
-    expect(computeEpochFoldCutoff(8)).toBe(5);
-    expect(computeEpochFoldCutoff(9)).toBe(5);
+  it("folds bulky get_page_text, page_batch_actions, and run_js in quantized 10/8 batches aligned with snapshot folding", () => {
+    // Default quantized cadence matches snapshot/HTML folding (trigger=10, keep=2, stride=8)
+    expect(computeEpochFoldCutoff(9)).toBe(0);
     expect(computeEpochFoldCutoff(10)).toBe(8);
+    expect(computeEpochFoldCutoff(17)).toBe(8);
+    expect(computeEpochFoldCutoff(18)).toBe(16);
+    // Custom (trigger, keepMin, stride) parameters remain supported
+    expect(computeEpochFoldCutoff(3, 4, 2, 3)).toBe(0);
+    expect(computeEpochFoldCutoff(4, 4, 2, 3)).toBe(2);
+    expect(computeEpochFoldCutoff(6, 4, 2, 3)).toBe(2);
+    expect(computeEpochFoldCutoff(7, 4, 2, 3)).toBe(5);
 
     const makeToolPair = (name: string, idx: number, payload: string) => {
       const toolCallId = ToolCallIdSchema.parse(createId("tool"));
@@ -711,39 +713,52 @@ describe("projectModelContext", () => {
       return { call, receipt };
     };
 
-    const texts = [1, 2, 3, 4, 5].map((i) =>
+    const texts = Array.from({ length: 11 }, (_, idx) =>
       makeToolPair(
         "get_page_text",
-        i,
+        idx + 1,
         JSON.stringify({
-          url: `https://example.test/p/${i}`,
-          title: `Page ${i}`,
-          text: `Content block ${i} ${"w".repeat(1200)}`,
+          url: `https://example.test/p/${idx + 1}`,
+          title: `Page ${idx + 1}`,
+          text: `Content block ${idx + 1} ${"w".repeat(1200)}`,
         }),
       ),
     );
-    const batches = [1, 2, 3, 4].map((i) =>
+    const batches = Array.from({ length: 10 }, (_, idx) =>
       makeToolPair(
         "page_batch_actions",
-        i,
+        idx + 1,
         JSON.stringify({
           ok: true,
           completedSteps: 3,
           causalDelta: {
-            urlChanged: i === 1 ? { from: "/a", to: "/b" } : undefined,
-            validationErrors: i === 1 ? ["Invalid zip"] : [],
+            urlChanged: idx === 0 ? { from: "/a", to: "/b" } : undefined,
+            validationErrors: idx === 0 ? ["Invalid zip"] : [],
             added: Array.from({ length: 20 }, (_, k) => `line-${k}-${"z".repeat(40)}`),
           },
         }),
       ),
     );
-    const scripts = [1, 2, 3, 4].map((i) =>
+    const scripts = Array.from({ length: 10 }, (_, idx) =>
       makeToolPair(
         "run_js",
-        i,
-        JSON.stringify({ rows: Array(40).fill(`item-${i}-${"q".repeat(30)}`) }),
+        idx + 1,
+        JSON.stringify({ rows: Array(40).fill(`item-${idx + 1}-${"q".repeat(30)}`) }),
       ),
     );
+
+    // Below trigger (9 calls): zero mid-history mutations for KV cache stability
+    const belowTrigger = projectModelContext(
+      [
+        message("user", "Extract and process catalog"),
+        ...texts.slice(0, 9).flatMap((t) => [t.call, t.receipt]),
+      ],
+      { contextWindow: 200_000 },
+    );
+    const belowById = new Map(belowTrigger.map((m) => [m.id, m]));
+    for (const pair of texts.slice(0, 9)) {
+      expect(belowById.get(pair.receipt.id)?.content).toBe(pair.receipt.content);
+    }
 
     const projected = projectModelContext(
       [
@@ -756,20 +771,24 @@ describe("projectModelContext", () => {
     );
     const byId = new Map(projected.map((m) => [m.id, m]));
 
-    const [t0, t1, t2, , t4] = texts;
-    const [b0Pair, , b2Pair] = batches;
-    const [s0Pair, , s2Pair] = scripts;
-    if (!t0 || !t1 || !t2 || !t4 || !b0Pair || !b2Pair || !s0Pair || !s2Pair) {
+    // 11 get_page_text -> quantized cutoff = 8 (0..7 folded, 8..10 intact for prefix stability)
+    for (const pair of texts.slice(0, 8)) {
+      expect(byId.get(pair.receipt.id)?.content).toContain('"folded":true');
+    }
+    for (const pair of texts.slice(8)) {
+      expect(byId.get(pair.receipt.id)?.content).toBe(pair.receipt.content);
+    }
+
+    const b0Pair = batches[0];
+    const b8Pair = batches[8];
+    const b9Pair = batches[9];
+    const s0Pair = scripts[0];
+    const s8Pair = scripts[8];
+    if (!b0Pair || !b8Pair || !b9Pair || !s0Pair || !s8Pair) {
       throw new Error("Expected fixture pairs");
     }
 
-    // 5 get_page_text -> epoch cutoff = 2 (keeps 3,4,5 intact for prefix stability)
-    expect(byId.get(t0.receipt.id)?.content).toContain('"folded":true');
-    expect(byId.get(t1.receipt.id)?.content).toContain('"folded":true');
-    expect(byId.get(t2.receipt.id)?.content).toBe(t2.receipt.content);
-    expect(byId.get(t4.receipt.id)?.content).toBe(t4.receipt.content);
-
-    // 4 page_batch_actions -> 0,1 folded preserving validationErrors/urlChanged; 2,3 intact
+    // 10 page_batch_actions -> 0..7 folded preserving validationErrors/urlChanged; 8..9 intact
     const b0 = JSON.parse(byId.get(b0Pair.receipt.id)?.content ?? "{}") as Record<string, unknown>;
     expect(b0).toMatchObject({
       folded: true,
@@ -779,11 +798,12 @@ describe("projectModelContext", () => {
       validationErrors: ["Invalid zip"],
       urlChanged: { from: "/a", to: "/b" },
     });
-    expect(byId.get(b2Pair.receipt.id)?.content).toBe(b2Pair.receipt.content);
+    expect(byId.get(b8Pair.receipt.id)?.content).toBe(b8Pair.receipt.content);
+    expect(byId.get(b9Pair.receipt.id)?.content).toBe(b9Pair.receipt.content);
 
-    // 4 run_js -> 0,1 folded; 2,3 intact
+    // 10 run_js -> 0..7 folded; 8..9 intact
     expect(byId.get(s0Pair.receipt.id)?.content).toContain('"folded":true');
-    expect(byId.get(s2Pair.receipt.id)?.content).toBe(s2Pair.receipt.content);
+    expect(byId.get(s8Pair.receipt.id)?.content).toBe(s8Pair.receipt.content);
   });
 });
 

@@ -102,7 +102,10 @@ function normalizeOpenAiUsage(value: unknown): NormalizedOpenAiUsage | null {
     | null
     | undefined;
   const inputTokens = nonnegativeUsage(usage.prompt_tokens);
-  const cacheRead = nonnegativeUsage(details?.cached_tokens);
+  const cacheRead =
+    nonnegativeUsage(details?.cached_tokens) ??
+    nonnegativeUsage(usage.prompt_cache_hit_tokens) ??
+    nonnegativeUsage(usage.cache_read_input_tokens);
   return {
     inputTokens,
     outputTokens: nonnegativeUsage(usage.completion_tokens),

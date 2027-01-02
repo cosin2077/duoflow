@@ -52,7 +52,7 @@ import { skillExecutionPrefix } from "./skill-execution";
 import { taskOutcomeConversationPrefix } from "./task-outcome";
 import { toolDiscoveryKey } from "./tool-discovery";
 import { AUTO_STEER_PROMPT_MAX_CHARS } from "./workflow-auto-steering";
-import { conversationSiteOrigin } from "./workflow-context";
+import { conversationPinnedPrefixKey, conversationSiteOrigin } from "./workflow-context";
 import {
   type ActiveRun,
   type AgentWorkflowOptions,
@@ -920,6 +920,9 @@ export class WorkflowConversationManager {
         ],
         async () => {
           await this.host.options.database.globalState.delete(toolDiscoveryKey(conversationId));
+          await this.host.options.database.globalState.delete(
+            conversationPinnedPrefixKey(conversationId),
+          );
           await this.host.options.database.messages
             .where("conversationId")
             .equals(conversationId)
@@ -1102,6 +1105,9 @@ export class WorkflowConversationManager {
           .delete();
         await this.host.options.database.globalState.delete(
           toolDiscoveryKey(snapshot.conversation.id),
+        );
+        await this.host.options.database.globalState.delete(
+          conversationPinnedPrefixKey(snapshot.conversation.id),
         );
         if (guard) {
           const [current, anchor] = await Promise.all([

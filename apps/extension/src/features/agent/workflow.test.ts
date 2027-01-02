@@ -6297,6 +6297,69 @@ describe("AgentWorkflow", () => {
     expect(tailContent).toContain("Memory for site-b.test");
   });
 
+  it("pins the conversation prefix across follow-up user turns and delivers memory/site deltas at the tail", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const seenRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let memoryVersion = 1;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadRuntimeContext: async (url) => {
+        const host = new URL(url).hostname;
+        return {
+          systemPrompt: `Base instructions\n\n[用户自定义要求，优先于默认行为]\nSite prompt v${memoryVersion} for ${host}`,
+          contextMessages: [
+            `<wa_context source="memory">Memory v${memoryVersion} for ${host}</wa_context>`,
+          ],
+          transientContextMessages: [],
+          tools: [],
+        };
+      },
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          seenRequests.push(request);
+          yield { type: "text" as const, delta: `Reply ${seenRequests.length}` };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: async () => ({
+        ok: true,
+        observation: "ok",
+        outputTrust: "trusted-status",
+      }),
+    });
+
+    const first = await workflow.start({
+      prompt: "第一轮提问",
+      target: { ...target(), documentId: "doc-turn-1", url: "https://site-a.test/page-1" },
+    });
+    await workflow.waitForIdle(first.run.id);
+
+    // Simulate memory consolidation and site change before the user sends a follow-up in the same conversation
+    memoryVersion = 2;
+    const second = await workflow.continueDraft(first.run.id, "第二轮续聊", {
+      ...target(),
+      documentId: "doc-turn-2",
+      url: "https://site-b.test/page-2",
+    });
+    await workflow.waitForIdle(second.run.id);
+
+    expect(seenRequests).toHaveLength(2);
+    // Prefix messages at index 0 & 1 MUST stay byte-identical across follow-up user turns
+    expect(seenRequests[1]?.messages[0]).toEqual(seenRequests[0]?.messages[0]);
+    expect(seenRequests[1]?.messages[1]).toEqual(seenRequests[0]?.messages[1]);
+    // Updated site prompt & distilled memory are delivered at the tail as an ephemeral delta
+    const tailMessage = seenRequests[1]?.messages.at(-1);
+    expect(tailMessage?.ephemeral).toBe(true);
+    expect(String(tailMessage?.content ?? "")).toContain('<duoflow_context source="context-delta"');
+    expect(String(tailMessage?.content ?? "")).toContain("Site prompt v2 for site-b.test");
+    expect(String(tailMessage?.content ?? "")).toContain("Memory v2 for site-b.test");
+  });
+
   it("disables tab auto-discard while a run is active and restores it on completion", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

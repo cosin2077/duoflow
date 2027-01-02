@@ -206,6 +206,7 @@ export const CanonicalMessageSchema = z
     collapsed: z.boolean().optional(),
     promptEnvelope: PromptEnvelopeProjectionSchema.optional(),
     reasoning: z.string().optional(),
+    reasoningSignature: z.string().min(1).optional(),
     contextSummary: ContextSummaryBoundarySchema.optional(),
     toolCalls: z.array(CanonicalToolCallSchema).optional(),
     toolResult: CanonicalToolResultSchema.optional(),

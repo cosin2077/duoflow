@@ -58,6 +58,7 @@ const GeminiChunkSchema = z
         promptTokenCount: z.number().int().nonnegative().default(0),
         candidatesTokenCount: z.number().int().nonnegative().default(0),
         totalTokenCount: z.number().int().nonnegative().default(0),
+        cachedContentTokenCount: z.number().int().nonnegative().optional(),
       })
       .passthrough()
       .optional(),
@@ -347,11 +348,17 @@ export class GeminiProvider implements ModelProvider {
           }
         }
         if (parsed.data.usageMetadata) {
+          const cached = parsed.data.usageMetadata.cachedContentTokenCount;
           yield {
             type: "usage",
             inputTokens: parsed.data.usageMetadata.promptTokenCount,
             outputTokens: parsed.data.usageMetadata.candidatesTokenCount,
             totalTokens: parsed.data.usageMetadata.totalTokenCount,
+            ...(cached !== undefined &&
+            cached > 0 &&
+            cached <= parsed.data.usageMetadata.promptTokenCount
+              ? { cacheReadTokens: cached }
+              : {}),
           };
         }
         if (candidate.finishReason) {

@@ -24,9 +24,9 @@ const HTML_FOLD_TRIGGER_COUNT = 10;
 const HTML_FOLD_KEEP_RECENT = 2;
 const HTML_FOLD_BATCH_SIZE = 8;
 const HTML_FOLD_MIN_CHARS = 600;
-const BULKY_FOLD_TRIGGER_COUNT = 4;
+const BULKY_FOLD_TRIGGER_COUNT = 10;
 const BULKY_FOLD_KEEP_RECENT = 2;
-const BULKY_FOLD_EPOCH_STRIDE = 3;
+const BULKY_FOLD_EPOCH_STRIDE = 8;
 const PAGE_TEXT_FOLD_TOOLS = new Set(["get_page_text", "resolve_text"]);
 const PAGE_TEXT_FOLD_MIN_CHARS = 1_000;
 const BATCH_ACTIONS_FOLD_MIN_CHARS = 900;
@@ -35,10 +35,11 @@ const BULKY_READ_FOLD_MIN_CHARS = 1_200;
 
 /**
  * Epoch-aligned folding cutoff for KV Prompt Cache stability on bulky tool outputs:
- * - Below `trigger` (4): fold 0.
- * - At `trigger..trigger+stride-1` (4..6): fold `trigger - keepMin` (2) so turns 4, 5, 6 share
- *   a byte-identical prefix instead of invalidating prompt cache on every single turn.
- * - Advances in fixed `stride` (3) batches thereafter (7..9 -> 5, 10..12 -> 8, ...).
+ * - Aligned with quantized snapshot/HTML folding (`trigger=10`, `keepMin=2`, `stride=8`):
+ * - Below `trigger` (10): fold 0.
+ * - At `trigger..trigger+stride-1` (10..17): fold `trigger - keepMin` (8) so turns 10..17 share
+ *   a byte-identical prefix instead of invalidating prompt cache every few tool calls.
+ * - Advances in fixed `stride` (8) batches thereafter (18..25 -> 16, 26..33 -> 24, ...).
  */
 export function computeEpochFoldCutoff(
   count: number,
@@ -423,7 +424,7 @@ export function projectModelContext(
     if (!linked.length) return [message];
     // Preserve interrupted prose in the transcript, but expose only the exact
     // finalized call needed to link its independently committed receipt.
-    const { reasoning: _reasoning, ...proof } = message;
+    const { reasoning: _reasoning, reasoningSignature: _reasoningSignature, ...proof } = message;
     return [{ ...proof, content: "", toolCalls: linked, status: "complete" as const }];
   });
   const complete = readable.filter(
