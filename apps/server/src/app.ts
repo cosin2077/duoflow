@@ -28,6 +28,7 @@ import { registerTrajectoryRoutes } from "./http/routes/trajectory-routes.js";
 import { registerTtsRoutes } from "./http/routes/tts-routes.js";
 import { registerVpsRoutes } from "./http/routes/vps-routes.js";
 import { MetricsRegistry, type MetricsSnapshot } from "./observability/metrics.js";
+import { createConversationReadCache } from "./remote-control/conversation-read-cache.js";
 import { createRemoteTaskStore } from "./remote-control/task-coordinator.js";
 import { createRemoteWsGateway } from "./remote-control/ws-gateway.js";
 import { AppError, errorMessage } from "./shared/errors.js";
@@ -254,6 +255,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     );
   }
   const tenants = new Map<string, TenantModules>();
+  const conversationReadCache = createConversationReadCache();
   const requestUsers = new WeakMap<FastifyRequest, AuthUser>();
   const rateBuckets = new Map<string, { startedAt: number; count: number }>();
   const metricsRateBuckets = new Map<string, { startedAt: number; count: number }>();
@@ -285,6 +287,36 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       const consoleEvents = createConsoleEventBus({
         remote,
         evalJobs,
+      });
+      consoleEvents.subscribe((event) => {
+        if (event.type === "task.event" && event.kind !== "delta") {
+          const cid =
+            event.task.resolvedClientId ||
+            event.task.execution?.clientId ||
+            event.task.claim?.clientId ||
+            event.task.target?.clientId ||
+            "";
+          const convId = event.task.resolvedConvId || "";
+          if (cid && convId) {
+            conversationReadCache.invalidateConversation(user.username, cid, convId);
+          } else if (cid) {
+            conversationReadCache.invalidateClient(user.username, cid);
+          }
+          return;
+        }
+        if (event.type === "live_run.updated" && event.run.status !== "running") {
+          if (event.run.clientId && event.run.conversationId) {
+            conversationReadCache.invalidateConversation(
+              user.username,
+              event.run.clientId,
+              event.run.conversationId,
+            );
+          }
+          return;
+        }
+        if (event.type === "clients.changed" && event.clientId) {
+          conversationReadCache.invalidateClient(user.username, event.clientId);
+        }
       });
       tenant = {
         user,
@@ -635,6 +667,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     getTenant,
     issueRemoteWsTicket,
     callRemoteClientRpc,
+    conversationReadCache,
     tenantFor,
     metrics,
     metricsSnapshot,
@@ -690,6 +723,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.addHook("onClose", async () => {
     shutdownWsGateways();
+    conversationReadCache.clear();
     await drainApp(app);
   });
   let drainPromise: Promise<void> | undefined;

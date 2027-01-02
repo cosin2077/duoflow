@@ -19,11 +19,33 @@ const MAX_TOPICS_PER_CLIENT = 32;
 const MAX_CONNECTIONS_PER_TENANT = 32;
 const MAX_TOTAL_CONNECTIONS = 256;
 
+function parseConvTopic(topic: string): { clientId: string; convId: string } | null {
+  if (!topic.startsWith("conv:")) return null;
+  const rest = topic.slice("conv:".length);
+  const sepIdx = rest.indexOf(":");
+  if (sepIdx <= 0 || sepIdx === rest.length - 1) return null;
+  const rawClientId = rest.slice(0, sepIdx);
+  const rawConvId = rest.slice(sepIdx + 1);
+  if (rawConvId.includes(":")) return null;
+  try {
+    const clientId = decodeURIComponent(rawClientId).trim();
+    const convId = decodeURIComponent(rawConvId).trim();
+    if (!clientId || !convId) return null;
+    return { clientId, convId };
+  } catch {
+    return null;
+  }
+}
+
+export function makeConvTopic(clientId: string, convId: string): string {
+  return `conv:${encodeURIComponent(clientId)}:${encodeURIComponent(convId)}`;
+}
+
 const TopicSchema = z
   .string()
   .trim()
   .min(1)
-  .max(220)
+  .max(360)
   .refine(
     (topic) =>
       topic === "clients" ||
@@ -34,7 +56,8 @@ const TopicSchema = z
       topic === "live-runs:status" ||
       topic.startsWith("task:") ||
       topic.startsWith("eval:") ||
-      topic.startsWith("live-run:"),
+      topic.startsWith("live-run:") ||
+      parseConvTopic(topic) !== null,
     { message: "unsupported topic" },
   );
 
@@ -43,6 +66,7 @@ const ConsoleWsClientMessageSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("subscribe"),
       topics: z.array(TopicSchema).min(1).max(MAX_TOPICS_PER_CLIENT),
+      cursors: z.record(z.string(), z.number().int().nonnegative()).optional(),
     })
     .strict(),
   z
@@ -95,10 +119,59 @@ interface ActiveConsoleSocket {
   watchingLive: boolean;
 }
 
-const CONSOLE_WS_CAPABILITIES = ["live-runs:status", "subscribed-ack"] as const;
+const CONSOLE_WS_CAPABILITIES = [
+  "live-runs:status",
+  "subscribed-ack",
+  "conv-live-stream",
+  "task-seq-replay",
+] as const;
 
 function isLiveTopic(topic: string): boolean {
-  return topic === "live-runs" || topic === "live-runs:status" || topic.startsWith("live-run:");
+  return (
+    topic === "live-runs" ||
+    topic === "live-runs:status" ||
+    topic.startsWith("live-run:") ||
+    topic.startsWith("conv:")
+  );
+}
+
+function resolveTaskClientId(task: {
+  resolvedClientId?: string;
+  execution?: { clientId?: string } | null;
+  claim?: { clientId?: string } | null;
+  target?: { clientId?: string };
+}): string {
+  return (
+    task.resolvedClientId ||
+    task.execution?.clientId ||
+    task.claim?.clientId ||
+    task.target?.clientId ||
+    ""
+  );
+}
+
+function resolveTaskConvId(task: {
+  resolvedConvId?: string;
+  execution?: { convId?: string } | null;
+  target?: { conversation?: { mode?: string; id?: string } };
+}): string {
+  return (
+    task.resolvedConvId ||
+    task.execution?.convId ||
+    (task.target?.conversation?.mode === "id" ? task.target.conversation.id : "") ||
+    ""
+  );
+}
+
+function isActiveRemoteTaskStatus(status: string): boolean {
+  return (
+    status === "queued" ||
+    status === "claimed" ||
+    status === "opening" ||
+    status === "dispatched" ||
+    status === "running" ||
+    status === "cancel_requested"
+  );
 }
 
 function normalizeOrigin(raw: string | undefined): string | null {
@@ -149,8 +222,15 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
   const tenantConnectionCounts = new Map<string, number>();
   const tenantLiveWatchers = new Map<string, number>();
 
-  const sendJson = (socket: WebSocket, payload: unknown): void => {
+  const sendJson = (
+    socket: WebSocket,
+    payload: unknown,
+    opts?: { readonly sheddable?: boolean },
+  ): void => {
     if (socket.readyState !== WebSocket.OPEN) return;
+    if (opts?.sheddable && socket.bufferedAmount > Math.floor(maxOutboundBufferedBytes / 4)) {
+      return;
+    }
     if (socket.bufferedAmount > maxOutboundBufferedBytes) {
       options.log.warn(
         { bufferedAmount: socket.bufferedAmount, limit: maxOutboundBufferedBytes },
@@ -306,14 +386,44 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       }
       case "task.event": {
         const taskTopic = `task:${event.taskId}`;
+        const taskClientId = resolveTaskClientId(event.task);
+        const taskConvId = resolveTaskConvId(event.task);
+        const convTopic =
+          taskClientId && taskConvId ? makeConvTopic(taskClientId, taskConvId) : null;
         if (event.kind === "delta") {
           if (conn.topics.has(taskTopic)) {
-            sendJson(conn.socket, {
-              type: "event",
-              topic: taskTopic,
-              ts: event.ts,
-              data: { kind: "delta", taskId: event.taskId, delta: event.delta },
-            });
+            sendJson(
+              conn.socket,
+              {
+                type: "event",
+                topic: taskTopic,
+                ts: event.ts,
+                data: {
+                  kind: "delta",
+                  taskId: event.taskId,
+                  ...(event.seq !== undefined ? { seq: event.seq } : {}),
+                  delta: event.delta,
+                },
+              },
+              { sheddable: true },
+            );
+          }
+          if (convTopic && conn.topics.has(convTopic)) {
+            sendJson(
+              conn.socket,
+              {
+                type: "event",
+                topic: convTopic,
+                ts: event.ts,
+                data: {
+                  kind: "task.delta",
+                  taskId: event.taskId,
+                  ...(event.seq !== undefined ? { seq: event.seq } : {}),
+                  delta: event.delta,
+                },
+              },
+              { sheddable: true },
+            );
           }
           return;
         }
@@ -331,6 +441,14 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             topic: taskTopic,
             ts: event.ts,
             data: { kind: "task", task: event.task },
+          });
+        }
+        if (convTopic && conn.topics.has(convTopic)) {
+          sendJson(conn.socket, {
+            type: "event",
+            topic: convTopic,
+            ts: event.ts,
+            data: { kind: "task", eventKind: event.kind, task: event.task },
           });
         }
         return;
@@ -419,12 +537,28 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             },
           });
         }
+        if (event.run.clientId && event.run.conversationId) {
+          const convTopic = makeConvTopic(event.run.clientId, event.run.conversationId);
+          if (conn.topics.has(convTopic)) {
+            sendJson(conn.socket, {
+              type: "event",
+              topic: convTopic,
+              ts: event.ts,
+              data: {
+                kind: "live_run.updated",
+                run: event.run,
+                ...(event.step ? { step: event.step } : {}),
+              },
+            });
+          }
+        }
         return;
       }
       case "live_run.removed": {
         const removedData = {
           kind: "removed",
           runId: event.runId,
+          ...(event.clientId ? { clientId: event.clientId } : {}),
           conversationId: event.conversationId,
           finalizedTrajectoryId: event.finalizedTrajectoryId,
           ...(event.reason ? { reason: event.reason } : {}),
@@ -453,6 +587,17 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             ts: event.ts,
             data: removedData,
           });
+        }
+        if (event.clientId && event.conversationId) {
+          const convTopic = makeConvTopic(event.clientId, event.conversationId);
+          if (conn.topics.has(convTopic)) {
+            sendJson(conn.socket, {
+              type: "event",
+              topic: convTopic,
+              ts: event.ts,
+              data: { ...removedData, kind: "live_run.removed" },
+            });
+          }
         }
       }
     }
@@ -570,6 +715,7 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             }
           } else if (topic.startsWith("task:")) {
             const taskId = topic.slice("task:".length);
+            const cursor = msg.cursors?.[topic];
             void tenant.remote
               .get(taskId)
               .then((task) => {
@@ -581,6 +727,51 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
                   topic,
                   ts: now(),
                   data: { kind: "task", task },
+                });
+                const replay = tenant.consoleEvents.getTaskStreamReplay(taskId, cursor);
+                if (replay) {
+                  sendJson(socket, {
+                    type: "event",
+                    topic,
+                    ts: now(),
+                    data: { kind: "stream.replay", ...replay },
+                  });
+                }
+              })
+              .catch(() => undefined);
+          } else if (topic.startsWith("conv:")) {
+            const parsedConv = parseConvTopic(topic);
+            if (!parsedConv) continue;
+            const cursor = msg.cursors?.[topic];
+            void tenant.remote
+              .page({ clientId: parsedConv.clientId, limit: 30, group: "active" })
+              .then((page) => {
+                if (socket.readyState !== WebSocket.OPEN || !conn.topics.has(topic)) return;
+                const activeTask =
+                  page.tasks.find(
+                    (task) =>
+                      isActiveRemoteTaskStatus(task.status) &&
+                      resolveTaskConvId(task) === parsedConv.convId,
+                  ) ?? null;
+                const activeLiveRun = tenant.consoleEvents.findActiveLiveRunForConversation(
+                  parsedConv.clientId,
+                  parsedConv.convId,
+                );
+                const taskStreamReplay = activeTask
+                  ? tenant.consoleEvents.getTaskStreamReplay(activeTask.taskId, cursor)
+                  : null;
+                sendJson(socket, {
+                  type: "event",
+                  topic,
+                  ts: now(),
+                  data: {
+                    kind: "conv.snapshot",
+                    clientId: parsedConv.clientId,
+                    convId: parsedConv.convId,
+                    activeTask,
+                    activeLiveRun,
+                    taskStreamReplay,
+                  },
                 });
               })
               .catch(() => undefined);

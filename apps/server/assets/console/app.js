@@ -36,6 +36,7 @@ import {
 import { renderOverviewView } from "./view-overview.js";
 import {
   applyTaskUpdateFromWs,
+  closeConvLiveChannel,
   closeRemoteStream,
   getSelectedRemoteClientId,
   getSelectedRemoteConvId,
@@ -1085,6 +1086,7 @@ function navigate(nextView, opts = {}) {
   }
   if (nextView !== "remote" && store.view === "remote") {
     closeRemoteStream();
+    closeConvLiveChannel();
   }
   if (nextView !== "evals" && store.view === "evals") {
     releaseEvalDrawerTrap();
@@ -1150,6 +1152,7 @@ function resetAuthenticatedSessionState({ loginError = "", loginErrorKey = "" } 
   stopPolling();
   stopRealtimeSession();
   closeRemoteStream();
+  closeConvLiveChannel();
   closeEvalJobStream();
   closeLiveRunSubscription();
   closeCommandPalette(false);

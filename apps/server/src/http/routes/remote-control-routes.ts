@@ -202,28 +202,102 @@ export async function registerRemoteControlRoutes(
   });
   api.get(`${apiMount}/remote-control/clients/:clientId/conversations/:convId`, async (request) => {
     const { clientId, convId } = request.params as { clientId: string; convId: string };
-    const { limit, beforeIndex, includeToolCalls } = request.query as {
-      limit?: string;
-      beforeIndex?: string;
-      includeToolCalls?: string;
-    };
+    const { limit, beforeIndex, afterIndex, aroundIndex, includeToolCalls, mode, filter, fresh } =
+      request.query as {
+        limit?: string;
+        beforeIndex?: string;
+        afterIndex?: string;
+        aroundIndex?: string;
+        includeToolCalls?: string;
+        mode?: string;
+        filter?: string;
+        fresh?: string;
+      };
     const parsedLimit = limit ? Math.min(500, Math.max(1, Number(limit) || 100)) : undefined;
-    const parsedBeforeIndex =
-      beforeIndex !== undefined && beforeIndex !== "" && Number.isFinite(Number(beforeIndex))
-        ? Math.max(0, Math.floor(Number(beforeIndex)))
+    const parseNonNegInt = (val: string | undefined): number | undefined =>
+      val !== undefined && val !== "" && Number.isFinite(Number(val))
+        ? Math.max(0, Math.floor(Number(val)))
         : undefined;
+    const parsedBeforeIndex = parseNonNegInt(beforeIndex);
+    const parsedAfterIndex = parseNonNegInt(afterIndex);
+    const parsedAroundIndex = parseNonNegInt(aroundIndex);
     const parsedIncludeToolCalls =
       includeToolCalls === undefined
         ? undefined
         : !["false", "0", "no"].includes(includeToolCalls.toLowerCase());
-    const data = await context.callRemoteClientRpc(request, clientId, "conversations.get", {
-      convId,
-      ...(parsedLimit === undefined ? {} : { limit: parsedLimit }),
-      ...(parsedBeforeIndex === undefined ? {} : { beforeIndex: parsedBeforeIndex }),
-      ...(parsedIncludeToolCalls === undefined ? {} : { includeToolCalls: parsedIncludeToolCalls }),
-    });
+    const parsedMode = mode === "summary" ? "summary" : mode === "full" ? "full" : undefined;
+    const parsedFilter =
+      filter === "errors" || filter === "compactions" || filter === "all" ? filter : undefined;
+    const bypassCache = fresh === "1" || fresh === "true";
+
+    const username = context.getTenant(request).user.username;
+    const queryKey = JSON.stringify([
+      parsedLimit ?? null,
+      parsedBeforeIndex ?? null,
+      parsedAfterIndex ?? null,
+      parsedAroundIndex ?? null,
+      parsedIncludeToolCalls ?? null,
+      parsedMode ?? null,
+      parsedFilter ?? null,
+    ]);
+    const immutable =
+      (parsedBeforeIndex !== undefined || parsedAroundIndex !== undefined) &&
+      parsedAfterIndex === undefined;
+
+    const data = await context.conversationReadCache.getOrLoad(
+      {
+        username,
+        clientId,
+        convId,
+        queryKey,
+        immutable,
+        bypassCache,
+      },
+      () =>
+        context.callRemoteClientRpc(request, clientId, "conversations.get", {
+          convId,
+          ...(parsedLimit === undefined ? {} : { limit: parsedLimit }),
+          ...(parsedBeforeIndex === undefined ? {} : { beforeIndex: parsedBeforeIndex }),
+          ...(parsedAfterIndex === undefined ? {} : { afterIndex: parsedAfterIndex }),
+          ...(parsedAroundIndex === undefined ? {} : { aroundIndex: parsedAroundIndex }),
+          ...(parsedIncludeToolCalls === undefined
+            ? {}
+            : { includeToolCalls: parsedIncludeToolCalls }),
+          ...(parsedMode === undefined ? {} : { mode: parsedMode }),
+          ...(parsedFilter === undefined ? {} : { filter: parsedFilter }),
+        }),
+    );
     return { ...data, ok: true };
   });
+  api.get(
+    `${apiMount}/remote-control/clients/:clientId/conversations/:convId/messages/:messageId`,
+    async (request) => {
+      const { clientId, convId, messageId } = request.params as {
+        clientId: string;
+        convId: string;
+        messageId: string;
+      };
+      const { fresh } = request.query as { fresh?: string };
+      const bypassCache = fresh === "1" || fresh === "true";
+      const username = context.getTenant(request).user.username;
+      const data = await context.conversationReadCache.getOrLoad(
+        {
+          username,
+          clientId,
+          convId,
+          queryKey: `msg:${messageId}`,
+          immutable: true,
+          bypassCache,
+        },
+        () =>
+          context.callRemoteClientRpc(request, clientId, "conversations.message.get", {
+            convId,
+            messageId,
+          }),
+      );
+      return { ...data, ok: true };
+    },
+  );
   api.post(
     `${apiMount}/remote-control/clients/:clientId/conversations`,
     {
@@ -237,6 +311,10 @@ export async function registerRemoteControlRoutes(
         ...(body.tabId === undefined ? {} : { tabId: body.tabId }),
         ...(body.title === undefined ? {} : { title: body.title }),
       });
+      context.conversationReadCache.invalidateClient(
+        context.getTenant(request).user.username,
+        clientId,
+      );
       return reply.code(201).send({ ...data, ok: true });
     },
   );
@@ -252,6 +330,11 @@ export async function registerRemoteControlRoutes(
         convId,
         title: request.body.title,
       });
+      context.conversationReadCache.invalidateConversation(
+        context.getTenant(request).user.username,
+        clientId,
+        convId,
+      );
       return { ...data, ok: true };
     },
   );
@@ -262,6 +345,11 @@ export async function registerRemoteControlRoutes(
       const data = await context.callRemoteClientRpc(request, clientId, "conversations.delete", {
         convId,
       });
+      context.conversationReadCache.invalidateConversation(
+        context.getTenant(request).user.username,
+        clientId,
+        convId,
+      );
       return { ...data, ok: true };
     },
   );

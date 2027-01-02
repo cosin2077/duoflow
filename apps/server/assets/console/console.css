@@ -8833,6 +8833,211 @@ h6.df-md-h {
   color: var(--accent-text);
 }
 
+/* ── Live Run Dock (Always-pinned O(1) live activity bar) ── */
+.df-live-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--accent-border);
+  background: color-mix(in srgb, var(--accent-soft) 68%, var(--bg-surface));
+  flex-shrink: 0;
+}
+
+.df-live-dock[hidden] {
+  display: none;
+}
+
+.df-live-dock-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.df-live-dock-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.df-live-dock-summary {
+  font-size: 12px;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.df-live-dock-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.df-live-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.df-live-dock-preview {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.df-live-dock-preview[hidden] {
+  display: none;
+}
+
+.df-live-dock-truncated {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.df-live-dock-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+/* ── Ultra-long Conversation Navigator & Filter Bar (P2) ── */
+.df-chat-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.df-chat-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.df-chat-nav-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.df-chat-nav-filter-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.df-chat-nav-filter-btn.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.df-chat-jump-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.df-chat-jump-input {
+  width: 78px;
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  border-radius: var(--radius-sm);
+}
+
+/* ── Compaction Epoch Divider (P2) ── */
+.df-compaction-divider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--accent-border);
+  background: color-mix(in srgb, var(--accent-soft) 40%, var(--bg-surface));
+}
+
+.df-compaction-divider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+
+.df-compaction-divider-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.df-compaction-divider-body {
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+/* ── Summary Mode Lazy Expansion (P0) ── */
+.df-msg-summary-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.df-msg-expand-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.df-chat-bubble-index {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
 .df-chat-history-alert {
   display: flex;
   align-items: center;

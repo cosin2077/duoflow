@@ -445,6 +445,7 @@ export type RemoteWsClientMessage = z.infer<typeof RemoteWsClientMessageSchema>;
 export const RemoteWsRpcMethodSchema = z.enum([
   "conversations.list",
   "conversations.get",
+  "conversations.message.get",
   "conversations.create",
   "conversations.rename",
   "conversations.delete",

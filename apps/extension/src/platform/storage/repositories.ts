@@ -1277,6 +1277,309 @@ export class ConversationRepository {
     };
   }
 
+  /**
+   * O(limit) slice reader for Remote Control & Console pagination:
+   * - Reads only the conversation header + target slice IDs via `bulkGet`, never loading
+   *   or hydrating the entire transcript for multi-thousand-turn conversations.
+   * - Supports backward (`beforeIndex`), incremental forward (`afterIndex`), centered jump
+   *   (`aroundIndex`), and reverse-chunk filtered scans (`errors` / `compactions`) without
+   *   decompressing cold textBlobs for non-matching rows.
+   */
+  async loadMessageSlice(
+    id: ConversationId,
+    options: {
+      beforeIndex?: number;
+      afterIndex?: number;
+      aroundIndex?: number;
+      limit?: number;
+      filter?: "all" | "errors" | "compactions";
+      hydrateBlobs?: boolean;
+      hydrateToolBlobs?: boolean;
+    } = {},
+  ): Promise<
+    | {
+        conversation: Conversation;
+        items: Array<{
+          index: number;
+          message: CanonicalMessage;
+          contentBlobBytes?: number;
+          toolResultBlobBytes?: number;
+        }>;
+        totalMessages: number;
+        startIndex: number;
+        endIndex: number;
+        nextBeforeIndex: number | null;
+        nextAfterIndex: number | null;
+        hasMore: boolean;
+        hasNewer: boolean;
+        filter: "all" | "errors" | "compactions";
+      }
+    | undefined
+  > {
+    const limit = Math.max(1, Math.min(500, Math.floor(options.limit ?? 50)));
+    const filter =
+      options.filter === "errors" || options.filter === "compactions" ? options.filter : "all";
+    const isErrorRow = (row: StoredMessageRecord): boolean => {
+      if (row.status === "error" || row.status === "aborted") return true;
+      if (row.runOutcome === "error" || row.runOutcome === "aborted") return true;
+      if (typeof row.traceError === "string" && row.traceError.trim().length > 0) return true;
+      if (typeof row.incompleteReason === "string" && row.incompleteReason.trim().length > 0) {
+        return true;
+      }
+      if (row.toolResult?.status === "failed") return true;
+      if (row.noticeLevel === "error") return true;
+      return false;
+    };
+    const isCompactionRow = (row: StoredMessageRecord): boolean => row.contextSummary !== undefined;
+
+    const rawSlice = await this.database.transaction(
+      "r",
+      this.database.conversations,
+      this.database.messages,
+      async () => {
+        const storedConversation = await this.database.conversations.get(id);
+        if (!storedConversation) return undefined;
+        const conversation = ConversationSchema.parse(storedConversation);
+        const total = conversation.messageIds.length;
+
+        if (filter !== "all") {
+          const endExclusive =
+            typeof options.beforeIndex === "number" && Number.isFinite(options.beforeIndex)
+              ? Math.max(0, Math.min(total, Math.floor(options.beforeIndex)))
+              : total;
+          const predicate = filter === "errors" ? isErrorRow : isCompactionRow;
+          const matched: Array<{ index: number; row: StoredMessageRecord }> = [];
+          const CHUNK_SIZE = 200;
+          const MAX_SCAN = 12_000;
+          let scanned = 0;
+          let cursor = endExclusive;
+          while (cursor > 0 && matched.length < limit && scanned < MAX_SCAN) {
+            const chunkStart = Math.max(0, cursor - CHUNK_SIZE);
+            const chunkIds = conversation.messageIds.slice(chunkStart, cursor);
+            const rows = (await this.database.messages.bulkGet(chunkIds)) as Array<
+              StoredMessageRecord | undefined
+            >;
+            for (let i = rows.length - 1; i >= 0; i -= 1) {
+              scanned += 1;
+              const row = rows[i];
+              if (row && predicate(row)) {
+                matched.push({ index: chunkStart + i, row });
+                if (matched.length >= limit) {
+                  cursor = chunkStart + i;
+                  break;
+                }
+              }
+              if (scanned >= MAX_SCAN) {
+                cursor = chunkStart + i;
+                break;
+              }
+            }
+            if (matched.length >= limit || scanned >= MAX_SCAN) break;
+            cursor = chunkStart;
+          }
+          matched.reverse();
+          const startIndex = matched.length > 0 ? matched[0]!.index : cursor;
+          const sliceEndIndex =
+            matched.length > 0 ? matched[matched.length - 1]!.index + 1 : endExclusive;
+          return {
+            conversation,
+            total,
+            entries: matched,
+            startIndex,
+            endIndex: sliceEndIndex,
+            nextBeforeIndex: cursor > 0 ? cursor : null,
+            nextAfterIndex: endExclusive < total ? endExclusive : null,
+            hasMore: cursor > 0,
+            hasNewer: endExclusive < total,
+          };
+        }
+
+        let start = 0;
+        let endExclusive = total;
+        if (typeof options.aroundIndex === "number" && Number.isFinite(options.aroundIndex)) {
+          const target = Math.max(
+            0,
+            Math.min(Math.max(0, total - 1), Math.floor(options.aroundIndex)),
+          );
+          start = Math.max(0, target - Math.floor(limit / 3));
+          endExclusive = Math.min(total, start + limit);
+          if (endExclusive - start < limit) {
+            start = Math.max(0, endExclusive - limit);
+          }
+        } else if (typeof options.afterIndex === "number" && Number.isFinite(options.afterIndex)) {
+          start = Math.max(0, Math.min(total, Math.floor(options.afterIndex)));
+          endExclusive = Math.min(total, start + limit);
+        } else {
+          endExclusive =
+            typeof options.beforeIndex === "number" && Number.isFinite(options.beforeIndex)
+              ? Math.max(0, Math.min(total, Math.floor(options.beforeIndex)))
+              : total;
+          start = Math.max(0, endExclusive - limit);
+        }
+
+        const sliceIds = conversation.messageIds.slice(start, endExclusive);
+        const rows = (await this.database.messages.bulkGet(sliceIds)) as Array<
+          StoredMessageRecord | undefined
+        >;
+        const entries: Array<{ index: number; row: StoredMessageRecord }> = [];
+        for (let i = 0; i < rows.length; i += 1) {
+          const row = rows[i];
+          if (row !== undefined) entries.push({ index: start + i, row });
+        }
+        return {
+          conversation,
+          total,
+          entries,
+          startIndex: start,
+          endIndex: endExclusive,
+          nextBeforeIndex: start > 0 ? start : null,
+          nextAfterIndex: endExclusive < total ? endExclusive : null,
+          hasMore: start > 0,
+          hasNewer: endExclusive < total,
+        };
+      },
+    );
+
+    if (!rawSlice) return undefined;
+    const hydrateBlobs = options.hydrateBlobs !== false;
+    const hydrateToolBlobs = options.hydrateToolBlobs !== false;
+    let hydratedMessages: CanonicalMessage[];
+    if (!hydrateBlobs) {
+      hydratedMessages = await hydrateStoredMessages(
+        this.database,
+        rawSlice.entries.map((entry) => entry.row),
+        { hydrateBlobs: false },
+      );
+    } else if (!hydrateToolBlobs) {
+      // Avoid decompressing large toolResult blobs in summary list mode while still hydrating
+      // assistant/user/system message text blobs for clean previews.
+      const toolIndices = new Set<number>();
+      const nonToolRows: StoredMessageRecord[] = [];
+      const toolRows: StoredMessageRecord[] = [];
+      rawSlice.entries.forEach((entry, idx) => {
+        if (entry.row.role === "tool") {
+          toolIndices.add(idx);
+          toolRows.push(entry.row);
+        } else {
+          nonToolRows.push(entry.row);
+        }
+      });
+      const [nonToolHydrated, toolHydrated] = await Promise.all([
+        hydrateStoredMessages(this.database, nonToolRows, { hydrateBlobs: true }),
+        hydrateStoredMessages(this.database, toolRows, { hydrateBlobs: false }),
+      ]);
+      hydratedMessages = [];
+      let nonToolCursor = 0;
+      let toolCursor = 0;
+      for (let i = 0; i < rawSlice.entries.length; i += 1) {
+        if (toolIndices.has(i)) {
+          hydratedMessages.push(toolHydrated[toolCursor++]!);
+        } else {
+          hydratedMessages.push(nonToolHydrated[nonToolCursor++]!);
+        }
+      }
+    } else {
+      hydratedMessages = await hydrateStoredMessages(
+        this.database,
+        rawSlice.entries.map((entry) => entry.row),
+        { hydrateBlobs: true },
+      );
+    }
+
+    return {
+      conversation: rawSlice.conversation,
+      items: rawSlice.entries.map((entry, idx) => ({
+        index: entry.index,
+        message: hydratedMessages[idx]!,
+        ...(entry.row._contentBlob ? { contentBlobBytes: entry.row._contentBlob.bytes } : {}),
+        ...(entry.row._toolResultBlob
+          ? { toolResultBlobBytes: entry.row._toolResultBlob.bytes }
+          : {}),
+      })),
+      totalMessages: rawSlice.total,
+      startIndex: rawSlice.startIndex,
+      endIndex: rawSlice.endIndex,
+      nextBeforeIndex: rawSlice.nextBeforeIndex,
+      nextAfterIndex: rawSlice.nextAfterIndex,
+      hasMore: rawSlice.hasMore,
+      hasNewer: rawSlice.hasNewer,
+      filter,
+    };
+  }
+
+  /**
+   * O(1) single-message detail reader for on-demand expansion in Console summary mode.
+   * Hydrates the target message and any immediately following paired toolResult rows.
+   */
+  async getMessageDetail(
+    id: ConversationId,
+    messageId: CanonicalMessage["id"],
+  ): Promise<
+    | {
+        conversation: Conversation;
+        index: number;
+        message: CanonicalMessage;
+        toolResults: CanonicalMessage[];
+      }
+    | undefined
+  > {
+    const rawDetail = await this.database.transaction(
+      "r",
+      this.database.conversations,
+      this.database.messages,
+      async () => {
+        const storedConversation = await this.database.conversations.get(id);
+        if (!storedConversation) return undefined;
+        const conversation = ConversationSchema.parse(storedConversation);
+        const index = conversation.messageIds.lastIndexOf(messageId);
+        if (index < 0) return undefined;
+        const targetRow = (await this.database.messages.get(messageId)) as
+          | StoredMessageRecord
+          | undefined;
+        if (!targetRow || targetRow.conversationId !== conversation.id) return undefined;
+
+        const wantedToolCallIds = new Set(
+          Array.isArray(targetRow.toolCalls)
+            ? targetRow.toolCalls
+                .map((tc) => (tc && typeof tc.id === "string" ? tc.id : ""))
+                .filter(Boolean)
+            : [],
+        );
+        const pairedToolRows: StoredMessageRecord[] = [];
+        if (wantedToolCallIds.size > 0) {
+          const lookaheadCount = Math.min(wantedToolCallIds.size + 12, 48);
+          const candidateIds = conversation.messageIds.slice(index + 1, index + 1 + lookaheadCount);
+          if (candidateIds.length > 0) {
+            const candidateRows = (await this.database.messages.bulkGet(candidateIds)) as Array<
+              StoredMessageRecord | undefined
+            >;
+            for (const candidate of candidateRows) {
+              if (!candidate) continue;
+              if (candidate.role === "user") break;
+              const tcId = candidate.toolResult?.toolCallId;
+              if (candidate.role === "tool" && tcId && wantedToolCallIds.has(tcId)) {
+                pairedToolRows.push(candidate);
+              }
+            }
+          }
+        }
+        return { conversation, index, targetRow, pairedToolRows };
+      },
+    );
+    if (!rawDetail) return undefined;
+    const [hydratedTarget, ...hydratedTools] = await hydrateStoredMessages(
+      this.database,
+      [rawDetail.targetRow, ...rawDetail.pairedToolRows],
+      { hydrateBlobs: true },
+    );
+    return {
+      conversation: rawDetail.conversation,
+      index: rawDetail.index,
+      message: hydratedTarget!,
+      toolResults: hydratedTools,
+    };
+  }
+
   async updateAgentStatus(
     runId: RunId,
     patchInput: unknown = {},

@@ -1602,7 +1602,7 @@ test("Console view-remote: 超长会话按 beforeIndex 真实向服务端翻页�
   await new Promise((resolve) => setTimeout(resolve, 25));
 
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0]?.opts, { limit: 50 });
+  assert.deepEqual(calls[0]?.opts, { limit: 40, mode: "summary" });
   const htmlPage1 = h.getBodyHtml();
   assert.match(htmlPage1, /id="rc-chat-earlier-bar"/);
   assert.match(htmlPage1, /id="rc-chat-load-earlier"/);
@@ -1622,7 +1622,7 @@ test("Console view-remote: 超长会话按 beforeIndex 真实向服务端翻页�
   // 3. 重试成功：以 beforeIndex=5588 拉取中间页、自动去重重叠消息、按时间顺序前置拼接
   h.container.querySelector("#rc-chat-load-earlier")?.click();
   await new Promise((resolve) => setTimeout(resolve, 25));
-  assert.deepEqual(calls[2]?.opts, { limit: 50, beforeIndex: 5588 });
+  assert.deepEqual(calls[2]?.opts, { limit: 40, beforeIndex: 5588, mode: "summary" });
   const htmlPage2 = h.getBodyHtml();
   assert.doesNotMatch(htmlPage2, /class="df-chat-earlier-error"/);
   assert.match(htmlPage2, /已加载 45 \/ 5,608 条/);
@@ -1640,7 +1640,7 @@ test("Console view-remote: 超长会话按 beforeIndex 真实向服务端翻页�
   // 4. 再点一次加载到最早一页（hasMore=false）：隐藏翻页条并展示最早消息
   h.container.querySelector("#rc-chat-load-earlier")?.click();
   await new Promise((resolve) => setTimeout(resolve, 25));
-  assert.deepEqual(calls[3]?.opts, { limit: 50, beforeIndex: 5563 });
+  assert.deepEqual(calls[3]?.opts, { limit: 40, beforeIndex: 5563, mode: "summary" });
   const htmlPage3 = h.getBodyHtml();
   assert.doesNotMatch(htmlPage3, /id="rc-chat-earlier-bar"/, "加载完所有页后应隐藏翻页条");
   assert.match(htmlPage3, /最早页消息#0/);
