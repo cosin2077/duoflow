@@ -86,6 +86,7 @@ export interface RemoteTaskListOptions {
   readonly limit?: number | undefined;
   readonly status?: RemoteTaskStatus | undefined;
   readonly clientId?: string | undefined;
+  readonly convId?: string | undefined;
 }
 
 interface TraceNode {
@@ -1003,6 +1004,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 50)));
     const statusFilter = options?.status;
     const clientFilter = options?.clientId?.trim();
+    const convFilter = options?.convId?.trim();
     const rows = [...tasks.values()]
       .filter((task) => {
         if (options?.taskId && !task.taskId.includes(options.taskId)) return false;
@@ -1015,6 +1017,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           task.claim?.clientId !== clientFilter
         ) {
           return false;
+        }
+        if (convFilter) {
+          const taskConvId =
+            task.resolvedConvId ||
+            task.execution?.convId ||
+            (task.target.conversation.mode === "id" ? task.target.conversation.id : "");
+          if (taskConvId !== convFilter) return false;
         }
         return true;
       })

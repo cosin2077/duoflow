@@ -1509,8 +1509,10 @@ export class ConversationRepository {
   }
 
   /**
-   * O(1) single-message detail reader for on-demand expansion in Console summary mode.
-   * Hydrates the target message and any immediately following paired toolResult rows.
+   * Single-message detail reader for on-demand expansion in Console summary mode.
+   * Reads the conversation header's `messageIds` manifest (O(N) ID scan via `lastIndexOf`), then
+   * performs bounded IndexedDB entity & blob reads (`messages.get` + bounded lookahead `bulkGet`)
+   * for the target message and its immediately following paired toolResult rows.
    */
   async getMessageDetail(
     id: ConversationId,

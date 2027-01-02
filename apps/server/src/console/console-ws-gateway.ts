@@ -124,7 +124,8 @@ interface ActiveConsoleSocket {
   readonly authHeader?: string;
   readonly tenant: TenantModules;
   readonly topics: Set<string>;
-  readonly initializingTopics: Set<string>;
+  readonly initializingTopics: Map<string, { token: number; overflowed: boolean }>;
+  nextInitToken: number;
   readonly pendingInitFrames: Map<
     string,
     Array<{ ts: number; data: Record<string, unknown>; sheddable?: boolean }>
@@ -368,14 +369,25 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
     opts?: { readonly sheddable?: boolean },
   ): void => {
     if (!conn.topics.has(topic)) return;
-    if (conn.initializingTopics.has(topic)) {
+    const initState = conn.initializingTopics.get(topic);
+    if (initState) {
       let queue = conn.pendingInitFrames.get(topic);
       if (!queue) {
         queue = [];
         conn.pendingInitFrames.set(topic, queue);
       }
       if (queue.length >= MAX_PENDING_INIT_FRAMES) {
-        queue.shift();
+        initState.overflowed = true;
+        if (opts?.sheddable) {
+          // Drop incoming sheddable delta instead of evicting non-delta state frames.
+          return;
+        }
+        const firstSheddableIdx = queue.findIndex((item) => item.sheddable);
+        if (firstSheddableIdx >= 0) {
+          queue.splice(firstSheddableIdx, 1);
+        } else {
+          queue.shift();
+        }
       }
       queue.push({ ts, data, ...(opts?.sheddable ? { sheddable: true } : {}) });
       return;
@@ -395,16 +407,52 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
     }
   };
 
+  const beginTopicInit = (conn: ActiveConsoleSocket, topic: string): number => {
+    const token = ++conn.nextInitToken;
+    conn.initializingTopics.set(topic, { token, overflowed: false });
+    conn.pendingInitFrames.delete(topic);
+    return token;
+  };
+
+  const isTopicInitCurrent = (conn: ActiveConsoleSocket, topic: string, token: number): boolean =>
+    conn.socket.readyState === WebSocket.OPEN &&
+    conn.topics.has(topic) &&
+    conn.initializingTopics.get(topic)?.token === token;
+
   const flushTopicInitBarrier = (
     conn: ActiveConsoleSocket,
     topic: string,
+    token: number,
     replayTaskId: string | null,
     replayLastSeq: number,
   ): void => {
+    const initState = conn.initializingTopics.get(topic);
+    if (!initState || initState.token !== token) return;
+    const overflowed = initState.overflowed;
     conn.initializingTopics.delete(topic);
     const queued = conn.pendingInitFrames.get(topic);
     conn.pendingInitFrames.delete(topic);
-    if (!queued || queued.length === 0 || !conn.topics.has(topic)) return;
+    if (!conn.topics.has(topic) || conn.socket.readyState !== WebSocket.OPEN) return;
+    if (overflowed && replayTaskId) {
+      const freshReplay = conn.tenant.consoleEvents.getTaskStreamReplay(replayTaskId, 0);
+      if (freshReplay) {
+        sendJson(conn.socket, {
+          type: "event",
+          topic,
+          ts: now(),
+          data: { kind: "stream.replay", ...freshReplay },
+        });
+        replayLastSeq = Math.max(replayLastSeq, freshReplay.lastSeq);
+      } else {
+        sendJson(conn.socket, {
+          type: "event",
+          topic,
+          ts: now(),
+          data: { kind: "stream.gap", taskId: replayTaskId, lastSeq: replayLastSeq + 1 },
+        });
+      }
+    }
+    if (!queued || queued.length === 0) return;
     for (const frame of queued) {
       const kind = frame.data.kind;
       const frameTaskId = typeof frame.data.taskId === "string" ? frame.data.taskId : "";
@@ -585,14 +633,8 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
           }
           return;
         }
-        if (conn.topics.has("tasks")) {
-          sendJson(conn.socket, {
-            type: "event",
-            topic: "tasks",
-            ts: event.ts,
-            data: { kind: event.kind, task: event.task },
-          });
-        }
+        // Deliver topic-scoped stream.gap + task frames BEFORE the global `tasks` broadcast so
+        // clients never close their task stream on a global terminal event before receiving gap/replay.
         if (conn.topics.has(taskTopic)) {
           const shed = conn.shedTopics.get(taskTopic);
           if (shed && shed.taskId === event.taskId) {
@@ -619,6 +661,14 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
             kind: "task",
             eventKind: event.kind,
             task: event.task,
+          });
+        }
+        if (conn.topics.has("tasks")) {
+          sendJson(conn.socket, {
+            type: "event",
+            topic: "tasks",
+            ts: event.ts,
+            data: { kind: event.kind, task: event.task },
           });
         }
         return;
@@ -785,7 +835,8 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       ...(auth.authHeader ? { authHeader: auth.authHeader } : {}),
       tenant,
       topics: new Set(),
-      initializingTopics: new Set(),
+      initializingTopics: new Map(),
+      nextInitToken: 0,
       pendingInitFrames: new Map(),
       shedTopics: new Map(),
       shedRecoveryTimer: null,
@@ -883,11 +934,12 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
           } else if (topic.startsWith("task:")) {
             const taskId = topic.slice("task:".length);
             const cursor = msg.cursors?.[topic];
-            conn.initializingTopics.add(topic);
+            const initToken = beginTopicInit(conn, topic);
             void tenant.remote
               .get(taskId)
               .then((task) => {
-                if (!task || socket.readyState !== WebSocket.OPEN || !conn.topics.has(topic)) {
+                if (!isTopicInitCurrent(conn, topic, initToken)) return;
+                if (!task) {
                   conn.initializingTopics.delete(topic);
                   conn.pendingInitFrames.delete(topic);
                   return;
@@ -907,31 +959,33 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
                     data: { kind: "stream.replay", ...replay },
                   });
                 }
-                flushTopicInitBarrier(conn, topic, taskId, replay?.lastSeq ?? 0);
+                flushTopicInitBarrier(conn, topic, initToken, taskId, replay?.lastSeq ?? 0);
               })
               .catch(() => {
-                flushTopicInitBarrier(conn, topic, null, 0);
+                flushTopicInitBarrier(conn, topic, initToken, null, 0);
               });
           } else if (topic.startsWith("conv:")) {
             const parsedConv = parseConvTopic(topic);
             if (!parsedConv) continue;
-            const cursor = msg.cursors?.[topic];
-            conn.initializingTopics.add(topic);
+            const initToken = beginTopicInit(conn, topic);
             void tenant.remote
-              .page({ clientId: parsedConv.clientId, limit: 30, group: "active" })
+              .page({
+                clientId: parsedConv.clientId,
+                convId: parsedConv.convId,
+                limit: 100,
+                group: "active",
+              })
               .then((page) => {
-                if (socket.readyState !== WebSocket.OPEN || !conn.topics.has(topic)) {
-                  conn.initializingTopics.delete(topic);
-                  conn.pendingInitFrames.delete(topic);
-                  return;
-                }
+                if (!isTopicInitCurrent(conn, topic, initToken)) return;
                 const activeTask = pickPrimaryActiveTask(page.tasks, parsedConv.convId);
                 const activeLiveRun = tenant.consoleEvents.findActiveLiveRunForConversation(
                   parsedConv.clientId,
                   parsedConv.convId,
                 );
+                // Always initialize conv:* with an authoritative snapshot (afterSeq = 0) so a
+                // previous task's numeric seq cursor can never skip the leading frames of a new task.
                 const taskStreamReplay = activeTask
-                  ? tenant.consoleEvents.getTaskStreamReplay(activeTask.taskId, cursor)
+                  ? tenant.consoleEvents.getTaskStreamReplay(activeTask.taskId, 0)
                   : null;
                 sendJson(socket, {
                   type: "event",
@@ -949,12 +1003,13 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
                 flushTopicInitBarrier(
                   conn,
                   topic,
+                  initToken,
                   activeTask?.taskId ?? null,
                   taskStreamReplay?.lastSeq ?? 0,
                 );
               })
               .catch(() => {
-                flushTopicInitBarrier(conn, topic, null, 0);
+                flushTopicInitBarrier(conn, topic, initToken, null, 0);
               });
           } else if (topic.startsWith("eval:")) {
             const jobId = topic.slice("eval:".length);
@@ -980,28 +1035,52 @@ export function createConsoleWsGateway(options: ConsoleWsGatewayOptions): Consol
       }
       if (msg.type === "resync") {
         if (!conn.topics.has(msg.topic)) return;
-        const targetTaskId = msg.topic.startsWith("task:")
-          ? msg.topic.slice("task:".length)
-          : msg.taskId || "";
+        const isTaskTopic = msg.topic.startsWith("task:");
+        const parsedConv = isTaskTopic ? null : parseConvTopic(msg.topic);
+        if (!isTaskTopic && !parsedConv) return;
+        const targetTaskId = isTaskTopic ? msg.topic.slice("task:".length) : msg.taskId || "";
         if (!targetTaskId) return;
         conn.shedTopics.delete(msg.topic);
-        const alreadyInit = conn.initializingTopics.has(msg.topic);
-        if (!alreadyInit) conn.initializingTopics.add(msg.topic);
-        const replay = tenant.consoleEvents.getTaskStreamReplay(
-          targetTaskId,
-          msg.forceSnapshot ? 0 : msg.afterSeq,
-        );
-        if (replay) {
-          sendJson(socket, {
-            type: "event",
-            topic: msg.topic,
-            ts: now(),
-            data: { kind: "stream.replay", ...replay },
-          });
+
+        const deliverResync = () => {
+          if (socket.readyState !== WebSocket.OPEN || !conn.topics.has(msg.topic)) return;
+          const alreadyInit = conn.initializingTopics.has(msg.topic);
+          const initToken = alreadyInit ? null : beginTopicInit(conn, msg.topic);
+          const replay = tenant.consoleEvents.getTaskStreamReplay(
+            targetTaskId,
+            msg.forceSnapshot ? 0 : msg.afterSeq,
+          );
+          if (replay) {
+            sendJson(socket, {
+              type: "event",
+              topic: msg.topic,
+              ts: now(),
+              data: { kind: "stream.replay", ...replay },
+            });
+          }
+          if (initToken !== null) {
+            flushTopicInitBarrier(conn, msg.topic, initToken, targetTaskId, replay?.lastSeq ?? 0);
+          }
+        };
+
+        if (isTaskTopic) {
+          deliverResync();
+          return;
         }
-        if (!alreadyInit) {
-          flushTopicInitBarrier(conn, msg.topic, targetTaskId, replay?.lastSeq ?? 0);
-        }
+        // Verify task ownership for conv:* resync requests so arbitrary taskIds cannot be queried.
+        void tenant.remote
+          .get(targetTaskId)
+          .then((task) => {
+            if (!task || !parsedConv) return;
+            if (
+              resolveTaskClientId(task) !== parsedConv.clientId ||
+              resolveTaskConvId(task) !== parsedConv.convId
+            ) {
+              return;
+            }
+            deliverResync();
+          })
+          .catch(() => undefined);
         return;
       }
       if (msg.type === "unsubscribe") {

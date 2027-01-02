@@ -705,3 +705,224 @@ test("ConsoleWsGateway: init barrier prevents pending-delta race (P1-01), resync
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test("Round 2 invariants: P1-A conv:* snapshot ignores stale cross-task cursor, P1-F subscribe generation barrier, P2 eviction monotonic seq & resync topic guard", async () => {
+  let remoteListener: ((ev: RemoteStoreEvent) => void) | null = null;
+  const clientId = "client_r2";
+  const convId = "conv:r2:1";
+  const convTopic = makeConvTopic(clientId, convId);
+  const taskB = makeStubTask({
+    taskId: "rt_task_B",
+    resolvedClientId: clientId,
+    resolvedConvId: convId,
+    status: "running",
+    updatedAt: 2_000,
+  });
+  const otherConvTask = makeStubTask({
+    taskId: "rt_other_conv",
+    resolvedClientId: clientId,
+    resolvedConvId: "conv:r2:other",
+    status: "running",
+    updatedAt: 3_000,
+  });
+
+  const pendingGets: Array<(task: PublicRemoteTask | null) => void> = [];
+  const fakeRemote = {
+    subscribe(fn: (ev: RemoteStoreEvent) => void) {
+      remoteListener = fn;
+      return () => {
+        remoteListener = null;
+      };
+    },
+    get(taskId: string) {
+      if (taskId === "rt_slow_resub") {
+        return new Promise<PublicRemoteTask | null>((resolve) => {
+          pendingGets.push(resolve);
+        });
+      }
+      if (taskId === taskB.taskId) return Promise.resolve(taskB);
+      if (taskId === otherConvTask.taskId) return Promise.resolve(otherConvTask);
+      return Promise.resolve(null);
+    },
+    async page() {
+      return { tasks: [taskB] };
+    },
+  } as unknown as RemoteTaskStore;
+  const fakeEvals = {
+    subscribe() {
+      return () => undefined;
+    },
+  } as unknown as EvalJobStore;
+
+  let clock = 20_000;
+  const bus = createConsoleEventBus({
+    remote: fakeRemote,
+    evalJobs: fakeEvals,
+    now: () => clock,
+    deltaCoalesceMs: 10,
+  });
+  const emittedSeqs: Array<{ taskId: string; seq: number }> = [];
+  bus.subscribe((ev) => {
+    if (ev.type === "task.event" && ev.kind === "delta" && typeof ev.seq === "number") {
+      emittedSeqs.push({ taskId: ev.taskId, seq: ev.seq });
+    }
+  });
+
+  // P2: Evict active buffer for task_0 by emitting 70 other active tasks, then emit again on task_0 -> seq MUST NOT reset to 1!
+  const task0 = makeStubTask({ taskId: "rt_evict_0", status: "running" });
+  remoteListener!({
+    type: "task.delta",
+    task: task0,
+    delta: { kind: "text", text: "first" },
+  });
+  clock += 50;
+  remoteListener!({
+    type: "task.delta",
+    task: task0,
+    delta: { kind: "text", text: "second" },
+  });
+  for (let i = 1; i <= 70; i += 1) {
+    clock += 50;
+    remoteListener!({
+      type: "task.delta",
+      task: makeStubTask({ taskId: `rt_evict_${i}`, status: "running" }),
+      delta: { kind: "text", text: `x${i}` },
+    });
+  }
+  clock += 50;
+  remoteListener!({
+    type: "task.delta",
+    task: task0,
+    delta: { kind: "text", text: "third-after-eviction" },
+  });
+  const task0Seqs = emittedSeqs.filter((e) => e.taskId === "rt_evict_0").map((e) => e.seq);
+  assert.deepEqual(task0Seqs, [1, 2, 3], "活跃流缓冲淘汰后序号必须保持单调递增，不得回退到 1");
+
+  // Emit 2 frames on taskB and 1 frame on otherConvTask.
+  clock += 50;
+  remoteListener!({
+    type: "task.delta",
+    task: taskB,
+    delta: { kind: "text", text: "B1" },
+  });
+  clock += 50;
+  remoteListener!({
+    type: "task.delta",
+    task: taskB,
+    delta: { kind: "text", text: "B2" },
+  });
+  clock += 50;
+  remoteListener!({
+    type: "task.delta",
+    task: otherConvTask,
+    delta: { kind: "text", text: "SECRET_OTHER_CONV" },
+  });
+
+  const tenant = {
+    remote: fakeRemote,
+    evalJobs: fakeEvals,
+    consoleEvents: bus,
+  } as unknown as TenantModules;
+  const authConfig = { users: [{ username: "default" }], multiUser: false };
+  const gateway = createConsoleWsGateway({
+    apiMount: API,
+    authenticator: createAuthenticator(authConfig),
+    consoleSessions: createConsoleSessionStore(authConfig, { ttlMs: 60_000 }),
+    tenantFor: () => tenant,
+    log: {
+      info() {},
+      warn() {},
+      error() {},
+      debug() {},
+      trace() {},
+      fatal() {},
+      child() {
+        return this;
+      },
+      level: "silent",
+      silent() {},
+    } as never,
+  });
+
+  const server = createServer();
+  server.on("upgrade", (req, sock, head) => gateway.handleUpgrade(req, sock, head));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  let ws: WebSocket | null = null;
+  try {
+    ws = new WebSocket(`ws://127.0.0.1:${port}${API}/console/ws`, {
+      origin: `http://127.0.0.1:${port}`,
+    });
+    const received: Array<Record<string, unknown>> = [];
+    ws.on("message", (raw) => {
+      received.push(JSON.parse(raw.toString("utf8")) as Record<string, unknown>);
+    });
+    const q = new MessageQueue(ws);
+    await waitForWsOpen(ws);
+    await q.next((m) => m.type === "console.welcome");
+
+    // P1-A: Even if a stale cursor=7 from an older task is sent on conv:*, server MUST return full snapshot "B1B2"!
+    ws.send(
+      JSON.stringify({
+        type: "subscribe",
+        topics: [convTopic, "clients"],
+        cursors: { [convTopic]: 7 },
+      }),
+    );
+    const snap = await q.next(
+      (m) =>
+        m.type === "event" &&
+        m.topic === convTopic &&
+        (m.data as { kind?: string })?.kind === "conv.snapshot",
+    );
+    const replay = (
+      snap.data as {
+        taskStreamReplay?: { mode?: string; lastSeq?: number; snapshot?: { textTail?: string } };
+      }
+    ).taskStreamReplay;
+    assert.equal(replay?.mode, "snapshot");
+    assert.equal(replay?.lastSeq, 2);
+    assert.equal(replay?.snapshot?.textTail, "B1B2");
+
+    // P2: resync on non-task/conv topic ("clients") OR conv:* with another conv's taskId MUST NOT leak replay!
+    const countBeforeForbidden = received.length;
+    ws.send(JSON.stringify({ type: "resync", topic: "clients", taskId: otherConvTask.taskId }));
+    ws.send(JSON.stringify({ type: "resync", topic: convTopic, taskId: otherConvTask.taskId }));
+    await new Promise((r) => setTimeout(r, 40));
+    const leaked = received
+      .slice(countBeforeForbidden)
+      .filter((m) => (m.data as { kind?: string })?.kind === "stream.replay");
+    assert.equal(leaked.length, 0, "非法主题或跨会话 taskId 的 resync 必须被拒绝");
+
+    // P1-F: Rapid subscribe -> unsubscribe -> subscribe on task:rt_slow_resub isolates generation tokens!
+    ws.send(JSON.stringify({ type: "subscribe", topics: ["task:rt_slow_resub"] }));
+    await q.next((m) => m.type === "subscribed");
+    ws.send(JSON.stringify({ type: "unsubscribe", topics: ["task:rt_slow_resub"] }));
+    ws.send(JSON.stringify({ type: "subscribe", topics: ["task:rt_slow_resub"] }));
+    await q.next((m) => m.type === "subscribed");
+    assert.equal(pendingGets.length, 2);
+    // Resolve STALE first subscribe with result="STALE_GEN1", then FRESH second subscribe with result="FRESH_GEN2".
+    pendingGets[0]!(makeStubTask({ taskId: "rt_slow_resub", result: "STALE_GEN1" }));
+    pendingGets[1]!(makeStubTask({ taskId: "rt_slow_resub", result: "FRESH_GEN2" }));
+    const taskEv = await q.next(
+      (m) =>
+        m.type === "event" &&
+        m.topic === "task:rt_slow_resub" &&
+        (m.data as { kind?: string })?.kind === "task",
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    const allSlowTaskEvs = received.filter(
+      (m) =>
+        m.type === "event" &&
+        m.topic === "task:rt_slow_resub" &&
+        (m.data as { kind?: string })?.kind === "task",
+    );
+    assert.equal(allSlowTaskEvs.length, 1, "旧订阅代次的异步快照必须被丢弃");
+    assert.equal((taskEv.data as { task?: { result?: string } }).task?.result, "FRESH_GEN2");
+  } finally {
+    ws?.close();
+    gateway.shutdown();
+    bus.shutdown();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

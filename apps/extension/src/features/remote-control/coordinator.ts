@@ -2574,6 +2574,57 @@ export class RemoteControlCoordinator {
             truncated = true;
           }
         }
+        // 8. Hard fallback if oversized metadata fields (e.g. toolCallId/name/title) still exceed budget.
+        if (currentSize() > HARD_DATA_BUDGET_BYTES) {
+          truncated = true;
+          if (formattedMessage.toolResult) {
+            if (typeof formattedMessage.toolResult.toolCallId === "string") {
+              formattedMessage.toolResult.toolCallId = trimStringToJsonBytes(
+                formattedMessage.toolResult.toolCallId,
+                256,
+              );
+            }
+            if (typeof formattedMessage.toolResult.name === "string") {
+              formattedMessage.toolResult.name = trimStringToJsonBytes(
+                formattedMessage.toolResult.name,
+                256,
+              );
+            }
+          }
+          if (typeof formattedMessage.traceError === "string") {
+            formattedMessage.traceError = trimStringToJsonBytes(formattedMessage.traceError, 2_048);
+          }
+          if (currentSize() > HARD_DATA_BUDGET_BYTES) {
+            const safeTitle = trimStringToJsonBytes(String(detail.conversation.title || ""), 256);
+            const minimalShell = {
+              conversation: {
+                id: detail.conversation.id,
+                title: safeTitle,
+                createdAt: detail.conversation.createdAt,
+                updatedAt: detail.conversation.updatedAt,
+              },
+              index: detail.index,
+              message: {
+                id: detail.message.id,
+                index: detail.index,
+                role: detail.message.role,
+                content: "",
+                status: detail.message.status ?? "complete",
+                createdAt: detail.message.createdAt,
+                updatedAt: detail.message.updatedAt,
+              },
+              toolResults: [],
+              truncated: true,
+            };
+            const overhead = jsonBytes(minimalShell);
+            const remaining = Math.max(0, HARD_DATA_BUDGET_BYTES - overhead);
+            minimalShell.message.content = trimStringToJsonBytes(
+              String(detail.message.content || ""),
+              remaining,
+            );
+            return minimalShell;
+          }
+        }
       }
       return buildResponse();
     }
@@ -2907,7 +2958,86 @@ export class RemoteControlCoordinator {
     let truncated = baseHasMore;
 
     const forwardScan = afterIndex !== undefined && filter === "all";
-    if (forwardScan) {
+    const aroundScan = aroundIndex !== undefined && filter === "all";
+    let didDropFromFront = false;
+    let didDropFromBack = false;
+    if (aroundScan && projected.length > 0) {
+      // Expand outward symmetrically from aroundIndex so the jumped target is ALWAYS preserved!
+      let anchorPos = 0;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < projected.length; i += 1) {
+        const idxVal = projected[i]?.index ?? i;
+        const dist = Math.abs(idxVal - aroundIndex);
+        if (dist < bestDist) {
+          bestDist = dist;
+          anchorPos = i;
+        }
+      }
+      const chosen: Array<{ pos: number; msg: ReturnType<typeof projectMessage> }> = [];
+      const anchorMsg = projected[anchorPos];
+      if (anchorMsg) {
+        const anchorBytes = encoder.encode(JSON.stringify(anchorMsg)).byteLength;
+        if (anchorBytes <= MAX_RPC_MESSAGES_BYTES) {
+          chosen.push({ pos: anchorPos, msg: anchorMsg });
+          usedBytes += anchorBytes;
+        } else {
+          truncated = true;
+          const overheadBytes = encoder.encode(
+            JSON.stringify({ ...anchorMsg, content: "" }),
+          ).byteLength;
+          const remaining = Math.max(0, MAX_RPC_MESSAGES_BYTES - overheadBytes);
+          const contentBytes = encoder.encode(anchorMsg.content);
+          const trimmedContent = decoder.decode(contentBytes.subarray(0, remaining), {
+            stream: true,
+          });
+          chosen.push({ pos: anchorPos, msg: { ...anchorMsg, content: trimmedContent } });
+          usedBytes = MAX_RPC_MESSAGES_BYTES;
+        }
+      }
+      let left = anchorPos - 1;
+      let right = anchorPos + 1;
+      let takeRight = true;
+      while (left >= 0 || right < projected.length) {
+        let pos: number | null = null;
+        if (takeRight && right < projected.length) {
+          pos = right;
+          right += 1;
+        } else if (!takeRight && left >= 0) {
+          pos = left;
+          left -= 1;
+        } else if (right < projected.length) {
+          pos = right;
+          right += 1;
+        } else if (left >= 0) {
+          pos = left;
+          left -= 1;
+        }
+        takeRight = !takeRight;
+        if (pos === null) break;
+        const candidate = projected[pos];
+        if (!candidate) continue;
+        const serializedBytes = encoder.encode(JSON.stringify(candidate)).byteLength;
+        if (usedBytes + serializedBytes <= MAX_RPC_MESSAGES_BYTES) {
+          chosen.push({ pos, msg: candidate });
+          usedBytes += serializedBytes;
+        } else {
+          truncated = true;
+          if (pos < anchorPos) {
+            didDropFromFront = true;
+            left = -1;
+          } else {
+            didDropFromBack = true;
+            right = projected.length;
+          }
+        }
+      }
+      chosen.sort((a, b) => a.pos - b.pos);
+      for (const item of chosen) bounded.push(item.msg);
+      if ((chosen[0]?.pos ?? 0) > 0) didDropFromFront = true;
+      if ((chosen[chosen.length - 1]?.pos ?? projected.length - 1) < projected.length - 1) {
+        didDropFromBack = true;
+      }
+    } else if (forwardScan) {
       for (let i = 0; i < projected.length; i += 1) {
         const msg = projected[i];
         if (!msg) continue;
@@ -2929,6 +3059,7 @@ export class RemoteControlCoordinator {
         }
         break;
       }
+      didDropFromBack = bounded.length < projected.length;
     } else {
       for (let i = projected.length - 1; i >= 0; i -= 1) {
         const msg = projected[i];
@@ -2952,10 +3083,8 @@ export class RemoteControlCoordinator {
         break;
       }
       bounded.reverse();
+      didDropFromFront = bounded.length < projected.length;
     }
-
-    const didDropFromFront = !forwardScan && bounded.length < projected.length;
-    const didDropFromBack = forwardScan && bounded.length < projected.length;
     const startIndex =
       bounded.length > 0 && typeof bounded[0]?.index === "number" ? bounded[0].index : sliceStart;
     const endIndex =

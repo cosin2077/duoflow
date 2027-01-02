@@ -61,6 +61,7 @@ export function createConversationReadCache(
 
   const cache = new Map<string, CacheEntry>();
   const inflight = new Map<string, InflightEntry>();
+  const keyGenerations = new Map<string, number>();
   const convGenerations = new Map<string, number>();
   const clientGenerations = new Map<string, number>();
   let globalGeneration = 0;
@@ -87,8 +88,8 @@ export function createConversationReadCache(
     }
   };
 
-  const generationSnapshot = (scopeKey: string, clientScopeKey: string): string =>
-    `${globalGeneration}:${clientGenerations.get(clientScopeKey) ?? 0}:${convGenerations.get(scopeKey) ?? 0}`;
+  const generationSnapshot = (fullKey: string, scopeKey: string, clientScopeKey: string): string =>
+    `${globalGeneration}:${clientGenerations.get(clientScopeKey) ?? 0}:${convGenerations.get(scopeKey) ?? 0}:${keyGenerations.get(fullKey) ?? 0}`;
 
   const pruneExpired = (ts: number): void => {
     for (const [k, entry] of cache) {
@@ -125,15 +126,21 @@ export function createConversationReadCache(
 
         const existing = inflight.get(fullKey);
         if (existing) return existing.promise;
+      } else {
+        // Explicit bypass (?fresh=1) invalidates any older in-flight read for this exact key
+        // so a slower pre-existing loader can never overwrite the fresher response.
+        bumpGenerationMap(keyGenerations, fullKey);
+        cache.delete(fullKey);
+        inflight.delete(fullKey);
       }
 
       const ttl = key.immutable ? immutableTtlMs : mutableTtlMs;
-      const genBefore = generationSnapshot(scopeKey, clientScopeKey);
+      const genBefore = generationSnapshot(fullKey, scopeKey, clientScopeKey);
 
       const promise = (async () => {
         const value = await loader();
         const completedAt = now();
-        if (ttl > 0 && generationSnapshot(scopeKey, clientScopeKey) === genBefore) {
+        if (ttl > 0 && generationSnapshot(fullKey, scopeKey, clientScopeKey) === genBefore) {
           pruneExpired(completedAt);
           setEntry(fullKey, {
             scopeKey,
@@ -186,6 +193,7 @@ export function createConversationReadCache(
       globalGeneration += 1;
       cache.clear();
       inflight.clear();
+      keyGenerations.clear();
       convGenerations.clear();
       clientGenerations.clear();
     },

@@ -204,4 +204,40 @@ test("conversation-read-cache: generation guard prevents stale in-flight writes 
   );
   assert.equal(calls, 4);
   assert.deepEqual(afterClientInvalidation, { version: "fresh-client" });
+
+  // 5. Standalone ?fresh=1 bypass (WITHOUT explicit invalidate) must also prevent slower v1 from overwriting v2!
+  let releaseSlowV1: ((v: Record<string, unknown>) => void) | null = null;
+  const pSlowV1 = cache.getOrLoad(
+    { username: "bob", clientId: "c3", convId: "convB", queryKey: "tail:40" },
+    () => {
+      calls += 1;
+      return new Promise<Record<string, unknown>>((resolve) => {
+        releaseSlowV1 = resolve;
+      });
+    },
+  );
+  const freshV2 = await cache.getOrLoad(
+    {
+      username: "bob",
+      clientId: "c3",
+      convId: "convB",
+      queryKey: "tail:40",
+      bypassCache: true,
+    },
+    async () => {
+      calls += 1;
+      return { version: "fresh-v2" };
+    },
+  );
+  assert.deepEqual(freshV2, { version: "fresh-v2" });
+  releaseSlowV1!({ version: "stale-v1" });
+  await pSlowV1;
+  const nextRead = await cache.getOrLoad(
+    { username: "bob", clientId: "c3", convId: "convB", queryKey: "tail:40" },
+    async () => {
+      calls += 1;
+      return { version: "unexpected-v3" };
+    },
+  );
+  assert.deepEqual(nextRead, { version: "fresh-v2" });
 });

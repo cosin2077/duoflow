@@ -345,6 +345,18 @@ export function createConsoleEventBus(options: {
   }
 
   const taskBuffers = new Map<string, TaskStreamBufferEntry>();
+  const MAX_TRACKED_TASK_SEQS = 4_096;
+  const taskLastSeqs = new Map<string, number>();
+
+  const recordTaskLastSeq = (taskId: string, seq: number): void => {
+    taskLastSeqs.delete(taskId);
+    taskLastSeqs.set(taskId, seq);
+    while (taskLastSeqs.size > MAX_TRACKED_TASK_SEQS) {
+      const oldest = taskLastSeqs.keys().next().value;
+      if (oldest === undefined) break;
+      taskLastSeqs.delete(oldest);
+    }
+  };
 
   const isTerminalTask = (task: PublicRemoteTask): boolean =>
     task.finishedAt !== null ||
@@ -371,11 +383,15 @@ export function createConsoleEventBus(options: {
       if (!evictKey) break;
       const victim = taskBuffers.get(evictKey);
       if (victim?.flushTimer) clearTimeout(victim.flushTimer);
+      if (victim && victim.lastSeq > 0) {
+        recordTaskLastSeq(evictKey, victim.lastSeq);
+      }
       taskBuffers.delete(evictKey);
     }
+    const prevSeq = taskLastSeqs.get(taskId) ?? 0;
     entry = {
       taskId,
-      lastSeq: 0,
+      lastSeq: prevSeq,
       updatedAt: ts,
       terminalAt: null,
       events: [],
@@ -385,7 +401,7 @@ export function createConsoleEventBus(options: {
       reasoningTail: "",
       lastStatus: "",
       steps: [],
-      truncatedLeading: false,
+      truncatedLeading: prevSeq > 0,
       lastEmitAt: 0,
       pendingKind: null,
       pendingText: "",
@@ -510,6 +526,7 @@ export function createConsoleEventBus(options: {
     ts: number,
   ): void => {
     entry.lastSeq += 1;
+    recordTaskLastSeq(entry.taskId, entry.lastSeq);
     entry.updatedAt = ts;
     entry.lastEmitAt = ts;
     const seq = entry.lastSeq;
@@ -1159,6 +1176,7 @@ export function createConsoleEventBus(options: {
         if (entry.flushTimer) clearTimeout(entry.flushTimer);
       }
       taskBuffers.clear();
+      taskLastSeqs.clear();
       clearInterval(sweepTimer);
       unsubscribeRemote();
       unsubscribeEvals();

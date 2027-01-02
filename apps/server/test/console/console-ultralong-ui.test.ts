@@ -1284,8 +1284,8 @@ test("Console view-remote: P1-05 multi-page incremental catch-up (>40 msgs), P1-
     .filter((v): v is number => typeof v === "number");
   assert.deepEqual(
     afterIndices,
-    [81, 121, 161],
-    "增量追齐超过 40 条新消息时应连续翻页直至追齐全部 100 条",
+    [77, 117, 157],
+    "增量追齐超过 40 条新消息时应从末尾重叠游标连续翻页直至追齐全部 100 条",
   );
   const renderedHtml = h.getBodyHtml();
   assert.match(renderedHtml, /Burst message #178/);
@@ -1305,5 +1305,280 @@ test("Console view-remote: P1-05 multi-page incremental catch-up (>40 msgs), P1-
     renderedHtml,
     /data-expand-msg-id="m_180"/,
     "持久化后的截断长回答应保留按需展开按钮",
+  );
+});
+
+test("Console view-remote Round 2 invariants: P1-B trailing resync, P1-C in-place streaming convergence, P1-E bidirectional mutex, P2 pause-on-refresh & sparse filter", async (t) => {
+  const h = await setupUltraLongHarness(t);
+  const convId = "conv:r2-invariants";
+  const convTopic = `conv:${encodeURIComponent(h.client.clientId)}:${encodeURIComponent(convId)}`;
+
+  // 1. P1-C: Initial tail contains an in-place streaming message (status="streaming")
+  let streamingFinalized = false;
+  const earlierGate: { release: (() => void) | null } = { release: null };
+  let sparseFilterCall = 0;
+
+  h.setConvHandler(async (_cid, _conv, opts) => {
+    if (opts.filter === "errors") {
+      sparseFilterCall += 1;
+      if (sparseFilterCall === 1) {
+        return {
+          ok: true,
+          conversation: { id: convId, title: "R2", revision: 10, activeStartSeq: 0 },
+          messages: [
+            {
+              id: "m_err_last",
+              index: 15000,
+              role: "assistant",
+              status: "error",
+              content: "Err",
+              timestamp: 1,
+            },
+          ],
+          totalMessages: 20000,
+          startIndex: 15000,
+          endIndex: 15001,
+          nextBeforeIndex: 15000,
+          hasMore: true,
+          hasNewer: false,
+          mode: "summary",
+          filter: "errors",
+        };
+      }
+      // Sparse scan across 12,000 messages finds 0 matches, but cursor advanced to 3000 with hasMore=true!
+      return {
+        ok: true,
+        conversation: { id: convId, title: "R2", revision: 10, activeStartSeq: 0 },
+        messages: [],
+        totalMessages: 20000,
+        startIndex: 3000,
+        endIndex: 15000,
+        nextBeforeIndex: 3000,
+        hasMore: true,
+        hasNewer: false,
+        mode: "summary",
+        filter: "errors",
+      };
+    }
+    if (typeof opts.aroundIndex === "number") {
+      return {
+        ok: true,
+        conversation: { id: convId, title: "R2", revision: 10, activeStartSeq: 0 },
+        messages: [
+          {
+            id: "m_100",
+            index: 100,
+            role: "user",
+            status: "complete",
+            content: "Anchor 100",
+            timestamp: 100,
+          },
+        ],
+        totalMessages: 200,
+        startIndex: 100,
+        endIndex: 101,
+        nextBeforeIndex: 100,
+        nextAfterIndex: 101,
+        hasMore: true,
+        hasNewer: true,
+        mode: "summary",
+        filter: "all",
+      };
+    }
+    if (typeof opts.beforeIndex === "number") {
+      await new Promise<void>((resolve) => {
+        earlierGate.release = resolve;
+      });
+      return {
+        ok: true,
+        conversation: { id: convId, title: "R2", revision: 10, activeStartSeq: 0 },
+        messages: [
+          {
+            id: "m_99",
+            index: 99,
+            role: "assistant",
+            status: "complete",
+            content: "Earlier 99",
+            timestamp: 99,
+          },
+        ],
+        totalMessages: 200,
+        startIndex: 99,
+        endIndex: 100,
+        nextBeforeIndex: 99,
+        hasMore: true,
+        hasNewer: true,
+        mode: "summary",
+        filter: "all",
+      };
+    }
+    return {
+      ok: true,
+      conversation: {
+        id: convId,
+        title: "R2",
+        revision: streamingFinalized ? 11 : 10,
+        activeStartSeq: 0,
+      },
+      messages: [
+        {
+          id: "m_198",
+          index: 198,
+          role: "user",
+          status: "complete",
+          content: "Ask",
+          timestamp: 1000,
+        },
+        {
+          id: "m_live",
+          index: 199,
+          role: "assistant",
+          status: streamingFinalized ? "complete" : "streaming",
+          content: streamingFinalized ? "FINAL_CONVERGED_ANSWER" : "Partial...",
+          updatedAt: streamingFinalized ? 2000 : 1500,
+          timestamp: 1500,
+        },
+      ],
+      totalMessages: 200,
+      startIndex: 198,
+      endIndex: 200,
+      nextBeforeIndex: 198,
+      hasMore: true,
+      hasNewer: false,
+      mode: "summary",
+      filter: "all",
+    };
+  });
+
+  h.view.resetRemoteState();
+  h.view.selectRemoteClient(h.client.clientId);
+  h.view.selectRemoteConversation(convId, "R2");
+  h.view.renderRemoteView(h.container, h.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.match(h.getBodyHtml(), /Partial\.\.\./);
+
+  // Adopt running task, then trigger P1-B trailing resync test (2nd gap within 150ms MUST fire trailing retry!)
+  h.emitTopic(convTopic, {
+    kind: "conv.snapshot",
+    activeTask: {
+      taskId: "rt_r2_gap",
+      action: "agent.run",
+      status: "running",
+      resolvedClientId: h.client.clientId,
+      resolvedConvId: convId,
+      input: { text: "Ask" },
+      createdAt: Date.now() - 500,
+    },
+    taskStreamReplay: {
+      mode: "replay",
+      lastSeq: 1,
+      events: [{ seq: 1, delta: { kind: "text", text: "P1" } }],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  h.resyncCalls.length = 0;
+  // Gap #1 triggers immediate resync
+  h.emitTopic("task:rt_r2_gap", {
+    kind: "delta",
+    taskId: "rt_r2_gap",
+    seq: 3,
+    delta: { kind: "text", text: "P3" },
+  });
+  assert.equal(h.resyncCalls.length, 1);
+  // Gap #2 within 150ms throttle window schedules trailing retry instead of being dropped!
+  h.emitTopic("task:rt_r2_gap", {
+    kind: "delta",
+    taskId: "rt_r2_gap",
+    seq: 5,
+    delta: { kind: "text", text: "P5" },
+  });
+  assert.equal(h.resyncCalls.length, 1);
+  await new Promise((r) => setTimeout(r, 190));
+  assert.equal(
+    h.resyncCalls.length,
+    2,
+    "150ms 节流窗口内最后一次缺口必须通过 trailing timer 发起补齐",
+  );
+
+  // Complete task with SAME totalMessages=2, only m_live mutated in-place -> P1-C must converge!
+  streamingFinalized = true;
+  h.emitTopic("task:rt_r2_gap", {
+    kind: "task",
+    task: {
+      taskId: "rt_r2_gap",
+      action: "agent.run",
+      status: "completed",
+      result: "FINAL_CONVERGED_ANSWER",
+      resolvedClientId: h.client.clientId,
+      resolvedConvId: convId,
+      input: { text: "Ask" },
+      createdAt: Date.now() - 500,
+      finishedAt: Date.now(),
+    },
+  });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.match(
+    h.getBodyHtml(),
+    /FINAL_CONVERGED_ANSWER/,
+    "运行中打开会话且最终消息原地更新时，终态追齐必须替换旧 streaming 消息",
+  );
+
+  // P2: Explicit pause via Dock persists even across same-conversation refresh!
+  h.emitTopic(convTopic, {
+    kind: "conv.snapshot",
+    activeLiveRun: {
+      runId: "run_pause_refresh",
+      clientId: h.client.clientId,
+      conversationId: convId,
+      status: "running",
+      title: "Pause refresh",
+      stepCount: 1,
+      startedAt: Date.now() - 1000,
+      updatedAt: Date.now(),
+    },
+  });
+  h.container.querySelector("#rc-live-dock-follow")?.click();
+  assert.equal(h.view.getConvLiveState().followTail, false);
+  h.container.querySelector("#rc-chat-refresh-history")?.click();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(
+    h.view.getConvLiveState().followTail,
+    false,
+    "同会话手动刷新历史时不得覆盖用户显式暂停跟随状态",
+  );
+
+  // P1-E: Bidirectional paging mutual exclusion (clicking load-newer while load-earlier is in-flight is ignored)
+  const jumpInput = h.container.querySelector("#rc-chat-jump-input");
+  const jumpForm = h.container.querySelector("#rc-chat-jump-form");
+  if (jumpInput && jumpForm) {
+    jumpInput.value = "101";
+    jumpForm.dispatch("submit");
+    await new Promise((r) => setTimeout(r, 20));
+    const earlierBtn = h.container.querySelector("#rc-chat-load-earlier");
+    const newerBtn = h.container.querySelector("#rc-chat-load-newer");
+    assert.ok(earlierBtn && newerBtn);
+    const beforeCalls = h.convCalls.length;
+    earlierBtn.click(); // starts in-flight beforeIndex load
+    newerBtn.click(); // MUST be blocked while earlier load is in flight!
+    await new Promise((r) => setTimeout(r, 15));
+    const callsDuringFlight = h.convCalls.slice(beforeCalls);
+    assert.equal(
+      callsDuringFlight.some((c) => typeof c.opts.afterIndex === "number"),
+      false,
+      "双向翻页并发时必须互斥，严禁制造历史空洞",
+    );
+    earlierGate.release?.();
+    await new Promise((r) => setTimeout(r, 20));
+  }
+
+  // P2: Sparse filter page with 0 matches but cursor progress keeps hasMore=true (load-earlier button remains!)
+  h.container.querySelector('[data-chat-filter="errors"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  h.container.querySelector("#rc-chat-load-earlier")?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.match(
+    h.getBodyHtml(),
+    /id="rc-chat-load-earlier"/,
+    "稀疏筛选空命中但游标前移时应保留继续向前翻页按钮",
   );
 });

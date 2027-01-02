@@ -460,5 +460,111 @@ describe("ConversationRepository O(limit) loadMessageSlice & getMessageDetail + 
     // Ensure UTF-16 surrogate pairs are never split on truncation boundary
     const soloContent = String((soloRes.message as { content?: string }).content ?? "");
     expect(soloContent.isWellFormed()).toBe(true);
+
+    // P2: Oversized metadata (530k-char toolCallId) still obeys hard <= 512 KiB JSON ceiling!
+    const mGiantMeta = CanonicalMessageSchema.parse({
+      id: MessageIdSchema.parse(createId("message")),
+      conversationId: convId,
+      role: "tool",
+      content: "ok",
+      toolResult: {
+        toolCallId: "T".repeat(530_000),
+        name: "huge_id_tool",
+        result: "small",
+        outputTrust: "page",
+      },
+      createdAt: 300,
+      updatedAt: 300,
+    });
+    await repo.save(
+      ConversationSchema.parse({
+        id: convId,
+        title: "Adversarial Metadata Test",
+        messageIds: [mQuotes.id, mPairedTool.id, mStandaloneTool.id, mGiantMeta.id],
+        createdAt: 100,
+        updatedAt: 300,
+        revision: 4,
+      }),
+      [mQuotes, mPairedTool, mStandaloneTool, mGiantMeta],
+    );
+    const metaRes = await invoke("conversations.message.get", {
+      convId,
+      messageId: mGiantMeta.id,
+    });
+    expect(Buffer.byteLength(JSON.stringify(metaRes), "utf8")).toBeLessThanOrEqual(512 * 1024);
+    expect(metaRes.truncated).toBe(true);
+  });
+
+  it("P1-D: preserves aroundIndex target inside 192 KiB RPC budget across 40 long 3600-char Chinese messages", async () => {
+    const db = createTestDatabase();
+    const repo = new ConversationRepository(db);
+    const convId = ConversationIdSchema.parse(createId("conversation"));
+    const longZh = "中".repeat(3_600);
+    const messages = Array.from({ length: 160 }, (_, idx) =>
+      CanonicalMessageSchema.parse({
+        id: MessageIdSchema.parse(createId("message")),
+        conversationId: convId,
+        role: idx % 2 === 0 ? "user" : "assistant",
+        content: `IDX_${idx}_${longZh}`,
+        createdAt: idx + 1,
+        updatedAt: idx + 1,
+      }),
+    );
+    await repo.save(
+      ConversationSchema.parse({
+        id: convId,
+        title: "Long Chinese Jump Test",
+        messageIds: messages.map((m) => m.id),
+        createdAt: 1,
+        updatedAt: 160,
+        revision: 10,
+      }),
+      messages,
+    );
+
+    const coordinator = new RemoteControlCoordinator({
+      database: db,
+      documents: new DocumentRegistry(),
+      extensionId: "ext-slice-around",
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+      remoteTasks: new RemoteControlTaskRepository(db),
+      runtimeEvents: new RuntimeEventBus(db),
+      supervisor: Promise.resolve({
+        getRun: async () => undefined,
+        transition: async () => ({}) as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => ({}) as never,
+      tabs: {
+        create: async () => ({ id: 1 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: () => repo,
+    });
+
+    const invoke = (
+      coordinator as unknown as {
+        handleClientRpc(
+          method: "conversations.get",
+          params: Record<string, unknown>,
+        ): Promise<Record<string, unknown>>;
+      }
+    ).handleClientRpc.bind(coordinator);
+
+    const res = await invoke("conversations.get", {
+      convId,
+      mode: "summary",
+      aroundIndex: 100,
+      limit: 40,
+    });
+    const returned = res.messages as Array<{ index: number; content: string }>;
+    expect(returned.some((m) => m.index === 100)).toBe(true);
+    expect(res.hasMore).toBe(true);
+    expect(res.hasNewer).toBe(true);
+    expect(res.startIndex as number).toBeLessThanOrEqual(100);
+    expect(res.endIndex as number).toBeGreaterThan(100);
   });
 });
